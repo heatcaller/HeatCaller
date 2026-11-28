@@ -199,6 +199,56 @@ public sealed partial class RelaySettingsControl
         _txtSceneBetween.Text = _settings.ObsSceneBetween;
     }
 
+    /// <summary>
+    /// The card's OBS and latency boxes read again from settings, after the
+    /// Stream page changed them (28 Nov 2026, stream setup plan S2.2, S3.2,
+    /// S5): a pasted connect info, scene names Set up OBS filled in, or the
+    /// YouTube card's latency. Without it this card kept showing the old
+    /// values, and the next edit here would have saved them back.
+    /// </summary>
+    internal void ReloadVideoFields()
+    {
+        var was = _loading;
+        _loading = true;
+
+        try
+        {
+            LoadVideoSettings();
+        }
+        finally
+        {
+            _loading = was;
+        }
+    }
+
+    /// <summary>
+    /// The open piece's link box, scrolled into view and focused (the Stream
+    /// page's Paste the link, S4.4). Found when asked: the rows are rebuilt
+    /// whenever the stream changes. False when no piece has a box.
+    /// </summary>
+    internal bool FocusOpenPieceLink()
+    {
+        var box = _pieces.Controls.OfType<FlowLayoutPanel>().SelectMany(r => r.Controls.OfType<TextBox>()).LastOrDefault();
+
+        if (box is null)
+        {
+            return false;
+        }
+
+        for (var parent = box.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent is ScrollableControl { AutoScroll: true } scroller)
+            {
+                scroller.ScrollControlIntoView(box);
+                break;
+            }
+        }
+
+        box.Focus();
+        box.SelectAll();
+        return true;
+    }
+
     private string ObsWords()
     {
         if (!_settings.VideoEnabled && !_settings.ObsSwitchScenes) return "Race video is off.";

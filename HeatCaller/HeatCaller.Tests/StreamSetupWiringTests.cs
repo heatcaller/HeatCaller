@@ -124,6 +124,19 @@ public class StreamSetupWiringTests
         Assert.Equal("OBS's disk has 100 GB free.", StreamWiring.FreeDiskWords(100 * 1024, null));
     }
 
+    // ---- S3.3 ----
+
+    [Fact]
+    public void The_overlay_follows_the_laptop_but_keeps_its_page()
+    {
+        Assert.Equal("http://192.168.0.20:8080/overlay/results",
+            StreamWiring.FollowedOverlayUrl("http://192.168.1.142:8080/overlay/results", "http://192.168.0.20:8080/"));
+        Assert.Null(StreamWiring.FollowedOverlayUrl("http://192.168.0.20:8080/overlay/auto", "http://192.168.0.20:8080"));
+        Assert.Null(StreamWiring.FollowedOverlayUrl("https://club.example/my-graphics", "http://192.168.0.20:8080/"));
+        Assert.Null(StreamWiring.FollowedOverlayUrl("", "http://192.168.0.20:8080/"));
+        Assert.Null(StreamWiring.FollowedOverlayUrl("http://192.168.1.142:8080/overlay/auto", null));
+    }
+
     // ---- S4.7 / S6: the relay ----
 
     [Fact]

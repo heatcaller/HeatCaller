@@ -285,6 +285,29 @@ internal static class StreamWiring
                + (hours < 4 ? " That may not last the night." : string.Empty);
     }
 
+    // ---- S3.3: the overlay's address follows the laptop ----
+
+    /// <summary>
+    /// The address OBS's overlay source should have now: the same overlay
+    /// page (its path, so a layout picked on Local Screens stays picked) on
+    /// the laptop's address of the moment. Null when nothing needs changing,
+    /// or the source holds something that isn't one of HeatCaller's overlay
+    /// pages (the club's own page is left alone).
+    /// </summary>
+    internal static string? FollowedOverlayUrl(string? obsHas, string? laptopBaseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(laptopBaseUrl)
+            || !Uri.TryCreate((obsHas ?? string.Empty).Trim(), UriKind.Absolute, out var has)
+            || has.Scheme is not ("http" or "https")
+            || !has.AbsolutePath.StartsWith("/overlay/", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var wanted = laptopBaseUrl.Trim().TrimEnd('/') + has.PathAndQuery;
+        return ObsSetup.OverlayNeedsUpdate(obsHas, wanted) ? wanted : null;
+    }
+
     // ---- S4.7 and S6: the relay's video/live ----
 
     /// <summary>

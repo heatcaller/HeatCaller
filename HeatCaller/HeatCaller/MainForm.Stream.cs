@@ -24,6 +24,10 @@ public sealed partial class MainForm
 
         var page = new StreamPageControl { InputSource = StreamInput };
         page.FixRequested += OnStreamFix;
+        _streamPage = page;
+
+        // YouTube, OBS and Sound (MainForm.StreamSetup), then Race video last.
+        BuildStreamCards(page);
 
         if (_raceVideoCard is { } card)
         {
@@ -106,9 +110,16 @@ public sealed partial class MainForm
                     }
                 }
 
-                if (_settings.RelayEnabled && now >= _relayLiveNextUtc && RelayLiveAddress() is { } address)
+                // WHY (28 Nov 2026, stream setup plan S6, L23): the relay shows
+                // a test piece only to its token, so without it Test the
+                // stream could never see its own picture reach the phones.
+                // Asked every 5 s while testing, so the test takes a minute.
+                var testToken = open.Test ? _streamTonight?.TestToken : null;
+
+                if (_settings.RelayEnabled && now >= _relayLiveNextUtc
+                    && StreamWiring.RelayLiveAddress(_settings.RelayBaseUrl, _settings.RelayClub, testToken) is { } address)
                 {
-                    _relayLiveNextUtc = now.AddSeconds(30);
+                    _relayLiveNextUtc = now.AddSeconds(_streamTesting ? 5 : 30);
                     using var answer = await _relayLiveHttp.GetAsync(address, token);
 
                     if (answer.IsSuccessStatusCode)
@@ -130,14 +141,6 @@ public sealed partial class MainForm
                 // Not known this time; the next pass asks again.
             }
         }
-    }
-
-    /// <summary>The relay's public video/live address for this club, or null without a relay set up.</summary>
-    private string? RelayLiveAddress()
-    {
-        var root = (_settings.RelayBaseUrl ?? string.Empty).Trim().TrimEnd('/');
-        var club = (_settings.RelayClub ?? string.Empty).Trim();
-        return root.Length == 0 || club.Length == 0 ? null : $"{root}/api/v1/c/{Uri.EscapeDataString(club)}/video/live";
     }
 
     /// <summary>What the laptop's own check found for <paramref name="videoId"/>, as StreamChain's kinds.</summary>
@@ -181,21 +184,49 @@ public sealed partial class MainForm
         var now = DateTime.UtcNow;
         var pieces = _streamTonight?.Pieces ?? Array.Empty<StreamTonight.Piece>();
         var open = pieces.LastOrDefault(p => p.EndedUtc is null);
-        var dead = _relayPublisher.DeadVideos;
         var host = (_settings.VideoObsHost ?? string.Empty).Trim();
+        var obs = _obsLink?.Status ?? ObsStatus.Off;
+        var night = _ytNight;
+        var signedIn = TierTwo;
 
         return new StreamChain.Input
         {
             NowUtc = now,
             VideoOn = _settings.VideoEnabled,
-            Obs = ObsStateOf(_obsLink?.State),
+            Obs = StreamWiring.ObsStateFor(_obsLink?.State, _obsLink?.Problem ?? ObsProblem.None),
             ObsHost = host.Length > 0 ? host : "localhost",
             ObsPort = _settings.VideoObsPort,
             ObsOnThisPc = ObsHost.IsThisPc(host),
-            // HeatCaller's own scene collection isn't built yet (S3): the
-            // lights say "connected" without "set up" until it is.
-            ObsSetUp = _settings.ObsSwitchScenes,
+            ObsVersion = obs.ObsVersion ?? string.Empty,
+            // WHY (28 Nov 2026, stream setup plan S3): set up means
+            // HeatCaller's own scene collection is in OBS, as the once-a-minute
+            // look found; until the first look, the scene switching tick.
+            ObsSetUp = _obsCollectionKnown ? _obsHasCollection : _settings.ObsSwitchScenes,
+            CameraName = (_cmbCamera.SelectedItem as CameraItem)?.Camera.Name ?? string.Empty,
+            Picture = (StreamChain.Picture)_cameraPicture,
+            SkippedFramesPercent = _skippedPercent,
             WebServerRunning = _webServer.IsRunning,
+
+            // OBS to YouTube (S3.6, S4.1): between OBS's own snapshots.
+            ObsTakesDesktopAudio = _obsTakesDesktopAudio,
+            ObsReconnecting = obs.Reconnecting,
+            Congestion = obs.Congestion,
+            BitrateKbps = obs.Streaming ? _bitrateKbps : 0,
+            ObsOnOwnYouTubeAccount = _obsOwnYouTube,
+
+            // YouTube, Tier 2 (S5).
+            SignedInToYouTube = signedIn,
+            BroadcastState = signedIn ? night?.Broadcast?.LifeCycleStatus ?? string.Empty : string.Empty,
+            QuotaGone = night?.State == YouTubeNightState.QuotaGone || _ytHttp.Guard.QuotaGone,
+            Viewers = signedIn ? night?.CurrentViewers : null,
+            TierTwoLight = night?.Light switch
+            {
+                YouTubeLight.Red => StreamChain.Light.Red,
+                YouTubeLight.Amber => StreamChain.Light.Amber,
+                YouTubeLight.Green => StreamChain.Light.Green,
+                _ => StreamChain.Light.Off,
+            },
+            TierTwoWords = night?.Words ?? string.Empty,
             OpenPieceSinceUtc = open?.StartedUtc,
             OpenPieceVideoId = open?.VideoId ?? string.Empty,
             PiecesWithoutLink = pieces.Count(p => p.EndedUtc is not null && string.IsNullOrEmpty(p.VideoId) && !p.Hidden),
@@ -257,6 +288,11 @@ public sealed partial class MainForm
             case StreamChain.Fix.OpenObsHelp:
             case StreamChain.Fix.CopyObsPasswordAgain:
                 AppSupport.OpenGuide(GuidePages.For("Stream"));
+                break;
+            default:
+                // Set up OBS, Restart camera, the club's stream key, Paste the
+                // link, Sign in with YouTube, Lower the quality (StreamSetup).
+                OnStreamSetupFix(fix);
                 break;
         }
     }
