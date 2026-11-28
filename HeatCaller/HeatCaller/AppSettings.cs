@@ -2624,6 +2624,16 @@ public sealed class AppSettings
     public bool StreamMixEnabled { get; set; }
 
     /// <summary>
+    /// The club's own sound files it has marked Safe to stream - show music,
+    /// imaging pieces, effect files and crowd layers - by full path (28 Nov
+    /// 2026, stream setup plan S9.4). HeatCaller's own files need no mark;
+    /// any other file not listed here plays in the room and is left off the
+    /// stream mix. See StreamFiles. Music library songs keep their tick in
+    /// music.json (MusicTrack.SafeToStream) instead.
+    /// </summary>
+    public List<string> StreamSafeFiles { get; set; } = new();
+
+    /// <summary>
     /// The "New here?" card on the club's home page (30 Oct 2026, relay
     /// navigation round 6): where the club races - "Kent Hobbies, 12 Main St".
     /// All three left empty means no card.

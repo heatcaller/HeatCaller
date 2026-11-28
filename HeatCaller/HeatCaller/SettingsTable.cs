@@ -396,6 +396,11 @@ internal static class SettingsTable
             nameof(AppSettings.RelayUnpublishAfterYears),
             nameof(AppSettings.OfflineVoicesForJuniors),
 
+            // Stream setup plan - sound (28 Nov 2026): the club's own files
+            // it checked and marked Safe to stream. Its own judgement about
+            // its own files, not tuning, so a restore of defaults keeps it.
+            nameof(AppSettings.StreamSafeFiles),
+
             // WHY (23 Nov 2026, bug hunt 24): words the club wrote itself -
             // the first-night guide, club updates, the New here? card, its
             // tagline, social links, short address and short name, the

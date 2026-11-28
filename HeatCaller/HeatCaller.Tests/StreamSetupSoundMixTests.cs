@@ -9,6 +9,7 @@ namespace HeatCaller.Tests;
 /// Fed by hand here - fake bus reads, fake music and crowd reads - so no
 /// sound device is opened.
 /// </summary>
+[Collection(nameof(StreamSetupSoundMixTests))]
 public sealed class StreamSetupSoundMixTests
 {
     private const int Rate = StreamMix.SampleRate;

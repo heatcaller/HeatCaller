@@ -2401,6 +2401,10 @@ public partial class MainForm
             () => _settings.VideoEnabled && _settings.StreamMixEnabled,
             OnClientRawMessage);
 
+        // And the club's own files it marked Safe to stream, for the show
+        // music, imaging, effects and crowd (stream setup plan S9.4).
+        StreamFiles.MarkedSafe = () => _settings.StreamSafeFiles;
+
         // And a club who has never been asked is put onto the show music
         // that ships with the app - once, here, where the app is known to
         // be starting rather than a page being previewed. See

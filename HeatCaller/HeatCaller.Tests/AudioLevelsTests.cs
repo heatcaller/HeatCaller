@@ -282,7 +282,8 @@ public sealed class AudioLevelsTests
         Assert.Contains("AudioLevels.Music.Cut();", music);
 
         var crowd = Source("AmbienceService.cs");
-        Assert.Contains("new AudioLevels.Tap(_duckGain, AudioLevels.Crowd, MusicPlayer.BedLatencyMs, MusicPlayer.BedBuffers)", crowd);
+        // With the crowd's Safe to stream rule after it since 28 Nov 2026 (stream setup plan S9.4).
+        Assert.Contains("new AudioLevels.Tap(_duckGain, AudioLevels.Crowd, MusicPlayer.BedLatencyMs, MusicPlayer.BedBuffers, () => _crowdOnStream)", crowd);
         Assert.Contains("AudioLevels.Crowd.Cut();", crowd);
     }
 
@@ -292,7 +293,8 @@ public sealed class AudioLevelsTests
         var bus = Source("AudioBus.cs");
         Assert.Contains("new(AudioLevels.Effects, MixSampleRate, MixChannels, OutputLatencyMs, OutputBuffers)", bus);
         Assert.Contains("bool allowBoost = false, bool voice = false", bus);
-        Assert.Contains("Tapped.Heard(_voice, _offAir, buffer, offset, read);", bus);
+        // With the stream mix's own flag since 28 Nov 2026 (stream setup plan S9.4).
+        Assert.Contains("Tapped.Heard(_voice, _offAir, _streamOff, buffer, offset, read);", bus);
 
         // The announcer's lines; nothing else says it is voice, so everything
         // else is SFX - recordings played back included.

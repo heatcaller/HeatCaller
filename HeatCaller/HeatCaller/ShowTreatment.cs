@@ -2066,7 +2066,7 @@ internal sealed class ShowTreatment
                 // for it, and Play reports any failure to the console
                 // itself (20 Oct 2026: a fault from the task is logged by
                 // Play too, and observed there, so nothing goes unseen).
-                _ = Play(openerGain, openerLevel, "opener");
+                _ = Play(openerGain, openerLevel, "opener", opener);
             }
 
             if (bed is not null)
@@ -2083,7 +2083,7 @@ internal sealed class ShowTreatment
                     Target = opener is null ? bedLevel : imagingOpener is not null ? 0f : bedLevel * BedUnderOpener,
                 };
 
-                bedPlaying = Play(bedGain, 1f, "bed");
+                bedPlaying = Play(bedGain, 1f, "bed", bed);
             }
 
             // The opener alone, up to the point the voice comes in over it.
@@ -2324,7 +2324,7 @@ internal sealed class ShowTreatment
         }
 
         var gain = new SmoothGainSampleProvider(new ShowOneShot(clip), 1f, downSeconds: 0.3);
-        var playing = Play(gain, level, what);
+        var playing = Play(gain, level, what, clip);
         var cut = ct.Register(() => gain.Target = 0f);
 
         _ = playing.ContinueWith(_ => cut.Dispose(), TaskScheduler.Default);
@@ -2423,7 +2423,12 @@ internal sealed class ShowTreatment
             : null;
     }
 
-    private Task Play(ISampleProvider source, float level, string what)
+    /// <param name="from">
+    /// The piece being played, so a club's own show music not marked Safe
+    /// to stream is left off the stream mix (28 Nov 2026, stream setup plan
+    /// S9.4 - see StreamFiles). The room hears it exactly as before.
+    /// </param>
+    private Task Play(ISampleProvider source, float level, string what, ShowClip? from)
     {
         try
         {
@@ -2435,7 +2440,7 @@ internal sealed class ShowTreatment
             // any thread.
             // Past 1 for a levelled imaging piece (25 Nov 2026 - see
             // ImagingLevel); the bus rounds its peaks off.
-            var played = AudioBus.PlayAsync(source, level, allowBoost: level > 1f);
+            var played = AudioBus.PlayAsync(source, level, allowBoost: level > 1f, streamOff: from?.LeaveOffStream ?? false);
             _ = played.ContinueWith(
                 done => Status?.Invoke($"[show] The {what} couldn't play: {done.Exception?.GetBaseException().Message}"),
                 CancellationToken.None,
