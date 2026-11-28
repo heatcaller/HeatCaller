@@ -32,6 +32,11 @@ public sealed class DirectDecoderClient : IDisposable
         0x00,                   // Stop bits: 1
     };
 
+    /// <summary>Said when no decoder with this USB chip is plugged in.</summary>
+    internal const string NoDeviceMessage =
+        "No CP2110 device found (VID 0x10C4, PID 0x86B9). Is the EasyLap decoder plugged in? "
+        + "An older EasyLap that shows up as a COM port uses EasyLap / Robitronic Serial (Beta) instead.";
+
     private HidStream? _stream;
     private CancellationTokenSource? _cts;
 
@@ -244,8 +249,11 @@ public sealed class DirectDecoderClient : IDisposable
 
             if (device is null)
             {
-                Report(DecoderConnectionState.Error,
-                    "No CP2110 device found (VID 0x10C4, PID 0x86B9). Is the EasyLap decoder plugged in?");
+                // WHY (27 Nov 2026, Asher: the blue box is an older USB
+                // EasyLap): an older box can show up in Windows as a COM port
+                // rather than this chip, and then this entry never finds it.
+                // The old message only asked whether it was plugged in.
+                Report(DecoderConnectionState.Error, NoDeviceMessage);
                 return;
             }
 

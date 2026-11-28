@@ -32,7 +32,7 @@ Four tiles under that line show the state of things at a glance: **Decoder** (th
 
 ## Choosing a connection type
 
-- **You have an EasyLap decoder.** Choose **Direct EasyLap Decoder (USB)**. Close any other timing program first, Next Level Timing included, because only one program can use the decoder at a time.
+- **You have an EasyLap decoder.** Choose **Direct EasyLap Decoder (USB)**. Close any other timing program first, Next Level Timing included, because only one program can use the decoder at a time. An older USB EasyLap may show up in Windows as a COM port instead. If **Direct EasyLap Decoder (USB)** can't find it, choose **EasyLap / Robitronic Serial (Beta)**.
 - **You have an I-Lap decoder.** Choose **I-Lap Decoder (Serial)**.
 - **You have a MyLaps/AMB, RiCino, Cano, RCHourglass or OpenStint decoder, or an EasyLap or Robitronic on a serial port.** Choose its **(Beta)** entry. See [The Beta decoders](#the-beta-decoders).
 
@@ -104,7 +104,7 @@ The **Auto-connect** option only appears when **Direct EasyLap Decoder (USB)** i
 |---|---|---|
 | Amber | "Looking for the EasyLap decoder (Silicon Labs CP2110)..." | Searching for the decoder. |
 | Green | "Connected. Listening for lap events." | Connected. |
-| Red | "No CP2110 device found (VID 0x10C4, PID 0x86B9). Is the EasyLap decoder plugged in?" | The decoder isn't plugged in, or Windows can't see it. |
+| Red | "No CP2110 device found (VID 0x10C4, PID 0x86B9). Is the EasyLap decoder plugged in? An older EasyLap that shows up as a COM port uses EasyLap / Robitronic Serial (Beta) instead." | The decoder isn't plugged in, or Windows can't see it. An older USB EasyLap may show up as a COM port instead: see [The Beta decoders](#the-beta-decoders). |
 | Red | "Found the decoder but could not open it. If Next Level Timing (or another instance of this app) already has it open, only one application can use a HID device at a time - close the other one first." | Another program has the decoder. Close it and connect again. |
 | Red | "Read failed: ..." | The connection was lost, for example because the cable was pulled. |
 | Gray | "Disconnected." | You disconnected. |
@@ -216,6 +216,7 @@ Things to know about these decoders:
 - **Lap times** come from the decoder's own clock. If the decoder restarts, the console says so.
 - **Repeated reads** of the same transponder within 0.8 seconds are treated as one pass. The console shows "[decoder] Suppressed repeat of ...".
 - **Hits** are read from P3, RCHourglass, OpenStint and the serial EasyLap. A plain Cano sends none.
+- **A serial EasyLap needs a start command.** It sends nothing until it's been sent one, so HeatCaller sends it each time it connects. When the decoder replies, the console says "[decoder] The EasyLap answered the start command." If the decoder then goes quiet for 5 seconds, for example because it lost power and came back, HeatCaller sends the command again and the console says so. Like the USB EasyLap, it sends a heartbeat once a second, so Race Control warns when it stops (see [Timing warnings](../race-control/running-a-race.md#timing-warnings)) and Mission Control's **Heartbeat** tile follows it.
 
 ### The raw capture files
 
@@ -330,7 +331,7 @@ Right-click inside the console for **Copy** (the selected text), **Copy everythi
 ## Troubleshooting
 
 **"No CP2110 device found..." (EasyLap)**
-: Check the USB cable and try another USB port. Then click **Connect** again, or tick **Auto-connect** and let it retry.
+: Check the USB cable and try another USB port. Then click **Connect** again, or tick **Auto-connect** and let it retry. If the decoder is an older USB EasyLap, look in Windows Device Manager under **Ports (COM & LPT)**: if it's listed there, choose **EasyLap / Robitronic Serial (Beta)** and its COM port instead.
 
 **"Found the decoder but could not open it..." (EasyLap)**
 : Next Level Timing or another copy of a timing program has the decoder. Close it, then connect again. HeatCaller itself only runs one copy at a time.

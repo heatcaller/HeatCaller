@@ -559,7 +559,7 @@ The headline over the tiles sums it up: "All clear. Ready to race.", "Ready to r
 | Tile | Green | Amber | Red |
 |---|---|---|---|
 | **Decoder** | Connected. | Still connecting. | Not connected, or an error: no laps are being counted. |
-| **Heartbeat** | The EasyLap's once-a-second signal is arriving. | | Nothing for 5 seconds or more: check the USB cable. Only the EasyLap sends a heartbeat, so this tile is dimmed for any other decoder. |
+| **Heartbeat** | The EasyLap's once-a-second signal is arriving. | | Nothing for 5 seconds or more: check the USB cable. Only the EasyLap sends a heartbeat, over USB or serial, so this tile is dimmed for any other decoder. |
 | **Split loop** | Connected. | Not connected: laps are still timed, sectors aren't. | |
 | **Cars heard** | How many transponders the decoder has heard in the last 12 minutes, and when the last pass was. | Some of them were only just caught. | |
 | **Next race** | Every car in the next race has been heard ("8 of 8"). | Names the cars not heard yet. | |

@@ -56,6 +56,18 @@ public partial class MainForm
             }
         };
 
+        // WHY (27 Nov 2026): and the serial EasyLap's - see DecoderConnection.SendsHeartbeat.
+        _streamClient.HeartbeatReceived += () => Interlocked.Exchange(ref _lastHeartbeatTicks, Environment.TickCount64);
+
+        _streamClient.StatusChanged += (state, _) =>
+        {
+            if (state == DecoderConnectionState.Connected && DecoderConnection.SendsHeartbeat(_streamClient.Decoder))
+            {
+                Interlocked.Exchange(ref _lastHeartbeatTicks, 0);
+                Interlocked.Exchange(ref _connectedTicks, Environment.TickCount64);
+            }
+        };
+
         // Where the grid check starts counting from - see _gridHeardSinceTicks.
         var previousState = _race.State;
         _race.StateChanged += state =>
@@ -110,8 +122,8 @@ public partial class MainForm
         TimeSpan? heartbeat = null;
         var lastBeat = Interlocked.Read(ref _lastHeartbeatTicks);
 
-        // The heartbeat is the USB EasyLap's alone.
-        if (SelectedDecoder == DecoderConnection.EasyLap && lineState == DecoderConnectionState.Connected)
+        // The heartbeat is the EasyLap's alone, on USB or serial.
+        if (DecoderConnection.SendsHeartbeat(SelectedDecoder) && lineState == DecoderConnectionState.Connected)
         {
             // Since its last heartbeat - or, if none has come yet, since it
             // connected, once that is longer than a heartbeat can be late.

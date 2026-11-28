@@ -89,6 +89,9 @@ public sealed class StreamDecoderClient : IDisposable
     public event Action<string>? RawMessage;
     public event Action<DirectLapEvent>? LapEventReceived;
 
+    /// <summary>The decoder's once-a-second clock arrived - for a decoder that sends one (IDecoderProtocol.SendsHeartbeat). On the connection thread.</summary>
+    public event Action? HeartbeatReceived;
+
     public DecoderConnectionState State { get; private set; } = DecoderConnectionState.Disconnected;
 
     /// <summary>The decoder connected or being connected (DecoderConnection), or 0 when none.</summary>
@@ -220,12 +223,30 @@ public sealed class StreamDecoderClient : IDisposable
 
         var reader = new StreamDecoderReader(options.Decoder, protocol, Log);
 
+        // WHY (27 Nov 2026): the serial EasyLap's once-a-second clock reaches
+        // TimingWatch and Mission Control as the USB one's does. Before, only
+        // the USB box was watched, so a serial box that lost power or its
+        // cable mid-heat just stopped sending laps and nothing said so.
+        if (protocol.SendsHeartbeat)
+        {
+            reader.ClockRead += _ =>
+            {
+                if (IsCurrent(generation))
+                {
+                    HeartbeatReceived?.Invoke();
+                }
+            };
+        }
+
         try
         {
+            var sinceSent = System.Diagnostics.Stopwatch.StartNew();
+
             if (protocol.Greeting.Length > 0)
             {
                 link.Send(protocol.Greeting);
                 capture.Add("sent: ", protocol.Greeting);
+                protocol.GreetingSent();
             }
 
             // WHY (23 Nov 2026, bug hunt 24): the capture sentence is said only
@@ -241,6 +262,7 @@ public sealed class StreamDecoderClient : IDisposable
             var quiet = System.Diagnostics.Stopwatch.StartNew();
             var heardAnything = false;
             var warned = false;
+            var resendsThisQuiet = 0;
 
             while (IsCurrent(generation))
             {
@@ -252,14 +274,35 @@ public sealed class StreamDecoderClient : IDisposable
                     {
                         warned = true;
                         Log($"[decoder] Nothing has come from {options.Describe()} in {NothingReceivedWarning.TotalSeconds:0} seconds. "
-                            + (options.Decoder == DecoderConnection.Cano
-                                ? "A Cano sends nothing until a car crosses - drive one over the loop."
-                                : "Check this is the decoder's address or port, and the decoder's own settings."));
+                            + NothingHeardAdvice(options.Decoder));
+                    }
+
+                    // WHY (27 Nov 2026): the serial EasyLap sends nothing until
+                    // it has had its start command, and a box that lost power
+                    // comes back waiting for it again while the port stays open
+                    // - see EasyLapStreamProtocol.
+                    if (DecoderProtocols.GreetingDue(protocol.ResendGreetingWhenQuietFor, quiet.Elapsed, sinceSent.Elapsed))
+                    {
+                        link.Send(protocol.Greeting);
+                        capture.Add("sent: ", protocol.Greeting);
+                        protocol.GreetingSent();
+                        sinceSent.Restart();
+                        resendsThisQuiet++;
+
+                        // Said for the first resend of a quiet spell and then
+                        // once a minute, not every five seconds all evening for a
+                        // box left switched off with its adapter plugged in.
+                        if (ResendIsLogged(resendsThisQuiet, protocol.ResendGreetingWhenQuietFor))
+                        {
+                            Log($"[decoder] Nothing from the {DecoderConnection.ShortName(options.Decoder)} decoder for {quiet.Elapsed.TotalSeconds:0} seconds - sent its start command again.");
+                        }
                     }
 
                     continue;
                 }
 
+                quiet.Restart();
+                resendsThisQuiet = 0;
                 var arrivedMs = TimingClock.NowMs;
 
                 if (!heardAnything)
@@ -364,6 +407,33 @@ public sealed class StreamDecoderClient : IDisposable
         StatusChanged?.Invoke(state, message);
         Log($"[status] {message}");
     }
+
+    /// <summary>
+    /// Whether the <paramref name="resends"/>th resend of one quiet spell is
+    /// said in the console: the first, then about once a minute.
+    /// </summary>
+    internal static bool ResendIsLogged(int resends, TimeSpan? every)
+    {
+        if (resends == 1)
+        {
+            return true;
+        }
+
+        var perMinute = every is { TotalSeconds: > 0 } wait ? Math.Max(1, (int)(60 / wait.TotalSeconds)) : 1;
+        return resends > 1 && (resends - 1) % perMinute == 0;
+    }
+
+    /// <summary>What to check, said after a connection has heard nothing for ten seconds.</summary>
+    internal static string NothingHeardAdvice(int decoder) => decoder switch
+    {
+        DecoderConnection.Cano => "A Cano sends nothing until a car crosses - drive one over the loop.",
+
+        // WHY (27 Nov 2026): the general advice below talks of addresses and
+        // settings; what goes wrong with a serial EasyLap is the box, its cable
+        // and the USB adapter.
+        DecoderConnection.EasyLapSerial => "Check the EasyLap has power, its cable is plugged in at both ends, and this is its COM port. HeatCaller sends it the start command again every few seconds.",
+        _ => "Check this is the decoder's address or port, and the decoder's own settings.",
+    };
 
     /// <summary>The Connected status line; the capture sentence only when a capture file is being written.</summary>
     internal static string ConnectedMessage(int decoder, string where, string? captureFile) =>
@@ -577,10 +647,9 @@ public sealed class StreamDecoderClient : IDisposable
 
         public byte[]? Receive(int timeoutMs) => _sent.TryTake(out var bytes, timeoutMs) ? bytes : null;
 
-        public void Send(byte[] bytes)
-        {
-            // The simulator answers ZRound's handshake as it starts.
-        }
+        // The simulator answers ZRound's handshake as it starts; a serial
+        // EasyLap waits for its start command, as the real box does.
+        public void Send(byte[] bytes) => _decoder.Received(bytes);
 
         public void Dispose()
         {

@@ -51,6 +51,21 @@ internal interface IDecoderProtocol
     /// <summary>What to send the decoder as soon as it is connected - empty for most.</summary>
     byte[] Greeting { get; }
 
+    /// <summary>
+    /// How long the decoder may say nothing before the greeting is sent
+    /// again - null for a decoder whose greeting is sent once only. See
+    /// <see cref="DecoderProtocols.GreetingDue"/>.
+    /// </summary>
+    TimeSpan? ResendGreetingWhenQuietFor => null;
+
+    /// <summary>True for a decoder that sends its clock about once a second, so a gap in it means the decoder has gone quiet (TimingWatch, Mission Control).</summary>
+    bool SendsHeartbeat => false;
+
+    /// <summary>Told each time the greeting has just been sent, before any bytes that answer it.</summary>
+    void GreetingSent()
+    {
+    }
+
     /// <summary>Takes bytes as they arrived and adds whatever they completed to <paramref name="readings"/>.</summary>
     void Feed(ReadOnlySpan<byte> bytes, List<DecoderReading> readings, Action<string> log);
 }
@@ -149,6 +164,18 @@ internal static class DecoderProtocols
 
     internal static ulong ParseHex(ReadOnlySpan<char> text) =>
         ulong.Parse(text, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Whether to send the greeting again now: the protocol asks for it, and
+    /// the decoder has said nothing, and nothing has been sent, for at least
+    /// that long. So a decoder that stays silent is asked once every that
+    /// long, never faster.
+    /// </summary>
+    /// <param name="every">The protocol's <see cref="IDecoderProtocol.ResendGreetingWhenQuietFor"/>.</param>
+    /// <param name="quiet">How long since the decoder last sent anything, or since connecting if it never has.</param>
+    /// <param name="sinceSent">How long since the greeting was last sent.</param>
+    internal static bool GreetingDue(TimeSpan? every, TimeSpan quiet, TimeSpan sinceSent) =>
+        every is { } wait && quiet >= wait && sinceSent >= wait;
 }
 
 /// <summary>
@@ -656,13 +683,37 @@ internal sealed class OpenStintProtocol : IDecoderProtocol
 }
 
 /// <summary>
-/// An EasyLap or Robitronic on a serial port: the same bytes as the USB
-/// EasyLap's UART stream, through the same EasyLapFramer.
+/// An EasyLap or Robitronic on a serial port, or an older USB one that shows
+/// up as a COM port: the same bytes as the USB EasyLap's UART stream, through
+/// the same EasyLapFramer.
 /// </summary>
+/// <remarks>
+/// WHY (27 Nov 2026, Asher: "I'm concerned that easy lap serial won't
+/// work"): the one published description of the serial box (Flip Side
+/// Racing's lap counter wiki, page RobitronicSerial) says the PC must send
+/// 03 B9 01 after opening the port; the box answers 00 and only then sends
+/// laps and its once-a-second clock. The old code sent nothing, so the box
+/// would have sat silent all night with the Connection page showing green.
+/// The USB EasyLap needs no such command (DirectDecoderClient: NLT sends
+/// none), which is why rehearsal 3 never showed it. The command is sent on
+/// every connect, and again after five seconds of silence, because a box
+/// that loses power comes back waiting for it while the COM port - usually a
+/// USB adapter - stays open. Only on silence: nobody knows yet whether the
+/// box minds it mid-stream. See plans/easylap-serial-blue-box-plan.md.
+/// </remarks>
 internal sealed class EasyLapStreamProtocol : IDecoderProtocol
 {
+    /// <summary>The start command: the box sends nothing until it has had this.</summary>
+    internal static readonly byte[] StartCommand = { 0x03, 0xB9, 0x01 };
+
+    /// <summary>How long the box may be silent before the start command is sent again. Its clock comes once a second.</summary>
+    internal static readonly TimeSpan ResendAfter = TimeSpan.FromSeconds(5);
+
     private readonly EasyLapFramer _framer;
     private List<DecoderReading>? _into;
+
+    /// <summary>The start command has just gone, so a 00 before anything else is the box's answer to it.</summary>
+    private bool _answerDue;
 
     public EasyLapStreamProtocol()
     {
@@ -678,7 +729,13 @@ internal sealed class EasyLapStreamProtocol : IDecoderProtocol
 
     public bool IsText => false;
 
-    public byte[] Greeting => Array.Empty<byte>();
+    public byte[] Greeting => StartCommand;
+
+    public TimeSpan? ResendGreetingWhenQuietFor => ResendAfter;
+
+    public bool SendsHeartbeat => true;
+
+    public void GreetingSent() => _answerDue = true;
 
     public void Feed(ReadOnlySpan<byte> bytes, List<DecoderReading> readings, Action<string> log)
     {
@@ -687,6 +744,21 @@ internal sealed class EasyLapStreamProtocol : IDecoderProtocol
 
         try
         {
+            // The answer to the start command is a lone 00. Handed to the
+            // framer it would be skipped anyway (no message is 0 bytes long),
+            // but with "Skipped 1 byte(s) to resynchronize" on every connect,
+            // which reads as something wrong.
+            if (_answerDue && !bytes.IsEmpty)
+            {
+                _answerDue = false;
+
+                if (bytes[0] == 0x00)
+                {
+                    log("[decoder] The EasyLap answered the start command.");
+                    bytes = bytes[1..];
+                }
+            }
+
             _framer.AddBytes(bytes);
         }
         finally

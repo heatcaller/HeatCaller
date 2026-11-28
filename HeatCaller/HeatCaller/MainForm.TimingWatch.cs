@@ -54,6 +54,18 @@ public partial class MainForm
             }
         };
 
+        // WHY (27 Nov 2026): the serial EasyLap's heartbeat is watched too -
+        // see DecoderConnection.SendsHeartbeat. It is always the line.
+        _streamClient.StatusChanged += (state, _) =>
+        {
+            if (state == DecoderConnectionState.Connected && DecoderConnection.SendsHeartbeat(_streamClient.Decoder))
+            {
+                _timingWatch.DecoderConnected(WatchClock());
+            }
+        };
+
+        _streamClient.HeartbeatReceived += () => _timingWatch.Heartbeat(WatchClock());
+
         // Every crossing the race judged, counted or thrown out as too soon
         // - either way the car is out there. Under its driver's own
         // transponder, alternates already folded in. Ghosts don't count.
@@ -189,7 +201,7 @@ public partial class MainForm
             })
             .ToList();
 
-        return new TimingWatch.Situation(true, _race.IsFinishing, connected, cars, HeartbeatsExpected: SelectedDecoder == DecoderConnection.EasyLap);
+        return new TimingWatch.Situation(true, _race.IsFinishing, connected, cars, HeartbeatsExpected: DecoderConnection.SendsHeartbeat(SelectedDecoder));
     }
 
     /// <summary>
