@@ -23,7 +23,7 @@ The [Decoders](../timing/decoders.md) page covers each connection type in detail
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `No CP2110 device found (VID 0x10C4, PID 0x86B9). Is the EasyLap decoder plugged in? An older EasyLap that shows up as a COM port uses EasyLap / Robitronic Serial (Beta) instead.` | The EasyLap decoder isn't connected, or its USB cable or port is faulty. An older USB EasyLap may show up in Windows as a COM port instead. | Plug it in, try another USB port, and connect again. If Device Manager lists it under **Ports (COM & LPT)**, choose **EasyLap / Robitronic Serial (Beta)** and that COM port. |
+| `No CP2110 device found (VID 0x10C4, PID 0x86B9). Is the EasyLap decoder plugged in?` | The EasyLap decoder isn't connected, or its USB cable or port is faulty. | Plug it in, try another USB port, and connect again. |
 | `Found the decoder but could not open it. If Next Level Timing (or another instance of this app) already has it open, ...` | Another program has the decoder open. Only one program can use it at a time. | Close Next Level Timing (or the other program), then connect again. |
 | `Pick the decoder's COM port first.` | I-Lap selected with no COM port chosen. | Choose the decoder's COM port on the **Connection** page. |
 | `Couldn't open COM...: ... If another timing program has the port, close it first.` | The COM port is in use or doesn't exist. | Close other timing software; check the port in Windows Device Manager. |

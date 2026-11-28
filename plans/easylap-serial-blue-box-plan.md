@@ -1,19 +1,20 @@
 # EasyLap / Robitronic serial ("the blue box"): will it work? (plan, 27 Nov 2026)
 
-## Status (27 Nov 2026): steps 1-8 BUILT on `claude/easylap-serial-start`, still Beta
+## Status (28 Nov 2026): steps 1-8 merged (#369), still Beta; the blue box is USB, not this
 
-Asher: "the blue box is an older usb version. build what we have now and mark it as beta". So the blue box is
-not a 9-pin serial box. An older USB EasyLap either shows up as a COM port, and then this serial path
-is how HeatCaller reads it, or it uses a different USB chip from the CP2110, and then neither path finds it.
-Built: the start command on every connect, resent after 5 s of silence; its `00` answer taken quietly;
-heartbeat watched (TimingWatch, Mission Control); the practice decoder waits for the command; a
-clearer 10-second message; and **Direct EasyLap Decoder (USB)**'s "No CP2110 device found" now points an
-older box to **EasyLap / Robitronic Serial (Beta)**. Tests: `EasyLapSerialStartTests.cs`. The label keeps
-"(Beta)" until the blue box has run an evening.
+Asher, 27 Nov: "the blue box is an older usb version. build what we have now and mark it as beta".
+Asher, 28 Nov: "blue is just an older usb version. it's still usb". So the blue box is not a serial
+box and doesn't show up as a COM port: it uses **Direct EasyLap Decoder (USB)**, like the newer box.
+The worry below was about the wrong box.
 
-**For the test evening with the blue box:** first look in Device Manager. Under **Ports (COM & LPT)** →
-choose the serial entry and that port. Under **Human Interface Devices** with a different chip →
-send its USB VID/PID (Device Manager → Properties → Details → Hardware Ids) so the USB entry can be taught it.
+Built anyway, for a real serial EasyLap / Robitronic: the start command on every connect, resent after
+5 s of silence; its `00` answer taken quietly; heartbeat watched (TimingWatch, Mission Control); the
+practice decoder waits for the command; a clearer 10-second message. Tests: `EasyLapSerialStartTests.cs`.
+The label keeps "(Beta)" until a serial box has run an evening.
+
+#369 also made **Direct EasyLap Decoder (USB)**'s "No CP2110 device found" send an older box to the
+serial entry, and the docs said an older USB box might show up as a COM port. Both were taken back on
+28 Nov: the message is the original one again and the docs say an older EasyLap uses the USB entry.
 
 Planned against main at e4c158dc.
 
