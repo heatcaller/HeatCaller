@@ -425,6 +425,9 @@ public sealed class MusicControl : UserControl
             // playlist is the soundscape's, and these ticks wait for the
             // switch back.
             new DataGridViewTextBoxColumn { Name = "state", HeaderText = "My music", FillWeight = 40 },
+            // WHY (28 Nov 2026, stream setup plan S9.4): whether the song
+            // goes on the stream mix for YouTube - see StreamMusic.
+            new DataGridViewTextBoxColumn { Name = "stream", HeaderText = "Safe to stream", FillWeight = 45 },
             new DataGridViewTextBoxColumn { Name = "file", HeaderText = "File", FillWeight = 90 }
         );
 
@@ -488,6 +491,9 @@ public sealed class MusicControl : UserControl
         var btnToggle = new Button { Text = "Include / Exclude" };
         btnToggle.Click += (_, _) => ToggleSelectedEnabled();
 
+        var btnStream = new Button { Text = "Safe to Stream Yes / No" };
+        btnStream.Click += (_, _) => ToggleSelectedSafeToStream();
+
         var btnRemove = new Button { Text = "Remove" };
         btnRemove.Click += (_, _) => RemoveSelected();
 
@@ -505,7 +511,8 @@ public sealed class MusicControl : UserControl
         library.Add(SoundsPagePieces.Hint(_textSize, "Every track the app knows. Double-click one to play it; Include / Exclude ticks it in or out of My music."));
 
         library.AddFill(_grid, () => _grid.ColumnHeadersHeight + _grid.RowTemplate.Height * GridLeastRows + 2);
-        library.Add(new ButtonBar().With(btnAdd, btnToggle, btnRemove, btnFolder, btnRestore, btnClear), gapBelow: 0);
+        library.Add(new ButtonBar().With(btnAdd, btnToggle, btnStream, btnRemove, btnFolder, btnRestore, btnClear));
+        library.Add(SoundsPagePieces.Hint(_textSize, StreamMusic.Hint), gapBelow: 0);
 
         // --- Behaviour ---
 
@@ -1077,13 +1084,14 @@ public sealed class MusicControl : UserControl
                 track.DisplayName,
                 (track.IsBuiltIn ? "Included" : "Yours") + (IsThemeTrack(track) ? "  \u2022  theme" : string.Empty),
                 track.Enabled ? "Yes" : "No",
+                StreamMusic.Column(track),
                 exists ? Path.GetFileName(track.FilePath) : $"MISSING: {Path.GetFileName(track.FilePath)}");
 
             _grid.Rows[rowIndex].Tag = track.Id;
 
             if (!exists)
             {
-                _grid.Rows[rowIndex].Cells[3].Style.ForeColor = AppTheme.Danger;
+                _grid.Rows[rowIndex].Cells["file"].Style.ForeColor = AppTheme.Danger;
             }
 
             StyleRow(_grid.Rows[rowIndex], track, exists, _player.IsPlaying && _player.NowPlaying?.Id == track.Id, themeInUse);
@@ -1215,6 +1223,28 @@ public sealed class MusicControl : UserControl
         _store.Save();
         _player.Settings = _store.Current;
         RefreshGrid();
+    }
+
+    /// <summary>
+    /// Safe to Stream Yes / No (28 Nov 2026, stream setup plan S9.4): marks
+    /// the selected songs safe to stream, or not - see StreamMusic. The room
+    /// hears them either way; only the stream mix for YouTube follows it.
+    /// </summary>
+    private void ToggleSelectedSafeToStream()
+    {
+        var selected = SelectedMany();
+
+        if (selected.Count == 0)
+        {
+            return;
+        }
+
+        var safe = StreamMusic.ToggleSafeToStream(selected);
+        _store.Save();
+        _player.Settings = _store.Current;
+        RefreshGrid();
+        _lblStatus.Text = StreamMusic.ToggledWords(selected.Count, safe);
+        _lblStatus.ForeColor = AppTheme.TextMuted;
     }
 
     private void RemoveSelected()
