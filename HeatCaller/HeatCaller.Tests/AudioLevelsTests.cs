@@ -277,7 +277,8 @@ public sealed class AudioLevelsTests
         Assert.Contains("new(AudioLevels.Voice, MixSampleRate, MixChannels, OutputLatencyMs, OutputBuffers)", Source("AudioBus.cs"));
 
         var music = Source("MusicPlayer.cs");
-        Assert.Contains("new AudioLevels.Tap(duckGain, AudioLevels.Music, BedLatencyMs, BedBuffers)", music);
+        // With the track's Safe to stream rule after it since 28 Nov 2026 (stream setup plan S9.4).
+        Assert.Contains("new AudioLevels.Tap(duckGain, AudioLevels.Music, BedLatencyMs, BedBuffers, () => StreamMusic.IsSafe(streamTrack))", music);
         Assert.Contains("AudioLevels.Music.Cut();", music);
 
         var crowd = Source("AmbienceService.cs");

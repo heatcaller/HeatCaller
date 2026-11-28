@@ -2606,6 +2606,23 @@ public sealed class AppSettings
     /// </summary>
     public bool VideoOnPublicResults { get; set; } = true;
 
+    // Stream setup plan - sound (28 Nov 2026)
+    //
+    // WHY (28 Nov 2026, stream setup plan S9.2): OBS took the whole laptop's
+    // sound and the laptop's mic, so the stream had Windows dings, an echo
+    // of the PA and every song the club plays. HeatCaller makes the stream's
+    // sound itself now (StreamMix), from a copy of what the room hears.
+    // Which songs may go on it is each track's Safe to stream tick, kept
+    // with the music library (MusicTrack.SafeToStream), not here.
+
+    /// <summary>
+    /// The stream mix on: while race video is on too, HeatCaller makes the
+    /// stream's sound - the announcer, the effects, the crowd and only the
+    /// music that's safe to stream, at about −14 LUFS - and serves it at
+    /// StreamMix.Path for OBS. Off by default; off, nothing of it runs.
+    /// </summary>
+    public bool StreamMixEnabled { get; set; }
+
     /// <summary>
     /// The "New here?" card on the club's home page (30 Oct 2026, relay
     /// navigation round 6): where the club races - "Kent Hobbies, 12 Main St".

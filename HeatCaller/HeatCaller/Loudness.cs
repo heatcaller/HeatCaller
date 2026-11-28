@@ -100,8 +100,12 @@ internal static class Loudness
         return counted == 0 ? null : (10 * Math.Log10((power / counted) + 1e-12)) + CalibrationDb;
     }
 
-    /// <summary>One stage of the weighting, worked out for the file's own sample rate (the standard gives it at 48 kHz).</summary>
-    private sealed class Biquad
+    /// <summary>
+    /// One stage of the weighting, worked out for the file's own sample rate (the standard gives it at 48 kHz).
+    /// Internal rather than private since 28 Nov 2026 (stream setup plan S9.2), so the stream mix's
+    /// levelling weights the sound with exactly these numbers - StreamSound.KMeter. Nothing here changed.
+    /// </summary>
+    internal sealed class Biquad
     {
         private readonly double _b0, _b1, _b2, _a1, _a2;
         private double _x1, _x2, _y1, _y2;

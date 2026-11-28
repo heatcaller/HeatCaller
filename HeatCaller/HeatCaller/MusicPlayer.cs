@@ -1002,7 +1002,12 @@ public sealed class MusicPlayer : IDisposable
             // here is pushed into clipping by the conversion.
             // Through the MUSIC strip's level on the way (25 Oct 2026) - a
             // pass-through that only reads what goes by; see AudioLevels.
-            output.Init(new SampleToWaveProvider16(new AudioLevels.Tap(duckGain, AudioLevels.Music, BedLatencyMs, BedBuffers)));
+            // WHY (28 Nov 2026, stream setup plan S9.4): with the track's
+            // Safe to stream rule, so the stream mix leaves a club's own
+            // songs off. Asked per read only while a stream mix runs; the
+            // room hears this track exactly as before.
+            var streamTrack = track;
+            output.Init(new SampleToWaveProvider16(new AudioLevels.Tap(duckGain, AudioLevels.Music, BedLatencyMs, BedBuffers, () => StreamMusic.IsSafe(streamTrack))));
             output.PlaybackStopped += OnPlaybackStopped;
             output.Play();
         }
