@@ -1,0 +1,415 @@
+namespace HeatCaller;
+
+/// <summary>
+/// THE STREAM CHAIN (28 Nov 2026, stream setup plan S1.2, asked for by
+/// Asher: "everything needed should be in one place"). Getting a race night
+/// to drivers' phones goes through six links - the camera and OBS, the
+/// sound, OBS sending to YouTube, YouTube itself, HeatCaller's stream
+/// pieces, and the relay's pages - and on 16 and 28 Nov 2026 each failed
+/// somewhere different with nothing saying where: OBS refusing a password
+/// every ten seconds, YouTube Studio showing "No data", a link never pasted,
+/// a video YouTube wouldn't embed. This works out, from what each part says,
+/// one light and one plain sentence a link, the worst first being what the
+/// director fixes. The Stream page, Race Control's stream light, Ready to
+/// race, the run sheet and the closing checklist all read it, so every place
+/// says the same thing.
+///
+/// Pure: everything comes in through <see cref="Input"/>, nothing is read
+/// here, so each state is tested without a form or a network.
+/// </summary>
+public static class StreamChain
+{
+    /// <summary>How a link is doing. Off is "not in use", never a problem.</summary>
+    public enum Light { Off, Green, Amber, Red }
+
+    /// <summary>The six links, top to bottom as the Stream page shows them.</summary>
+    public enum LinkId { CameraAndObs, Sound, ObsToYouTube, YouTube, HeatCaller, Phones }
+
+    /// <summary>What a fix button next to a red or amber light does; None when there's nothing to press.</summary>
+    public enum Fix
+    {
+        None,
+        OpenObsHelp,
+        CopyObsPasswordAgain,
+        TryPort4455,
+        SetUpObs,
+        StartWebServer,
+        RestartCamera,
+        UseClubStreamKey,
+        PasteLink,
+        CheckLinkAgain,
+        SignInToYouTube,
+        TurnOnPublishing,
+        LowerQuality,
+    }
+
+    /// <summary>One link's light, what it says, and the button beside it.</summary>
+    public sealed record Status(LinkId Link, string Name, Light Light, string Words, Fix Fix = Fix.None);
+
+    /// <summary>What the OBS link says, in kinds rather than words (ObsLink's problem kinds).</summary>
+    public enum ObsState { Off, Connecting, Connected, Streaming, PasswordRefused, NotAnswering, Refused, NoRoute, TooOld }
+
+    /// <summary>What a check of the camera picture found (ObsFrameCheck).</summary>
+    public enum Picture { Unknown, Moving, Frozen, Black }
+
+    /// <summary>What YouTube said about the piece's video when asked (oEmbed, or the API in Tier 2).</summary>
+    public enum VideoCheck { NotAsked, Playable, Refused, CouldNotAsk }
+
+    /// <summary>Everything the chain is worked out from. Defaults are "nothing known".</summary>
+    public sealed record Input
+    {
+        public DateTime NowUtc { get; init; }
+        public bool VideoOn { get; init; }
+
+        // --- Camera and OBS ---
+        public ObsState Obs { get; init; }
+        public string ObsHost { get; init; } = string.Empty;
+        public int ObsPort { get; init; } = 4455;
+        public bool ObsOnThisPc { get; init; }
+        public string ObsVersion { get; init; } = string.Empty;
+        public bool ObsSetUp { get; init; }
+        public string CameraName { get; init; } = string.Empty;
+        public Picture Picture { get; init; }
+        public bool WebServerRunning { get; init; }
+        public bool? NetworkIsPublic { get; init; }
+        /// <summary>Share of frames OBS skipped while rendering or encoding over the last minute, 0-100.</summary>
+        public double SkippedFramesPercent { get; init; }
+
+        // --- Sound ---
+        public bool StreamMixOn { get; init; }
+        public bool ObsTakesDesktopAudio { get; init; }
+        public int UnsafeSongs { get; init; }
+        public double SilentSeconds { get; init; }
+
+        // --- OBS to YouTube ---
+        public bool ObsReconnecting { get; init; }
+        public double Congestion { get; init; }
+        public int BitrateKbps { get; init; }
+        public bool ObsOnOwnYouTubeAccount { get; init; }
+
+        // --- YouTube ---
+        public bool SignedInToYouTube { get; init; }
+        /// <summary>Tier 2's broadcast state ("created", "ready", "testing", "live", "complete"), empty in Tier 1.</summary>
+        public string BroadcastState { get; init; } = string.Empty;
+        /// <summary>Tier 2's stream health ("good", "ok", "bad", "noData"), empty when not known.</summary>
+        public string StreamHealth { get; init; } = string.Empty;
+        public bool QuotaGone { get; init; }
+        public VideoCheck LinkCheck { get; init; }
+
+        // --- HeatCaller ---
+        public DateTime? OpenPieceSinceUtc { get; init; }
+        public string OpenPieceVideoId { get; init; } = string.Empty;
+        public int PiecesWithoutLink { get; init; }
+        public bool Racing { get; init; }
+        /// <summary>How long the laptop's last post to the relay took; null when not known.</summary>
+        public double? RelayPostSeconds { get; init; }
+
+        // --- Phones ---
+        public bool PublishingOn { get; init; }
+        /// <summary>The video the relay's video/live answered with, empty for none; null when not asked yet.</summary>
+        public string? RelayLiveVideo { get; init; }
+        public DateTime? RelayAskedUtc { get; init; }
+    }
+
+    /// <summary>Six statuses, in page order.</summary>
+    public static IReadOnlyList<Status> For(Input i) =>
+    [
+        CameraAndObs(i),
+        Sound(i),
+        ObsToYouTube(i),
+        YouTube(i),
+        HeatCallerLink(i),
+        Phones(i),
+    ];
+
+    /// <summary>The worst light of the six (Off counts as nothing), for Race Control's stream light.</summary>
+    public static Status Worst(IReadOnlyList<Status> chain) =>
+        chain.Where(s => s.Light != Light.Off).OrderByDescending(s => s.Light).ThenBy(s => s.Link).FirstOrDefault()
+        ?? chain[0];
+
+    /// <summary>Whether a piece is open, i.e. HeatCaller thinks the stream is on.</summary>
+    private static bool Live(Input i) => i.OpenPieceSinceUtc is not null || i.Obs == ObsState.Streaming;
+
+    internal static Status CameraAndObs(Input i)
+    {
+        const string name = "Camera and OBS";
+        var where = i.ObsOnThisPc ? "this laptop" : $"{i.ObsHost}:{i.ObsPort}";
+
+        if (!i.VideoOn)
+        {
+            return new(LinkId.CameraAndObs, name, Light.Off, "Race video is off.");
+        }
+
+        switch (i.Obs)
+        {
+            case ObsState.Off:
+                return new(LinkId.CameraAndObs, name, Light.Amber,
+                    "HeatCaller isn't watching OBS. Say where OBS is under OBS below.", Fix.OpenObsHelp);
+            case ObsState.Connecting:
+                return new(LinkId.CameraAndObs, name, Light.Amber, $"Connecting to OBS on {where}...");
+            case ObsState.PasswordRefused:
+                return new(LinkId.CameraAndObs, name, Light.Red,
+                    "OBS refused the password. In OBS, open Tools > WebSocket Server Settings > Show Connect Info and copy it again.",
+                    Fix.CopyObsPasswordAgain);
+            case ObsState.NotAnswering:
+                return new(LinkId.CameraAndObs, name, Light.Red,
+                    i.ObsPort != 4455
+                        ? $"Nothing is answering at {i.ObsHost}:{i.ObsPort}. OBS normally uses 4455."
+                        : $"Nothing is answering at {i.ObsHost}:{i.ObsPort}. Is OBS open, with Tools > WebSocket Server Settings > Enable WebSocket server ticked?"
+                          + (i.NetworkIsPublic == true && !i.ObsOnThisPc ? " Windows treats this Wi-Fi as Public, which blocks the other PC: change it to Private in Settings > Network." : string.Empty),
+                    i.ObsPort != 4455 ? Fix.TryPort4455 : Fix.OpenObsHelp);
+            case ObsState.Refused:
+                return new(LinkId.CameraAndObs, name, Light.Red,
+                    $"The PC at {i.ObsHost} is there, but OBS's WebSocket server is off. In OBS: Tools > WebSocket Server Settings > tick Enable WebSocket server.",
+                    Fix.OpenObsHelp);
+            case ObsState.NoRoute:
+                return new(LinkId.CameraAndObs, name, Light.Red,
+                    $"HeatCaller can't reach {i.ObsHost} at all. Check the address, and that both PCs are on the same network. Guest Wi-Fi often keeps devices apart: a cable or a small travel router fixes that.",
+                    Fix.OpenObsHelp);
+            case ObsState.TooOld:
+                return new(LinkId.CameraAndObs, name, Light.Red,
+                    $"This OBS ({(i.ObsVersion.Length > 0 ? i.ObsVersion : "an old version")}) is too old. HeatCaller needs OBS 28 or later.");
+        }
+
+        if (!i.WebServerRunning)
+        {
+            return new(LinkId.CameraAndObs, name, Light.Red,
+                "The phone pages server is off, so OBS shows the camera with no graphics. Start it.", Fix.StartWebServer);
+        }
+
+        if (i.Racing && i.Picture == Picture.Frozen)
+        {
+            return new(LinkId.CameraAndObs, name, Light.Red,
+                "The camera picture has frozen. Unplug and plug the camera in again, or press Restart camera.", Fix.RestartCamera);
+        }
+
+        if (i.Racing && i.Picture == Picture.Black)
+        {
+            return new(LinkId.CameraAndObs, name, Light.Red,
+                "The camera picture is black. Check the camera is plugged in and its cover is off.", Fix.RestartCamera);
+        }
+
+        if (i.ObsOnThisPc && i.SkippedFramesPercent >= 2)
+        {
+            return new(LinkId.CameraAndObs, name, Light.Amber,
+                $"This laptop is struggling to stream and time at once: OBS skipped {i.SkippedFramesPercent:0.#}% of frames. Lower the quality, or stream from a second PC.",
+                Fix.LowerQuality);
+        }
+
+        var obs = i.ObsVersion.Length > 0 ? "OBS " + i.ObsVersion : "OBS";
+
+        if (!i.ObsSetUp)
+        {
+            return new(LinkId.CameraAndObs, name, Light.Amber,
+                $"{obs} on {where} is connected. Press Set up OBS to add HeatCaller's scenes, camera and graphics.",
+                Fix.SetUpObs);
+        }
+
+        var camera = i.CameraName.Length > 0 ? " · " + i.CameraName : string.Empty;
+        var moving = i.Picture == Picture.Moving ? ", picture moving" : string.Empty;
+        return new(LinkId.CameraAndObs, name, Light.Green, $"{obs} on {where} · HeatCaller scenes set up{camera}{moving}");
+    }
+
+    internal static Status Sound(Input i)
+    {
+        const string name = "Sound";
+
+        if (!i.VideoOn)
+        {
+            return new(LinkId.Sound, name, Light.Off, "Race video is off.");
+        }
+
+        if (i.ObsTakesDesktopAudio && i.ObsOnThisPc)
+        {
+            return new(LinkId.Sound, name, Light.Amber,
+                "OBS takes this laptop's whole sound, so every Windows ding goes on the stream. Set up OBS takes HeatCaller's sound only.",
+                Fix.SetUpObs);
+        }
+
+        if (i.Racing && i.SilentSeconds >= 30)
+        {
+            return new(LinkId.Sound, name, Light.Red,
+                $"The stream has had no sound for {i.SilentSeconds:0} seconds while racing.");
+        }
+
+        if (!i.StreamMixOn)
+        {
+            return new(LinkId.Sound, name, Light.Off, "HeatCaller's stream sound is off.");
+        }
+
+        var unsafeSongs = i.UnsafeSongs switch
+        {
+            0 => string.Empty,
+            1 => " · 1 song won't go on the stream (not marked safe to stream)",
+            var n => $" · {n} songs won't go on the stream (not marked safe to stream)",
+        };
+        return new(LinkId.Sound, name, Light.Green, "HeatCaller's stream sound" + unsafeSongs);
+    }
+
+    internal static Status ObsToYouTube(Input i)
+    {
+        const string name = "OBS to YouTube";
+
+        if (!i.VideoOn || i.Obs is not (ObsState.Connected or ObsState.Streaming))
+        {
+            return new(LinkId.ObsToYouTube, name, Light.Off, i.VideoOn ? "Waiting for OBS." : "Race video is off.");
+        }
+
+        if (i.ObsOnOwnYouTubeAccount && !i.SignedInToYouTube)
+        {
+            return new(LinkId.ObsToYouTube, name, Light.Amber,
+                "OBS makes its own broadcast when it's signed in to YouTube, so the YouTube Studio page you're looking at won't get the picture.",
+                Fix.UseClubStreamKey);
+        }
+
+        if (i.Obs != ObsState.Streaming)
+        {
+            return new(LinkId.ObsToYouTube, name, Light.Off, "OBS isn't streaming.");
+        }
+
+        if (i.ObsReconnecting)
+        {
+            return new(LinkId.ObsToYouTube, name, Light.Red, "OBS lost YouTube and is reconnecting.");
+        }
+
+        if (i.Congestion >= 0.5)
+        {
+            return new(LinkId.ObsToYouTube, name, Light.Amber,
+                "The upload can't keep up with the stream. Lower the quality.", Fix.LowerQuality);
+        }
+
+        var rate = i.BitrateKbps > 0 ? $"Sending {i.BitrateKbps:#,0} kbps" : "Sending";
+        return new(LinkId.ObsToYouTube, name, Light.Green, rate + " to YouTube");
+    }
+
+    internal static Status YouTube(Input i)
+    {
+        const string name = "YouTube";
+
+        if (!i.VideoOn)
+        {
+            return new(LinkId.YouTube, name, Light.Off, "Race video is off.");
+        }
+
+        if (i.QuotaGone)
+        {
+            return new(LinkId.YouTube, name, Light.Amber,
+                "YouTube says HeatCaller has made too many requests today. Paste tonight's link by hand.", Fix.PasteLink);
+        }
+
+        if (i.StreamHealth == "noData" && Live(i))
+        {
+            return new(LinkId.YouTube, name, Light.Red, "YouTube isn't getting anything from OBS.");
+        }
+
+        if (i.StreamHealth == "bad")
+        {
+            return new(LinkId.YouTube, name, Light.Amber, "YouTube is getting a poor picture. Lower the quality.", Fix.LowerQuality);
+        }
+
+        if (i.LinkCheck == VideoCheck.Refused)
+        {
+            return new(LinkId.YouTube, name, Light.Red,
+                "YouTube won't let this video play on other sites. In YouTube Studio, open the stream's settings and check it's Unlisted or Public and that Allow embedding is on. "
+                + "If those are already on, your channel may not be allowed to embed live video yet (YouTube Studio > Settings > Channel > Feature eligibility).",
+                Fix.CheckLinkAgain);
+        }
+
+        if (i.BroadcastState is "created" or "ready" or "testStarting" or "liveStarting" && Live(i))
+        {
+            return new(LinkId.YouTube, name, Light.Amber, "Waiting for YouTube to go live...");
+        }
+
+        if (!Live(i) && i.OpenPieceVideoId.Length == 0)
+        {
+            return new(LinkId.YouTube, name, Light.Off,
+                i.SignedInToYouTube ? "Signed in. Go live starts tonight's broadcast." : "Not live.");
+        }
+
+        if (i.OpenPieceVideoId.Length == 0)
+        {
+            var since = i.OpenPieceSinceUtc is { } s ? i.NowUtc - s : TimeSpan.Zero;
+            return since >= TimeSpan.FromMinutes(2)
+                ? new(LinkId.YouTube, name, Light.Amber, "Paste tonight's YouTube link so drivers can watch live.", Fix.PasteLink)
+                : new(LinkId.YouTube, name, Light.Amber, "Waiting for tonight's YouTube link.", Fix.PasteLink);
+        }
+
+        if (i.LinkCheck == VideoCheck.CouldNotAsk)
+        {
+            return new(LinkId.YouTube, name, Light.Amber, "HeatCaller couldn't ask YouTube about this video just now. It tries again.", Fix.CheckLinkAgain);
+        }
+
+        var state = i.BroadcastState == "live" ? "Live" : Live(i) ? "Live" : "Video";
+        var shortId = i.OpenPieceVideoId.Length > 4 ? i.OpenPieceVideoId[..4] + "…" : i.OpenPieceVideoId;
+        return new(LinkId.YouTube, name, i.LinkCheck == VideoCheck.Playable ? Light.Green : Light.Amber,
+            i.LinkCheck == VideoCheck.Playable ? $"{state}, plays on other sites · video {shortId}" : $"{state} · video {shortId} · checking it plays...");
+    }
+
+    internal static Status HeatCallerLink(Input i)
+    {
+        const string name = "HeatCaller";
+
+        if (!i.VideoOn)
+        {
+            return new(LinkId.HeatCaller, name, Light.Off, "Race video is off.");
+        }
+
+        if (i.RelayPostSeconds is >= 3 && i.Obs == ObsState.Streaming)
+        {
+            return new(LinkId.HeatCaller, name, Light.Amber,
+                $"The video is using all the upload: HeatCaller's posts to the club's pages take {i.RelayPostSeconds:0} s. Lower the quality.",
+                Fix.LowerQuality);
+        }
+
+        if (i.OpenPieceSinceUtc is { } since)
+        {
+            var when = AppTime.TimeOfDay(since.ToLocalTime());
+            return new(LinkId.HeatCaller, name, Light.Green,
+                i.SignedInToYouTube && i.BroadcastState == "live"
+                    ? $"Tonight's stream since {when} · races line up from YouTube's own start"
+                    : $"Tonight's stream since {when}");
+        }
+
+        if (i.PiecesWithoutLink > 0)
+        {
+            return new(LinkId.HeatCaller, name, Light.Amber,
+                i.PiecesWithoutLink == 1 ? "One piece of tonight's stream has no YouTube link." : $"{i.PiecesWithoutLink} pieces of tonight's stream have no YouTube link.",
+                Fix.PasteLink);
+        }
+
+        return new(LinkId.HeatCaller, name, Light.Off, "Nothing streamed tonight yet.");
+    }
+
+    internal static Status Phones(Input i)
+    {
+        const string name = "Drivers' phones";
+
+        if (!i.VideoOn)
+        {
+            return new(LinkId.Phones, name, Light.Off, "Race video is off.");
+        }
+
+        if (!i.PublishingOn)
+        {
+            return new(LinkId.Phones, name, Light.Red,
+                "Online publishing is off, so no phone sees the video. Turn it on on the Club Website page.", Fix.TurnOnPublishing);
+        }
+
+        if (i.OpenPieceSinceUtc is null || i.OpenPieceVideoId.Length == 0)
+        {
+            return new(LinkId.Phones, name, Light.Off, "Phones show video once tonight's link is in.");
+        }
+
+        if (i.RelayLiveVideo is null || i.RelayAskedUtc is null)
+        {
+            return new(LinkId.Phones, name, Light.Amber, "Phones will see it within a minute...");
+        }
+
+        var ago = Math.Max(0, (i.NowUtc - i.RelayAskedUtc.Value).TotalSeconds);
+        var agoWords = ago < 90 ? $"{ago:0} s ago" : $"{ago / 60:0} min ago";
+
+        return i.RelayLiveVideo == i.OpenPieceVideoId
+            ? new(LinkId.Phones, name, Light.Green, $"Watch live is showing · checked {agoWords}")
+            : new(LinkId.Phones, name, Light.Amber, $"Phones will see it within a minute · checked {agoWords}");
+    }
+}
