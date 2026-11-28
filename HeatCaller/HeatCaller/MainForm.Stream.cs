@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace HeatCaller;
 
 /// <summary>
@@ -30,6 +32,133 @@ public sealed partial class MainForm
 
         pageStream.Controls.Add(page);
         _streamPage = page;
+
+        _streamWatch = Task.Run(() => WatchStreamAsync(_streamWatchStop.Token));
+        FormClosed += (_, _) => _streamWatchStop.Cancel();
+    }
+
+    // --- What the laptop asks YouTube and the relay about tonight's stream (S4.2, S4.5, S4.8) ---
+
+    private readonly CancellationTokenSource _streamWatchStop = new();
+    private Task? _streamWatch;
+    private readonly HttpClient _oembedHttp = YouTubeOEmbed.NewClient();
+    private readonly HttpClient _relayLiveHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    /// <summary>The video the laptop last asked YouTube about, and YouTube's answer.</summary>
+    private volatile string _checkedVideo = string.Empty;
+    private volatile StrongBox<YouTubeVerdict?> _checkedVerdict = new(null);
+    private DateTime _checkedUtc;
+
+    /// <summary>What the relay's video/live last answered, and when; null until asked.</summary>
+    private volatile string? _relayLiveVideo;
+    private DateTime? _relayLiveAskedUtc;
+    private DateTime _relayLiveNextUtc;
+
+    /// <summary>Asks for a check of the open piece's link on the next pass (Check again).</summary>
+    private void CheckStreamLinkNow()
+    {
+        _checkedUtc = DateTime.MinValue;
+        _relayLiveNextUtc = DateTime.MinValue;
+    }
+
+    /// <summary>
+    /// WHY (28 Nov 2026, stream setup plan S4.2 and S4.8): on 16 Nov a pasted
+    /// link YouTube wouldn't embed was only found out by the relay's next
+    /// look, and the director by a phone with no button. The laptop now asks
+    /// YouTube itself the moment a piece gets its link (and every two minutes
+    /// while it isn't playable), tells the relay to look again when YouTube
+    /// says yes, and asks the relay's own video/live every 30 s while a piece
+    /// is open, so the phones light says what phones really see.
+    /// Off the UI thread and never touching timing; every failure is "not known".
+    /// </summary>
+    private async Task WatchStreamAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), token);
+                var now = DateTime.UtcNow;
+                var open = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null);
+
+                if (!_settings.VideoEnabled || open is null)
+                {
+                    _relayLiveVideo = null;
+                    continue;
+                }
+
+                if (open.VideoId is { Length: > 0 } id)
+                {
+                    var due = id != _checkedVideo
+                              || (_checkedVerdict.Value != YouTubeVerdict.Playable && now - _checkedUtc >= TimeSpan.FromMinutes(2));
+
+                    if (due)
+                    {
+                        _checkedUtc = now;
+                        var verdict = await YouTubeOEmbed.CheckAsync(_oembedHttp, id, token);
+                        _checkedVideo = id;
+                        _checkedVerdict = new StrongBox<YouTubeVerdict?>(verdict);
+
+                        if (verdict == YouTubeVerdict.Playable && _relayPublisher.DeadVideos.Contains(id))
+                        {
+                            await _relayPublisher.AskRelayToCheckVideoAgainAsync(id, verdict, token);
+                        }
+                    }
+                }
+
+                if (_settings.RelayEnabled && now >= _relayLiveNextUtc && RelayLiveAddress() is { } address)
+                {
+                    _relayLiveNextUtc = now.AddSeconds(30);
+                    using var answer = await _relayLiveHttp.GetAsync(address, token);
+
+                    if (answer.IsSuccessStatusCode)
+                    {
+                        using var doc = System.Text.Json.JsonDocument.Parse(await answer.Content.ReadAsStringAsync(token));
+                        _relayLiveVideo = doc.RootElement.TryGetProperty("live", out var live) && live.ValueKind == System.Text.Json.JsonValueKind.String
+                            ? live.GetString() ?? string.Empty
+                            : string.Empty;
+                        _relayLiveAskedUtc = DateTime.UtcNow;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+            {
+                // Not known this time; the next pass asks again.
+            }
+        }
+    }
+
+    /// <summary>The relay's public video/live address for this club, or null without a relay set up.</summary>
+    private string? RelayLiveAddress()
+    {
+        var root = (_settings.RelayBaseUrl ?? string.Empty).Trim().TrimEnd('/');
+        var club = (_settings.RelayClub ?? string.Empty).Trim();
+        return root.Length == 0 || club.Length == 0 ? null : $"{root}/api/v1/c/{Uri.EscapeDataString(club)}/video/live";
+    }
+
+    /// <summary>What the laptop's own check found for <paramref name="videoId"/>, as StreamChain's kinds.</summary>
+    private StreamChain.VideoCheck LinkCheckFor(string videoId)
+    {
+        if (videoId.Length == 0)
+        {
+            return StreamChain.VideoCheck.NotAsked;
+        }
+
+        if (videoId == _checkedVideo && _checkedVerdict.Value is { } verdict)
+        {
+            return verdict switch
+            {
+                YouTubeVerdict.Playable => StreamChain.VideoCheck.Playable,
+                YouTubeVerdict.Refused => StreamChain.VideoCheck.Refused,
+                _ => StreamChain.VideoCheck.CouldNotAsk,
+            };
+        }
+
+        return _relayPublisher.DeadVideos.Contains(videoId) ? StreamChain.VideoCheck.Refused : StreamChain.VideoCheck.NotAsked;
     }
 
     /// <summary>What the OBS link's State says, as StreamChain's kinds.</summary>
@@ -70,11 +199,16 @@ public sealed partial class MainForm
             OpenPieceSinceUtc = open?.StartedUtc,
             OpenPieceVideoId = open?.VideoId ?? string.Empty,
             PiecesWithoutLink = pieces.Count(p => p.EndedUtc is not null && string.IsNullOrEmpty(p.VideoId) && !p.Hidden),
-            LinkCheck = open is { VideoId.Length: > 0 } && dead.Contains(open.VideoId)
-                ? StreamChain.VideoCheck.Refused
-                : StreamChain.VideoCheck.NotAsked,
+            LinkCheck = LinkCheckFor(open?.VideoId ?? string.Empty),
             Racing = _race.State is RaceState.Racing,
             PublishingOn = _settings.RelayEnabled,
+            RelayLiveVideo = _relayLiveVideo,
+            RelayAskedUtc = _relayLiveAskedUtc,
+
+            // Sound (S9): HeatCaller's own stream mix, and the songs it leaves off.
+            StreamMixOn = _settings.StreamMixEnabled && StreamMix.Current?.Running == true,
+            SilentSeconds = StreamMix.Current?.Running == true ? StreamMix.Current.Reading().SilentSeconds : 0,
+            UnsafeSongs = StreamMusic.LeftOffCount(_musicStore.Current.Tracks),
         };
     }
 
@@ -116,6 +250,9 @@ public sealed partial class MainForm
             case StreamChain.Fix.TryPort4455:
                 _settings.VideoObsPort = 4455;
                 _settings.Save();
+                break;
+            case StreamChain.Fix.CheckLinkAgain:
+                CheckStreamLinkNow();
                 break;
             case StreamChain.Fix.OpenObsHelp:
             case StreamChain.Fix.CopyObsPasswordAgain:
