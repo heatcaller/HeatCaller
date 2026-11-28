@@ -3,9 +3,10 @@ using System.Collections.Concurrent;
 namespace HeatCaller.Tests;
 
 /// <summary>
-/// The serial EasyLap / Robitronic, and an older USB EasyLap that shows up
-/// as a COM port (27 Nov 2026, Asher: "I'm concerned that easy lap serial
-/// won't work"). The one published description of the box (Flip Side
+/// The serial EasyLap / Robitronic (27 Nov 2026, Asher: "I'm concerned that
+/// easy lap serial won't work"). Not the blue box: that is an older USB
+/// EasyLap and stays on Direct EasyLap Decoder (USB) (28 Nov 2026).
+/// The one published description of the box (Flip Side
 /// Racing's lap counter wiki, RobitronicSerial) says it sends nothing until
 /// the PC sends 03 B9 01, and HeatCaller sent nothing. These pin the start
 /// command, its 00 answer, sending it again after silence, the practice
@@ -276,12 +277,13 @@ public sealed class EasyLapSerialStartTests
     }
 
     [Fact]
-    public void No_USB_EasyLap_found_points_an_older_box_at_the_serial_entry_by_its_exact_name()
+    public void No_USB_EasyLap_found_does_not_send_an_older_USB_box_to_the_serial_entry()
     {
+        // 28 Nov 2026, Asher: "blue is just an older usb version. it's still usb".
         var serialEntry = DecoderConnection.Items()[DecoderConnection.IndexOf(DecoderConnection.EasyLapSerial)];
 
-        Assert.Equal("EasyLap / Robitronic Serial (Beta)", serialEntry);
-        Assert.Contains(serialEntry, DirectDecoderClient.NoDeviceMessage, StringComparison.Ordinal);
-        Assert.StartsWith("No CP2110 device found (VID 0x10C4, PID 0x86B9). Is the EasyLap decoder plugged in?", DirectDecoderClient.NoDeviceMessage, StringComparison.Ordinal);
+        Assert.Equal("No CP2110 device found (VID 0x10C4, PID 0x86B9). Is the EasyLap decoder plugged in?", DirectDecoderClient.NoDeviceMessage);
+        Assert.DoesNotContain(serialEntry, DirectDecoderClient.NoDeviceMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain("COM port", DirectDecoderClient.NoDeviceMessage, StringComparison.Ordinal);
     }
 }
