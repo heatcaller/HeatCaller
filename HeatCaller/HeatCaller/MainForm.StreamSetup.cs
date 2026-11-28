@@ -534,6 +534,16 @@ public sealed partial class MainForm
         _btnSignOut.Visible = signedIn is not null;
         _btnSchedule.Visible = signedIn is not null;
 
+        // The Race video card's Ultra-low tick is the same choice (StreamWiring.SetLatency).
+        var latency = YouTubeLive.LatencyFor(_settings.YouTubeLatency) == YouTubeLive.LatencyLow ? 1 : 0;
+
+        if (_cmbLatency.SelectedIndex != latency && !_cmbLatency.DroppedDown)
+        {
+            _streamCardsLoading = true;
+            _cmbLatency.SelectedIndex = latency;
+            _streamCardsLoading = false;
+        }
+
         // Sound.
         var mix = StreamMix.Current;
         var reading = mix?.Running == true ? mix.Reading() : StreamSoundReading.Off;
@@ -594,63 +604,33 @@ public sealed partial class MainForm
     /// </summary>
     private async Task LookAtObsAsync(IObsRequests obs, CancellationToken token)
     {
-        var collections = await obs.RequestAsync("GetSceneCollectionList", null, ObsAsk, token);
-
-        if (!ObsJson.Succeeded(collections))
+        if (await StreamObsLook.LookAsync(obs, token) is not { } look)
         {
             return;
         }
 
-        var data = ObsJson.Data(collections);
-        var names = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("sceneCollections", out var list) && list.ValueKind == JsonValueKind.Array
-            ? list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()).ToList()
-            : [];
-        _obsHasCollection = names.Contains(ObsSetupPlan.Collection);
-        _obsCollectionCurrent = ObsJson.Text(data, "currentSceneCollectionName") == ObsSetupPlan.Collection;
+        _obsHasCollection = look.HasCollection;
+        _obsCollectionCurrent = look.CollectionCurrent;
         _obsCollectionKnown = true;
+        _obsTakesDesktopAudio = look.TakesDesktopAudio;
 
         if (obs.ObsIsThisPc)
         {
-            // Read, not guessed: a wrong answer here is an amber Sound light all night.
-            var special = ObsJson.Data(await obs.RequestAsync("GetSpecialInputs", null, ObsAsk, token));
-            var takes = false;
-
-            if (special.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var p in special.EnumerateObject().Where(p => p.Name.StartsWith("desktop", StringComparison.Ordinal) && p.Value.ValueKind == JsonValueKind.String))
-                {
-                    var mute = await obs.RequestAsync("GetInputMute", new { inputName = p.Value.GetString() }, ObsAsk, token);
-
-                    if (ObsJson.Succeeded(mute) && ObsJson.Data(mute).TryGetProperty("inputMuted", out var muted) && muted.ValueKind == JsonValueKind.False)
-                    {
-                        takes = true;
-                    }
-                }
-            }
-
-            _obsTakesDesktopAudio = takes;
             var facts = ObsConfigFile.TryReadProfile();
             _obsOwnYouTube = facts is { YouTubeAccountConnected: true } && facts.ServiceType != "rtmp_custom";
         }
         else
         {
-            _obsTakesDesktopAudio = false;
             _obsOwnYouTube = false;
         }
 
         // S3.3: the overlay follows the laptop - only in HeatCaller's own
         // collection, and only when the address OBS has is really out of date.
-        if (_obsCollectionCurrent && OverlayBase(obs.ObsIsThisPc) is { } laptop)
+        if (look.CollectionCurrent && OverlayBase(obs.ObsIsThisPc) is { } laptop
+            && StreamWiring.FollowedOverlayUrl(look.OverlayUrl, laptop) is { } wanted)
         {
-            var settings = await obs.RequestAsync("GetInputSettings", new { inputName = ObsSetupPlan.OverlayInput }, ObsAsk, token);
-            var inside = ObsJson.Data(settings);
-            var has = inside.ValueKind == JsonValueKind.Object && inside.TryGetProperty("inputSettings", out var s) ? ObsJson.Text(s, "url") : string.Empty;
-
-            if (ObsJson.Succeeded(settings) && StreamWiring.FollowedOverlayUrl(has, laptop) is { } wanted)
-            {
-                var moved = await ObsSetup.FollowOverlayAsync(obs, wanted, token);
-                StreamPost(() => _obsSays.Text = moved.Words);
-            }
+            var moved = await ObsSetup.FollowOverlayAsync(obs, wanted, token);
+            StreamPost(() => _obsSays.Text = moved.Words);
         }
     }
 

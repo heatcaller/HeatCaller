@@ -59,7 +59,8 @@ public sealed partial class RelaySettingsControl
 
         _chkVideoLowLatency.Text = "We stream with YouTube's Ultra-low latency (Live tells phones the video is a few seconds behind, not about 20)";
         _chkVideoLowLatency.AutoSize = true;
-        _chkVideoLowLatency.CheckedChanged += (_, _) => { if (!_loading) { _settings.VideoUltraLowLatency = _chkVideoLowLatency.Checked; _settings.Save(); } };
+        // One choice with the Stream page's YouTube latency (28 Nov 2026, stream setup plan S5.3).
+        _chkVideoLowLatency.CheckedChanged += (_, _) => { if (!_loading) { StreamWiring.SetLatency(_settings, _chkVideoLowLatency.Checked); _settings.Save(); } };
 
         _txtObsHost.PlaceholderText = "the streaming PC's address, e.g. 192.168.1.40";
         _txtObsHost.TextChanged += (_, _) => { if (!_loading) _settings.VideoObsHost = _txtObsHost.Text.Trim(); };
