@@ -3268,6 +3268,53 @@ public sealed class AppSettings
     /// </summary>
     public RcpStock TrackStock { get; set; } = new();
 
+    // Stream setup plan - YouTube layer (28 Nov 2026)
+    //
+    // WHY (28 Nov 2026, stream setup plan S5.1 and decision 2): Sign in with
+    // YouTube uses HeatCaller's own Google project, with a club's own client
+    // id under Advanced as an escape hatch. The client secret is never in the
+    // repo or the built app: it comes from the club's Advanced box (sealed
+    // here with DPAPI, never plain) or from a client file at run time - see
+    // YouTubeClientConfig.Resolve. These are the club's own, so Restore
+    // Default Settings keeps them (SettingsTable).
+
+    /// <summary>A club's own Google OAuth client id (Advanced). Blank: use the client file.</summary>
+    public string YouTubeClientId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// A club's own client secret, sealed with SecretBox (DPAPI, this Windows
+    /// user only). Never plain text: a value that won't open here counts as
+    /// no club client at all. Kept out of the sealed Secrets on purpose so the
+    /// YouTube settings stay in this one block; a backup restored on another
+    /// PC simply asks for it again.
+    /// </summary>
+    public string YouTubeClientSecretProtected { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Where Google's client file (the "installed" JSON) is. Blank:
+    /// %APPDATA%\HeatCaller\youtube-client.json, if it is there.
+    /// </summary>
+    public string YouTubeClientFile { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The latency HeatCaller-made broadcasts ask for: "ultraLow" (decision 9,
+    /// the default, which keeps the video beside the timing) or "low" (for a
+    /// club with a poor upload).
+    /// </summary>
+    public string YouTubeLatency { get; set; } = YouTubeLive.LatencyUltraLow;
+
+    /// <summary>"unlisted" (the default), "public" or "private" - the club's choice, never guessed (L15).</summary>
+    public string YouTubePrivacy { get; set; } = "unlisted";
+
+    /// <summary>The club says its broadcasts are made for kids (L15). Off unless the club says so.</summary>
+    public bool YouTubeMadeForKids { get; set; }
+
+    /// <summary>Go live and Stop also start and stop OBS's stream (decision 3). On by default.</summary>
+    public bool ObsStartStopWithGoLive { get; set; } = true;
+
+    /// <summary>The club's one reusable YouTube stream (S5.2), so OBS keeps the same key from night to night.</summary>
+    public string YouTubeReusableStreamId { get; set; } = string.Empty;
+
     private static string SettingsDirectory =>
         AppPaths.Root;
 
