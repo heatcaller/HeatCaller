@@ -3327,6 +3327,27 @@ public sealed class AppSettings
     /// <summary>The club's one reusable YouTube stream (S5.2), so OBS keeps the same key from night to night.</summary>
     public string YouTubeReusableStreamId { get; set; } = string.Empty;
 
+    // Stream setup plan - the Stream page's own choices (28 Nov 2026)
+
+    /// <summary>
+    /// Switch OBS to Be right back by itself when the camera picture freezes
+    /// or goes black while racing (S11.1). Off by default: a club with
+    /// somebody watching OBS may rather see the problem than hide it.
+    /// </summary>
+    public bool StreamAutoBeRightBack { get; set; }
+
+    /// <summary>
+    /// OBS keeps a recording on its own PC while it streams (S11.2), so a
+    /// night whose live video failed can still be uploaded. On by default.
+    /// </summary>
+    public bool StreamRecordLocally { get; set; } = true;
+
+    /// <summary>The venue's upload speed in Mbps, as typed on the OBS card (S3.4); 0 when not known.</summary>
+    public double StreamUploadMbps { get; set; }
+
+    /// <summary>The stream quality picked on the OBS card ("1080p30"...), or blank to work it out from the upload speed (S3.4).</summary>
+    public string StreamQualityName { get; set; } = string.Empty;
+
     private static string SettingsDirectory =>
         AppPaths.Root;
 

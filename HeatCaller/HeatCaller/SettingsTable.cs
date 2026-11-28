@@ -377,6 +377,12 @@ internal static class SettingsTable
             // VideoUltraLowLatency is.
             nameof(AppSettings.YouTubeLatency),
             nameof(AppSettings.ObsStartStopWithGoLive),
+
+            // Stream setup plan - the Stream page's own choices (28 Nov 2026).
+            nameof(AppSettings.StreamAutoBeRightBack),
+            nameof(AppSettings.StreamRecordLocally),
+            nameof(AppSettings.StreamUploadMbps),
+            nameof(AppSettings.StreamQualityName),
             nameof(AppSettings.RelayCheckInPhotos),
             nameof(AppSettings.RelayEmailSignInLink),
             nameof(AppSettings.RelayRacerPinsEnabled),
