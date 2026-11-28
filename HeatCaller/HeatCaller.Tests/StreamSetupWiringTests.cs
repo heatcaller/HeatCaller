@@ -50,11 +50,34 @@ public class StreamSetupWiringTests
     [Fact]
     public void Upload_is_worked_out_between_two_answers()
     {
-        // 9,000 kbps for 15 s is 16,875,000 bytes.
-        Assert.Equal(9000, StreamWiring.KbpsBetween(1_000_000, Now, 17_875_000, Now.AddSeconds(15)));
-        Assert.Null(StreamWiring.KbpsBetween(1_000_000, Now, 2_000_000, Now));
-        Assert.Null(StreamWiring.KbpsBetween(5_000_000, Now, 100, Now.AddSeconds(15)));
-        Assert.Null(StreamWiring.KbpsBetween(0, null, 100, Now));
+        // 9,000 kbps for 15 s of OBS's stream time is 16,875,000 bytes.
+        var at = TimeSpan.FromMinutes(10);
+        Assert.Equal(9000, StreamWiring.KbpsBetween(1_000_000, at, 17_875_000, at + TimeSpan.FromSeconds(15)));
+        Assert.Null(StreamWiring.KbpsBetween(1_000_000, at, 2_000_000, at));
+        Assert.Null(StreamWiring.KbpsBetween(5_000_000, at, 100, at + TimeSpan.FromSeconds(15)));
+        Assert.Null(StreamWiring.KbpsBetween(0, null, 100, at));
+    }
+
+    // ---- S5.2, decision 3: Go live and the key ----
+
+    [Theory]
+    [InlineData(true, false, false, false, "Go")]
+    [InlineData(false, true, true, false, "Go")]
+    [InlineData(false, true, false, false, "PushKey")]
+    [InlineData(false, false, false, false, "ShowKeyAndWait")]
+    [InlineData(false, false, false, true, "Go")]
+    public void Go_live_never_starts_a_second_pcs_OBS_before_it_has_the_key(bool streaming, bool here, bool keyInObs, bool shown, string expected) =>
+        Assert.Equal(expected, StreamWiring.GoLiveObsStepFor(streaming, here, keyInObs, shown).ToString());
+
+    [Fact]
+    public void The_key_isnt_sent_again_when_OBS_already_has_it()
+    {
+        const string server = "rtmps://a.rtmps.youtube.com:443/live2";
+        Assert.True(StreamWiring.KeyAlreadyInObs(new ObsServiceSummary("rtmp_custom", "", server + "/", true, "7k2q"), server, "abcd-efgh-7k2q"));
+        Assert.False(StreamWiring.KeyAlreadyInObs(new ObsServiceSummary("rtmp_custom", "", server, true, "0000"), server, "abcd-efgh-7k2q"));
+        Assert.False(StreamWiring.KeyAlreadyInObs(new ObsServiceSummary("rtmp_common", "YouTube - RTMPS", "auto", true, "7k2q"), server, "abcd-efgh-7k2q"));
+        Assert.False(StreamWiring.KeyAlreadyInObs(new ObsServiceSummary("rtmp_custom", "", server, true, ""), server, "abcd-efgh-7k2q"));
+        Assert.False(StreamWiring.KeyAlreadyInObs(null, server, "abcd-efgh-7k2q"));
     }
 
     [Fact]

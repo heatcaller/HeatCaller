@@ -202,7 +202,7 @@ public sealed partial class MainForm
             // HeatCaller's own scene collection is in OBS, as the once-a-minute
             // look found; until the first look, the scene switching tick.
             ObsSetUp = _obsCollectionKnown ? _obsHasCollection : _settings.ObsSwitchScenes,
-            CameraName = (_cmbCamera.SelectedItem as CameraItem)?.Camera.Name ?? string.Empty,
+            CameraName = _cameraName,
             Picture = (StreamChain.Picture)_cameraPicture,
             SkippedFramesPercent = _skippedPercent,
             WebServerRunning = _webServer.IsRunning,

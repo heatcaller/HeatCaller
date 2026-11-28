@@ -154,23 +154,73 @@ internal static class StreamWiring
 
     /// <summary>
     /// The upload, in kbps, between two of OBS's GetStreamStatus answers:
-    /// bytes sent over time between them. Null when no time passed, the
-    /// count went backwards (OBS restarted the stream), or nothing is known.
+    /// bytes sent over OBS's own stream time between them (outputBytes and
+    /// outputDuration come in the same answer, so they always agree). Null
+    /// when no stream time passed, the count went backwards (OBS restarted
+    /// the stream), or nothing is known.
     /// WHY (28 Nov 2026, stream setup plan S1): OBS's outputBytes is a
     /// running total, and its answers come every 15 s, so the page's Upload
     /// tile is worked out between two distinct answers and the last value
-    /// held, rather than flickering to "-" between them.
+    /// held, rather than flickering to "-" between them. Not the laptop's
+    /// clock: the 30 s GetStats answer moves "last heard" too, which made the
+    /// figure drop to 0 and then double.
     /// </summary>
-    internal static int? KbpsBetween(long bytesBefore, DateTime? atBefore, long bytesNow, DateTime? atNow)
+    internal static int? KbpsBetween(long bytesBefore, TimeSpan? durationBefore, long bytesNow, TimeSpan durationNow)
     {
-        if (atBefore is not { } before || atNow is not { } now || now <= before || bytesNow < bytesBefore)
+        if (durationBefore is not { } before || durationNow <= before || bytesNow < bytesBefore)
         {
             return null;
         }
 
-        var seconds = (now - before).TotalSeconds;
+        var seconds = (durationNow - before).TotalSeconds;
         return (int)Math.Round((bytesNow - bytesBefore) * 8 / 1000.0 / seconds);
     }
+
+    // ---- S5.2, decision 3: what Go live does with OBS ----
+
+    /// <summary>What Go live does about the stream key and OBS's Start.</summary>
+    internal enum GoLiveObsStep
+    {
+        /// <summary>OBS has the key (or is already streaming): carry on.</summary>
+        Go,
+        /// <summary>OBS is on this laptop: give it the key over loopback, then carry on.</summary>
+        PushKey,
+        /// <summary>OBS is on another PC: show the key and stop there, so OBS isn't started before it has it.</summary>
+        ShowKeyAndWait,
+    }
+
+    /// <summary>
+    /// WHY (28 Nov 2026, stream setup plan S5.2 / N4): the key goes to OBS
+    /// only over loopback; on a second PC it's shown for the director to
+    /// paste. Starting OBS in the same press would send the picture wherever
+    /// OBS pointed before - the 16 Nov "No data" again - so that press stops
+    /// once the key is shown, and the next Go live (key shown already for
+    /// this stream) carries on.
+    /// </summary>
+    internal static GoLiveObsStep GoLiveObsStepFor(bool obsStreaming, bool obsConnectedHere, bool keyAlreadyInObs, bool keyShownForThisStream)
+    {
+        if (obsStreaming || keyAlreadyInObs)
+        {
+            return GoLiveObsStep.Go;
+        }
+
+        if (obsConnectedHere)
+        {
+            return GoLiveObsStep.PushKey;
+        }
+
+        return keyShownForThisStream ? GoLiveObsStep.Go : GoLiveObsStep.ShowKeyAndWait;
+    }
+
+    /// <summary>
+    /// OBS already streams to the club's stream: the same server and a key
+    /// ending in the same four characters (all OBS ever tells HeatCaller of
+    /// it, N4). Then it isn't sent again.
+    /// </summary>
+    internal static bool KeyAlreadyInObs(ObsServiceSummary? obsHas, string server, string key) =>
+        obsHas is { HasKey: true, KeyLast4.Length: 4 }
+        && string.Equals(obsHas.Server.Trim().TrimEnd('/'), server.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
+        && key.EndsWith(obsHas.KeyLast4, StringComparison.Ordinal);
 
     /// <summary>
     /// Frames OBS skipped between two GetStats answers, as a percentage, so

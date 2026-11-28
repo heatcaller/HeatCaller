@@ -23,7 +23,8 @@ public sealed partial class MainForm
 
     private Section? _goingLiveCard;
     private readonly Label _liveSays = StreamLine(string.Empty);
-    private readonly FlowLayoutPanel _keyRow = new() { AutoSize = true, WrapContents = true, Visible = false, Margin = Padding.Empty };
+    private readonly FieldGrid _keyGrid = new() { Visible = false };
+    private readonly FieldGrid _testLinkGrid = new() { Visible = false };
     private readonly TextBox _keyServer = new() { ReadOnly = true };
     private readonly TextBox _keyText = new() { ReadOnly = true, UseSystemPasswordChar = true };
     private readonly Button _copyChapters = new() { Text = "Copy chapters", AutoSize = true, Visible = false };
@@ -32,8 +33,8 @@ public sealed partial class MainForm
     // Test the stream (S6).
     private readonly Label _testLines = StreamLine(string.Empty);
     private readonly CheckBox _testYouTubeShows = new ThemedCheckBox { Text = "YouTube Studio shows the picture", AutoSize = true, Visible = false };
-    private readonly TextBox _testLink = new() { ReadOnly = true, Visible = false };
-    private readonly Button _testLinkCopy = new() { Text = "Copy", AutoSize = true, Visible = false };
+    private readonly TextBox _testLink = new() { ReadOnly = true };
+    private readonly Button _testLinkCopy = new() { Text = "Copy", AutoSize = true };
     private volatile bool _streamTesting;
 
     // OBS (S2, S3, S4.1, S11).
@@ -95,7 +96,9 @@ public sealed partial class MainForm
 
     // Between OBS's snapshots (StreamWiring.KbpsBetween, SkippedPercentBetween).
     private long _bytesBefore;
-    private DateTime? _bytesAt;
+    private TimeSpan? _bytesAt;
+    private volatile string _cameraName = string.Empty;
+    private string _keyShownForStream = string.Empty;
     private int _bitrateKbps;
     private ObsStats? _statsBefore;
     private double _skippedPercent;
@@ -165,16 +168,16 @@ public sealed partial class MainForm
         card.Add(_liveSays);
 
         // The stream key for OBS on a second PC (S5.2, N4): hidden until Show.
-        _keyServer.Width = UiLayout.AtTextSize(300);
-        _keyText.Width = UiLayout.AtTextSize(220);
         var show = new Button { Text = "Show", AutoSize = true };
         show.Click += (_, _) => { _keyText.UseSystemPasswordChar = !_keyText.UseSystemPasswordChar; show.Text = _keyText.UseSystemPasswordChar ? "Show" : "Hide"; };
         var copyKey = new Button { Text = "Copy the key", AutoSize = true };
         copyKey.Click += (_, _) => CopyStreamText(_keyText.Text);
-        var copyServer = new Button { Text = "Copy the address", AutoSize = true };
+        var copyServer = new Button { Text = "Copy the server", AutoSize = true };
         copyServer.Click += (_, _) => CopyStreamText(_keyServer.Text);
-        _keyRow.Controls.AddRange([StreamLine("In OBS, Settings > Stream > Custom: Server"), _keyServer, copyServer, StreamLine("Stream Key"), _keyText, show, copyKey]);
-        card.Add(_keyRow);
+        _keyGrid.AddRow("Server:", _keyServer, stretch: true);
+        _keyGrid.AddRow("Stream Key:", _keyText, stretch: true);
+        _keyGrid.AddField(new ButtonBar().With(copyServer, show, copyKey), stretch: true);
+        card.Add(_keyGrid);
 
         _copyChapters.Click += (_, _) => CopyStreamText(_chaptersBlock);
         card.Add(new ButtonBar().With(_copyChapters));
@@ -182,9 +185,10 @@ public sealed partial class MainForm
         // Test the stream (S6).
         card.Add(_testLines);
         card.Add(_testYouTubeShows, stretch: false);
-        _testLink.Width = UiLayout.AtTextSize(420);
         _testLinkCopy.Click += (_, _) => CopyStreamText(_testLink.Text);
-        card.Add(FieldGrid.Inline(_testLink, _testLinkCopy), gapBelow: 0);
+        _testLinkGrid.AddRow("Your phone:", _testLink, stretch: true);
+        _testLinkGrid.AddField(new ButtonBar().With(_testLinkCopy), stretch: true);
+        card.Add(_testLinkGrid, gapBelow: 0);
         return card;
     }
 
@@ -288,8 +292,11 @@ public sealed partial class MainForm
         // S3.1, S3.4: the camera from OBS's list, the quality from the upload.
         var findCameras = new Button { Text = "Find cameras", AutoSize = true };
         findCameras.Click += (_, _) => StreamRun(findCameras, FindCamerasAsync);
-        _cmbCamera.Width = UiLayout.AtTextSize(260);
-        _cmbCamera.SelectedIndexChanged += (_, _) => { if (!_streamCardsLoading) StreamRun(null, SetCameraAsync); };
+        _cmbCamera.SelectedIndexChanged += (_, _) =>
+        {
+            _cameraName = (_cmbCamera.SelectedItem as CameraItem)?.Camera.Name ?? string.Empty;
+            if (!_streamCardsLoading) StreamRun(null, SetCameraAsync);
+        };
         _numUpload.Width = UiLayout.AtTextSize(80);
         _numUpload.ValueChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamUploadMbps = (double)_numUpload.Value; _settings.Save(); ShowQualityWords(); } };
         _cmbQuality.Width = UiLayout.AtTextSize(240);
@@ -308,7 +315,8 @@ public sealed partial class MainForm
         };
 
         var setup = new FieldGrid();
-        setup.AddRow("Camera:", FieldGrid.Inline(_cmbCamera, findCameras));
+        setup.AddRow("Camera:", _cmbCamera, stretch: true);
+        setup.AddField(new ButtonBar().With(findCameras), stretch: true);
         setup.AddRow("Upload speed (Mbps):", _numUpload, stretch: true);
         setup.AddHint("Run a speed test at the venue and type the upload here. The stream uses about half of it, so the club's pages still get through.");
         setup.AddRow("Quality:", _cmbQuality, stretch: true);
@@ -412,15 +420,15 @@ public sealed partial class MainForm
             }
 
             // The upload between two distinct answers, the last value held.
-            if (status.Streaming && status.HeardUtc is { } heard && heard != _bytesAt)
+            if (status.Streaming && status.Duration != _bytesAt)
             {
-                if (StreamWiring.KbpsBetween(_bytesBefore, _bytesAt, status.Bytes, heard) is { } kbps)
+                if (StreamWiring.KbpsBetween(_bytesBefore, _bytesAt, status.Bytes, status.Duration) is { } kbps)
                 {
                     _bitrateKbps = kbps;
                 }
 
                 _bytesBefore = status.Bytes;
-                _bytesAt = heard;
+                _bytesAt = status.Duration;
             }
             else if (!status.Streaming)
             {
@@ -445,7 +453,13 @@ public sealed partial class MainForm
                     _ = StreamBackground(async ct =>
                     {
                         var r = await ObsSetup.StartRecordAsync(obs, ct);
-                        _weStartedRecording = r.Done;
+
+                        // Only ever set: a failed second start mustn't forget one HeatCaller started.
+                        if (r.Done)
+                        {
+                            _weStartedRecording = true;
+                        }
+
                         StreamPost(() => _obsSays.Text = r.Words);
                     });
                 }
@@ -507,9 +521,10 @@ public sealed partial class MainForm
 
             TickYouTube();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or NullReferenceException)
+        catch (Exception)
         {
-            // A part not built yet, or closing: the next tick tries again.
+            // A part not built yet, or closing, or anything else: the next
+            // tick tries again. Never thrown into the window's message loop.
         }
     }
 
@@ -669,7 +684,13 @@ public sealed partial class MainForm
 
         _settings.VideoObsHost = info.Host;
         _settings.VideoObsPort = info.Port;
-        _settings.VideoObsPassword = info.Password;
+
+        // The password box is never filled from settings, so a blank one keeps the saved password.
+        if (info.Password.Length > 0)
+        {
+            _settings.VideoObsPassword = info.Password;
+        }
+
         _settings.Save();
         _txtObsPaste.Text = string.Empty;
         _txtObsPass.Text = string.Empty;
@@ -1026,6 +1047,12 @@ public sealed partial class MainForm
             note += YouTubeWords.OtherLaptopMaySignOut + " ";
         }
 
+        if (YouTubeBusy())
+        {
+            _ytSays.Text = "Stop tonight's stream before changing the channel.";
+            return;
+        }
+
         if (AppDialog.Show(this, note + "Your browser opens at Google's sign-in; come back here when it says so.", "Sign in with YouTube", MessageBoxButtons.OKCancel) != DialogResult.OK)
         {
             return;
@@ -1053,7 +1080,7 @@ public sealed partial class MainForm
             return;
         }
 
-        if (_ytNight is { State: YouTubeNightState.WaitingForLive or YouTubeNightState.Live })
+        if (YouTubeBusy())
         {
             _ytSays.Text = "Stop tonight's stream before signing out.";
             return;
@@ -1083,8 +1110,18 @@ public sealed partial class MainForm
             : night.Words ?? YouTubeWords.SomethingElse;
     }
 
+    /// <summary>Tonight's broadcast is on its way or live: the channel and the sign-in mustn't change under it.</summary>
+    private bool YouTubeBusy() =>
+        _ytNight is { State: YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live };
+
     private void SaveYouTubeAdvanced()
     {
+        if (YouTubeBusy())
+        {
+            _ytSays.Text = "Stop tonight's stream before changing the sign-in details.";
+            return;
+        }
+
         _settings.YouTubeClientId = _txtClientId.Text.Trim();
         _settings.YouTubeClientFile = _txtClientFile.Text.Trim().Trim('"');
 
@@ -1140,29 +1177,29 @@ public sealed partial class MainForm
                 _settings.Save();
             }
 
-            // S5.2, N4: the key goes to OBS only over loopback; a second PC gets it shown once.
-            if (!status.Streaming)
+            // S5.2, N4: the key goes to OBS only over loopback; a second PC
+            // gets it shown, and OBS isn't started until it has it.
+            var here = obs is { Status.Connected: true, ObsIsThisPc: true };
+            var has = here && !status.Streaming ? await Task.Run(() => ObsSetup.ServiceAsync(obs!, token), token) : null;
+            var step = StreamWiring.GoLiveObsStepFor(
+                status.Streaming, here, StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey), _keyShownForStream == stream.Id);
+
+            if (step == StreamWiring.GoLiveObsStep.PushKey)
             {
-                if (obs is { Status.Connected: true, ObsIsThisPc: true })
-                {
-                    var has = await Task.Run(() => ObsSetup.ServiceAsync(obs, token), token);
-                    var already = has is { HasKey: true, KeyLast4.Length: 4 } && has.Server == stream.RtmpsAddress && stream.StreamKey.EndsWith(has.KeyLast4, StringComparison.Ordinal);
+                var pushed = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs!, stream.RtmpsAddress, stream.StreamKey, token), token);
 
-                    if (!already)
-                    {
-                        var pushed = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs, stream.RtmpsAddress, stream.StreamKey, token), token);
-
-                        if (!pushed.Done)
-                        {
-                            SayLive(pushed.Words);
-                            return;
-                        }
-                    }
-                }
-                else
+                if (!pushed.Done)
                 {
-                    ShowStreamKey(stream.RtmpsAddress, stream.StreamKey);
+                    SayLive(pushed.Words);
+                    return;
                 }
+            }
+            else if (step == StreamWiring.GoLiveObsStep.ShowKeyAndWait)
+            {
+                ShowStreamKey(stream.RtmpsAddress, stream.StreamKey);
+                _keyShownForStream = stream.Id;
+                SayLive("OBS is on another PC: in OBS, Settings > Stream, choose Custom and paste the Server and Stream Key below, press OK, then press Go live again. OBS keeps them from night to night.");
+                return;
             }
 
             if (NightFor() is not { } night)
@@ -1317,6 +1354,12 @@ public sealed partial class MainForm
             return;
         }
 
+        if (!_obsCollectionCurrent)
+        {
+            SayLive("OBS has no Be right back scene yet: press Set up OBS on the OBS card first.");
+            return;
+        }
+
         if (!_beRightBack)
         {
             obs.SwitchTo(ObsSetupPlan.BeRightBack);
@@ -1351,6 +1394,15 @@ public sealed partial class MainForm
         if (!_settings.VideoEnabled || _streamTonight is not { } tonight)
         {
             SayLive("Turn on Race video first (the Race video card at the bottom of this page).");
+            return;
+        }
+
+        // L23: the test hides the open piece from phones while it runs.
+        if (tonight.Pieces.LastOrDefault() is { EndedUtc: null, Test: false, VideoId.Length: > 0 }
+            && AppDialog.Show(this,
+                "Tonight's stream is live with its link. Testing hides it from drivers' phones for up to two minutes. Test anyway?",
+                "Test the stream", MessageBoxButtons.YesNo) != DialogResult.Yes)
+        {
             return;
         }
 
@@ -1483,8 +1535,7 @@ public sealed partial class MainForm
     {
         var link = StreamTonight.TestVideoLink(StreamWiring.LivePageAddress(_settings.RelayBaseUrl, _settings.RelayClub), tonight.TestToken);
         _testLink.Text = link ?? string.Empty;
-        _testLink.Visible = link is not null;
-        _testLinkCopy.Visible = link is not null;
+        _testLinkGrid.Visible = link is not null;
     }
 
     // ---------------------------------------------------------------- the remaining fixes (S1)
@@ -1595,7 +1646,7 @@ public sealed partial class MainForm
         _keyServer.Text = server;
         _keyText.Text = key;
         _keyText.UseSystemPasswordChar = true;
-        _keyRow.Visible = true;
+        _keyGrid.Visible = true;
 
         if (_goingLiveCard is { } card)
         {
@@ -1607,7 +1658,7 @@ public sealed partial class MainForm
     {
         _keyText.Text = string.Empty;
         _keyServer.Text = string.Empty;
-        _keyRow.Visible = false;
+        _keyGrid.Visible = false;
     }
 
     private void CopyStreamText(string text)
@@ -1655,9 +1706,14 @@ public sealed partial class MainForm
         {
             if (!IsDisposed) SayLive(YouTubeWords.For(ex.Reason));
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or JsonException)
+        catch (Exception ex)
         {
-            if (!IsDisposed) SayLive("That didn't work: " + ex.Message);
+            // WHY (28 Nov 2026, stream setup plan S1): this is a button on a
+            // timing app - nothing a network, a file or Windows throws here
+            // may take the night down. Said plainly; the detail goes to the log.
+            OnClientRawMessage($"{AppTime.LogStampNow()}  [stream] A Stream page button failed: {ex.GetType().Name}");
+
+            if (!IsDisposed) SayLive("That didn't work. Check OBS is open and the laptop is online, then try again.");
         }
         finally
         {
