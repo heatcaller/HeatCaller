@@ -38,7 +38,18 @@ export interface StreamPiece {
   /** The club's nudge, seconds (V5). */
   readonly nudge: number;
   readonly hidden: boolean;
+  /**
+   * WHY (28 Nov 2026, stream setup plan S6 and look-back L23): the
+   * director's "Test the stream" piece. Never shown to drivers, never in an
+   * alert, never a race's video or the last race; only Live opened with the
+   * night's test token (testToken) shows it. A laptop from before sends no
+   * such field: every piece is a real one, as before.
+   */
+  readonly test: boolean;
 }
+
+/** What a director's test token looks like: random letters and digits, 16 to 64 of them. */
+export const STREAM_TEST_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 
 export interface Stream {
   readonly on: boolean;
@@ -51,6 +62,8 @@ export interface Stream {
   readonly juniors: ReadonlySet<string>;
   /** Videos the relay's check found private, removed or not embeddable (V7). */
   readonly dead: ReadonlySet<string>;
+  /** The night's test token, for Live's ?testvideo= (S6, L23); "" when the laptop sent none. */
+  readonly testToken: string;
 }
 
 export interface RaceVideo {
@@ -80,8 +93,9 @@ export function streamFrom(body: unknown, dead: ReadonlySet<string> = new Set(),
     const endMs = p["endedUtc"] === null || p["endedUtc"] === undefined ? undefined : ms(p["endedUtc"]);
     if (!Number.isFinite(startMs) || (endMs !== undefined && (!Number.isFinite(endMs) || endMs < startMs))) continue;
     const videoId = typeof p["videoId"] === "string" && YOUTUBE_ID.test(p["videoId"]) ? p["videoId"] : "";
-    pieces.push({ videoId, startMs, endMs, nudge: Math.max(-600, Math.min(600, num(p["nudge"], 0))), hidden: p["hidden"] === true });
+    pieces.push({ videoId, startMs, endMs, nudge: Math.max(-600, Math.min(600, num(p["nudge"], 0))), hidden: p["hidden"] === true, test: p["test"] === true });
   }
+  const testToken = typeof b["testToken"] === "string" && STREAM_TEST_TOKEN.test(b["testToken"]) ? b["testToken"] : "";
 
   return {
     on: b["on"] === true,
@@ -92,6 +106,7 @@ export function streamFrom(body: unknown, dead: ReadonlySet<string> = new Set(),
     hidden: sids(b["hidden"]),
     juniors: sids(b["juniors"]),
     dead,
+    testToken,
   };
 }
 
@@ -114,7 +129,10 @@ function pieceFor(stream: Stream, greenMs: number, endMs: number): StreamPiece |
   // counts for the 20 hours of its own night.
   let owner: StreamPiece | undefined;
   for (const p of stream.pieces) if (p.startMs <= greenMs && (owner === undefined || p.startMs > owner.startMs)) owner = p;
-  if (owner === undefined || owner.videoId === "" || owner.hidden || stream.dead.has(owner.videoId)) return undefined;
+  // WHY (28 Nov 2026, stream setup plan L23): a race inside the director's
+  // test piece has no video. The test piece still owns it, as a hidden one
+  // does, so the race isn't handed to an earlier, real piece instead.
+  if (owner === undefined || owner.videoId === "" || owner.hidden || owner.test || stream.dead.has(owner.videoId)) return undefined;
   return endMs <= (owner.endMs ?? owner.startMs + STREAM_OPEN_PIECE_MAX_MS) ? owner : undefined;
 }
 
@@ -157,11 +175,83 @@ export function raceVideo(
   return video;
 }
 
-/** The piece streaming now, if any: open, with a usable video. The caller checks the laptop is still sending. */
-export function liveVideo(stream: Stream | undefined): string | undefined {
-  if (stream === undefined || !stream.on) return undefined;
-  const open = stream.pieces.filter((p) => p.endMs === undefined && p.videoId !== "" && !p.hidden && !stream.dead.has(p.videoId));
+/**
+ * The piece streaming now, if any: open, with a usable video. The caller
+ * checks the laptop is still sending. A test piece only with withTest -
+ * Live opened with the night's test token (S6, L23).
+ */
+export function liveVideo(stream: Stream | undefined, withTest = false): string | undefined {
+  const open = openPieces(stream, withTest).filter((p) => p.videoId !== "" && !stream!.dead.has(p.videoId));
   return open.length > 0 ? open[open.length - 1]!.videoId : undefined;
+}
+
+/**
+ * Whether a piece is open now, with a link or not yet (28 Nov 2026, stream
+ * setup plan S4.8, N12): phones ask video/live every 20 s while one is, so
+ * a link pasted mid-stream reaches them inside half a minute.
+ */
+export function pieceOpen(stream: Stream | undefined, withTest = false): boolean {
+  return openPieces(stream, withTest).length > 0;
+}
+
+function openPieces(stream: Stream | undefined, withTest: boolean): StreamPiece[] {
+  if (stream === undefined || !stream.on) return [];
+  return stream.pieces.filter((p) => p.endMs === undefined && !p.hidden && (withTest || !p.test));
+}
+
+/** Whether a piece of the stream is the director's test piece (L23). */
+export function isTestVideo(stream: Stream | undefined, videoId: string): boolean {
+  return stream !== undefined && videoId !== "" && stream.pieces.some((p) => p.videoId === videoId && p.test);
+}
+
+/**
+ * Whether a test token from a phone is tonight's (S6, L23), compared in
+ * constant time so a guess learns nothing from how long the answer took.
+ */
+export function testTokenMatches(stream: Stream | undefined, given: string | null | undefined): boolean {
+  if (stream === undefined || stream.testToken === "" || typeof given !== "string" || given.length !== stream.testToken.length) return false;
+  let diff = 0;
+  for (let i = 0; i < given.length; i++) diff |= given.charCodeAt(i) ^ stream.testToken.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * The laptop's stream heartbeat (28 Nov 2026, stream setup plan S4.7, N13):
+ * every 30 s while a piece is open. Watch live follows it, not the race
+ * state, so a stream running while the laptop is quiet keeps its button.
+ */
+export interface StreamBeat {
+  /** When the relay heard it, on the relay's clock. */
+  readonly atMs: number;
+  /** The open piece's start, as the laptop says it. */
+  readonly pieceStartMs: number;
+  /** Whether OBS says it is streaming; undefined when the laptop can't see OBS. Not used to hide Watch live. */
+  readonly obs: boolean | undefined;
+}
+
+/** How long a heartbeat counts: three missed beats. */
+export const STREAM_BEAT_FRESH_MS = 90_000;
+
+/** How long the laptop's race state counts, the rule from before the heartbeat. */
+export const STREAM_STATE_FRESH_MS = 120_000;
+
+/** A heartbeat body, checked; undefined when it isn't one. */
+export function streamBeatFrom(body: unknown, atMs: number): StreamBeat | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const b = body as Record<string, unknown>;
+  const pieceStartMs = ms(b["pieceStartedUtc"]);
+  if (!Number.isFinite(pieceStartMs)) return undefined;
+  return { atMs, pieceStartMs, obs: typeof b["obs"] === "boolean" ? b["obs"] : undefined };
+}
+
+/**
+ * Whether the laptop counts as still sending, for Watch live: a heartbeat
+ * under 90 s old, or (a laptop from before the heartbeat, or one whose beat
+ * hasn't come yet) race state under 2 minutes old - today's rule.
+ */
+export function stillSending(nowMs: number, beat: StreamBeat | undefined, statePublishedMs: number | undefined): boolean {
+  if (beat !== undefined && nowMs - beat.atMs < STREAM_BEAT_FRESH_MS) return true;
+  return statePublishedMs !== undefined && Number.isFinite(statePublishedMs) && nowMs - statePublishedMs < STREAM_STATE_FRESH_MS;
 }
 
 /**
@@ -217,7 +307,27 @@ function noAnswerWait(inARow: number): number {
 }
 
 /** One video's checks: when first and last asked, YouTube's last word, refusals in a row, and no-answers in a row (not kept across restarts). */
-type Checked = { firstMs: number; lastMs: number; dead: boolean; asking: boolean; refused: number; noAnswers?: number };
+type Checked = {
+  firstMs: number; lastMs: number; dead: boolean; asking: boolean; refused: number; noAnswers?: number;
+  /** When YouTube last answered 200 (relay's clock) - for holding the alert (P11). */
+  okMs?: number;
+  /** When the relay first saw its piece ended (relay's clock), so "the first check after the end" is known (P11). */
+  endedMs?: number;
+};
+
+/** How soon the laptop may ask again about one video (S4.5). */
+export const VIDEO_ASK_NOW_EVERY_MS = 20_000;
+
+/**
+ * Whether YouTube's answer is a verdict on the video (28 Nov 2026, stream
+ * setup plan S4.9, N11): only 401 (embedding off, or private) and 404
+ * (removed, or never was). The relay asks from a datacenter, where YouTube
+ * rate-limits and bot-checks; a 403, a 429, a 5xx or no answer at all is
+ * "couldn't ask", not "refused".
+ */
+export function isRefusal(status: number | undefined): boolean {
+  return status === 401 || status === 404;
+}
 
 /** How long after its last ask a video is due again. */
 function waitFor(v: Checked): number {
@@ -247,7 +357,9 @@ function roomFor(mine: Map<string, Checked>, now: number): boolean {
 
 /**
  * Checks each video the night it arrives, then once a day for a week (V7).
- * 401 (embedding turned off), 403 and 404 (private, removed) make it dead:
+ * 401 (embedding turned off, or private) and 404 (removed) make it dead -
+ * not 403 any more (28 Nov 2026, stream setup plan S4.9: from Fly's
+ * addresses a 403 is YouTube's bot check, so it counts as no answer):
  * no race shows it, and it is asked about again after 2, 5, 15 and 60
  * minutes, then daily (VIDEO_RECHECK_BACKOFF_MS). A 200 brings it back - a video still processing after
  * the stream, or made public again. YouTube not answering changes nothing.
@@ -288,7 +400,11 @@ export class VideoCheck {
           const dead = k.dead === true;
           // Kept before refusals were counted: a dead one is taken as past its quick re-asks.
           const refused = !dead ? 0 : typeof k.refused === "number" && Number.isInteger(k.refused) && k.refused >= 1 ? k.refused : VIDEO_RECHECK_BACKOFF_MS.length + 1;
-          mine.set(k.id, { firstMs: k.firstMs, lastMs: k.lastMs, dead, asking: false, refused });
+          const v: Checked = { firstMs: k.firstMs, lastMs: k.lastMs, dead, asking: false, refused };
+          // Kept since 28 Nov 2026 (P11), so a restart doesn't hold the alert again.
+          if (typeof k.okMs === "number" && Number.isFinite(k.okMs)) v.okMs = k.okMs;
+          if (typeof k.endedMs === "number" && Number.isFinite(k.endedMs)) v.endedMs = k.endedMs;
+          mine.set(k.id, v);
         }
         this.seen.set(club, mine);
       })();
@@ -334,38 +450,137 @@ export class VideoCheck {
       const v = mine.get(id);
       if (v === undefined) return;
       v.asking = false;
-      if (status === 200) {
-        v.dead = false;
-        v.refused = 0;
-        v.noAnswers = 0;
-      } else if (status === 401 || status === 403 || status === 404) {
-        v.dead = true;
-        v.refused = Math.min(v.refused + 1, VIDEO_RECHECK_BACKOFF_MS.length + 1);
-        v.noAnswers = 0;
-      } else {
-        // WHY (23 Nov 2026, bug hunt 24): no answer (a timeout, a 429 or 5xx)
-        // used to count as the day's check, so a new video YouTube didn't
-        // answer about was not asked again for 24 hours - a private or removed
-        // one kept its Watch link all night. Now it is due again in a couple
-        // of minutes; whether it is dead is still left as it was.
-        // WHY (24 Nov 2026, bug hunt 24 review): by a wait that grows with
-        // each no-answer in a row (VIDEO_NO_ANSWER_BACKOFF_MS), up to the
-        // old day, not two minutes every time.
-        v.noAnswers = Math.min((v.noAnswers ?? 0) + 1, VIDEO_NO_ANSWER_BACKOFF_MS.length + 1);
-        v.lastMs = now - waitFor(v) + noAnswerWait(v.noAnswers);
-      }
+      this.apply(club, id, v, status, now);
     }));
 
-    if (due.length > 0 && this.keep !== undefined) {
-      await this.keep.save(club, [...mine].map(([id, v]) => ({ id, firstMs: v.firstMs, lastMs: v.lastMs, dead: v.dead, refused: v.refused }))).catch(() => {});
+    if (due.length > 0) await this.save(club, mine);
+  }
+
+  /**
+   * Called (on any thread of the relay's) when a video answers 200 after
+   * its piece ended - "Videos from tonight are up" waits for that (P11).
+   */
+  onPlayableAfterEnd: ((club: string, videoId: string) => void) | undefined;
+
+  /** YouTube's answer, put on the video's record. now is when the ask began. */
+  private apply(club: string, id: string, v: Checked, status: number | undefined, now: number): void {
+    if (status === 200) {
+      v.dead = false;
+      v.refused = 0;
+      v.noAnswers = 0;
+      // When the answer came, not when the ask began: a check that set off
+      // before the piece ended was not "after the end" (P11).
+      v.okMs = Math.max(now, this.now().getTime());
+      if (v.endedMs !== undefined && v.okMs >= v.endedMs) this.onPlayableAfterEnd?.(club, id);
+    } else if (isRefusal(status)) {
+      v.dead = true;
+      v.refused = Math.min(v.refused + 1, VIDEO_RECHECK_BACKOFF_MS.length + 1);
+      v.noAnswers = 0;
+    } else {
+      // WHY (23 Nov 2026, bug hunt 24): no answer (a timeout, a 429 or 5xx)
+      // used to count as the day's check, so a new video YouTube didn't
+      // answer about was not asked again for 24 hours - a private or removed
+      // one kept its Watch link all night. Now it is due again in a couple
+      // of minutes; whether it is dead is still left as it was.
+      // WHY (24 Nov 2026, bug hunt 24 review): by a wait that grows with
+      // each no-answer in a row (VIDEO_NO_ANSWER_BACKOFF_MS), up to the
+      // old day, not two minutes every time.
+      // WHY (28 Nov 2026, stream setup plan S4.9): a 403 is here too now.
+      v.noAnswers = Math.min((v.noAnswers ?? 0) + 1, VIDEO_NO_ANSWER_BACKOFF_MS.length + 1);
+      v.lastMs = now - waitFor(v) + noAnswerWait(v.noAnswers);
     }
+  }
+
+  private async save(club: string, mine: Map<string, Checked>): Promise<void> {
+    if (this.keep === undefined) return;
+    await this.keep.save(club, [...mine].map(([id, v]) => ({
+      id, firstMs: v.firstMs, lastMs: v.lastMs, dead: v.dead, refused: v.refused,
+      ...(v.okMs !== undefined ? { okMs: v.okMs } : {}),
+      ...(v.endedMs !== undefined ? { endedMs: v.endedMs } : {}),
+    }))).catch(() => {});
+  }
+
+  /** The club's record for one video, made when new; undefined when the club's checks are full. */
+  private entry(club: string, id: string, now: number): Checked | undefined {
+    let mine = this.seen.get(club);
+    if (mine === undefined) {
+      mine = new Map();
+      this.seen.set(club, mine);
+    }
+    let v = mine.get(id);
+    if (v === undefined) {
+      if (mine.size >= VIDEO_CHECK_MAX && !roomFor(mine, now)) return undefined;
+      v = { firstMs: now, lastMs: now, dead: false, asking: false, refused: 0 };
+      mine.set(id, v);
+    }
+    return v;
+  }
+
+  /**
+   * ASK AGAIN NOW (28 Nov 2026, stream setup plan S4.5): the laptop's own
+   * check passed on a link, so the relay asks YouTube about it at once
+   * rather than after its backoff (a day, after the fourth refusal). A 200
+   * clears "refused". So does the laptop's own 200 when the relay couldn't
+   * ask (S4.9: from a home connection, its word beats a datacenter's bot
+   * check); a 401 or 404 the relay hears itself still stands. The caller
+   * limits how often (VIDEO_ASK_NOW_EVERY_MS). Resolves with YouTube's
+   * answer to the relay, and whether the video is now refused.
+   */
+  async askNow(club: string, id: string, laptopSaysPlayable: boolean): Promise<{ status: number | undefined; refused: boolean }> {
+    if (!YOUTUBE_ID.test(id)) return { status: undefined, refused: false };
+    await this.ready(club);
+    const now = this.now().getTime();
+    const status = await this.ask(id).catch(() => undefined);
+    const v = this.entry(club, id, now);
+    if (v === undefined) return { status, refused: false };
+    v.lastMs = now;
+    this.apply(club, id, v, status, now);
+    if (laptopSaysPlayable && status !== 200 && !isRefusal(status) && v.dead) {
+      v.dead = false;
+      v.refused = 0;
+    }
+    await this.save(club, this.seen.get(club)!);
+    return { status, refused: v.dead };
+  }
+
+  /**
+   * A piece's video has ended (P11): its first check after the end is what
+   * lets "Videos from tonight are up" go. Asks at once unless YouTube was
+   * already asked after the relay first heard of the end; later checks
+   * follow the usual backoff (a refusal's 2, 5, 15, 60 minutes).
+   */
+  async ended(club: string, id: string): Promise<void> {
+    if (!YOUTUBE_ID.test(id)) return;
+    await this.ready(club);
+    const now = this.now().getTime();
+    const known = this.seen.get(club)?.has(id) === true;
+    const v = this.entry(club, id, now);
+    if (v === undefined) return;
+    if (v.endedMs === undefined) v.endedMs = now;
+    // Being asked now (its arrival check), or answered 200 since the end:
+    // that answer is the one that counts.
+    if (v.asking || (v.okMs !== undefined && v.okMs >= v.endedMs)) return;
+    // Asked since the end already: the backoff has the next one.
+    if (known && v.lastMs >= v.endedMs) return;
+    v.lastMs = now;
+    v.asking = true;
+    const status = await this.ask(id).catch(() => undefined);
+    v.asking = false;
+    this.apply(club, id, v, status, now);
+    await this.save(club, this.seen.get(club)!);
+  }
+
+  /** Whether YouTube answered 200 at or after the relay heard the video's piece end (P11). */
+  playableAfterEnd(club: string, id: string): boolean {
+    const v = this.seen.get(club)?.get(id);
+    return v !== undefined && v.endedMs !== undefined && v.okMs !== undefined && v.okMs >= v.endedMs;
   }
 }
 
 /** Where VideoCheck keeps what it learnt, per club, across restarts. */
 export interface VideoCheckKeep {
-  load(club: string): Promise<{ id: string; firstMs: number; lastMs: number; dead?: boolean; refused?: number }[] | undefined>;
-  save(club: string, checks: { id: string; firstMs: number; lastMs: number; dead: boolean; refused: number }[]): Promise<void>;
+  load(club: string): Promise<{ id: string; firstMs: number; lastMs: number; dead?: boolean; refused?: number; okMs?: number; endedMs?: number }[] | undefined>;
+  save(club: string, checks: { id: string; firstMs: number; lastMs: number; dead: boolean; refused: number; okMs?: number; endedMs?: number }[]): Promise<void>;
 }
 
 /** Nights of stream the relay keeps for a club: about eighteen months of weekly racing (VL7). */

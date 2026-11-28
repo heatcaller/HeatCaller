@@ -97,7 +97,7 @@ import { BROADCAST_TTL_SECONDS, FOLLOW_CHANNEL, followIdOf, followNameFrom, myNi
 import { PAGES_BUILD } from "./pagebuild.js";
 import { isJuniorName, NO_PRIVACY_RULES, namesAJunior, PRIVACY_CHANNEL, privacyNameKey, privacyRulesFrom, resultSweptAway, resultTakenDown, ROBOTS_TXT, UNKNOWN_PRIVACY_RULES, yearTakenDown, type PrivacyRules } from "./privacy.js";
 import { NIGHTS_FEED, nextNightIcs, nightsFeedWith, nightsIcs } from "./ics.js";
-import { hiddenAfter, liveVideo, mergedStreamBody, raceVideo, STREAM_MAX_PIECES, STREAM_NIGHTS_KEPT, STREAM_OPEN_PIECE_MAX_MS, streamFrom, streamNightId, VIDEO_CHECK_FOR_MS, VideoCheck, type OEmbedAsk, type RaceVideo, type Stream } from "./video.js";
+import { hiddenAfter, isTestVideo, liveVideo, mergedStreamBody, pieceOpen, raceVideo, stillSending, STREAM_MAX_PIECES, STREAM_NIGHTS_KEPT, STREAM_OPEN_PIECE_MAX_MS, streamBeatFrom, streamFrom, streamNightId, testTokenMatches, VIDEO_ASK_NOW_EVERY_MS, VIDEO_CHECK_FOR_MS, VideoCheck, YOUTUBE_ID, type OEmbedAsk, type RaceVideo, type Stream, type StreamBeat } from "./video.js";
 import { SIGNIN_MAIL, SIGNIN_MAIL_MAX, SIGNIN_MAIL_MAX_BODY, SIGNIN_MAIL_PER_HOUR, signinEmailFrom, signinItemsFrom } from "./signinmail.js";
 import { DIRECTORY_HELD_MS, directoryEntry, directoryFacts, directoryOrder, isListed, type DirectoryEntry, type DirectoryFacts } from "./directory.js";
 import { looksLikeABot, type DirectoryVisits } from "./directoryvisits.js";
@@ -1680,12 +1680,20 @@ export class Relay {
     this.videoCheck = options.videoCheck === undefined ? undefined : new VideoCheck(options.videoCheck, this.now, {
       load: async (club) => {
         const kept = (await this.store.getSnapshot(club, VIDEO_CHECK_CHANNEL))?.body;
-        return isPlainObject(kept) && Array.isArray(kept["checks"]) ? (kept["checks"] as { id: string; firstMs: number; lastMs: number; dead?: boolean; refused?: number }[]) : undefined;
+        return isPlainObject(kept) && Array.isArray(kept["checks"]) ? (kept["checks"] as { id: string; firstMs: number; lastMs: number; dead?: boolean; refused?: number; okMs?: number; endedMs?: number }[]) : undefined;
       },
       save: async (club, checks) => {
         await this.store.putSnapshot(club, VIDEO_CHECK_CHANNEL, { seq: this.now().getTime(), publishedAt: this.now().toISOString(), body: { checks } });
       },
     });
+    // WHY (28 Nov 2026, stream setup plan P11): "Videos from tonight are up"
+    // went the moment a link arrived, while YouTube was often still
+    // processing the stream, so the alert opened a video that wouldn't play.
+    // It now waits for a 200 after the piece ended, and goes when that comes.
+    if (this.videoCheck !== undefined && this.push !== undefined) {
+      const push = this.push;
+      this.videoCheck.onPlayableAfterEnd = (club) => { void this.videoAlerts(club, push); };
+    }
     this.clipReads = new Limiter(900, 60 * 1000, () => this.now().getTime());
     this.clipUploads = new Limiter(120, 60 * 1000, () => this.now().getTime());
     this.askTraffic = new Limiter(300, 10 * 60 * 1000, () => this.now().getTime());
@@ -3419,7 +3427,11 @@ export class Relay {
     if (rest.length >= 2 && rest[0] === "video") {
       if (method === "GET" && rest.length === 3 && rest[1] === "race") { await this.videoForRace(request, response, club, rest[2] ?? ""); return; }
       if (method === "POST" && rest.length === 2 && rest[1] === "night") { await this.videoForNight(request, response, club); return; }
-      if (method === "GET" && rest.length === 2 && rest[1] === "live") { await this.videoLive(response, club); return; }
+      if (method === "GET" && rest.length === 2 && rest[1] === "live") { await this.videoLive(request, response, club); return; }
+      // Stream setup plan (28 Nov 2026): the laptop's stream heartbeat (S4.7)
+      // and its "ask YouTube again now" (S4.5). Publish token only.
+      if (method === "POST" && rest.length === 2 && rest[1] === "beat") { await this.videoBeat(request, response, club); return; }
+      if (method === "POST" && rest.length === 2 && rest[1] === "asknow") { await this.videoAskNow(request, response, club); return; }
       if (method === "GET" && rest.length === 2 && rest[1] === "check") { await this.videoHealth(request, response, club); return; }
     }
 
@@ -3775,6 +3787,10 @@ export class Relay {
         if (spec.name === "stream" && this.videoCheck !== undefined && !unreadable) {
           const stream = streamFrom(body);
           if (stream !== undefined) void this.videoCheck.saw(club, stream.pieces.map((p) => p.videoId));
+          // P11 (28 Nov 2026, stream setup plan): an ended piece's video is
+          // asked about once more after the end; its 200 lets the alert go.
+          const check = this.videoCheck;
+          for (const p of stream?.pieces ?? []) if (p.endMs !== undefined && p.videoId !== "" && !p.test && !p.hidden) void check.ended(club, p.videoId);
         }
 
         // Race video (V2): "videos from tonight are up", once a night.
@@ -10738,11 +10754,36 @@ export class Relay {
    * "Videos from tonight are up" (V2): for each signed-up driver, their
    * first race tonight with video, opening their night at that race.
    * Never waited for, never throws.
+   *
+   * WHY (28 Nov 2026, stream setup plan P11): one at a time per club. A
+   * YouTube answer (onPlayableAfterEnd) and the laptop's own send now both
+   * start it, often together, and two at once could each find a driver not
+   * yet sent to and send them the alert twice.
    */
-  private async videoAlerts(club: string, push: PushService): Promise<void> {
+  private videoAlerts(club: string, push: PushService): Promise<void> {
+    const before = this.videoAlertsRunning.get(club) ?? Promise.resolve();
+    const next = before.then(() => this.videoAlertsNow(club, push));
+    this.videoAlertsRunning.set(club, next);
+    void next.then(() => { if (this.videoAlertsRunning.get(club) === next) this.videoAlertsRunning.delete(club); });
+    return next;
+  }
+
+  /** videoAlerts' runs in turn, per club. */
+  private readonly videoAlertsRunning = new Map<string, Promise<void>>();
+
+  private async videoAlertsNow(club: string, push: PushService): Promise<void> {
     try {
-      const stream = await this.latestStreamOf(club);
-      const linked = stream === undefined || !stream.on ? [] : stream.pieces.filter((p) => p.videoId !== "" && !p.hidden);
+      const latest = await this.latestStreamOf(club);
+      // WHY (28 Nov 2026, stream setup plan P11): only a piece that has
+      // ended and whose video YouTube has since answered 200 for - the old
+      // rule took any linked piece, still streaming or still processing.
+      // Without a VideoCheck (a relay that doesn't ask YouTube) there is no
+      // answer to wait for, so the old rule stands. Never the test piece (L23).
+      const check = this.videoCheck;
+      const ready = (p: Stream["pieces"][number]) => p.videoId !== "" && !p.hidden && !p.test
+        && (check === undefined || (p.endMs !== undefined && check.playableAfterEnd(club, p.videoId)));
+      const stream = latest === undefined ? undefined : { ...latest, pieces: latest.pieces.map((p) => (ready(p) ? p : { ...p, hidden: true })) };
+      const linked = stream === undefined || !stream.on ? [] : stream.pieces.filter((p) => !p.hidden);
       if (stream === undefined || linked.length === 0) return;
       // Named after the stream's first piece, linked or not: a link pasted
       // into an earlier piece later, or the first linked piece hidden, is
@@ -10851,7 +10892,9 @@ export class Relay {
     // in, but dropped (or hadn't started) by this race. Never a hidden race:
     // that one simply has no button.
     const missed: string[] = [];
-    const linked = stream === undefined || !stream.on ? [] : stream.pieces.filter((p) => p.videoId !== "");
+    // Never the test piece (28 Nov 2026, stream setup plan L23): a test
+    // doesn't make a night "streamed", or its races "missed".
+    const linked = stream === undefined || !stream.on ? [] : stream.pieces.filter((p) => p.videoId !== "" && !p.test);
     // A night that was streamed: a linked piece within 12 hours of the race.
     const streamedNear = (green: number) => linked.some((p) => Math.abs(green - p.startMs) < 12 * 60 * 60 * 1000);
 
@@ -10881,13 +10924,102 @@ export class Relay {
    * While nothing is live, last is tonight's latest race with video on public
    * results ({title, video}) or null - for "Watch the last race" (V4).
    */
-  private async videoLive(response: ServerResponse, club: string): Promise<void> {
+  private async videoLive(request: IncomingMessage, response: ServerResponse, club: string): Promise<void> {
     const stream = await this.latestStreamOf(club);
     const state = await this.store.getSnapshot(club, "state").catch(() => undefined);
-    const fresh = state !== undefined && this.now().getTime() - Date.parse(state.publishedAt) < 120_000;
-    const live = fresh ? liveVideo(stream) ?? null : null;
+    // WHY (28 Nov 2026, stream setup plan S4.7, N13): Watch live needed race
+    // state under two minutes old, so a stream running while the laptop was
+    // quiet (between rounds) or its upload full lost its button. The
+    // laptop's stream heartbeat now keeps it too; a laptop from before the
+    // heartbeat never sends one, and keeps the old race-state rule.
+    const fresh = stillSending(this.now().getTime(), this.streamBeats.get(club), state === undefined ? undefined : Date.parse(state.publishedAt));
+    // The director's test link (S6, L23): ?test=<tonight's token> shows the
+    // test piece too, and says it is one. Nobody else ever sees it.
+    const testing = testTokenMatches(stream, new URL(request.url ?? "/", "http://relay.invalid").searchParams.get("test"));
+    const live = fresh ? liveVideo(stream, testing) ?? null : null;
     const last = live === null && stream !== undefined ? await this.lastRaceVideo(club, stream) : null;
-    sendJson(response, 200, { ok: true, live, lowLatency: stream?.lowLatency === true, last });
+    // open (S4.8, N12): a piece is open, linked or not, so phones ask every 20 s.
+    sendJson(response, 200, {
+      ok: true, live, lowLatency: stream?.lowLatency === true, last, open: fresh && pieceOpen(stream, testing),
+      ...(testing && live !== null && isTestVideo(stream, live) ? { test: true } : {}),
+    });
+  }
+
+  /** The laptop's last stream heartbeat, per club (S4.7). Not kept across restarts: the next beat is 30 s away. */
+  private readonly streamBeats = new Map<string, StreamBeat>();
+
+  /**
+   * The laptop's stream heartbeat (28 Nov 2026, stream setup plan S4.7):
+   * {pieceStartedUtc, obs: true | false | null}, every 30 s while a piece
+   * is open. Publish token only.
+   */
+  private async videoBeat(request: IncomingMessage, response: ServerResponse, club: string): Promise<void> {
+    const who = this.authorise(request, club);
+
+    if (who === "no-token" || who === "wrong-club") {
+      sendJson(response, who === "no-token" ? 401 : 403, { ok: false, error: who === "no-token" ? "A publish token is required." : "That token does not belong to this club." });
+      return;
+    }
+
+    const body = await readBody(request, response, 4 * 1024);
+    const beat =streamBeatFrom(body, this.now().getTime());
+
+    if (beat === undefined) {
+      sendJson(response, 400, { ok: false, error: "A heartbeat needs pieceStartedUtc." });
+      return;
+    }
+
+    this.streamBeats.set(club, beat);
+    sendJson(response, 200, { ok: true });
+  }
+
+  /** The last "ask again now" per club and video (S4.5), on the relay's clock. */
+  private readonly videoAskedNow = new Map<string, number>();
+
+  /**
+   * Ask again now (28 Nov 2026, stream setup plan S4.5): {id, laptop:
+   * 200 | 401 | 404 | null} - the laptop's own oEmbed answer - and the relay
+   * asks YouTube about that video at once. Answers {id, status (YouTube's
+   * answer to the relay, or null), refused}. Once per 20 s per video; a 429
+   * before that. Publish token only.
+   */
+  private async videoAskNow(request: IncomingMessage, response: ServerResponse, club: string): Promise<void> {
+    const who = this.authorise(request, club);
+
+    if (who === "no-token" || who === "wrong-club") {
+      sendJson(response, who === "no-token" ? 401 : 403, { ok: false, error: who === "no-token" ? "A publish token is required." : "That token does not belong to this club." });
+      return;
+    }
+
+    const body = await readBody(request, response, 4 * 1024);
+    const id =isPlainObject(body) && typeof body["id"] === "string" ? body["id"] : "";
+
+    if (!YOUTUBE_ID.test(id)) {
+      sendJson(response, 400, { ok: false, error: "That isn't a YouTube video id." });
+      return;
+    }
+
+    if (this.videoCheck === undefined) {
+      sendJson(response, 404, { ok: false, error: "This relay doesn't check videos with YouTube." });
+      return;
+    }
+
+    const key = `${club}|${id}`;
+    const now = this.now().getTime();
+    const last = this.videoAskedNow.get(key);
+
+    if (last !== undefined && now - last < VIDEO_ASK_NOW_EVERY_MS) {
+      sendJson(response, 429, { ok: false, error: "Asked a moment ago. Try again in 20 seconds." });
+      return;
+    }
+
+    this.videoAskedNow.set(key, now);
+    if (this.videoAskedNow.size > 2000) for (const [k, at] of this.videoAskedNow) if (now - at >= VIDEO_ASK_NOW_EVERY_MS) this.videoAskedNow.delete(k);
+    const answer = await this.videoCheck.askNow(club, id, isPlainObject(body) && body["laptop"] === 200);
+    // Every route reads the new answer at once, not after streamOf's minute.
+    this.mergedStreams.delete(club);
+    this.lastRaceVideos.delete(club);
+    sendJson(response, 200, { ok: true, id, status: answer.status ?? null, refused: answer.refused });
   }
 
   /** lastRaceVideo's answer, per club, for a minute. */
