@@ -367,6 +367,11 @@ internal static class SettingsTable
             nameof(AppSettings.VideoLeadInSeconds),
             nameof(AppSettings.VideoUltraLowLatency),
             nameof(AppSettings.VideoOnPublicResults),
+
+            // Stream setup plan - YouTube layer (28 Nov 2026): tuning, as
+            // VideoUltraLowLatency is.
+            nameof(AppSettings.YouTubeLatency),
+            nameof(AppSettings.ObsStartStopWithGoLive),
             nameof(AppSettings.RelayCheckInPhotos),
             nameof(AppSettings.RelayEmailSignInLink),
             nameof(AppSettings.RelayRacerPinsEnabled),
@@ -465,6 +470,16 @@ internal static class SettingsTable
             nameof(AppSettings.SmtpFromName),
             nameof(AppSettings.SmtpPassword),
             nameof(AppSettings.VideoObsPassword),
+
+            // Stream setup plan - YouTube layer (28 Nov 2026): the club's own
+            // Google client, its one stream, and its privacy and made-for-kids
+            // choices (L15: never reset, never guessed).
+            nameof(AppSettings.YouTubeClientId),
+            nameof(AppSettings.YouTubeClientSecretProtected),
+            nameof(AppSettings.YouTubeClientFile),
+            nameof(AppSettings.YouTubeReusableStreamId),
+            nameof(AppSettings.YouTubePrivacy),
+            nameof(AppSettings.YouTubeMadeForKids),
             nameof(AppSettings.UsageEmailsOn),
             nameof(AppSettings.UsageEmailTo),
             nameof(AppSettings.SecretsLocked),
