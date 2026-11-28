@@ -990,6 +990,9 @@ public sealed partial class WebServerControl : UserControl
         }
     }
 
+    /// <summary>Starts the server from another page - the Stream page's "Start it" (stream setup plan S1.2).</summary>
+    internal void StartServerFromElsewhere() => StartServer(silent: false);
+
     private void StartServer(bool silent)
     {
         // Normally already saved as the boxes were left (pressing Start

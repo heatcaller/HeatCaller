@@ -75,6 +75,8 @@ public partial class MainForm
 
         BuildClubWebsitePage();
 
+        BuildStreamPage();
+
         BuildVenuesPage(raceControl);
 
         BuildBackupPage();
@@ -2819,6 +2821,11 @@ public partial class MainForm
         // "Set Manager PIN..." goes there rather than keeping a second box.
         online.OpenPhoneWebRequested += () => GoToPage("Local Screens");
 
+        // The Race video card is hosted on the Stream page (stream setup plan S1.1).
+        _raceVideoCard = online.VideoCard;
+        _clubWebsite = online;
+        online.OpenStreamPageRequested += () => GoToPage("Stream");
+
         // The HeatCaller voice speaks through this same relay unless Voice
         // Settings points it elsewhere: a new address, club or token here is
         // a fresh question for it, not a reason to keep resting on the old
@@ -3100,6 +3107,7 @@ public partial class MainForm
             new("Themes", pageThemes),
             new("Sponsors", pageSponsors),
             new("Local Screens", pageWebServer),
+            new("Stream", pageStream),
             new("Club Website", pageOnline),
             new("Voice", pageVoice),
             new("Sounds", pageSound),

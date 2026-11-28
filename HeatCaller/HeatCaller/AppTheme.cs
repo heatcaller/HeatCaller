@@ -3117,6 +3117,18 @@ public static class AppTheme
                 });
                 break;
 
+            case "Stream":
+                // A video camera: a body with a lens triangle at its side (28 Nov 2026, stream setup plan S1).
+                var camBody = new RectangleF(b.Left + 1, cy - r * 0.6f, b.Width * 0.62f, r * 1.2f);
+                g.DrawRectangle(pen, camBody.X, camBody.Y, camBody.Width, camBody.Height);
+                g.FillPolygon(brush, new[]
+                {
+                    new PointF(camBody.Right + 1, cy),
+                    new PointF(b.Right - 1, cy - r * 0.55f),
+                    new PointF(b.Right - 1, cy + r * 0.55f),
+                });
+                break;
+
             case "Themes":
                 // Two-tone color swatch circle.
                 g.FillPie(brush, cx - r, cy - r, r * 2f, r * 2f, 90, 180);
