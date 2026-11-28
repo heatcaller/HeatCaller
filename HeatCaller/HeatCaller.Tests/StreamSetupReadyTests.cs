@@ -37,6 +37,17 @@ public class StreamSetupReadyTests
     }
 
     [Fact]
+    public void The_next_up_bar_says_all_good_or_the_worst_link()
+    {
+        Assert.Equal(("All good", StreamChain.Light.Green),
+            MainForm.StreamBarWords(new StreamChain.Status(StreamChain.LinkId.Phones, "Drivers' phones", StreamChain.Light.Green, "Watch live is showing")));
+        Assert.Equal(("YouTube: Paste tonight's YouTube link so drivers can watch live.", StreamChain.Light.Amber),
+            MainForm.StreamBarWords(new StreamChain.Status(StreamChain.LinkId.YouTube, "YouTube", StreamChain.Light.Amber, "Paste tonight's YouTube link so drivers can watch live.")));
+        Assert.Equal(StreamChain.Light.Off,
+            MainForm.StreamBarWords(new StreamChain.Status(StreamChain.LinkId.CameraAndObs, "Camera and OBS", StreamChain.Light.Off, "Race video is off.")).Light);
+    }
+
+    [Fact]
     public void A_red_light_is_said_even_after_a_test()
     {
         var line = StreamLine(Facts("Camera and OBS: OBS refused the password.", Now.AddMinutes(-20)))!;

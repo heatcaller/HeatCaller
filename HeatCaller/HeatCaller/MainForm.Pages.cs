@@ -249,6 +249,13 @@ public partial class MainForm
         // UpdateTimingWatch whichever page is showing.
         raceControl.TimingProblem = () => _timingProblemText;
 
+        // The STREAM block (stream setup plan S7.1): what the Stream page last
+        // drew, so the bar never works the chain out itself four times a second.
+        raceControl.StreamStatus = () => _settings.VideoEnabled && _streamPage is { Shown.Count: > 0 } page
+            ? StreamBarWords(StreamChain.Worst(page.Shown))
+            : null;
+        raceControl.StreamPageRequested += () => GoToPage("Stream");
+
         // Which problem it is, so Score by Hand is offered for the ones that
         // mean no laps are being counted (11 Nov 2026, see HandScoring).
         raceControl.TimingProblemKey = () => _timingProblemText is null ? null : _timingProblemKey;

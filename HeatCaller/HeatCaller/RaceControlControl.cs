@@ -448,6 +448,16 @@ public sealed partial class RaceControlControl : UserControl
     /// </summary>
     public Func<string?>? TimingProblem { get; set; }
 
+    /// <summary>The stream's worst light for the Next Up bar's STREAM block (stream setup plan S7.1), or null with race video off.</summary>
+    public Func<(string Words, StreamChain.Light Light)?>? StreamStatus { get; set; }
+
+    /// <summary>The Next Up bar's STREAM block was clicked (S7.1).</summary>
+    public event Action? StreamPageRequested
+    {
+        add => _nextUpBar.StreamClicked += value;
+        remove => _nextUpBar.StreamClicked -= value;
+    }
+
     /// <summary>
     /// The website-offline and standby lines for the Next Up bar, or null
     /// (11 Nov 2026, Phase 6.3 - see OfflineFirst.BarLine). Worked out by

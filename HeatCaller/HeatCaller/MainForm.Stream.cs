@@ -78,6 +78,15 @@ public sealed partial class MainForm
         };
     }
 
+    /// <summary>The Next Up bar's STREAM block (S7.1): "All good" when nothing is wrong, else the worst link's name and words.</summary>
+    internal static (string Words, StreamChain.Light Light) StreamBarWords(StreamChain.Status worst) =>
+        worst.Light switch
+        {
+            StreamChain.Light.Red or StreamChain.Light.Amber => ($"{worst.Name}: {worst.Words}", worst.Light),
+            StreamChain.Light.Green => ("All good", StreamChain.Light.Green),
+            _ => ("Not streaming", StreamChain.Light.Off),
+        };
+
     /// <summary>When Test the stream last passed (S6), for Ready to race's stream line. Tonight only.</summary>
     private DateTime? _streamTestedUtc;
 
