@@ -181,8 +181,13 @@ export function raceVideo(
  * Live opened with the night's test token (S6, L23).
  */
 export function liveVideo(stream: Stream | undefined, withTest = false): string | undefined {
+  return livePiece(stream, withTest)?.videoId;
+}
+
+/** The piece liveVideo's video comes from, so the caller can tell a test piece by the piece, not its link. */
+export function livePiece(stream: Stream | undefined, withTest = false): StreamPiece | undefined {
   const open = openPieces(stream, withTest).filter((p) => p.videoId !== "" && !stream!.dead.has(p.videoId));
-  return open.length > 0 ? open[open.length - 1]!.videoId : undefined;
+  return open.length > 0 ? open[open.length - 1]! : undefined;
 }
 
 /**
@@ -197,11 +202,6 @@ export function pieceOpen(stream: Stream | undefined, withTest = false): boolean
 function openPieces(stream: Stream | undefined, withTest: boolean): StreamPiece[] {
   if (stream === undefined || !stream.on) return [];
   return stream.pieces.filter((p) => p.endMs === undefined && !p.hidden && (withTest || !p.test));
-}
-
-/** Whether a piece of the stream is the director's test piece (L23). */
-export function isTestVideo(stream: Stream | undefined, videoId: string): boolean {
-  return stream !== undefined && videoId !== "" && stream.pieces.some((p) => p.videoId === videoId && p.test);
 }
 
 /**
@@ -313,6 +313,10 @@ type Checked = {
   okMs?: number;
   /** When the relay first saw its piece ended (relay's clock), so "the first check after the end" is known (P11). */
   endedMs?: number;
+  /** Which end that was: the piece's own end on the laptop's clock, so a later piece on the same video arms it again. */
+  endedPieceMs?: number;
+  /** When the last ask began (relay's clock). Unlike lastMs, never moved back by the no-answer backoff. */
+  askedMs?: number;
 };
 
 /** How soon the laptop may ask again about one video (S4.5). */
@@ -404,6 +408,8 @@ export class VideoCheck {
           // Kept since 28 Nov 2026 (P11), so a restart doesn't hold the alert again.
           if (typeof k.okMs === "number" && Number.isFinite(k.okMs)) v.okMs = k.okMs;
           if (typeof k.endedMs === "number" && Number.isFinite(k.endedMs)) v.endedMs = k.endedMs;
+          if (typeof k.endedPieceMs === "number" && Number.isFinite(k.endedPieceMs)) v.endedPieceMs = k.endedPieceMs;
+          if (typeof k.askedMs === "number" && Number.isFinite(k.askedMs)) v.askedMs = k.askedMs;
           mine.set(k.id, v);
         }
         this.seen.set(club, mine);
@@ -436,10 +442,11 @@ export class VideoCheck {
       const known = mine.get(id);
       if (known === undefined) {
         if (mine.size >= VIDEO_CHECK_MAX && !roomFor(mine, now)) continue;
-        mine.set(id, { firstMs: now, lastMs: now, dead: false, asking: true, refused: 0 });
+        mine.set(id, { firstMs: now, lastMs: now, dead: false, asking: true, refused: 0, askedMs: now });
         due.push(id);
       } else if (!known.asking && now - known.lastMs >= waitFor(known) && (known.dead || now - known.firstMs < VIDEO_CHECK_FOR_MS)) {
         known.lastMs = now;
+        known.askedMs = now;
         known.asking = true;
         due.push(id);
       }
@@ -497,6 +504,8 @@ export class VideoCheck {
       id, firstMs: v.firstMs, lastMs: v.lastMs, dead: v.dead, refused: v.refused,
       ...(v.okMs !== undefined ? { okMs: v.okMs } : {}),
       ...(v.endedMs !== undefined ? { endedMs: v.endedMs } : {}),
+      ...(v.endedPieceMs !== undefined ? { endedPieceMs: v.endedPieceMs } : {}),
+      ...(v.askedMs !== undefined ? { askedMs: v.askedMs } : {}),
     }))).catch(() => {});
   }
 
@@ -531,9 +540,13 @@ export class VideoCheck {
     await this.ready(club);
     const now = this.now().getTime();
     const status = await this.ask(id).catch(() => undefined);
+    // The club's kept checks couldn't be read (bug hunt 20): answer, but
+    // write nothing over them, as saw() does.
+    if (!this.readable(club)) return { status, refused: isRefusal(status) };
     const v = this.entry(club, id, now);
     if (v === undefined) return { status, refused: false };
     v.lastMs = now;
+    v.askedMs = now;
     this.apply(club, id, v, status, now);
     if (laptopSaysPlayable && status !== 200 && !isRefusal(status) && v.dead) {
       v.dead = false;
@@ -549,25 +562,40 @@ export class VideoCheck {
    * already asked after the relay first heard of the end; later checks
    * follow the usual backoff (a refusal's 2, 5, 15, 60 minutes).
    */
-  async ended(club: string, id: string): Promise<void> {
+  async ended(club: string, id: string, pieceEndMs: number): Promise<void> {
     if (!YOUTUBE_ID.test(id)) return;
     await this.ready(club);
+    if (!this.readable(club)) return;
     const now = this.now().getTime();
     const known = this.seen.get(club)?.has(id) === true;
     const v = this.entry(club, id, now);
     if (v === undefined) return;
-    if (v.endedMs === undefined) v.endedMs = now;
+    // A later piece on the same video (the stream dropped and came back to
+    // the same broadcast) ends again: its own end is waited for too.
+    if (v.endedMs === undefined || (v.endedPieceMs !== undefined && pieceEndMs > v.endedPieceMs)) {
+      v.endedMs = now;
+      v.endedPieceMs = pieceEndMs;
+    } else if (v.endedPieceMs === undefined) {
+      v.endedPieceMs = pieceEndMs;
+    }
     // Being asked now (its arrival check), or answered 200 since the end:
     // that answer is the one that counts.
     if (v.asking || (v.okMs !== undefined && v.okMs >= v.endedMs)) return;
-    // Asked since the end already: the backoff has the next one.
-    if (known && v.lastMs >= v.endedMs) return;
+    // Asked since the end already (askedMs, which the no-answer backoff
+    // never moves back): the backoff has the next one, not every send.
+    if (known && v.askedMs !== undefined && v.askedMs >= v.endedMs) return;
     v.lastMs = now;
+    v.askedMs = now;
     v.asking = true;
     const status = await this.ask(id).catch(() => undefined);
     v.asking = false;
     this.apply(club, id, v, status, now);
     await this.save(club, this.seen.get(club)!);
+  }
+
+  /** Whether the club's checks may be written: read back from the keep, or there was nothing to read. */
+  private readable(club: string): boolean {
+    return this.loaded.has(club) || this.seen.has(club);
   }
 
   /** Whether YouTube answered 200 at or after the relay heard the video's piece end (P11). */
@@ -579,8 +607,8 @@ export class VideoCheck {
 
 /** Where VideoCheck keeps what it learnt, per club, across restarts. */
 export interface VideoCheckKeep {
-  load(club: string): Promise<{ id: string; firstMs: number; lastMs: number; dead?: boolean; refused?: number; okMs?: number; endedMs?: number }[] | undefined>;
-  save(club: string, checks: { id: string; firstMs: number; lastMs: number; dead: boolean; refused: number; okMs?: number; endedMs?: number }[]): Promise<void>;
+  load(club: string): Promise<{ id: string; firstMs: number; lastMs: number; dead?: boolean; refused?: number; okMs?: number; endedMs?: number; endedPieceMs?: number; askedMs?: number }[] | undefined>;
+  save(club: string, checks: { id: string; firstMs: number; lastMs: number; dead: boolean; refused: number; okMs?: number; endedMs?: number; endedPieceMs?: number; askedMs?: number }[]): Promise<void>;
 }
 
 /** Nights of stream the relay keeps for a club: about eighteen months of weekly racing (VL7). */

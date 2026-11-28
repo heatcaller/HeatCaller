@@ -97,7 +97,7 @@ import { BROADCAST_TTL_SECONDS, FOLLOW_CHANNEL, followIdOf, followNameFrom, myNi
 import { PAGES_BUILD } from "./pagebuild.js";
 import { isJuniorName, NO_PRIVACY_RULES, namesAJunior, PRIVACY_CHANNEL, privacyNameKey, privacyRulesFrom, resultSweptAway, resultTakenDown, ROBOTS_TXT, UNKNOWN_PRIVACY_RULES, yearTakenDown, type PrivacyRules } from "./privacy.js";
 import { NIGHTS_FEED, nextNightIcs, nightsFeedWith, nightsIcs } from "./ics.js";
-import { hiddenAfter, isTestVideo, liveVideo, mergedStreamBody, pieceOpen, raceVideo, stillSending, STREAM_MAX_PIECES, STREAM_NIGHTS_KEPT, STREAM_OPEN_PIECE_MAX_MS, streamBeatFrom, streamFrom, streamNightId, testTokenMatches, VIDEO_ASK_NOW_EVERY_MS, VIDEO_CHECK_FOR_MS, VideoCheck, YOUTUBE_ID, type OEmbedAsk, type RaceVideo, type Stream, type StreamBeat } from "./video.js";
+import { hiddenAfter, livePiece, mergedStreamBody, pieceOpen, raceVideo, stillSending, STREAM_MAX_PIECES, STREAM_NIGHTS_KEPT, STREAM_OPEN_PIECE_MAX_MS, streamBeatFrom, streamFrom, streamNightId, testTokenMatches, VIDEO_ASK_NOW_EVERY_MS, VIDEO_CHECK_FOR_MS, VideoCheck, YOUTUBE_ID, type OEmbedAsk, type RaceVideo, type Stream, type StreamBeat, type VideoCheckKeep } from "./video.js";
 import { SIGNIN_MAIL, SIGNIN_MAIL_MAX, SIGNIN_MAIL_MAX_BODY, SIGNIN_MAIL_PER_HOUR, signinEmailFrom, signinItemsFrom } from "./signinmail.js";
 import { DIRECTORY_HELD_MS, directoryEntry, directoryFacts, directoryOrder, isListed, type DirectoryEntry, type DirectoryFacts } from "./directory.js";
 import { looksLikeABot, type DirectoryVisits } from "./directoryvisits.js";
@@ -1680,7 +1680,7 @@ export class Relay {
     this.videoCheck = options.videoCheck === undefined ? undefined : new VideoCheck(options.videoCheck, this.now, {
       load: async (club) => {
         const kept = (await this.store.getSnapshot(club, VIDEO_CHECK_CHANNEL))?.body;
-        return isPlainObject(kept) && Array.isArray(kept["checks"]) ? (kept["checks"] as { id: string; firstMs: number; lastMs: number; dead?: boolean; refused?: number; okMs?: number; endedMs?: number }[]) : undefined;
+        return isPlainObject(kept) && Array.isArray(kept["checks"]) ? (kept["checks"] as Awaited<ReturnType<VideoCheckKeep["load"]>> & object) : undefined;
       },
       save: async (club, checks) => {
         await this.store.putSnapshot(club, VIDEO_CHECK_CHANNEL, { seq: this.now().getTime(), publishedAt: this.now().toISOString(), body: { checks } });
@@ -3789,8 +3789,16 @@ export class Relay {
           if (stream !== undefined) void this.videoCheck.saw(club, stream.pieces.map((p) => p.videoId));
           // P11 (28 Nov 2026, stream setup plan): an ended piece's video is
           // asked about once more after the end; its 200 lets the alert go.
+          // A video still streaming in a later piece (the same broadcast,
+          // reconnected) hasn't ended; its latest piece's end is the one.
           const check = this.videoCheck;
-          for (const p of stream?.pieces ?? []) if (p.endMs !== undefined && p.videoId !== "" && !p.test && !p.hidden) void check.ended(club, p.videoId);
+          const openIds = new Set((stream?.pieces ?? []).filter((p) => p.endMs === undefined).map((p) => p.videoId));
+          const lastEnd = new Map<string, number>();
+          for (const p of stream?.pieces ?? []) {
+            if (p.endMs === undefined || p.videoId === "" || p.test || p.hidden || openIds.has(p.videoId)) continue;
+            lastEnd.set(p.videoId, Math.max(lastEnd.get(p.videoId) ?? 0, p.endMs));
+          }
+          for (const [id, endMs] of lastEnd) void check.ended(club, id, endMs);
         }
 
         // Race video (V2): "videos from tonight are up", once a night.
@@ -10780,8 +10788,9 @@ export class Relay {
       // Without a VideoCheck (a relay that doesn't ask YouTube) there is no
       // answer to wait for, so the old rule stands. Never the test piece (L23).
       const check = this.videoCheck;
+      const streaming = new Set((latest?.pieces ?? []).filter((p) => p.endMs === undefined).map((p) => p.videoId));
       const ready = (p: Stream["pieces"][number]) => p.videoId !== "" && !p.hidden && !p.test
-        && (check === undefined || (p.endMs !== undefined && check.playableAfterEnd(club, p.videoId)));
+        && (check === undefined || (p.endMs !== undefined && !streaming.has(p.videoId) && check.playableAfterEnd(club, p.videoId)));
       const stream = latest === undefined ? undefined : { ...latest, pieces: latest.pieces.map((p) => (ready(p) ? p : { ...p, hidden: true })) };
       const linked = stream === undefined || !stream.on ? [] : stream.pieces.filter((p) => !p.hidden);
       if (stream === undefined || linked.length === 0) return;
@@ -10936,12 +10945,13 @@ export class Relay {
     // The director's test link (S6, L23): ?test=<tonight's token> shows the
     // test piece too, and says it is one. Nobody else ever sees it.
     const testing = testTokenMatches(stream, new URL(request.url ?? "/", "http://relay.invalid").searchParams.get("test"));
-    const live = fresh ? liveVideo(stream, testing) ?? null : null;
+    const piece = fresh ? livePiece(stream, testing) : undefined;
+    const live = piece?.videoId ?? null;
     const last = live === null && stream !== undefined ? await this.lastRaceVideo(club, stream) : null;
     // open (S4.8, N12): a piece is open, linked or not, so phones ask every 20 s.
     sendJson(response, 200, {
       ok: true, live, lowLatency: stream?.lowLatency === true, last, open: fresh && pieceOpen(stream, testing),
-      ...(testing && live !== null && isTestVideo(stream, live) ? { test: true } : {}),
+      ...(piece?.test === true ? { test: true } : {}),
     });
   }
 

@@ -317,6 +317,22 @@ describe("the director's test piece (L23, P18)", () => {
     }
   });
 
+  it("says test only for the test piece, not a real piece that shares its link", async () => {
+    const h = await relay();
+    try {
+      await publish(h, "stream", stream([
+        piece("AAAAAAAAAAA", "2026-11-28T18:00:00.000Z", "2026-11-28T18:10:00.000Z", { test: true }),
+        piece("AAAAAAAAAAA", "2026-11-28T19:00:00.000Z"),
+      ], { testToken: TOKEN }));
+      await beat(h);
+      const director = await live(h, "?test=" + TOKEN);
+      assert.equal(director.live, "AAAAAAAAAAA");
+      assert.equal(director.test, undefined, "the live piece is the real one");
+    } finally {
+      await h.close();
+    }
+  });
+
   it("is a real piece from a laptop that sends no test field, and a bad token is no token", () => {
     const s = streamFrom(stream([piece("AAAAAAAAAAA", "2026-11-28T19:00:00.000Z")], { testToken: "short" }))!;
     assert.equal(s.pieces[0]!.test, false);
@@ -375,6 +391,70 @@ describe("the videos-are-up alert waits for YouTube (P11)", () => {
     } finally {
       await h.close();
     }
+  });
+
+  it("no answer after the end is asked again on the backoff, not on every send", async () => {
+    let status: number | undefined = 200;
+    const h = await relay(() => status);
+    try {
+      await night(h);
+      await publish(h, "stream", stream([piece("AAAAAAAAAAA", "2026-11-28T19:00:00.000Z")]));
+      await settle();
+      h.later(40 * 60_000);
+      status = 429;
+      const ended = stream([piece("AAAAAAAAAAA", "2026-11-28T19:00:00.000Z", "2026-11-28T19:40:00.000Z")]);
+      await publish(h, "stream", ended);
+      await settle();
+      const after = h.asked.length;
+      h.later(10_000);
+      await publish(h, "stream", { ...ended, leadIn: 11 });
+      h.later(10_000);
+      await publish(h, "stream", { ...ended, leadIn: 12 });
+      await settle();
+      assert.equal(h.asked.length, after, "two more sends, no more asks");
+      assert.equal(alerts(h).length, 0);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it("one video on two pieces (the same broadcast, reconnected) waits for the last piece to end", async () => {
+    const h = await relay();
+    try {
+      await night(h);
+      await publish(h, "stream", stream([
+        piece("AAAAAAAAAAA", "2026-11-28T19:00:00.000Z", "2026-11-28T19:02:00.000Z"),
+        piece("AAAAAAAAAAA", "2026-11-28T19:03:00.000Z"),
+      ]));
+      await settle();
+      assert.equal(alerts(h).length, 0, "still streaming in piece 2");
+      h.later(40 * 60_000);
+      const before = h.asked.length;
+      await publish(h, "stream", stream([
+        piece("AAAAAAAAAAA", "2026-11-28T19:00:00.000Z", "2026-11-28T19:02:00.000Z"),
+        piece("AAAAAAAAAAA", "2026-11-28T19:03:00.000Z", "2026-11-28T19:40:00.000Z"),
+      ]));
+      await settle();
+      assert.equal(h.asked.length, before + 1, "asked after piece 2's end");
+      assert.equal(alerts(h).length, 1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it("writes nothing over kept checks it couldn't read", async () => {
+    const saved: unknown[] = [];
+    let now = Date.parse("2026-11-28T19:00:00Z");
+    const check = new VideoCheck(async () => 200, () => new Date(now), {
+      load: async () => { throw new Error("disk busy"); },
+      save: async (_club, checks) => { saved.push(checks); },
+    });
+    await check.ended("acme-rc", "AAAAAAAAAAA", now);
+    const answer = await check.askNow("acme-rc", "AAAAAAAAAAA", true);
+    assert.equal(answer.status, 200, "YouTube's answer still comes back");
+    assert.deepEqual(saved, []);
+    now += 1000;
+    assert.equal(check.playableAfterEnd("acme-rc", "AAAAAAAAAAA"), false);
   });
 
   it("a video that plays and ends in one send goes straight away", async () => {
