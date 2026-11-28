@@ -11,21 +11,18 @@ public enum ObsOutputMode
 
 /// <summary>
 /// One request in setting OBS up: its type and data, and what it does in
-/// words. Two types are HeatCaller's own and send nothing as they stand:
-/// <see cref="Manual"/> (a step the director does by hand, said in Words)
-/// and <see cref="PickAppAudio"/> (find HeatCaller in the sound source's
-/// list of windows, then set it).
+/// words. <see cref="Manual"/> is HeatCaller's own and sends nothing: a step
+/// the director does by hand, said in Words.
 /// </summary>
 public sealed record ObsStep(string RequestType, object? Data, string Words, bool Optional = false, bool AlreadyThereIsFine = false)
 {
     public const string Manual = "HeatCaller.Manual";
-    public const string PickAppAudio = "HeatCaller.PickAppAudio";
 }
 
 /// <summary>Everything Build needs: the director's choices and what OBS has now.</summary>
 public sealed record ObsSetupInputs
 {
-    /// <summary>OBS is on this laptop (ObsHost.IsThisPc): HeatCaller's own sound can be captured.</summary>
+    /// <summary>OBS is on this laptop (ObsHost.IsThisPc).</summary>
     public bool SamePc { get; init; }
 
     /// <summary>The overlay's address: localhost on the same PC, the laptop's network address otherwise.</summary>
@@ -60,14 +57,15 @@ public sealed record ObsSetupInputs
     /// <summary>The inputs (sources) in the current collection.</summary>
     public IReadOnlyList<string> Inputs { get; init; } = [];
 
-    /// <summary>OBS's Desktop Audio and Mic/Aux names (GetSpecialInputs), muted inside HeatCaller's collection on the same PC.</summary>
+    /// <summary>OBS's Desktop Audio and Mic/Aux names (GetSpecialInputs), muted inside HeatCaller's collection.</summary>
     public IReadOnlyList<string> AudioToMute { get; init; } = ["Desktop Audio", "Mic/Aux"];
 
-    /// <summary>HeatCaller's program file, which the sound source captures.</summary>
-    public string AppExecutable { get; init; } = "HeatCaller.exe";
-
-    /// <summary>The sound source's window value, when already known ("title:class:exe"). Null: found after the source is made.</summary>
-    public string? AppAudioWindow { get; init; }
+    /// <summary>
+    /// The stream mix's address, laptop base URL + "/stream-audio", with the
+    /// overlay's host rule: localhost when OBS is on this PC, the laptop's
+    /// network address otherwise. Null: no sound source, and nothing muted.
+    /// </summary>
+    public string? StreamAudioUrl { get; init; }
 
     /// <summary>A page for Starting soon, Be right back and That's it for tonight, or null to leave them empty.</summary>
     public string? TopTailUrl { get; init; }
@@ -101,11 +99,8 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     public const string CardInput = "HeatCaller card";
     public const string SoundInput = "HeatCaller sound";
 
-    /// <summary>The sound source's property that names the window it captures (OBS's win-wasapi "window" list).</summary>
-    public const string AppAudioWindowProperty = "window";
-
-    /// <summary>OBS's window-matching priority: 2 is "match the program file" (WINDOW_PRIORITY_EXE).</summary>
-    public const int MatchByExecutable = 2;
+    /// <summary>The stream mix's path on the laptop's web server (S9.2).</summary>
+    public const string StreamAudioPath = "/stream-audio";
 
     /// <summary>OBS's request status for "that already exists".</summary>
     public const int AlreadyExists = 601;
@@ -204,28 +199,33 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
             AddSource(steps, existingInputs, Has, CardInput, "browser_source", cardSettings, TopTailScenes, "the opening and closing card", updateExisting: true);
         }
 
-        if (inputs.SamePc)
+        if (inputs.StreamAudioUrl is { Length: > 0 } audioUrl)
         {
-            // WHY (28 Nov 2026, stream setup plan S9.1, S9.3): OBS took
+            // WHY (28 Nov 2026, stream setup plan S9.1-S9.3): OBS took
             // Desktop Audio and Mic/Aux, so the stream carried every Windows
             // ding and the laptop's mic heard the PA again a moment late (an
-            // echo). HeatCaller's own sound alone, in every scene, and the
-            // two muted inside this collection only.
-            var soundSettings = new Dictionary<string, object?> { ["priority"] = MatchByExecutable };
-
-            if (inputs.AppAudioWindow is { Length: > 0 } window)
+            // echo). Capturing HeatCaller's own program sound was tried in the
+            // plan, but that hears the room's outputs, music not safe to
+            // stream included, with no limiter. So OBS plays HeatCaller's
+            // stream mix (an endless 44.1 kHz WAV from the laptop's web
+            // server) as a Media Source in every scene, on the same PC and a
+            // second PC alike, and the two are muted inside this collection only.
+            var soundSettings = new Dictionary<string, object?>
             {
-                soundSettings[AppAudioWindowProperty] = window;
-            }
+                ["is_local_file"] = false,
+                ["input"] = audioUrl.Trim(),
+                ["restart_on_activate"] = false,
+                ["close_when_inactive"] = false,
+            };
 
             var soundExists = existingInputs.Contains(SoundInput);
-            AddSource(steps, existingInputs, Has, SoundInput, "wasapi_process_output_capture", soundSettings, AllScenes, "HeatCaller's sound",
-                updateExisting: inputs.AppAudioWindow is { Length: > 0 });
+            AddSource(steps, existingInputs, Has, SoundInput, "ffmpeg_source", soundSettings, AllScenes, "HeatCaller's sound", updateExisting: true);
 
-            if (inputs.AppAudioWindow is not { Length: > 0 } && !soundExists)
+            if (!soundExists)
             {
-                steps.Add(new ObsStep(ObsStep.PickAppAudio, new { inputName = SoundInput, executable = inputs.AppExecutable },
-                    "Point HeatCaller's sound at HeatCaller", Optional: true));
+                // Never played into the laptop's own speakers as well.
+                steps.Add(new ObsStep("SetInputAudioMonitorType", new { inputName = SoundInput, monitorType = "OBS_MONITORING_TYPE_NONE" },
+                    "Keep HeatCaller's sound off this PC's speakers", Optional: true));
             }
 
             foreach (var name in inputs.AudioToMute.Where(n => n.Length > 0).Distinct())
@@ -322,31 +322,11 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     }
 
     /// <summary>
-    /// The sound source's window value for <paramref name="executable"/> from
-    /// GetInputPropertiesListPropertyItems: OBS lists each as
-    /// "title:class:program.exe" (with ':' inside a part written #3A).
-    /// Null when HeatCaller isn't in the list.
+    /// The stream mix's address for a laptop base URL ("http://localhost:8080"
+    /// on this PC, "http://192.168.1.142:8080" for a second PC).
     /// </summary>
-    public static string? PickWindow(JsonElement responseData, string executable)
-    {
-        if (responseData.ValueKind != JsonValueKind.Object || !responseData.TryGetProperty("propertyItems", out var items) || items.ValueKind != JsonValueKind.Array)
-        {
-            return null;
-        }
-
-        foreach (var item in items.EnumerateArray())
-        {
-            var value = ObsJson.Text(item, "itemValue");
-            var exe = value.Split(':')[^1].Replace("#3A", ":", StringComparison.Ordinal);
-
-            if (value.Length > 0 && string.Equals(exe, executable, StringComparison.OrdinalIgnoreCase))
-            {
-                return value;
-            }
-        }
-
-        return null;
-    }
+    public static string StreamAudioUrlFor(string laptopBaseUrl) =>
+        laptopBaseUrl.Trim().TrimEnd('/') + StreamAudioPath;
 }
 
 /// <summary>A camera OBS can see: its name, its video_device_id, and whether it's free to use.</summary>
@@ -392,8 +372,8 @@ public static class ObsSetup
         string? CameraDeviceId,
         bool HeatCallerStreaming,
         StreamQualityChoice? Quality,
-        string? TopTailUrl = null,
-        string AppExecutable = "HeatCaller.exe");
+        string? StreamAudioUrl,
+        string? TopTailUrl = null);
 
     /// <summary>Reads what OBS has now (Gets only) and puts it with the choices. Null when OBS doesn't answer.</summary>
     public static async Task<ObsSetupInputs?> LookAsync(IObsRequests obs, Choices choices, CancellationToken token)
@@ -419,7 +399,7 @@ public static class ObsSetup
             HeatCallerStreaming = choices.HeatCallerStreaming,
             Quality = choices.Quality,
             TopTailUrl = choices.TopTailUrl,
-            AppExecutable = choices.AppExecutable,
+            StreamAudioUrl = choices.StreamAudioUrl,
             ObsStreaming = Active(stream),
             ObsRecording = Active(record),
             OutputMode = string.Equals(ObsJson.Text(ObsJson.Data(mode), "parameterValue"), "Advanced", StringComparison.OrdinalIgnoreCase)
@@ -526,11 +506,6 @@ public static class ObsSetup
             return new ObsStepResult(step, false, step.Words);
         }
 
-        if (step.RequestType == ObsStep.PickAppAudio)
-        {
-            return await PickAppAudioAsync(obs, step, token);
-        }
-
         JsonElement? answer = null;
 
         for (var tries = 0; tries < 5; tries++)
@@ -551,32 +526,6 @@ public static class ObsSetup
         }
 
         return new ObsStepResult(step, false, Failed(step.Words, answer));
-    }
-
-    private static async Task<ObsStepResult> PickAppAudioAsync(IObsRequests obs, ObsStep step, CancellationToken token)
-    {
-        var data = JsonSerializer.SerializeToElement(step.Data);
-        var name = ObsJson.Text(data, "inputName");
-        var exe = ObsJson.Text(data, "executable");
-        var list = await obs.RequestAsync("GetInputPropertiesListPropertyItems",
-            new { inputName = name, propertyName = ObsSetupPlan.AppAudioWindowProperty }, StepWait, token);
-
-        if (ObsSetupPlan.PickWindow(ObsJson.Data(list), exe) is not { } window)
-        {
-            return new ObsStepResult(step, false,
-                $"OBS doesn't list HeatCaller as a sound to capture yet. In OBS, open {name} and pick HeatCaller.");
-        }
-
-        var set = await obs.RequestAsync("SetInputSettings", new
-        {
-            inputName = name,
-            inputSettings = new Dictionary<string, object?> { [ObsSetupPlan.AppAudioWindowProperty] = window, ["priority"] = ObsSetupPlan.MatchByExecutable },
-            overlay = true,
-        }, StepWait, token);
-
-        return ObsJson.Succeeded(set)
-            ? new ObsStepResult(step, true, step.Words + ": done.")
-            : new ObsStepResult(step, false, Failed(step.Words, set));
     }
 
     /// <summary>"Add the camera to Racing didn't work: OBS said ...", or that OBS didn't answer.</summary>

@@ -805,6 +805,7 @@ public sealed class ObsLink : IDisposable, IObsRequests
         var scenes = Task.Run(() => PumpScenesAsync(live, connection.Token), CancellationToken.None);
         var listen = Task.Run(() => ListenAsync(socket, live, connection.Token), CancellationToken.None);
         var mind = Task.Run(() => MindAsync(live, connection.Token), CancellationToken.None);
+        var stats = Task.Run(() => StatsLoopAsync(live, connection.Token), CancellationToken.None);
 
         Task ended;
 
@@ -820,7 +821,7 @@ public sealed class ObsLink : IDisposable, IObsRequests
             FailEventWaiters();
             socket.Abort();
 
-            foreach (var task in new[] { send, scenes, listen, mind })
+            foreach (var task in new[] { send, scenes, listen, mind, stats })
             {
                 try { await task; } catch (Exception) { /* the one that ended says why, below */ }
             }
@@ -843,8 +844,9 @@ public sealed class ObsLink : IDisposable, IObsRequests
 
     /// <summary>
     /// The link's own questions, in turn: the version (S2.6), the stream on
-    /// connecting, then a GetStreamStatus heartbeat every 15 s (S2.10) and
-    /// GetStats and GetRecordStatus every 30 s (S3.6, S11.2).
+    /// connecting, then a GetStreamStatus heartbeat every 15 s (S2.10).
+    /// GetStats has its own loop (StatsLoopAsync), so a slow answer to it
+    /// never holds the heartbeat up.
     /// </summary>
     private async Task MindAsync(Live live, CancellationToken token)
     {
@@ -870,17 +872,10 @@ public sealed class ObsLink : IDisposable, IObsRequests
             Heard(first, always: true);
         }
 
-        var nextStats = DateTime.UtcNow;
         var misses = 0;
 
         while (!token.IsCancellationRequested)
         {
-            if (DateTime.UtcNow >= nextStats)
-            {
-                nextStats = DateTime.UtcNow + _options.StatsEvery;
-                await AskStatsAsync(live, token);
-            }
-
             await Task.Delay(_options.HeartbeatEvery, token);
 
             // WHY (28 Nov 2026, stream setup plan S2.10 / N14): after a Wi-Fi
@@ -902,6 +897,16 @@ public sealed class ObsLink : IDisposable, IObsRequests
 
             misses = 0;
             Heard(beat.Value, always: false);
+        }
+    }
+
+    /// <summary>GetStats and GetRecordStatus every 30 s (S3.6, S11.2), from connecting.</summary>
+    private async Task StatsLoopAsync(Live live, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            await AskStatsAsync(live, token);
+            await Task.Delay(_options.StatsEvery, token);
         }
     }
 
