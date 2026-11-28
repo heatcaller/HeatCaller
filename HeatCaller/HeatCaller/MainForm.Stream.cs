@@ -78,6 +78,21 @@ public sealed partial class MainForm
         };
     }
 
+    /// <summary>When Test the stream last passed (S6), for Ready to race's stream line. Tonight only.</summary>
+    private DateTime? _streamTestedUtc;
+
+    /// <summary>Ready to race's stream line (S1.4): null with race video off, empty when no light is red or amber, else the worst light's words.</summary>
+    private string? StreamProblemForReady()
+    {
+        if (!_settings.VideoEnabled)
+        {
+            return null;
+        }
+
+        var worst = StreamChain.Worst(StreamChain.For(StreamInput()));
+        return worst.Light is StreamChain.Light.Red or StreamChain.Light.Amber ? $"{worst.Name}: {worst.Words}" : string.Empty;
+    }
+
     /// <summary>A fix button beside one of the Stream page's lights.</summary>
     private void OnStreamFix(StreamChain.Fix fix)
     {

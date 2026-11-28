@@ -41,7 +41,9 @@ public partial class MainForm
             posted,
             program?.NotHeardTonight(day) ?? Array.Empty<string>(),
             program?.PapersNotInOrderTonight(),
-            _settings.LastAutoBackupUtc);
+            _settings.LastAutoBackupUtc,
+            StreamProblemForReady(),
+            _streamTestedUtc);
     }
 
     /// <summary>Tonight's Ready to race list, with the club's own lines and tonight's hand ticks.</summary>
@@ -114,6 +116,10 @@ public partial class MainForm
 
             case CloseNightKind.PhoneServer:
                 GoToPage("Local Screens");
+                break;
+
+            case CloseNightKind.Stream:
+                GoToPage("Stream");
                 break;
 
             case CloseNightKind.Website:

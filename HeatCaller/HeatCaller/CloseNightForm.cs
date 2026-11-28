@@ -296,7 +296,9 @@ internal sealed class CloseNightForm : Form
         CloseNightKind.NightEmails => "Club Website",
         CloseNightKind.Backup => "Back Up Now",
         CloseNightKind.CloseDay => "Setup",
-        CloseNightKind.Video => "Club Website",
+        // On the Stream page since 28 Nov 2026 (stream setup plan S1.1).
+        CloseNightKind.Video => "Stream",
+        CloseNightKind.Stream => "Stream",
 
         // Ready to race (setup plan B3).
         CloseNightKind.Decoder => "Connection",
