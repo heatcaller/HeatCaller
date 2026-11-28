@@ -126,6 +126,25 @@ public sealed class StreamSetupYouTubeNightTests
 
         Assert.Equal(1, Inserts);
         Assert.Equal("b1", evening.Broadcast!.Id);
+
+        // Found again, not made: the turn-chat-off line still shows (decision 7).
+        Assert.True(evening.ChatLeftOn);
+    }
+
+    [Fact]
+    public async Task A_health_check_that_gets_no_answer_is_tried_again()
+    {
+        var night = await LiveAsync();
+        _google.On(HttpMethod.Get, "/liveStreams", FakeGoogle.Error(503, "backendError"), HttpStatusCode.ServiceUnavailable, once: true);
+        _google.On(HttpMethod.Get, "/liveStreams", FakeGoogle.Error(503, "backendError"), HttpStatusCode.ServiceUnavailable, once: true);
+        _google.On(HttpMethod.Get, "/liveStreams", FakeGoogle.Error(503, "backendError"), HttpStatusCode.ServiceUnavailable, once: true);
+        _google.On(HttpMethod.Get, "/liveStreams", FakeGoogle.Error(503, "backendError"), HttpStatusCode.ServiceUnavailable, once: true);
+        _google.On(HttpMethod.Get, "/liveStreams", Items(StreamJson));
+
+        await TickForAsync(night, TimeSpan.FromMinutes(3));
+
+        Assert.Equal(YouTubeLight.Red, night.Light);
+        Assert.Equal(YouTubeWords.NotGettingPicture, night.Words);
     }
 
     [Fact]
@@ -288,6 +307,7 @@ public sealed class StreamSetupYouTubeNightTests
 
         Assert.Equal(YouTubeNightState.Live, night.State);
         Assert.Equal("b1", night.VideoId);
+        Assert.True(night.ChatLeftOn);
 
         // Go live after re-attaching makes nothing new.
         Assert.True(await night.GoLiveAsync(CancellationToken.None));

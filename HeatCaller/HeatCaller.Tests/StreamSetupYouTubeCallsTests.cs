@@ -80,8 +80,63 @@ public sealed class StreamSetupYouTubeCallsTests
         Assert.True(details["enableEmbed"]!.GetValue<bool>());
         Assert.True(details["enableAutoStart"]!.GetValue<bool>());
         Assert.True(details["enableAutoStop"]!.GetValue<bool>());
+        Assert.True(details["enableDvr"]!.GetValue<bool>());
         Assert.Equal("ultraLow", details["latencyPreference"]!.GetValue<string>());
         Assert.False(details["monitorStream"]!["enableMonitorStream"]!.GetValue<bool>());
+    }
+
+    // Shapes recorded from the real service in the S0 probe (28 Nov 2026),
+    // ids made up.
+    private const string RecordedInsert = """
+        {"kind":"youtube#liveBroadcast","id":"rec-b1","snippet":{"publishedAt":"2026-11-28T20:00:00Z","title":"Club race night, Thu 12 Nov","scheduledStartTime":"2026-11-28T20:05:00Z"},"status":{"lifeCycleStatus":"created","privacyStatus":"private","recordingStatus":"notRecording","madeForKids":false,"selfDeclaredMadeForKids":false},"contentDetails":{"enableEmbed":true,"enableDvr":true,"recordFromStart":true,"enableClosedCaptions":false,"closedCaptionsType":"closedCaptionsDisabled","enableLowLatency":false,"latencyPreference":"ultraLow","projection":"rectangular","enableAutoStart":true,"enableAutoStop":true,"monitorStream":{"enableMonitorStream":false,"broadcastStreamDelayMs":0}}}
+        """;
+
+    private const string RecordedBind = """
+        {"kind":"youtube#liveBroadcast","id":"rec-b1","contentDetails":{"boundStreamId":"stream-1","enableEmbed":true,"latencyPreference":"ultraLow","enableAutoStart":true,"enableAutoStop":true}}
+        """;
+
+    [Fact]
+    public async Task The_recorded_insert_and_bind_answers_are_read()
+    {
+        _google.On(HttpMethod.Post, "/liveBroadcasts", RecordedInsert);
+        _google.On(HttpMethod.Post, "/liveBroadcasts/bind", RecordedBind);
+        var live = Live();
+
+        var made = await live.InsertBroadcastAsync(Request, CancellationToken.None);
+        var bound = await live.BindAsync("rec-b1", "stream-1", CancellationToken.None);
+
+        Assert.Equal("created", made.Broadcast.LifeCycleStatus);
+        Assert.Empty(made.DroppedOptions);
+        Assert.Equal("stream-1", bound.BoundStreamId);
+
+        // No scheduledEndTime and no captions: the probe proved neither is needed,
+        // and captions with ultraLow are refused.
+        var sent = JsonNode.Parse(_google.Calls[0].Body)!;
+        Assert.Null(sent["snippet"]!["scheduledEndTime"]);
+        Assert.Null(sent["contentDetails"]!["closedCaptionsType"]);
+    }
+
+    [Fact]
+    public async Task The_real_latency_refusal_is_dropped_once_and_said()
+    {
+        _google.On(HttpMethod.Post, "/liveBroadcasts",
+            FakeGoogle.Error(400, "invalidLatencyPreferenceOptions", "Latency preference not supported with other options selected"),
+            HttpStatusCode.BadRequest, once: true);
+        _google.On(HttpMethod.Post, "/liveBroadcasts", RecordedInsert);
+
+        var made = await Live().InsertBroadcastAsync(Request, CancellationToken.None);
+
+        Assert.Equal(new[] { "latencyPreference" }, made.DroppedOptions);
+    }
+
+    [Fact]
+    public async Task A_delete_answered_204_is_done()
+    {
+        _google.On(s => s.Method == HttpMethod.Delete, _ => new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        await Live().DeleteBroadcastAsync("rec-b1", CancellationToken.None);
+
+        Assert.Contains("id=rec-b1", _google.Calls.Single().Url);
     }
 
     [Fact]

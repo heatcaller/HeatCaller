@@ -114,10 +114,12 @@ internal sealed class YouTubeAuth : IYouTubeAccess
             throw new YouTubeException(YouTubeFailure.SignInAgain, "noRefreshToken");
         }
 
-        KeepAccessToken(tokens);
-
-        var live = new YouTubeLive(_http, this);
-        var channel = await live.GetMyChannelAsync(ct).ConfigureAwait(false);
+        // The channel is asked with the new token alone, and the new token
+        // only becomes this laptop's once the sign-in is saved. Cached first,
+        // a Switch channel that failed half-way would leave the page naming
+        // the old channel while calls went out as the new account (S5.9).
+        var access = GoogleHttp.Str(tokens["access_token"]) ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
+        var channel = await new YouTubeLive(_http, new JustThisToken(access)).GetMyChannelAsync(ct).ConfigureAwait(false);
 
         Save(new SavedSignIn
         {
@@ -129,7 +131,24 @@ internal sealed class YouTubeAuth : IYouTubeAccess
             SignedInUtc = _http.UtcNow,
         });
 
+        KeepAccessToken(tokens);
         return channel;
+    }
+
+    private sealed class JustThisToken : IYouTubeAccess
+    {
+        private readonly string _token;
+
+        public JustThisToken(string token)
+        {
+            _token = token;
+        }
+
+        public Task<string> GetAccessTokenAsync(CancellationToken ct) => Task.FromResult(_token);
+
+        public void ForgetAccessToken()
+        {
+        }
     }
 
     /// <summary>
@@ -380,36 +399,76 @@ internal sealed class LoopbackCallback : IDisposable
 
     public string RedirectUri => $"http://127.0.0.1:{Port}/";
 
-    /// <summary>The code from the request that carries <paramref name="expectedState"/>.</summary>
+    /// <summary>One connection that sends nothing is given up on after this.</summary>
+    internal static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The code from the request that carries <paramref name="expectedState"/>.
+    /// Each connection is read on its own: browsers open spare connections
+    /// and send nothing on them, and read one at a time the real answer
+    /// would sit behind such a one until the sign-in timed out.
+    /// </summary>
     public async Task<string> WaitForCodeAsync(string expectedState, TimeSpan timeout, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(timeout);
+        var done = new TaskCompletionSource<CallbackAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        try
+        async Task HandleAsync(TcpClient client)
         {
-            while (true)
+            using (client)
+            using (var reading = CancellationTokenSource.CreateLinkedTokenSource(limit.Token))
             {
-                using var client = await _listener.AcceptTcpClientAsync(limit.Token).ConfigureAwait(false);
-                var stream = client.GetStream();
-                var target = await ReadRequestTargetAsync(stream, limit.Token).ConfigureAwait(false);
-                var answer = ReadCallback(target, expectedState);
+                reading.CancelAfter(ReadLimit);
 
-                await WriteAnswerAsync(stream, answer.Kind, limit.Token).ConfigureAwait(false);
-
-                switch (answer.Kind)
+                try
                 {
-                    case CallbackKind.Code:
-                        return answer.Value;
-                    case CallbackKind.Error:
-                        throw new YouTubeException(YouTubeFailure.Refused, answer.Value == "access_denied" ? "access_denied" : answer.Value);
+                    var stream = client.GetStream();
+                    var target = await ReadRequestTargetAsync(stream, reading.Token).ConfigureAwait(false);
+                    var answer = ReadCallback(target, expectedState);
+                    await WriteAnswerAsync(stream, answer.Kind, reading.Token).ConfigureAwait(false);
+
+                    if (answer.Kind != CallbackKind.NotOurs)
+                    {
+                        done.TrySetResult(answer);
+                    }
+                }
+                catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException or ObjectDisposedException)
+                {
+                    // That connection only; keep waiting for the real one.
                 }
             }
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+
+        try
+        {
+            while (!done.Task.IsCompleted)
+            {
+                var accept = _listener.AcceptTcpClientAsync(limit.Token).AsTask();
+                var first = await Task.WhenAny(accept, done.Task).ConfigureAwait(false);
+
+                if (first != accept)
+                {
+                    // Stop the waiting accept; nothing more is wanted.
+                    limit.Cancel();
+                    _ = accept.ContinueWith(t => t.Exception, TaskScheduler.Default);
+                    break;
+                }
+
+                _ = HandleAsync(await accept.ConfigureAwait(false));
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && !done.Task.IsCompleted)
         {
             throw new YouTubeException(YouTubeFailure.Refused, "signInTimedOut");
         }
+
+        ct.ThrowIfCancellationRequested();
+        var result = await done.Task.ConfigureAwait(false);
+
+        return result.Kind == CallbackKind.Code
+            ? result.Value
+            : throw new YouTubeException(YouTubeFailure.Refused, result.Value == "access_denied" ? "access_denied" : result.Value);
     }
 
     internal enum CallbackKind

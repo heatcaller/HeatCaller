@@ -93,7 +93,9 @@ internal sealed class FakeGoogle : HttpMessageHandler
             }
 
             var answer = rule.Answer(sent);
-            answer.Headers.Date = new DateTimeOffset(departed + RoundTrip / 2 + GoogleAhead, TimeSpan.Zero);
+            // Whole seconds, truncated, as Google's Date header is.
+            var stamped = departed + RoundTrip / 2 + GoogleAhead;
+            answer.Headers.Date = new DateTimeOffset(stamped.Ticks - stamped.Ticks % TimeSpan.TicksPerSecond, TimeSpan.Zero);
             return answer;
         }
 

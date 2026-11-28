@@ -255,6 +255,11 @@ internal sealed class YouTubeLive
             ["enableEmbed"] = true,
             ["enableAutoStart"] = true,
             ["enableAutoStop"] = true,
+
+            // WHY (28 Nov 2026, S0 probe on the real service): this exact set,
+            // ultraLow included and no scheduledEndTime, was accepted on
+            // insert. Never add closedCaptionsType: with ultraLow YouTube
+            // refuses it (invalidLatencyPreferenceOptions).
             ["enableDvr"] = true,
             ["monitorStream"] = new JsonObject { ["enableMonitorStream"] = false },
         };

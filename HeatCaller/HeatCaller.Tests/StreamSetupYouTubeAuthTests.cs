@@ -148,6 +148,58 @@ public sealed class StreamSetupYouTubeAuthTests : IDisposable
     }
 
     [Fact]
+    public async Task A_spare_connection_that_sends_nothing_does_not_hold_up_the_sign_in()
+    {
+        _google.On(HttpMethod.Post, "/token", Tokens("fake-access-1"));
+        _google.On(HttpMethod.Get, "/channels", ChannelJson);
+        using var idle = new TcpClient();
+
+        var auth = Auth(url =>
+        {
+            var query = Query(url);
+            var port = new Uri(query["redirect_uri"]).Port;
+
+            _ = Task.Run(async () =>
+            {
+                // A browser's preconnect: opened first, nothing ever sent.
+                await idle.ConnectAsync(IPAddress.Loopback, port);
+                await Task.Delay(100);
+                await BrowserGetAsync(query["redirect_uri"], $"/?state={query["state"]}&code=fake-code");
+            });
+
+            return true;
+        });
+
+        var signIn = auth.SignInAsync(false, CancellationToken.None, TimeSpan.FromSeconds(30));
+        var first = await Task.WhenAny(signIn, Task.Delay(TimeSpan.FromSeconds(5)));
+
+        Assert.Same(signIn, first);
+        Assert.Equal("UC123", (await signIn).Id);
+    }
+
+    [Fact]
+    public async Task A_switch_that_fails_half_way_keeps_the_old_channel_and_its_token()
+    {
+        _google.On(HttpMethod.Post, "/token", Tokens("fake-access-1"), once: true);
+        _google.On(HttpMethod.Get, "/channels", ChannelJson, once: true);
+        var auth = Auth(BrowserThat(q => $"/?state={q["state"]}&code=fake-code"));
+        await auth.SignInAsync(chooseAccount: false, CancellationToken.None);
+        _google.On(HttpMethod.Post, "/token", Tokens("fake-access-NEW", "fake-refresh-NEW"), once: true);
+
+        // The new account's channel can't be read: the switch fails.
+        _google.On(s => s.Bearer == "fake-access-NEW", _ => FakeGoogle.Json(FakeGoogle.Error(403, "forbidden"), HttpStatusCode.Forbidden));
+        await Assert.ThrowsAsync<YouTubeException>(() => auth.SignInAsync(chooseAccount: true, CancellationToken.None));
+
+        Assert.Equal("Upstate Mini Z", auth.SignedIn!.ChannelTitle);
+
+        // Calls still go out as the old account, never the half-switched one.
+        Assert.Equal("fake-access-1", await auth.GetAccessTokenAsync(CancellationToken.None));
+        auth.ForgetAccessToken();
+        _google.On(s => s.Method == HttpMethod.Post && s.Body.Contains("refresh_token=" + FakeRefresh), _ => FakeGoogle.Json(Tokens("fake-access-OLD2", refresh: null)));
+        Assert.Equal("fake-access-OLD2", await auth.GetAccessTokenAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Cancelling_in_the_browser_says_so()
     {
         var auth = Auth(BrowserThat(q => $"/?state={q["state"]}&error=access_denied"));

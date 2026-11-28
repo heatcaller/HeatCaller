@@ -246,8 +246,13 @@ internal sealed class YouTubeNight
     /// <summary>Options YouTube wouldn't take when the broadcast was made (S0.2): say so on the page.</summary>
     public IReadOnlyList<string> DroppedOptions { get; private set; } = Array.Empty<string>();
 
-    /// <summary>Chat couldn't be turned off by HeatCaller (decision 7): the page says to do it in YouTube Studio once.</summary>
-    public bool ChatLeftOn { get; private set; }
+    /// <summary>
+    /// Chat couldn't be turned off by HeatCaller (decision 7): the page says
+    /// to do it in YouTube Studio once. True for any broadcast held, however
+    /// it was found - made now, scheduled this afternoon, or re-attached -
+    /// because no documented field turns chat off (BroadcastInsertResult.ChatLeftOn).
+    /// </summary>
+    public bool ChatLeftOn => Broadcast is not null;
 
     /// <summary>Raised whenever anything above changes. On whatever thread the call ran on.</summary>
     public event Action? Changed;
@@ -512,7 +517,6 @@ internal sealed class YouTubeNight
             {
                 var made = await _api.InsertBroadcastAsync(request, ct).ConfigureAwait(false);
                 DroppedOptions = made.DroppedOptions;
-                ChatLeftOn = made.ChatLeftOn;
                 Keep(made.Broadcast, goLive);
                 return made.Broadcast;
             }
@@ -603,8 +607,10 @@ internal sealed class YouTubeNight
 
             if (due.HasFlag(YouTubeDue.HealthCheck))
             {
-                _healthChecked = true;
+                // Marked done only once answered: a dropped call mustn't use up
+                // the night's only health check.
                 var stream = await _api.GetStreamAsync(_plan.StreamId, ct).ConfigureAwait(false);
+                _healthChecked = true;
                 var (light, words) = ForHealth(stream?.HealthStatus);
                 Set(State, light == YouTubeLight.None ? Light : light, words);
             }
