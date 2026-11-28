@@ -8,8 +8,8 @@ namespace HeatCaller;
 /// </summary>
 /// <param name="On">Whether the stream mix is running at all.</param>
 /// <param name="LoudnessLufs">The stream's loudness as sent, over the last three seconds; null for silence.</param>
-/// <param name="PeakDb">The loudest moment of the last tenth of a second, in dB below full scale (âˆ’120 for nothing).</param>
-/// <param name="GainDb">How far the levelling has the mix turned up (or down) to reach âˆ’14 LUFS.</param>
+/// <param name="PeakDb">The loudest moment of the last tenth of a second, in dB below full scale (−120 for nothing).</param>
+/// <param name="GainDb">How far the levelling has the mix turned up (or down) to reach −14 LUFS.</param>
 /// <param name="Silent">No sound for 30 s - see StreamSound.IsSilent. The page shows it red only while racing.</param>
 /// <param name="SilentSeconds">How long there has been no sound, in seconds; 0 while there is.</param>
 /// <param name="Listeners">How many OBS media sources (or anything else) are playing <see cref="StreamMix.Path"/> now.</param>
@@ -34,7 +34,7 @@ internal sealed record StreamSoundReading(bool On, double? LoudnessLufs, double 
 /// (ListenStream): the bus's on-air mix (announcer, imaging, tones and
 /// effects, less anything played off air), with the crowd and only the
 /// music that is Safe to stream (StreamMusic) laid under it, levelled to
-/// about âˆ’14 LUFS and limited (StreamSound.Leveller). The room's outputs are
+/// about −14 LUFS and limited (StreamSound.Leveller). The room's outputs are
 /// not touched: the bus and the two beds hand over a copy of each read on
 /// their own device threads - a copy and a queue add, nothing else - and
 /// everything else happens on this class's threads, below normal priority.
