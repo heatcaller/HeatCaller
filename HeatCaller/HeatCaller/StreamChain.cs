@@ -109,6 +109,27 @@ public static class StreamChain
         /// <summary>The video the relay's video/live answered with, empty for none; null when not asked yet.</summary>
         public string? RelayLiveVideo { get; init; }
         public DateTime? RelayAskedUtc { get; init; }
+
+        /// <summary>People watching live (Tier 2, YouTube's concurrentViewers), null when not known.</summary>
+        public int? Viewers { get; init; }
+    }
+
+    /// <summary>The four tiles across the top of the Stream page (S1, the $10k pass): value and caption each.</summary>
+    public static IReadOnlyList<(string Value, string Caption)> Tiles(Input i)
+    {
+        var live = i.VideoOn && (i.OpenPieceSinceUtc is not null || i.Obs == ObsState.Streaming);
+        var onAir = !i.VideoOn ? "Off" : live ? (i.ObsReconnecting ? "Reconnecting" : "LIVE") : i.BroadcastState is "testing" or "testStarting" ? "Testing" : "Not live";
+        var liveFor = live && i.OpenPieceSinceUtc is { } since ? Duration(i.NowUtc - since) : "-";
+        var upload = live && i.BitrateKbps > 0 ? $"{i.BitrateKbps:#,0} kbps" : "-";
+        var watching = i.Viewers is { } v ? v.ToString("#,0") : live && i.RelayLiveVideo is { Length: > 0 } ? "On phones" : "-";
+        return [(onAir, "On air"), (liveFor, "Live for"), (upload, "Upload"), (watching, i.Viewers is null ? "Drivers" : "Watching")];
+    }
+
+    /// <summary>"1:02:07" or "4:09" - an hour or more shows its hours.</summary>
+    internal static string Duration(TimeSpan t)
+    {
+        if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
     }
 
     /// <summary>Six statuses, in page order.</summary>
