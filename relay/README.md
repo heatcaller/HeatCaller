@@ -1524,8 +1524,11 @@ driver with that address their own night's link.
 POST /api/v1/c/:club/publish/stream   token; private snapshot, never served
 GET  /api/v1/c/:club/video/race/:sid?n=<name>   -> {video: {id, t, end, laps?, best?}} or 404
 POST /api/v1/c/:club/video/night  {id}           -> {videos: {sid: video}, missed: [sid]}
-GET  /api/v1/c/:club/video/live                  -> {live: "<YouTube id>" | null}
+GET  /api/v1/c/:club/video/live?test=<token>     -> {live: "<YouTube id>" | null, open, lowLatency, last, test?}
 GET  /api/v1/c/:club/video/check  token          -> {dead: [YouTube id]}
+POST /api/v1/c/:club/video/beat   token  {pieceStartedUtc, obs: true | false | null}  -> {ok}
+POST /api/v1/c/:club/video/asknow token  {id, laptop: 200 | 401 | 404 | null}
+                                                 -> {id, status: <YouTube's answer> | null, refused}; 429 within 20 s
 ```
 
 The club streams to its own YouTube channel; the relay stores no video
@@ -1538,8 +1541,26 @@ lead-in, `end` the end plus 10 s, and with `?n=` one driver's laps. A
 404 covers a hidden race, a junior's on public results, a club showing
 video on own nights only, a race outside a piece, and a video YouTube's
 oEmbed says is private, removed or not embeddable (checked the night it
-arrives, then daily for a week). `video/live` is live only while a piece
-is open and the laptop's state is under two minutes old.
+arrives, then daily for a week). Only a 401 or a 404 counts as refused: a
+403, a 429, a 5xx or no answer is YouTube's bot check on the relay's
+datacenter address, and is asked again with the no-answer backoff. The
+laptop's `video/asknow` (once per 20 s per video) asks YouTube at once,
+after the laptop's own check passed; a 200 clears "refused", and so does
+the laptop's own 200 when the relay couldn't ask.
+
+`video/live` is live while a piece is open and the laptop is still
+sending: its stream heartbeat (`video/beat`, every 30 s while a piece is
+open) is under 90 s old, or, for a laptop from before the heartbeat, its
+race state is under two minutes old. `open` says a piece is open, linked
+or not; Live and Home then ask every 20 s instead of every 60 s.
+
+A piece with `test: true` is the director's test (stream setup plan L23):
+no race's video, no last race, no alert, and live only for
+`?test=<testToken>` (Live's `?testvideo=`), where the answer carries
+`test: true`. `testToken` is a per-night random string in the stream
+document. "Videos from tonight are up" waits for a piece that has ended
+and whose video YouTube answered 200 after the relay heard of the end
+(P11); a relay with no YouTube checks sends it as before.
 
 Pages embed `www.youtube-nocookie.com` (the only outside `frame-src`) in a
 sheet or, on Live, docked at the top. Drivers' "video starts in the wrong

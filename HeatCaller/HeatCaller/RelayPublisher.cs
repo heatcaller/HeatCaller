@@ -321,6 +321,9 @@ public sealed partial class RelayPublisher : IDisposable
     /// <summary>Race video: which videos YouTube refused - see RelayPublisher.VideoCheck. Its own ten-minute tick.</summary>
     partial void CollectVideoCheckPass(CancellationToken token);
 
+    /// <summary>The stream heartbeat while a piece is open - see RelayPublisher.StreamSetup. Its own 30-second tick.</summary>
+    partial void CollectStreamBeatPass(CancellationToken token);
+
     /// <summary>
     /// Whether a refused CLOSE (a switch going off) may count as taken.
     /// A 404 on these routes means the relay has no such route (an old
@@ -2264,6 +2267,10 @@ public sealed partial class RelayPublisher : IDisposable
 
                     // Race video (14 Nov 2026, V7) - see RelayPublisher.VideoCheck.
                     CollectVideoCheckPass(pass.Token);
+
+                    // The stream heartbeat (28 Nov 2026, stream setup plan
+                    // S4.7) - see RelayPublisher.StreamSetup.
+                    CollectStreamBeatPass(pass.Token);
 
                     // What phones saw of the sponsors on Live (5 Nov 2026) -
                     // see RelayPublisher.Sponsors. Its own three-minute tick.

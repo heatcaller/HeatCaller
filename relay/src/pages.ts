@@ -9816,6 +9816,14 @@ const LIVE_VIDEO_JS = `
   let gone = false;
   let lowLatency = false;
   let lastRace = null;
+  // A piece is open (28 Nov 2026, stream setup plan S4.8): asked every 20 s, not 60.
+  let pieceOpen = false;
+  let testing = false;
+  // The director's test link (S6, L23): ?testvideo=<tonight's token> shows
+  // the test stream on this phone only. Never kept, never on Home.
+  const TEST = (function () {
+    try { const t = new URLSearchParams(location.search || '').get('testvideo'); return t && /^[A-Za-z0-9_-]{16,64}$/.test(t) ? t : ''; } catch (e) { return ''; }
+  })();
 
   function kept() {
     try {
@@ -9868,6 +9876,7 @@ const LIVE_VIDEO_JS = `
     dock.appendChild(box);
     dock.appendChild(controls());
     const notes = [lowLatency ? 'The video runs a few seconds behind the timing.' : 'The video runs about 20 s behind the timing.'];
+    if (testing) notes.unshift('Test stream. Only people with this link can see it.');
     // Listen goes off only for a tap on Watch live (bug hunt 19 #39): a
     // player docked again by itself is not playing, so Listen carries on.
     if (typeof window.hcStopListen === 'function' && typeof window.hcListening === 'function' && window.hcListening() === true) {
@@ -9917,13 +9926,15 @@ const LIVE_VIDEO_JS = `
   async function check() {
     let id = null;
     try {
-      const answer = await fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/live', { cache: 'no-store' });
+      const answer = await fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/live' + (TEST ? '?test=' + encodeURIComponent(TEST) : ''), { cache: 'no-store' });
       // A busy or restarting relay (a 429, a 502) is no signal, not "no
       // stream" (bug hunt 19 #38): the player is left as it was.
       if (!answer.ok) throw new Error('not answered');
       const body = await answer.json();
       id = body && typeof body.live === 'string' && /^[A-Za-z0-9_-]{11}$/.test(body.live) ? body.live : null;
       lowLatency = !!(body && body.lowLatency === true);
+      pieceOpen = !!(body && (body.open === true || id));
+      testing = !!(body && body.test === true);
       lastRace = body && body.last && typeof body.last === 'object' && hcVideoOk(body.last.video) ? body.last : null;
     } catch (e) { id = liveId; /* no signal: as it was */ }
     liveId = id;
@@ -9955,7 +9966,16 @@ const LIVE_VIDEO_JS = `
     drawButton();
   }
   void check();
-  setInterval(() => { if (!document.hidden) void check(); }, 60000);
+  // WHY (28 Nov 2026, stream setup plan S4.8, N12): asked once a minute, so
+  // a link pasted mid-stream took up to a minute more to reach the phone.
+  // Every 20 s while a piece is open (the relay says open), every third
+  // tick - once a minute, as before - otherwise.
+  let ticks = 0;
+  setInterval(() => {
+    ticks++;
+    if (document.hidden || (!pieceOpen && ticks % 3 !== 0)) return;
+    void check();
+  }, 20000);
 })();
 `;
 
@@ -12079,17 +12099,22 @@ async function rtwProbe(code, prog) {
 // is open and the laptop is still sending. Read fresh each time, never from
 // a kept copy, so it is never "live" when it isn't. Watch opens Live with
 // the player docked at the top (V4).
-let homeLive = { at: 0, id: null };
+let homeLive = { at: 0, id: null, open: false };
 async function homeLiveVideo() {
   // Asked at most once a minute; Home redraws its card every poll.
-  if (Date.now() - homeLive.at > 60000) {
+  // WHY (28 Nov 2026, stream setup plan S4.8, N12): every 20 s while a
+  // piece is open, so a link pasted mid-stream shows here inside half a
+  // minute, not after a minute's wait on top of the laptop's.
+  if (Date.now() - homeLive.at > (homeLive.open ? 20000 : 60000)) {
     let id = null;
+    let open = false;
     try {
       const answer = await fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/live', { cache: 'no-store' });
       const body = answer.ok ? await answer.json() : null;
       id = body && typeof body.live === 'string' ? body.live : null;
+      open = !!(body && (body.open === true || id));
     } catch (e) { /* no signal: no button */ }
-    homeLive = { at: Date.now(), id: id };
+    homeLive = { at: Date.now(), id: id, open: open };
   }
   const live = homeLive.id;
   const hero = now.querySelector ? now.querySelector('.hero.live') : null;
