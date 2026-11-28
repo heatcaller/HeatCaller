@@ -262,6 +262,7 @@ public sealed class StreamDecoderClient : IDisposable
             var quiet = System.Diagnostics.Stopwatch.StartNew();
             var heardAnything = false;
             var warned = false;
+            var resendsThisQuiet = 0;
 
             while (IsCurrent(generation))
             {
@@ -286,13 +287,22 @@ public sealed class StreamDecoderClient : IDisposable
                         capture.Add("sent: ", protocol.Greeting);
                         protocol.GreetingSent();
                         sinceSent.Restart();
-                        Log($"[decoder] Nothing from the {DecoderConnection.ShortName(options.Decoder)} decoder for {quiet.Elapsed.TotalSeconds:0} seconds - sent its start command again.");
+                        resendsThisQuiet++;
+
+                        // Said for the first resend of a quiet spell and then
+                        // once a minute, not every five seconds all evening for a
+                        // box left switched off with its adapter plugged in.
+                        if (ResendIsLogged(resendsThisQuiet, protocol.ResendGreetingWhenQuietFor))
+                        {
+                            Log($"[decoder] Nothing from the {DecoderConnection.ShortName(options.Decoder)} decoder for {quiet.Elapsed.TotalSeconds:0} seconds - sent its start command again.");
+                        }
                     }
 
                     continue;
                 }
 
                 quiet.Restart();
+                resendsThisQuiet = 0;
                 var arrivedMs = TimingClock.NowMs;
 
                 if (!heardAnything)
@@ -396,6 +406,21 @@ public sealed class StreamDecoderClient : IDisposable
     {
         StatusChanged?.Invoke(state, message);
         Log($"[status] {message}");
+    }
+
+    /// <summary>
+    /// Whether the <paramref name="resends"/>th resend of one quiet spell is
+    /// said in the console: the first, then about once a minute.
+    /// </summary>
+    internal static bool ResendIsLogged(int resends, TimeSpan? every)
+    {
+        if (resends == 1)
+        {
+            return true;
+        }
+
+        var perMinute = every is { TotalSeconds: > 0 } wait ? Math.Max(1, (int)(60 / wait.TotalSeconds)) : 1;
+        return resends > 1 && (resends - 1) % perMinute == 0;
     }
 
     /// <summary>What to check, said after a connection has heard nothing for ten seconds.</summary>

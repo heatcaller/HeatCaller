@@ -118,6 +118,16 @@ public sealed class EasyLapSerialStartTests
         Assert.Equal(due, DecoderProtocols.GreetingDue(every, TimeSpan.FromSeconds(quietSeconds), TimeSpan.FromSeconds(sinceSentSeconds)));
     }
 
+    [Fact]
+    public void A_box_silent_all_evening_is_mentioned_on_the_first_resend_then_once_a_minute()
+    {
+        var every = TimeSpan.FromSeconds(5);
+        var logged = Enumerable.Range(1, 25).Where(n => StreamDecoderClient.ResendIsLogged(n, every)).ToList();
+
+        // Resends every 5 s: the first, then the 13th (a minute on) and the 25th.
+        Assert.Equal(new[] { 1, 13, 25 }, logged);
+    }
+
     // --- The practice decoder -----------------------------------------------------------
 
     [Fact]
