@@ -152,7 +152,12 @@ internal static class AudioBus
     /// page, which keeps an initials-only driver's name or a penalty call in
     /// the room now that listeners hear the whole mix rather than only the
     /// lines picked for them.
-    public static Task PlayAsync(ISampleProvider source, float volume, CancellationToken cancellationToken = default, bool allowBoost = false, bool voice = false, bool offAir = false)
+    ///
+    /// With <paramref name="streamOff"/> the room and anyone listening along
+    /// hear the sound but the stream mix for OBS leaves it out (28 Nov 2026,
+    /// stream setup plan S9.4 - see StreamFiles): a club's own show music,
+    /// imaging piece or effect file not marked Safe to stream.
+    public static Task PlayAsync(ISampleProvider source, float volume, CancellationToken cancellationToken = default, bool allowBoost = false, bool voice = false, bool offAir = false, bool streamOff = false)
     {
         if (Silent || cancellationToken.IsCancellationRequested)
         {
@@ -167,7 +172,7 @@ internal static class AudioBus
             gained = new SoftLimiter(gained);
         }
 
-        var clip = new Clip(gained, voice, offAir);
+        var clip = new Clip(gained, voice, offAir, streamOff);
 
         MixingSampleProvider? mixer = null;
         Task<MixingSampleProvider>? opening = null;
@@ -589,6 +594,12 @@ internal static class AudioBus
         private float[] _onAirMix = Array.Empty<float>();
         private bool _anyOffAir;
 
+        // The same for the stream mix (28 Nov 2026, stream setup plan S9.2):
+        // what it leaves out this read, and the mix without it.
+        private float[] _offStreamMix = Array.Empty<float>();
+        private float[] _streamMix = Array.Empty<float>();
+        private bool _anyOffStream;
+
         /// <summary>
         /// The output whose mixer is reading on this thread right now, so a
         /// clip can find the sub-mix to add itself to. Per thread: each
@@ -608,7 +619,12 @@ internal static class AudioBus
         /// Called on the device's thread from inside the mixer's read; never
         /// throws.
         /// </summary>
-        public static void Heard(bool voice, bool offAir, float[] buffer, int offset, int count)
+        public static void Heard(bool voice, bool offAir, float[] buffer, int offset, int count) =>
+            Heard(voice, offAir, streamOff: false, buffer, offset, count);
+
+        /// <inheritdoc cref="Heard(bool, bool, float[], int, int)"/>
+        /// <param name="streamOff">Heard in the room and by anyone listening along, but left off the stream mix - see PlayAsync.</param>
+        public static void Heard(bool voice, bool offAir, bool streamOff, float[] buffer, int offset, int count)
         {
             if (_reading is not { } tapped || count <= 0 || offset < 0 || offset + count > buffer.Length)
             {
@@ -623,10 +639,7 @@ internal static class AudioBus
                 mix[i] += buffer[offset + i];
             }
 
-            // WHY (28 Nov 2026, stream setup plan S9.2): the stream mix needs
-            // the off-air sounds taken out too, with or without anybody
-            // listening along - the stream is public.
-            if (offAir && (_onAir is not null || _stream is not null))
+            if (offAir && _onAir is not null)
             {
                 var off = tapped._offAirMix;
                 n = Math.Min(count, off.Length);
@@ -637,6 +650,25 @@ internal static class AudioBus
                 }
 
                 tapped._anyOffAir = true;
+            }
+
+            // WHY (28 Nov 2026, stream setup plan S9.2 and S9.4): what the
+            // stream mix leaves out - the off-air sounds, as for listening
+            // along (the stream is public), and the club's own files not
+            // marked Safe to stream. A sub-mix of its own, so listening
+            // along is given exactly what it always was. Added to only while
+            // a stream mix is listening.
+            if ((offAir || streamOff) && _stream is not null)
+            {
+                var off = tapped._offStreamMix;
+                n = Math.Min(count, off.Length);
+
+                for (var i = 0; i < n; i++)
+                {
+                    off[i] += buffer[offset + i];
+                }
+
+                tapped._anyOffStream = true;
             }
         }
 
@@ -650,6 +682,8 @@ internal static class AudioBus
                 _effectMix = new float[count];
                 _offAirMix = new float[count];
                 _onAirMix = new float[count];
+                _offStreamMix = new float[count];
+                _streamMix = new float[count];
             }
             else
             {
@@ -660,9 +694,15 @@ internal static class AudioBus
                 {
                     Array.Clear(_offAirMix, 0, count);
                 }
+
+                if (_anyOffStream)
+                {
+                    Array.Clear(_offStreamMix, 0, count);
+                }
             }
 
             _anyOffAir = false;
+            _anyOffStream = false;
 
             int read;
             _reading = this;
@@ -698,51 +738,56 @@ internal static class AudioBus
                 }
             }
 
-            var onAir = _onAir;
-            var stream = _stream;
-
-            if (read > 0 && (onAir is not null || stream is not null))
+            if (read > 0 && _onAir is { } onAir)
             {
-                // The mixer only adds, so taking the off-air sounds back
-                // out leaves exactly the mix without them. Worked out once
-                // for both on-air listeners (28 Nov 2026, stream setup plan
-                // S9.2: the stream mix is the second).
-                var onAirBuffer = buffer;
-                var onAirOffset = offset;
-
-                if (_anyOffAir)
+                try
                 {
-                    for (var i = 0; i < read; i++)
+                    // The mixer only adds, so taking the off-air sounds back
+                    // out leaves exactly the mix without them.
+                    if (_anyOffAir)
                     {
-                        _onAirMix[i] = buffer[offset + i] - _offAirMix[i];
-                    }
+                        for (var i = 0; i < read; i++)
+                        {
+                            _onAirMix[i] = buffer[offset + i] - _offAirMix[i];
+                        }
 
-                    onAirBuffer = _onAirMix;
-                    onAirOffset = 0;
-                }
-
-                if (onAir is not null)
-                {
-                    try
-                    {
-                        onAir.Mixed(onAirBuffer, onAirOffset, read);
+                        onAir.Mixed(_onAirMix, 0, read);
                     }
-                    catch
+                    else
                     {
-                        StopListeningOnAir(onAir);
+                        onAir.Mixed(buffer, offset, read);
                     }
                 }
-
-                if (stream is not null)
+                catch
                 {
-                    try
+                    StopListeningOnAir(onAir);
+                }
+            }
+
+            // WHY (28 Nov 2026, stream setup plan S9.2 and S9.4): the stream
+            // mix, the same way - the mix less what the stream leaves out
+            // (off air, and the club's files not Safe to stream).
+            if (read > 0 && _stream is { } stream)
+            {
+                try
+                {
+                    if (_anyOffStream)
                     {
-                        stream.Mixed(onAirBuffer, onAirOffset, read);
+                        for (var i = 0; i < read; i++)
+                        {
+                            _streamMix[i] = buffer[offset + i] - _offStreamMix[i];
+                        }
+
+                        stream.Mixed(_streamMix, 0, read);
                     }
-                    catch
+                    else
                     {
-                        StopListeningForStream(stream);
+                        stream.Mixed(buffer, offset, read);
                     }
+                }
+                catch
+                {
+                    StopListeningForStream(stream);
                 }
             }
 
@@ -798,17 +843,21 @@ internal static class AudioBus
         /// <summary>Heard in the room, not by anyone listening along (see PlayAsync).</summary>
         private readonly bool _offAir;
 
+        /// <summary>Heard in the room and by listeners, left off the stream mix (see PlayAsync).</summary>
+        private readonly bool _streamOff;
+
         // Continuations off the audio thread: whoever awaits this goes on to
         // do real work, and the device's own thread must not wait for it.
         private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         private volatile bool _finished;
 
-        public Clip(ISampleProvider source, bool voice, bool offAir)
+        public Clip(ISampleProvider source, bool voice, bool offAir, bool streamOff = false)
         {
             _source = source;
             _voice = voice;
             _offAir = offAir;
+            _streamOff = streamOff;
         }
 
         public WaveFormat WaveFormat => _source.WaveFormat;
@@ -837,7 +886,7 @@ internal static class AudioBus
             }
 
             // Onto its level meter's sub-mix (Tapped.Heard).
-            Tapped.Heard(_voice, _offAir, buffer, offset, read);
+            Tapped.Heard(_voice, _offAir, _streamOff, buffer, offset, read);
 
             // Short of what was asked for is the end: the mixer takes this
             // clip out of the mix on its own.

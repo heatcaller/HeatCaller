@@ -366,7 +366,11 @@ public static class ToneGenerator
         // caller is fire-and-forget, and a speaker can go away mid-race.
         try
         {
-            await AudioBus.PlayAsync(chain, 1f, cancellationToken);
+            // WHY (28 Nov 2026, stream setup plan S9.4): an effect file the
+            // club chose (a whole song as its finish sound, say) not marked
+            // Safe to stream plays in the room and is left off the stream
+            // mix (StreamFiles). HeatCaller's own packs always go on.
+            await AudioBus.PlayAsync(chain, 1f, cancellationToken, streamOff: StreamFiles.LeaveOff(path));
 
             if (!cancellationToken.IsCancellationRequested)
             {

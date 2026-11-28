@@ -42,4 +42,145 @@ internal static class StreamMusic
 
     /// <summary><see cref="LeftOffWords(int)"/> for the tracks the music player would play.</summary>
     public static string? LeftOffWords(IEnumerable<MusicTrack?>? tracks) => LeftOffWords(LeftOffCount(tracks));
+
+    /// <summary>The Music page's Safe to stream column for a track: "Yes" or "No".</summary>
+    public static string Column(MusicTrack track) => IsSafe(track) ? "Yes" : "No";
+
+    /// <summary>The Music page's line under the library saying what the Safe to stream column does.</summary>
+    public const string Hint =
+        "Safe to stream: a song marked Yes goes on the stream's sound for YouTube; one marked No plays in the room only. "
+        + "HeatCaller's own songs are Yes. Mark your own Yes only if you have the right to stream it.";
+
+    /// <summary>
+    /// What Safe to Stream Yes / No sets the selected tracks to: all of them
+    /// No when every one is Yes now, else all of them Yes - so one press
+    /// always leaves them agreeing, and a second press undoes the first.
+    /// </summary>
+    public static bool NextSafeToStream(IEnumerable<MusicTrack> selected) => !selected.All(IsSafe);
+
+    /// <summary>Sets the Safe to stream tick on these tracks, by <see cref="NextSafeToStream"/>. Returns what they were set to.</summary>
+    public static bool ToggleSafeToStream(IReadOnlyList<MusicTrack> selected)
+    {
+        var to = NextSafeToStream(selected);
+
+        foreach (var track in selected)
+        {
+            track.SafeToStream = to;
+        }
+
+        return to;
+    }
+
+    /// <summary>The Music page's status line after the press.</summary>
+    public static string ToggledWords(int count, bool safe) =>
+        count == 1
+            ? safe ? "Marked safe to stream - it goes on the stream's sound." : "Marked not safe to stream - it plays in the room only."
+            : safe ? $"{count} songs marked safe to stream." : $"{count} songs marked not safe to stream - they play in the room only.";
+}
+
+/// <summary>
+/// Which of the club's other sound files go on the stream (28 Nov 2026,
+/// stream setup plan S9.4 and decision 8, asked for as a follow-up: "the
+/// club's own sound kept off the stream too").
+///
+/// WHY: the music library was not the only way a club's recordings reached
+/// the stream. Show music (ShowTreatment), imaging pieces (BroadcastImaging),
+/// effect files (SoundPacks, the start and finish sounds) and crowd layers
+/// can all be files the club chose, and a finish sound that is thirty
+/// seconds of a hit song is as much a Content ID strike as a playlist. The
+/// rule has the same shape as StreamMusic.IsSafe: HeatCaller's own files -
+/// everything shipped under Assets beside the app, the Classic pack and the
+/// bundled imaging among them - are safe; a file the club added is not,
+/// unless the club marked it Safe to stream (AppSettings.StreamSafeFiles).
+/// The room hears every one of them as before; the announcer's spoken lines
+/// are not files of this kind and always go on.
+/// </summary>
+internal static class StreamFiles
+{
+    /// <summary>Where HeatCaller's own sounds are shipped: Assets beside the app.</summary>
+    internal static string BundledRoot => Path.Combine(AppContext.BaseDirectory, "Assets");
+
+    /// <summary>The files the club marked Safe to stream - set by MainForm to read its settings. Null: none.</summary>
+    internal static Func<IReadOnlyCollection<string>?>? MarkedSafe { get; set; }
+
+    /// <summary>
+    /// Whether this file may go on the stream: one HeatCaller shipped, or
+    /// one the club marked. No file - or one that cannot be named - is not.
+    /// </summary>
+    internal static bool IsSafe(string? path) => IsSafe(path, BundledRoot, Marked());
+
+    /// <summary>The rule itself, for the tests.</summary>
+    internal static bool IsSafe(string? path, string bundledRoot, IEnumerable<string>? marked)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        string full;
+
+        try
+        {
+            full = Path.GetFullPath(path);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(bundledRoot))
+        {
+            try
+            {
+                var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(bundledRoot)) + Path.DirectorySeparatorChar;
+
+                if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // A root that cannot be named: only the club's marks count.
+            }
+        }
+
+        foreach (var mark in marked ?? Array.Empty<string>())
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(mark) && string.Equals(Path.GetFullPath(mark), full, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // A mark that is not a path is not a mark.
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a sound from this file is played off the stream - asked once,
+    /// as it starts. False straight away while the stream mix is switched
+    /// off, so nothing the room plays pays for the question on a night
+    /// without one. A sound already playing when the stream mix is switched
+    /// on is not asked again, so it stays on the stream until it ends.
+    /// </summary>
+    internal static bool LeaveOff(string? path) => StreamMix.SwitchedOn && !IsSafe(path);
+
+    private static IReadOnlyCollection<string>? Marked()
+    {
+        try
+        {
+            return MarkedSafe?.Invoke();
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }

@@ -93,6 +93,26 @@ internal sealed class StreamMix : IDisposable
     /// <summary>Whether the stream mix is running now.</summary>
     public bool Running => _run is not null;
 
+    /// <summary>
+    /// Whether the club has the stream mix switched on (race video and the
+    /// stream mix both on) - what a sound starting asks before it looks at
+    /// its file (StreamFiles.LeaveOff). False with no stream mix made.
+    /// </summary>
+    internal static bool SwitchedOn
+    {
+        get
+        {
+            try
+            {
+                return Current is { } mix && mix._wanted();
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
     /// <summary>The Sound light's reading now. Any thread.</summary>
     public StreamSoundReading Reading() => _run?.Reading(_clock()) ?? StreamSoundReading.Off;
 
