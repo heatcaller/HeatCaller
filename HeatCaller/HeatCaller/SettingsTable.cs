@@ -366,6 +366,8 @@ internal static class SettingsTable
             nameof(AppSettings.VideoObsPort),
             nameof(AppSettings.VideoLeadInSeconds),
             nameof(AppSettings.VideoUltraLowLatency),
+            // Stream setup plan - OBS layer (28 Nov 2026)
+            nameof(AppSettings.VideoObsAutoConnect),
             nameof(AppSettings.VideoOnPublicResults),
             nameof(AppSettings.RelayCheckInPhotos),
             nameof(AppSettings.RelayEmailSignInLink),

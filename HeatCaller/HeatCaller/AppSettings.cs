@@ -2599,6 +2599,18 @@ public sealed class AppSettings
     /// </summary>
     public bool VideoUltraLowLatency { get; set; }
 
+    // Stream setup plan - OBS layer (28 Nov 2026)
+
+    /// <summary>
+    /// When OBS is on this laptop, the OBS link takes the port and password
+    /// from OBS's own settings file, and reads it again when OBS refuses the
+    /// password. WHY (28 Nov 2026, stream setup plan S2.1): OBS's password
+    /// changed at 3:33 PM and HeatCaller kept knocking with the old one all
+    /// evening, though the new one was in a file on the same PC. Off: only
+    /// the port and password typed on the Race video card are used.
+    /// </summary>
+    public bool VideoObsAutoConnect { get; set; } = true;
+
     /// <summary>
     /// Show race video on the club's public results too (Asher, 14 Nov 2026:
     /// "public"), not only on each driver's own night. Juniors' races stay on
