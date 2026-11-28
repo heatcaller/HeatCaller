@@ -223,6 +223,24 @@ public class StreamSetupObsLinkTests
     }
 
     [Fact]
+    public async Task A_refused_password_on_the_fallback_port_still_stops_knocking()
+    {
+        // The saved port is dead; the usual port answers and refuses the password.
+        using var obs = new FakeObs(password: "right");
+        var dead = FakeObs.FreePort();
+        var settings = TestLinks.Settings(dead, "wrong");
+        using var link = TestLinks.Make(settings, samePc: false, usualPort: obs.Port);
+        link.Start();
+
+        Assert.True(await TestLinks.Within(Wait, () => link.Problem == ObsProblem.PasswordRefused), link.State);
+        Assert.Contains($"localhost:{obs.Port} refused the password", link.State);
+        Assert.DoesNotContain("even the one in its own settings", link.State);
+
+        await Task.Delay(1500);
+        Assert.Equal(1, obs.PasswordRefusals);
+    }
+
+    [Fact]
     public async Task A_dead_port_is_said_as_such_with_the_address()
     {
         var dead = FakeObs.FreePort();

@@ -303,7 +303,7 @@ internal static class TestLinks
     /// <paramref name="readConfig"/> (none by default), no 4455 fallback (the
     /// real OBS listens there), and same-PC as <paramref name="samePc"/> says.
     /// </summary>
-    public static ObsLink Make(AppSettings settings, StreamTonight? stream = null, Func<ObsWebSocketConfig?>? readConfig = null, bool samePc = true, List<string>? log = null) =>
+    public static ObsLink Make(AppSettings settings, StreamTonight? stream = null, Func<ObsWebSocketConfig?>? readConfig = null, bool samePc = true, List<string>? log = null, int? usualPort = null) =>
         new(() => settings, stream ?? new StreamTonight(), line => { if (log is not null) { lock (log) { log.Add(line); } } }, new ObsLinkOptions
         {
             ReadConfig = readConfig ?? (() => null),
@@ -313,7 +313,7 @@ internal static class TestLinks
             ConnectTimeout = TimeSpan.FromSeconds(2),
             SettingsCheck = TimeSpan.FromMilliseconds(100),
             RetryWait = _ => TimeSpan.FromMilliseconds(200),
-            UsualPort = null,
+            UsualPort = usualPort,
         });
 
     public static AppSettings Settings(int port, string password = "") =>

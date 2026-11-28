@@ -580,6 +580,7 @@ public sealed class ObsLink : IDisposable, IObsRequests
             refused = null;
             var ports = PortsToTry(target.Port, file?.Port, _options.UsualPort);
             Exception? first = null;
+            var tried = target.Port;
 
             try
             {
@@ -590,6 +591,7 @@ public sealed class ObsLink : IDisposable, IObsRequests
                 for (var i = 0; ; i++)
                 {
                     State = "connecting";
+                    tried = ports[i];
 
                     try
                     {
@@ -611,7 +613,12 @@ public sealed class ObsLink : IDisposable, IObsRequests
             }
             catch (Exception ex)
             {
-                var kind = Classify(_identified ? ex : first ?? ex);
+                // Nothing answering is said with the saved port; but an OBS
+                // that answered on another port and refused the password is
+                // said (and stopped) as that, at the port that refused.
+                var own = Classify(ex);
+                var answered = _identified || own == ObsProblem.PasswordRefused;
+                var kind = answered ? own : Classify(first ?? ex);
 
                 if (kind == ObsProblem.PasswordRefused)
                 {
@@ -627,8 +634,8 @@ public sealed class ObsLink : IDisposable, IObsRequests
                     refused = target;
                 }
 
-                var failedPort = _identified ? AnsweredOnPort ?? target.Port : target.Port;
-                SetProblem(kind, ProblemWords(kind, saved.Host, failedPort, samePc, Status.ObsVersion));
+                var failedPort = answered ? tried : target.Port;
+                SetProblem(kind, ProblemWords(kind, saved.Host, failedPort, samePc && file is not null, Status.ObsVersion));
 
                 if (kind != ObsProblem.PasswordRefused)
                 {
