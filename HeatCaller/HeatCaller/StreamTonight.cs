@@ -29,12 +29,39 @@ public sealed class StreamTonight
         [JsonPropertyName("videoId")] public string VideoId { get; set; } = string.Empty;
         [JsonPropertyName("nudge")] public double NudgeSeconds { get; set; }
         [JsonPropertyName("hidden")] public bool Hidden { get; set; }
+
+        /// <summary>
+        /// WHY (28 Nov 2026, stream setup plan S6 and look-back L23): the
+        /// director's "Test the stream" piece reached the relay like any
+        /// other, so drivers saw Watch live on a test and could get the
+        /// "Videos from tonight are up" alert for it. A test piece is shown
+        /// only on the director's own link (TestToken), never to drivers.
+        /// </summary>
+        [JsonPropertyName("test")] public bool Test { get; set; }
     }
 
     private sealed class Saved
     {
         [JsonPropertyName("pieces")] public List<Piece> Pieces { get; set; } = new();
         [JsonPropertyName("hidden")] public List<string> HiddenRaces { get; set; } = new();
+
+        /// <summary>Tonight's test token (L23): made with the night's first test piece, let go with the night.</summary>
+        [JsonPropertyName("testToken")] public string TestToken { get; set; } = string.Empty;
+    }
+
+    private long _version;
+
+    /// <summary>
+    /// Goes up by one on every change (28 Nov 2026, stream setup plan S4.8):
+    /// the 2-second relay tick sends the stream document as soon as this
+    /// moves, instead of waiting for the 30-second pass. Read from any thread.
+    /// </summary>
+    public long Version => Interlocked.Read(ref _version);
+
+    private void Raise()
+    {
+        Interlocked.Increment(ref _version);
+        Changed?.Invoke();
     }
 
     private static readonly Regex YouTubeId = new("^[A-Za-z0-9_-]{11}$", RegexOptions.Compiled);
@@ -107,7 +134,7 @@ public sealed class StreamTonight
 
         if (letGo)
         {
-            Changed?.Invoke();
+            Raise();
         }
     }
 
@@ -181,7 +208,7 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
     }
 
     /// <summary>The stream stopped: the open piece ends.</summary>
@@ -198,7 +225,7 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
     }
 
     /// <summary>
@@ -274,7 +301,7 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
         return true;
     }
 
@@ -292,7 +319,7 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
     }
 
     /// <summary>Hides every race in piece <paramref name="index"/> - a whole night when it is the only piece - or shows them again (V6).</summary>
@@ -309,7 +336,66 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
+    }
+
+    /// <summary>
+    /// Marks piece <paramref name="index"/> as the director's test, or a real
+    /// piece again (S6, L23). The night's test token is made with the first
+    /// test piece, so the director's link works from then on.
+    /// </summary>
+    public void SetPieceTest(int index, bool test)
+    {
+        lock (_gate)
+        {
+            if (index < 0 || index >= _saved.Pieces.Count || _saved.Pieces[index].Test == test)
+            {
+                return;
+            }
+
+            _saved.Pieces[index].Test = test;
+
+            if (test && _saved.TestToken.Length == 0)
+            {
+                _saved.TestToken = NewTestToken();
+            }
+
+            Save();
+        }
+
+        Raise();
+    }
+
+    /// <summary>Tonight's test token (L23), or empty before any piece was a test. Let go with the night.</summary>
+    public string TestToken
+    {
+        get { lock (_gate) { return _saved.TestToken ?? string.Empty; } }
+    }
+
+    /// <summary>
+    /// The director's link to Live that shows the test piece (S6, L23):
+    /// Live's own address with ?testvideo=&lt;token&gt;. Null before any
+    /// piece was a test. Nobody without this link sees the test stream.
+    /// </summary>
+    public static string? TestVideoLink(string liveUrl, string token) =>
+        token.Length == 0 || string.IsNullOrWhiteSpace(liveUrl)
+            ? null
+            : liveUrl + (liveUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?") + "testvideo=" + Uri.EscapeDataString(token);
+
+    /// <summary>24 random letters and digits: the relay takes 16 to 64 of [A-Za-z0-9_-].</summary>
+    internal static string NewTestToken()
+    {
+        const string letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        return System.Security.Cryptography.RandomNumberGenerator.GetString(letters, 24);
+    }
+
+    /// <summary>
+    /// When the open piece began, or null when none is open: what the
+    /// stream heartbeat names (28 Nov 2026, stream setup plan S4.7).
+    /// </summary>
+    public DateTime? OpenPieceStartedUtc
+    {
+        get { lock (_gate) { return _saved.Pieces.Count > 0 && _saved.Pieces[^1].EndedUtc is null ? _saved.Pieces[^1].StartedUtc : null; } }
     }
 
     /// <summary>Hides one race's video everywhere, or shows it again (V6).</summary>
@@ -327,7 +413,7 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
     }
 
     /// <summary>The 11-character id out of any YouTube link - watch?v=, youtu.be/, /live/, /shorts/, /embed/ - or a bare id; null for anything else.</summary>
@@ -393,9 +479,14 @@ public sealed class StreamTonight
                     endedUtc = p.EndedUtc?.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
                     nudge = p.NudgeSeconds,
                     hidden = p.Hidden,
+
+                    // S6, L23 (28 Nov 2026): a relay from before this field
+                    // takes a test piece as a real one, so the relay goes out first.
+                    test = p.Test,
                 }).ToList(),
                 hidden = _saved.HiddenRaces.ToList(),
                 juniors = juniorRaces.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                testToken = _saved.TestToken ?? string.Empty,
             });
         }
     }
@@ -418,6 +509,7 @@ public sealed class StreamTonight
         VideoId = p.VideoId,
         NudgeSeconds = p.NudgeSeconds,
         Hidden = p.Hidden,
+        Test = p.Test,
     };
 
     private void Save()
