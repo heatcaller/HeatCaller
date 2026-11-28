@@ -17,6 +17,9 @@ public partial class MainForm : Form
     /// <summary>The room's whole sound for listening along from home (2 Nov 2026). See ListenStream.</summary>
     private ListenStream? _listenStream;
 
+    /// <summary>The stream's own sound for OBS (28 Nov 2026, stream setup plan S9.2). See StreamMix.</summary>
+    private StreamMix? _streamMix;
+
     /// <summary>Driver sign-up online: the invites, the sign-ups waiting for the desk, and approving them. See RelaySignupDesk.</summary>
     private readonly RelaySignupDesk _signupDesk;
 
@@ -2694,6 +2697,7 @@ public partial class MainForm : Form
             _ghosts?.Stop();
 
             _listenStream?.Dispose();
+            _streamMix?.Dispose();
             _relayPublisher.Dispose();
             _decoderClient.Dispose();
             _ilapClient.Dispose();

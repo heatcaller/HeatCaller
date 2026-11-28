@@ -321,10 +321,19 @@ internal static class AudioLevels
         private readonly RecapBed.Stamper _heardAt;
         private readonly int _sampleRate;
         private readonly int _channels;
+        private readonly Func<bool>? _onStream;
 
         /// <param name="latencyMs">The output's DesiredLatency.</param>
         /// <param name="buffers">The output's NumberOfBuffers.</param>
-        internal Tap(ISampleProvider source, Meter meter, int latencyMs, int buffers)
+        /// <param name="onStream">
+        /// Whether what this output plays may go into the stream mix - asked
+        /// only while a stream mix is running (StreamMix.Offer). Null: the
+        /// crowd may, music may not. WHY (28 Nov 2026, stream setup plan
+        /// S9.4): the player passes each track's Safe to stream rule, so a
+        /// club's own songs stay in the room. Nothing about what the room
+        /// hears depends on it.
+        /// </param>
+        internal Tap(ISampleProvider source, Meter meter, int latencyMs, int buffers, Func<bool>? onStream = null)
         {
             _source = source;
             _feeder = new Feeder(meter, source.WaveFormat.SampleRate, source.WaveFormat.Channels, latencyMs, buffers);
@@ -332,6 +341,7 @@ internal static class AudioLevels
             _heardAt = new RecapBed.Stamper(latencyMs, buffers);
             _sampleRate = source.WaveFormat.SampleRate;
             _channels = source.WaveFormat.Channels;
+            _onStream = onStream;
         }
 
         public WaveFormat WaveFormat => _source.WaveFormat;
@@ -354,6 +364,11 @@ internal static class AudioLevels
                 // And to anyone listening along from home (2 Nov 2026) - the
                 // same copy-and-queue rules. See ListenStream.
                 ListenStream.Offer(_meter, buffer, offset, read, _sampleRate, _channels);
+
+                // And to the stream mix for OBS (28 Nov 2026, stream setup
+                // plan S9.2) - a null check and a return unless race video
+                // and the stream mix are both on. Same rules. See StreamMix.
+                StreamMix.Offer(_meter, _onStream, buffer, offset, read, _sampleRate, _channels);
             }
 
             return read;

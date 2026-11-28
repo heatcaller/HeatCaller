@@ -367,6 +367,10 @@ internal static class SettingsTable
             nameof(AppSettings.VideoLeadInSeconds),
             nameof(AppSettings.VideoUltraLowLatency),
             nameof(AppSettings.VideoOnPublicResults),
+
+            // Stream setup plan - sound (28 Nov 2026): the stream mix switch.
+            nameof(AppSettings.StreamMixEnabled),
+
             nameof(AppSettings.RelayCheckInPhotos),
             nameof(AppSettings.RelayEmailSignInLink),
             nameof(AppSettings.RelayRacerPinsEnabled),

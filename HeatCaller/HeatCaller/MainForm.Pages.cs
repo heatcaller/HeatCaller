@@ -2401,6 +2401,15 @@ public partial class MainForm
         _announcer.StreamingToListeners = () => _listenStream.Streaming;
         _announcer.CaptionToListeners = _listenStream.Caption;
 
+        // WHY (28 Nov 2026, stream setup plan S9.2): the stream's own sound
+        // for OBS - a copy of the room's on-air mix with only the music
+        // that's safe to stream, levelled to about -14 LUFS. Its thread asks
+        // once a second and nothing else of it runs unless race video and
+        // the stream mix are both on. See StreamMix.
+        _streamMix ??= new StreamMix(
+            () => _settings.VideoEnabled && _settings.StreamMixEnabled,
+            OnClientRawMessage);
+
         // And a club who has never been asked is put onto the show music
         // that ships with the app - once, here, where the app is known to
         // be starting rather than a page being previewed. See

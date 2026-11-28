@@ -2023,6 +2023,24 @@ public sealed partial class WebServerService
                 // The photo-finish camera, on this PC only - see WebServerService.Camera.
                 HandleCamera(context, path);
                 break;
+            case StreamMix.Path:
+                // WHY (28 Nov 2026, stream setup plan S9.3): the stream's
+                // own sound, for an OBS media source on the streaming PC (or
+                // this one) - see StreamMix. Played on a thread of its own,
+                // so this request thread returns at once and the response
+                // stays open until OBS lets it go.
+                if (StreamMix.Current is not { } streamMix || !streamMix.Running)
+                {
+                    context.Response.StatusCode = 404;
+                    WriteText(context, "The stream sound is off. Turn on race video and the stream mix in HeatCaller.");
+                }
+                else if (!streamMix.TryServe(context))
+                {
+                    context.Response.StatusCode = 503;
+                    WriteText(context, $"The stream sound is already playing in {StreamMix.MostListeners} places. Close one and try again.");
+                }
+
+                break;
             default:
                 context.Response.StatusCode = 404;
                 WriteText(context, "Not found");

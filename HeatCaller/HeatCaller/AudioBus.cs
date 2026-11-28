@@ -540,11 +540,31 @@ internal static class AudioBus
     }
 
     /// <summary>
+    /// What the stream mix for OBS is given (28 Nov 2026, stream setup plan
+    /// S9.2 - see StreamMix): the same on-air mix as listening along, since
+    /// a stream is as public as the relay. A slot of its own for the reason
+    /// <see cref="_onAir"/> has one: neither may displace the other.
+    /// </summary>
+    private static volatile IMixListener? _stream;
+
+    /// <summary>Starts giving <paramref name="listener"/> the on-air mix for the stream - see <see cref="_stream"/>. Same rules as <see cref="IMixListener"/>.</summary>
+    public static void ListenForStream(IMixListener listener) => _stream = listener;
+
+    /// <summary>Stops giving this listener the stream's mix. Does nothing when something else is listening by now.</summary>
+    public static void StopListeningForStream(IMixListener listener)
+    {
+        if (ReferenceEquals(_stream, listener))
+        {
+            _stream = null;
+        }
+    }
+
+    /// <summary>
     /// Hands each read of the mix to the listener on its way to the device -
     /// see <see cref="IMixListener"/>. With nobody listening it is a null
     /// check and a return.
     /// </summary>
-    private sealed class Tapped : ISampleProvider
+    internal sealed class Tapped : ISampleProvider
     {
         private readonly ISampleProvider _source;
 
@@ -603,7 +623,10 @@ internal static class AudioBus
                 mix[i] += buffer[offset + i];
             }
 
-            if (offAir && _onAir is not null)
+            // WHY (28 Nov 2026, stream setup plan S9.2): the stream mix needs
+            // the off-air sounds taken out too, with or without anybody
+            // listening along - the stream is public.
+            if (offAir && (_onAir is not null || _stream is not null))
             {
                 var off = tapped._offAirMix;
                 n = Math.Min(count, off.Length);
@@ -675,29 +698,51 @@ internal static class AudioBus
                 }
             }
 
-            if (read > 0 && _onAir is { } onAir)
-            {
-                try
-                {
-                    // The mixer only adds, so taking the off-air sounds back
-                    // out leaves exactly the mix without them.
-                    if (_anyOffAir)
-                    {
-                        for (var i = 0; i < read; i++)
-                        {
-                            _onAirMix[i] = buffer[offset + i] - _offAirMix[i];
-                        }
+            var onAir = _onAir;
+            var stream = _stream;
 
-                        onAir.Mixed(_onAirMix, 0, read);
-                    }
-                    else
+            if (read > 0 && (onAir is not null || stream is not null))
+            {
+                // The mixer only adds, so taking the off-air sounds back
+                // out leaves exactly the mix without them. Worked out once
+                // for both on-air listeners (28 Nov 2026, stream setup plan
+                // S9.2: the stream mix is the second).
+                var onAirBuffer = buffer;
+                var onAirOffset = offset;
+
+                if (_anyOffAir)
+                {
+                    for (var i = 0; i < read; i++)
                     {
-                        onAir.Mixed(buffer, offset, read);
+                        _onAirMix[i] = buffer[offset + i] - _offAirMix[i];
+                    }
+
+                    onAirBuffer = _onAirMix;
+                    onAirOffset = 0;
+                }
+
+                if (onAir is not null)
+                {
+                    try
+                    {
+                        onAir.Mixed(onAirBuffer, onAirOffset, read);
+                    }
+                    catch
+                    {
+                        StopListeningOnAir(onAir);
                     }
                 }
-                catch
+
+                if (stream is not null)
                 {
-                    StopListeningOnAir(onAir);
+                    try
+                    {
+                        stream.Mixed(onAirBuffer, onAirOffset, read);
+                    }
+                    catch
+                    {
+                        StopListeningForStream(stream);
+                    }
                 }
             }
 
@@ -743,7 +788,7 @@ internal static class AudioBus
         }
     }
 
-    private sealed class Clip : ISampleProvider
+    internal sealed class Clip : ISampleProvider
     {
         private readonly ISampleProvider _source;
 
