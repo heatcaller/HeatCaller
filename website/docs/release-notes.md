@@ -2,6 +2,10 @@
 
 HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whole feature lands, *c* for fixes and smaller additions.
 
+## Unreleased
+
+- **The serial EasyLap is sent its start command (27 November).** An EasyLap or Robitronic on a COM port, including an older USB EasyLap that shows up as one, sends nothing until the PC sends it a start command. HeatCaller didn't send one, so **EasyLap / Robitronic Serial (Beta)** would show as connected but never get a lap. It now sends the command each time it connects. If the decoder then says nothing for 5 seconds, for example after losing power, HeatCaller sends it again. The console says "[decoder] The EasyLap answered the start command." when the decoder replies. Its once-a-second heartbeat is now watched as the USB EasyLap's is, so Race Control warns when it stops mid-race, and Mission Control's **Heartbeat** tile follows it. When **Direct EasyLap Decoder (USB)** finds no decoder, the message now says to try **EasyLap / Robitronic Serial (Beta)** for an older box that shows up as a COM port. This is still Beta: it was written from the decoder's published format and hasn't yet been tried on a real decoder. See [The Beta decoders](timing/decoders.md#the-beta-decoders). Update HeatCaller on the race PC; nothing changes on the relay.
+
 ## 0.64.0
 
 Released 25 Nov 2026. Everything since 0.63.0, newest first.

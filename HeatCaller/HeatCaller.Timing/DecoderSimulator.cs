@@ -175,6 +175,14 @@ internal sealed class SimulatedDecoder : IDisposable
     private uint _passingNumber;
     private byte _sequence;
 
+    /// <summary>
+    /// The serial EasyLap says nothing until it has had its start command.
+    /// WHY (27 Nov 2026): the simulator used to stream from the moment it
+    /// started, so HeatCaller never sending the command went unnoticed - see
+    /// EasyLapStreamProtocol.
+    /// </summary>
+    private volatile bool _waitingForStart;
+
     private sealed class Car
     {
         public required uint Id { get; init; }
@@ -191,6 +199,7 @@ internal sealed class SimulatedDecoder : IDisposable
         _decoder = decoder;
         _send = send;
         _random = seed is { } s ? new Random(s) : new Random();
+        _waitingForStart = decoder == DecoderConnection.EasyLapSerial;
 
         // A decoder has been on for a while before anyone connects to it.
         _clockStartMs = _random.Next(60_000, 3_600_000);
@@ -284,6 +293,23 @@ internal sealed class SimulatedDecoder : IDisposable
     /// </summary>
     internal void Tick(long elapsedMs, ref long nextBeatMs)
     {
+        if (_waitingForStart)
+        {
+            // Silent, but the cars still lap: when it starts they carry on
+            // from where they are, not in a burst of missed passes.
+            nextBeatMs = elapsedMs;
+
+            foreach (var car in _cars)
+            {
+                while (car.NextPassMs <= elapsedMs)
+                {
+                    car.NextPassMs += car.LapMs;
+                }
+            }
+
+            return;
+        }
+
         if (elapsedMs >= nextBeatMs)
         {
             nextBeatMs = elapsedMs + 1000;
@@ -301,6 +327,32 @@ internal sealed class SimulatedDecoder : IDisposable
 
             // A little scatter round each car's own pace.
             car.NextPassMs += car.LapMs + _random.Next(-400, 600);
+        }
+    }
+
+    /// <summary>
+    /// Bytes HeatCaller sent the decoder. A serial EasyLap waiting to start
+    /// answers its start command with 00 and starts. Any thread.
+    /// </summary>
+    internal void Received(ReadOnlySpan<byte> bytes)
+    {
+        if (_waitingForStart && bytes.IndexOf(EasyLapStreamProtocol.StartCommand) >= 0)
+        {
+            _waitingForStart = false;
+            _send(new byte[] { 0x00 });
+        }
+    }
+
+    /// <summary>
+    /// As if the decoder lost power and came back while the port stayed
+    /// open: a serial EasyLap goes silent until it has its start command
+    /// again. For a test.
+    /// </summary>
+    internal void PowerCycle()
+    {
+        if (_decoder == DecoderConnection.EasyLapSerial)
+        {
+            _waitingForStart = true;
         }
     }
 

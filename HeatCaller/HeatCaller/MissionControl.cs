@@ -143,7 +143,7 @@ internal static class MissionControl
             return new("heartbeat", "Heartbeat", "None",
                 i.LineDecoder switch
                 {
-                    "EasyLap" => "None yet since connecting.",
+                    "EasyLap" or "EasyLap serial" => "None yet since connecting.",
                     "I-Lap" => "The I-Lap sends none - passes are the only sign of life.",
                     var other => $"Not watched for the {other} - passes are the only sign of life.",
                 },
