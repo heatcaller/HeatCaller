@@ -366,6 +366,8 @@ internal static class SettingsTable
             nameof(AppSettings.VideoObsPort),
             nameof(AppSettings.VideoLeadInSeconds),
             nameof(AppSettings.VideoUltraLowLatency),
+            // Stream setup plan - OBS layer (28 Nov 2026)
+            nameof(AppSettings.VideoObsAutoConnect),
             nameof(AppSettings.VideoOnPublicResults),
 
             // Stream setup plan - sound (28 Nov 2026): the stream mix switch.
