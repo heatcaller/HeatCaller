@@ -305,6 +305,54 @@ public sealed class StreamTonight
         return true;
     }
 
+    /// <summary>
+    /// Tier 2's word on the open piece (28 Nov 2026, stream setup plan S5.4):
+    /// the video YouTube made for tonight's broadcast, and the moment YouTube
+    /// says it went live, already on this laptop's clock. Opens a piece if
+    /// none is open (OBS's link may be away).
+    /// WHY: the piece started when OBS started sending, and on 16 Nov that was
+    /// 8 minutes before YouTube was live, so every race would have opened
+    /// early. YouTube's own start is what 0:00 of the video is, and the link
+    /// no longer has to be pasted.
+    /// A later start than the piece's never moves it back before an earlier
+    /// piece's end, and a start in the future is ignored.
+    /// </summary>
+    public void FromYouTube(string videoId, DateTime liveSinceUtc, DateTime nowUtc)
+    {
+        if (VideoIdFrom(videoId) is not { } id || liveSinceUtc > nowUtc.AddSeconds(5))
+        {
+            return;
+        }
+
+        if (!Live)
+        {
+            Started(liveSinceUtc);
+        }
+
+        lock (_gate)
+        {
+            if (_saved.Pieces.Count == 0)
+            {
+                return;
+            }
+
+            var open = _saved.Pieces[^1];
+            var floor = _saved.Pieces.Count > 1 && _saved.Pieces[^2].EndedUtc is { } before ? before : DateTime.MinValue;
+            var start = liveSinceUtc < floor ? floor : liveSinceUtc;
+
+            if (open.VideoId == id && open.StartedUtc == start)
+            {
+                return;
+            }
+
+            open.VideoId = id;
+            open.StartedUtc = start;
+            Save();
+        }
+
+        Raise();
+    }
+
     /// <summary>Moves every race in piece <paramref name="index"/> by <paramref name="seconds"/> (V5).</summary>
     public void Nudge(int index, double seconds)
     {

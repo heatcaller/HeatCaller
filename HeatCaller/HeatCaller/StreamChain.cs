@@ -112,6 +112,10 @@ public static class StreamChain
 
         /// <summary>People watching live (Tier 2, YouTube's concurrentViewers), null when not known.</summary>
         public int? Viewers { get; init; }
+
+        /// <summary>Tier 2's own word on tonight's broadcast (YouTubeNight.Light and .Words) - said on the YouTube link when it is amber or red.</summary>
+        public Light TierTwoLight { get; init; }
+        public string TierTwoWords { get; init; } = string.Empty;
     }
 
     /// <summary>The four tiles across the top of the Stream page (S1, the $10k pass): value and caption each.</summary>
@@ -316,6 +320,13 @@ public static class StreamChain
         {
             return new(LinkId.YouTube, name, Light.Amber,
                 "YouTube says HeatCaller has made too many requests today. Paste tonight's link by hand.", Fix.PasteLink);
+        }
+
+        // Tier 2 knows best when it has something to say (YouTubeWords).
+        if (i.SignedInToYouTube && i.TierTwoLight is Light.Red or Light.Amber && i.TierTwoWords.Length > 0)
+        {
+            return new(LinkId.YouTube, name, i.TierTwoLight, i.TierTwoWords,
+                i.TierTwoWords.Contains("Sign in", StringComparison.Ordinal) ? Fix.SignInToYouTube : Fix.None);
         }
 
         if (i.StreamHealth == "noData" && Live(i))
