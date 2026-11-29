@@ -26,6 +26,7 @@ internal sealed class SignalPathControl : Control
         AccessibleRole = AccessibleRole.Diagram;
         AccessibleName = "The stream's signal path";
         Margin = Padding.Empty;
+        FitHeight();
     }
 
     /// <summary>The statuses to draw, in page order.</summary>
@@ -33,7 +34,31 @@ internal sealed class SignalPathControl : Control
     {
         _chain = chain;
         AccessibleDescription = string.Join("; ", chain.Select(s => $"{s.Name}: {s.Light}"));
+        FitHeight();
         Invalidate();
+    }
+
+    /// <summary>
+    /// As tall as its one or two rows of nodes at the width it was given.
+    /// WHY (28 Nov 2026, stream setup plan S1, found taking the Stream page's
+    /// pictures): the card's column uses a part's own height, and a bare
+    /// Control starts 0 tall, so the signal path - the page's centrepiece -
+    /// was never on screen at all; GetPreferredSize was never asked.
+    /// </summary>
+    private void FitHeight()
+    {
+        var height = GetPreferredSize(new Size(Width, 0)).Height;
+
+        if (Height != height)
+        {
+            Height = height;
+        }
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        FitHeight();
     }
 
     /// <summary>A node's circle across, at the text size in use.</summary>

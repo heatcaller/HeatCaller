@@ -57,6 +57,21 @@ public class StreamSetupPageTests
     }
 
     [Fact]
+    public void The_signal_path_is_as_tall_as_its_nodes_at_any_width()
+    {
+        // WHY (28 Nov 2026): it was 0 tall in the card, so the page never showed it.
+        using var path = new SignalPathControl();
+        Assert.True(path.Height > 0);
+
+        path.Width = 1300;
+        var oneRow = path.Height;
+        Assert.Equal(path.GetPreferredSize(new Size(1300, 0)).Height, oneRow);
+
+        path.Width = 200;
+        Assert.True(path.Height > oneRow, "two rows of three when six don't fit across");
+    }
+
+    [Fact]
     public void Video_off_says_so()
     {
         var callout = StreamPageControl.Callout(StreamChain.For(new StreamChain.Input { NowUtc = Now }));
