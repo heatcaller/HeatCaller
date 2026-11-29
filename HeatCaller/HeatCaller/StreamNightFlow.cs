@@ -697,7 +697,8 @@ internal sealed class StreamNightFlow
         // last one without saying so. Said, so the quality isn't a mystery.
         say(mbps is null && S.StreamUploadMbps > 0
             ? $"{UploadCheck.Words(null, null)} Using the last one, {S.StreamUploadMbps:0.#} Mbps."
-            : UploadCheck.Words(mbps, mbps is null ? null : PickedQuality()));
+            : UploadCheck.Words(mbps, mbps is null ? null : PickedQuality(),
+                pickedByName: StreamWiring.QualityFor(S.StreamQualityName, 0, gpuEncoder: false) is not null));
         return mbps;
     }
 

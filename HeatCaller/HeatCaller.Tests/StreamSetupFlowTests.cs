@@ -319,6 +319,47 @@ public sealed class StreamSetupFlowTests
     }
 
     [Fact]
+    public async Task Set_up_obs_puts_the_camera_behind_the_card_on_starting_soon()
+    {
+        // WHY (29 Nov 2026, Asher: "I just see the graphics on a black background"):
+        // on an OBS set up before, the camera added to Starting soon would land on top of the card.
+        using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));
+        rig.Fake.Answers["GetSceneItemId"] = (true, 100, "", new { sceneItemId = 7 });
+        await rig.ConnectedAsync();
+
+        await rig.Flow.SetUpObsAsync(askFirst: false, CancellationToken.None);
+
+        Assert.True(await TestLinks.Within(Wait, () => rig.Screen.LastObs.EndsWith("OBS is set up for HeatCaller.", StringComparison.Ordinal)), rig.Screen.LastObs);
+        var asked = Data(rig.Sent("GetSceneItemId").Single());
+        Assert.Equal(ObsSetupPlan.StartingSoon, asked.GetProperty("sceneName").GetString());
+        Assert.Equal(ObsSetupPlan.CameraInput, asked.GetProperty("sourceName").GetString());
+        var moved = Data(rig.Sent("SetSceneItemIndex").Single());
+        Assert.Equal(ObsSetupPlan.StartingSoon, moved.GetProperty("sceneName").GetString());
+        Assert.Equal(7, moved.GetProperty("sceneItemId").GetInt32());
+        Assert.Equal(0, moved.GetProperty("sceneItemIndex").GetInt32());
+        Assert.Contains(rig.Screen.Obs, w => w.Contains("Put the camera behind the card in Starting soon: done.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Measure_says_when_a_picked_quality_wins_over_the_speed()
+    {
+        // WHY (29 Nov 2026, Asher tried Measure): 39.4 Mbps "streaming at 720p30" with 720p30 picked, and nothing said why.
+        using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));
+        rig.Settings.StreamQualityName = "720p30";
+        rig.Upload = 39.4;
+        var said = new List<string>();
+
+        await rig.Flow.MeasureUploadAsync(said.Add, CancellationToken.None);
+
+        Assert.Equal("Upload measured at 39.4 Mbps. Quality: is set to 720p30, so that's what streams; set it to From the upload speed to stream at 1080p30.", said[^1]);
+
+        // Picked the same as the speed gives: nothing to explain.
+        rig.Settings.StreamQualityName = "1080p30";
+        await rig.Flow.MeasureUploadAsync(said.Add, CancellationToken.None);
+        Assert.Equal("Upload measured at 39.4 Mbps: streaming at 1080p30.", said[^1]);
+    }
+
+    [Fact]
     public async Task Set_up_obs_is_refused_while_obs_streams_and_sends_only_gets()
     {
         using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));

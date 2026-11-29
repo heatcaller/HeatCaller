@@ -70,8 +70,11 @@ public class StreamSetupObsSetupTests
         var camera = Index("CreateInput", "\"inputKind\":\"dshow_input\"");
         var overlay = Index("CreateInput", "\"inputKind\":\"browser_source\"");
         Assert.True(camera >= 0 && overlay > camera);
-        Assert.Contains("\"sceneName\":\"Grid\"", lines[camera]);
+        // WHY (29 Nov 2026, Asher: "graphics on a black background"): Starting soon has the camera too, made there first.
+        Assert.Contains("\"sceneName\":\"Starting soon\"", lines[camera]);
         Assert.Contains("\"video_device_id\":\"Elgato Facecam 4K", lines[camera]);
+
+        Assert.Contains(lines, l => l.StartsWith("CreateSceneItem") && l.Contains("\"sceneName\":\"Grid\"") && l.Contains("HeatCaller camera"));
 
         foreach (var scene in new[] { "Racing", "Result", "Between races" })
         {
@@ -80,8 +83,31 @@ public class StreamSetupObsSetupTests
             Assert.True(cam >= 0 && over > cam, scene);
         }
 
-        // Not in the opening, the pause or the close: "Be right back" is for when the camera fails.
+        // Not in the pause or the close: "Be right back" is for when the camera fails.
         Assert.DoesNotContain(lines, l => l.Contains("HeatCaller camera") && l.Contains("Be right back"));
+        Assert.DoesNotContain(lines, l => l.Contains("HeatCaller camera") && l.Contains("That's it for tonight"));
+    }
+
+    [Fact]
+    public void An_obs_set_up_before_gets_the_camera_added_to_starting_soon()
+    {
+        // Asher's OBS on 29 Nov 2026: set up when Starting soon had only the card and the sound.
+        var before = ObsSetupPlan.AllScenes.ToDictionary(s => s, s => (IReadOnlyList<string>)(ObsSetupPlan.RaceScenes.Contains(s)
+            ? [ObsSetupPlan.CameraInput, ObsSetupPlan.OverlayInput, ObsSetupPlan.SoundInput]
+            : [ObsSetupPlan.CardInput, ObsSetupPlan.SoundInput]));
+
+        var lines = Lines(ObsSetupPlan.Build(Fresh() with
+        {
+            CurrentCollection = "HeatCaller",
+            Collections = ["Untitled", "HeatCaller"],
+            Scenes = ObsSetupPlan.AllScenes.ToList(),
+            Inputs = [ObsSetupPlan.CameraInput, ObsSetupPlan.OverlayInput, ObsSetupPlan.CardInput, ObsSetupPlan.SoundInput, "Desktop Audio", "Mic/Aux"],
+            SceneItems = before,
+        }));
+
+        var added = Assert.Single(lines, l => l.StartsWith("CreateSceneItem") && l.Contains(ObsSetupPlan.CameraInput));
+        Assert.Contains("\"sceneName\":\"Starting soon\"", added);
+        Assert.Equal(["Starting soon", "Grid", "Racing", "Result", "Between races"], ObsSetupPlan.CameraScenes);
     }
 
     [Fact]
@@ -174,7 +200,7 @@ public class StreamSetupObsSetupTests
     {
         var everything = ObsSetupPlan.AllScenes.ToDictionary(s => s, s => (IReadOnlyList<string>)(ObsSetupPlan.RaceScenes.Contains(s)
             ? [ObsSetupPlan.CameraInput, ObsSetupPlan.OverlayInput, ObsSetupPlan.SoundInput]
-            : [ObsSetupPlan.SoundInput]));
+            : s == ObsSetupPlan.StartingSoon ? [ObsSetupPlan.CameraInput, ObsSetupPlan.SoundInput] : [ObsSetupPlan.SoundInput]));
         everything["Racing"] = [ObsSetupPlan.CameraInput, ObsSetupPlan.SoundInput];
 
         var plan = ObsSetupPlan.Build(Fresh() with

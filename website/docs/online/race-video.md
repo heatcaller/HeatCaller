@@ -215,7 +215,7 @@ Press **Set up OBS**, and say yes to "Set up OBS for HeatCaller? This adds a Hea
 
 - a scene collection called **HeatCaller**, so your own scenes are never touched;
 - the scenes **Starting soon**, **Grid**, **Racing**, **Result**, **Between races**, **Be right back** and **That's it for tonight**;
-- the camera you picked in **Camera:**, in the four race scenes (press **Find cameras** to fill the list from what OBS can see);
+- the camera you picked in **Camera:**, in the four race scenes and behind the card on **Starting soon** (press **Find cameras** to fill the list from what OBS can see). **Be right back** and **That's it for tonight** have no camera, since **Be right back** is for when the camera is the problem;
 - HeatCaller's graphics (the **Race night (auto)** overlay) over the camera, at 1920 × 1080, from this laptop's address. They follow the laptop if its network address changes;
 - HeatCaller's sound, when **Stream sound** is on, with OBS's **Desktop Audio** and **Mic/Aux** muted in the HeatCaller scenes;
 - the picture size and bitrate from **Quality:**, when one is known;
@@ -240,7 +240,7 @@ Press **Measure** beside **Upload speed (Mbps):** to measure the venue's upload,
 
 ### Recording and the camera
 
-**What the camera sees:** shows the camera's picture, refreshed every few seconds, whichever scene OBS is on. OBS starts on **Starting soon**, which has no camera in it, so this is the place to check the shot before the first race. When OBS's **HeatCaller camera** has no camera picked, the **Camera and OBS** light says "OBS has no camera picked, so the stream would show no picture." with **Find cameras**. HeatCaller remembers the camera you pick.
+**What the camera sees:** shows the camera's picture, refreshed every few seconds, whichever scene OBS is on. It's the place to check the shot before the first race. When OBS's **HeatCaller camera** has no camera picked, the **Camera and OBS** light says "OBS has no camera picked, so the stream would show no picture." with **Find cameras**. HeatCaller remembers the camera you pick.
 
 - **Keep a recording on OBS's PC while it streams** (on by default) records a copy on the streaming PC whenever the stream runs, so a night whose live video failed can still be uploaded later. The line under it says how much disk is free.
 - **Switch OBS to Be right back by itself if the camera freezes or goes black while racing** (off by default). Either way, the Camera and OBS light goes red when the picture freezes or goes black, with **Restart camera** beside it.
