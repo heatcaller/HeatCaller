@@ -227,6 +227,10 @@ public sealed partial class MainForm
             // S2.9: only matters with OBS on another PC; asked once a minute at most.
             NetworkIsPublic = ObsHost.IsThisPc(host) ? null : NetworkProfile.ConnectedNetworkIsPublic(),
 
+            // Start OBS (29 Nov 2026): only looked at with OBS meant to be on this laptop.
+            ObsRunningHere = ObsHost.IsThisPc(host) && _settings.VideoEnabled ? ObsLauncher.IsRunning() : null,
+            ObsInstalledHere = ObsHost.IsThisPc(host) && _settings.VideoEnabled && ObsLauncher.FindOnThisPc() is not null,
+
             // S4.10: how long the laptop's last post to the relay took.
             RelayPostSeconds = double.IsNaN(_relayPublisher.LastPostSeconds) ? null : _relayPublisher.LastPostSeconds,
 

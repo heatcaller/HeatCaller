@@ -41,6 +41,8 @@ public static class StreamChain
         SignInToYouTube,
         TurnOnPublishing,
         LowerQuality,
+        StartObs,
+        GetObs,
     }
 
     /// <summary>One link's light, what it says, and the button beside it.</summary>
@@ -72,6 +74,10 @@ public static class StreamChain
         public Picture Picture { get; init; }
         public bool WebServerRunning { get; init; }
         public bool? NetworkIsPublic { get; init; }
+        /// <summary>With OBS meant to be on this laptop: whether OBS is open here (null when OBS is on another PC, or not known).</summary>
+        public bool? ObsRunningHere { get; init; }
+        /// <summary>Whether OBS is installed on this laptop (Start OBS can find it).</summary>
+        public bool ObsInstalledHere { get; init; }
         /// <summary>Share of frames OBS skipped while rendering or encoding over the last minute, 0-100.</summary>
         public double SkippedFramesPercent { get; init; }
 
@@ -167,6 +173,20 @@ public static class StreamChain
         if (!i.VideoOn)
         {
             return new(LinkId.CameraAndObs, name, Light.Off, "Race video is off.");
+        }
+
+        // WHY (29 Nov 2026, Asher, Start OBS): with OBS closed on this laptop
+        // the light said "Nothing is answering ... Is OBS open?" and its button
+        // opened the guide. HeatCaller can see OBS isn't open, so it says so,
+        // and the button starts it (or, when it isn't installed, gets it).
+        if (i.ObsOnThisPc && i.ObsRunningHere == false
+            && i.Obs is ObsState.NotAnswering or ObsState.Refused or ObsState.Connecting)
+        {
+            return i.ObsInstalledHere
+                ? new(LinkId.CameraAndObs, name, Light.Red,
+                    "OBS isn't open on this laptop. Press Start OBS: HeatCaller connects as soon as it opens.", Fix.StartObs)
+                : new(LinkId.CameraAndObs, name, Light.Red,
+                    "OBS isn't installed on this laptop. It's free from obsproject.com; HeatCaller finds it once it's installed.", Fix.GetObs);
         }
 
         switch (i.Obs)

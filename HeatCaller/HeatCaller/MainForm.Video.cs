@@ -18,6 +18,7 @@ public sealed partial class MainForm
         _streamTonight = new StreamTonight(StreamTonight.DefaultPath);
         _obsLink = new ObsLink(() => _settings, _streamTonight, line => OnClientRawMessage($"{AppTime.LogStampNow()}  {line}"));
         _obsLink.Start();
+        StartObsWithHeatCaller();
 
         // Switch OBS scenes with the race (stream overlay plan 6.1): only
         // when the club turned it on, never for practice or a demo, and the
@@ -46,6 +47,33 @@ public sealed partial class MainForm
             desk.HideRaceVideo = sid => _streamTonight?.SetRaceHidden(sid, hidden: true);
         }
         FormClosed += (_, _) => _obsLink?.Dispose();
+    }
+
+    /// <summary>
+    /// "Start OBS with HeatCaller" (29 Nov 2026, Asher): OBS opens as
+    /// HeatCaller does, and the link connects as soon as it answers. Quietly
+    /// does nothing when OBS is open already, isn't installed, or is on
+    /// another PC - the Stream page's light says which.
+    /// </summary>
+    private void StartObsWithHeatCaller()
+    {
+        if (!_settings.StartObsWithHeatCaller)
+        {
+            return;
+        }
+
+        var exe = ObsLauncher.FindOnThisPc();
+        if (ObsLauncher.ShouldStartWithHeatCaller(
+                _settings.StartObsWithHeatCaller,
+                _settings.VideoEnabled,
+                ObsHost.IsThisPc(_settings.VideoObsHost),
+                ObsLauncher.IsRunning(),
+                exe)
+            && ObsLauncher.Start(exe!) is null)
+        {
+            OnClientRawMessage($"{AppTime.LogStampNow()}  [video] Started OBS with HeatCaller ({exe}).");
+            _obsLink?.TryNow();
+        }
     }
 
     /// <summary>The "stream" document: tonight's pieces, and the races hidden or with a junior in them.</summary>

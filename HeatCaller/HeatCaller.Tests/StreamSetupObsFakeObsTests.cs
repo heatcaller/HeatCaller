@@ -25,10 +25,11 @@ internal sealed class FakeObs : IDisposable
     private readonly SemaphoreSlim _sendGate = new(1, 1);
     private WebSocket? _socket;
 
-    public FakeObs(string? password = null)
+    /// <param name="port">A port to open on (an OBS started after the link was already knocking, Start OBS 29 Nov 2026); a free one when not given.</param>
+    public FakeObs(string? password = null, int? port = null)
     {
         Password = password;
-        Port = FreePort();
+        Port = port ?? FreePort();
         _listener.Prefixes.Add($"http://localhost:{Port}/");
         _listener.Start();
         _ = Task.Run(AcceptLoopAsync);

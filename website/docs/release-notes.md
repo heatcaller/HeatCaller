@@ -4,6 +4,7 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Unreleased
 
+- **Start OBS from HeatCaller (29 November).** With OBS closed on the laptop, the **Stream** page's **Camera and OBS** light used to say "Nothing is answering" and leave you to open OBS, then wait up to half a minute for HeatCaller to notice. It now says "OBS isn't open on this laptop." with a **Start OBS** button, which starts OBS and connects as soon as it opens. Tick **Start OBS with HeatCaller (when OBS is on this laptop)** on the **OBS** card to have OBS open with HeatCaller; it's off until you tick it. OBS on a second PC is unchanged. See [OBS on this laptop](online/race-video.md#obs-on-this-laptop). Update HeatCaller on the race PC; nothing changes on the relay.
 - **Where we are: the commentary says where the night is, then makes the call-ups (28 November).**
   - Between races, the announcer now tells the room how far through the night it is: races run, how many qualifiers are left before the mains, and how late or early the night is running. Then it calls the next race to the stand, two out and the races to get ready, the marshals, who isn't checked in and who still needs tech. It's one piece in the announcer's own voice, in place of the separate call-up lines.
   - **It's on**, in every preset except **Just the call-ups**, so you'll hear it on your next race night with commentary on. Turn it off, or pick what it covers, on **Voice → AI Commentary → Between races**. **Say the call-up again after it** has the written call-up follow it too.
