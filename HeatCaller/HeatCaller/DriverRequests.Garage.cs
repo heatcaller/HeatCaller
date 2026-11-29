@@ -558,6 +558,19 @@ internal sealed partial class DriverRequestDesk
             car.Bodyshell = request.Text("body");
         }
 
+        // The paint (28 Nov 2026, car livery) - the driver's own car, so
+        // theirs to describe. Colours come as palette names joined with
+        // commas; anything not on the palette is dropped, as from a file.
+        if (request.Texts.ContainsKey("livery"))
+        {
+            car.Livery = CarLivery.CleanText(request.Text("livery"));
+        }
+
+        if (request.Texts.ContainsKey("colours"))
+        {
+            car.LiveryColours = CarLivery.CleanColours(request.Text("colours").Split(','));
+        }
+
         if (request.Texts.ContainsKey("number"))
         {
             var number = request.Text("number");

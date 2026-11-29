@@ -9,6 +9,7 @@ namespace HeatCaller;
 /// <param name="Hometown">Home club or town from the profile, or empty.</param>
 /// <param name="Stat">One line of form from their history (<see cref="DriverIntros.Stat"/>), or empty.</param>
 /// <param name="Career">One line from the rest of their time here - practice this week, laps led, days on track, tonight's lap target (<see cref="DriverIntros.Career"/>) - or empty.</param>
+/// <param name="Livery">How the car they are in tonight is painted, as the voice may say it after "in" (<see cref="CarLivery.Spoken"/>) - or empty.</param>
 public sealed record IntroDriver(
     string Transponder,
     int Slot,
@@ -17,7 +18,8 @@ public sealed record IntroDriver(
     string Number = "",
     string Hometown = "",
     string Stat = "",
-    string Career = "");
+    string Career = "",
+    string Livery = "");
 
 /// <summary>One car in a main's qualifying recap, in qualifying order.</summary>
 /// <param name="SpokenName">The name the voice is given.</param>
@@ -88,6 +90,15 @@ internal static class DriverIntros
         if (!string.IsNullOrWhiteSpace(driver.Hometown))
         {
             parts.Add($"from {CommentaryService.Field(driver.Hometown)}");
+        }
+
+        // WHY (28 Nov 2026, car livery, asked for by Asher): the room knows
+        // a car by its paint. Labelled "car painted in" rather than given as
+        // a car name - a second name for one car is how a small model
+        // invents a second driver (see RaceCar in CommentaryRaceFacts).
+        if (!string.IsNullOrWhiteSpace(driver.Livery))
+        {
+            parts.Add($"car painted in {CommentaryService.Field(driver.Livery, CarLivery.MaxText)}");
         }
 
         if (!string.IsNullOrWhiteSpace(driver.Stat))

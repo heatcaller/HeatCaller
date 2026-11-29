@@ -139,7 +139,7 @@ Changing the pack in the car never changes sessions already recorded.
 
 ### A driver's garage from their phone
 
-A driver signed in to their night on the club's relay pages can look after their own garage from **Garage** on **Me**, and what they change lands in **Driver Hub** by itself within seconds, with no approval at the desk: their battery packs (added, edited, retired, brought back or removed, which is a retire instead once a pack has races), the pack in the car and the pack each race was run on, their cars (details, racing tonight and photos) and setups filled in on the car's setup sheet. Each change is an **Undo** step of its own, headed "Phone:". Only a driver's own packs and cars can be changed this way, never the club's or one lent to them, and a driver with a personal PIN needs it. If the desk set a race's pack after the phone asked, the desk's choice stays.
+A driver signed in to their night on the club's relay pages can look after their own garage from **Garage** on **Me**, and what they change lands in **Driver Hub** by itself within seconds, with no approval at the desk: their battery packs (added, edited, retired, brought back or removed, which is a retire instead once a pack has races), the pack in the car and the pack each race was run on, their cars (details including the livery and its colours, racing tonight and photos) and setups filled in on the car's setup sheet. Each change is an **Undo** step of its own, headed "Phone:". Only a driver's own packs and cars can be changed this way, never the club's or one lent to them, and a driver with a personal PIN needs it. If the desk set a race's pack after the phone asked, the desk's choice stays.
 
 <!-- TODO: confirm whether phone garage changes need Driver Requests (Club Website) turned on, and link a relay page section once online/ documents the phone Garage -->
 
@@ -680,12 +680,31 @@ Click a car to open it. Across the top is the car: a small picture, its details,
 
 - Click the picture to see the car's next photo. When there's more than one, its corner says which one is showing, such as **2 / 5**. A car with no photos says **Add a photo**, and clicking it opens **Photos**.
 - **Photos** adds pictures with **Add a Photo**, takes one off with **Remove**, and **Make it First** makes the selected one the car's main picture. Pictures are copied into HeatCaller, so they stay with the car.
-- **Edit** (or **Add a Car**) has the car's **Name:**, **Owner:**, **Class:**, **Chassis:**, **Shell:**, **Race number:** and **Notes:**. **Owner:** can only be picked when the car is added.
+- **Edit** (or **Add a Car**) has the car's **Name:**, **Owner:**, **Class:**, **Chassis:**, **Shell:**, **Race number:**, **Livery:**, **Colours:** and **Notes:**. **Owner:** can only be picked when the car is added. See [Livery](#livery) below.
 - **Lend Out** lends the car to another driver for the race day you have open, in **Lend it to:**. The loan is for that day only: the car goes back to its owner when the day ends, and **Nobody - it stays with its owner** takes it back sooner. While no race day is open it's grayed out and reads **Lend Out (open a race day first)**. The car shows who has it as **On loan to:**.
 - **Retire** keeps a car you no longer run out of the way without losing it. It asks "Are you sure?" first, with **No** as the default. On a retired car it reads **Put Back**, which is one click.
 - **Delete Car** asks first. Setups logged against the car stay in the log, without the car.
 
 Each of these can be undone. A driver can also change their own cars from their phone; see [A driver's garage from their phone](#a-drivers-garage-from-their-phone). A car window left open on the laptop doesn't save an older copy over a change made from the phone.
+
+#### Livery
+
+A car's livery is how it's painted, and the announcer uses it to describe the car: "Go Sam, in red and gold!". The room can then pick the car out on track before they know the driver's name.
+
+![Edit Car window for Red Wedge, with Livery: red and gold and Colours: Red, Gold and None over a red and gold stripe, and the hint about what's said under them](../assets/images/garage-car-livery.png)
+
+- **Livery:** is up to 60 characters, in your own words, such as "matte black with green flames". Write it so it reads after "in".
+- **Colours:** has up to three drop-downs, main colour first, with a stripe under them showing the colours picked. The colours come from a fixed list (red, orange, yellow, green, light blue, blue, purple, pink, black, white, silver and gold), so each one is a word the announcer can say and looks the same on every screen. Leave a drop-down on **None** to skip it.
+- **Most brand names aren't said.** If **Livery:** names a common brand, such as "Monster Energy" or "Gulf", the announcer says the colours instead ("in green and black"), or nothing about the paint if no colours are picked. HeatCaller knows about a hundred brands from drinks, oil and fuel, tobacco, carmakers, racing teams and RC makers, so a brand it doesn't know is still read out: check the liveries before a big night. A brand that's one of your sponsors on the **Sponsors** page, or one of the driver's own **Sponsors:**, is said as written. Screens still show **Livery:** as typed.
+- **Rude words aren't said or shown.** A livery with a rude word in it is said and shown as its colours instead, whatever the swearing setting. From a phone, it's turned away with "Please pick something else - the desk would have to turn that down."
+- The livery that's used is the car the driver is in tonight: the car their transponder is fitted to, a car lent to them for the race day, or their active car. A driver with two cars and an active car that names neither gets no livery, rather than the paint off the wrong car.
+- It's said in the [driver introductions](../announcer/commentary.md), in the race-call lines that use `{livery}` (see [Placeholders](../announcer/voice.md)), and in the race recap. The Big Screen's [intro card](../screens/big-screen.md#driver-introductions) shows it too.
+
+A driver can set their car's livery and colours from their phone as well, under **Manage** → **Edit details** on the car in **Garage** on **Me**. The car's picture shows its livery with a swatch for each colour.
+
+![The phone Garage: Red Wedge racing tonight, with Livery: and red and gold swatches under its details](../assets/images/phone-garage-livery.png)
+
+![The phone's car sheet: the Livery box with red and gold, and Main colour Red, Colour 2 Gold and Colour 3 None](../assets/images/phone-garage-livery-sheet.png)
 
 **Chassis Types** on the **Garage** page is the club's list of chassis a car can be. Each has a **Name**, a **Maker** and a **Setup sheet to use**: logging a setup for a car on that chassis opens on that sheet. **Add** makes a new one, **Save Changes** keeps your edits, **Retire** keeps one nobody runs any more (after an "Are you sure?"), and **Delete** removes it.
 

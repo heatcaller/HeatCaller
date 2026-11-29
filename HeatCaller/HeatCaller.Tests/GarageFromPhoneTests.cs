@@ -209,6 +209,26 @@ public sealed class GarageFromPhoneTests : IDisposable
     }
 
     [Fact]
+    public void A_cars_livery_set_on_the_phone_keeps_only_colours_on_the_list()
+    {
+        var w = new World();
+        Assert.Equal(DriverAsk.Approved, w.Ask(DriverAsk.Car, new() { ["op"] = "add", ["car"] = CarId, ["name"] = "Red Rocket" }).State);
+
+        Assert.Equal(DriverAsk.Approved, w.Ask(DriverAsk.Car, new()
+        {
+            ["op"] = "edit", ["car"] = CarId, ["livery"] = "red with gold flames", ["colours"] = "red, teal,gold,red",
+        }).State);
+
+        var car = w.Cars.Get(CarId)!;
+        Assert.Equal("red with gold flames", car.Livery);
+        Assert.Equal(new[] { "red", "gold" }, car.LiveryColours);
+
+        // An edit that doesn't send them leaves them alone.
+        Assert.Equal(DriverAsk.Approved, w.Ask(DriverAsk.Car, new() { ["op"] = "edit", ["car"] = CarId, ["body"] = "Audi R8" }).State);
+        Assert.Equal(new[] { "red", "gold" }, w.Cars.Get(CarId)!.LiveryColours);
+    }
+
+    [Fact]
     public void A_race_number_another_driver_has_in_the_class_is_refused()
     {
         var w = new World();

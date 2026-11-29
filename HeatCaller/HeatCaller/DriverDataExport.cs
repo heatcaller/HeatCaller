@@ -211,8 +211,8 @@ internal static class DriverDataExport
         {
             data["cars"] = cars;
             html.Append("<h2>Cars</h2>").Append(Rows(
-                new[] { "Car", "Class", "Body", "Number", "Notes" },
-                cars.Select(c => new[] { c.Name, c.ClassName, c.Bodyshell, c.RaceNumber, c.Notes })));
+                new[] { "Car", "Class", "Body", "Number", "Livery", "Notes" },
+                cars.Select(c => new[] { c.Name, c.ClassName, c.Bodyshell, c.RaceNumber, CarLivery.Screen(c.Livery, c.LiveryColours), c.Notes })));
         }
 
         var packs = (sources.Batteries?.All ?? Array.Empty<BatteryPack>()).Where(p => !string.IsNullOrWhiteSpace(p.OwnerTransponder) && ids.Contains(p.OwnerTransponder.Trim())).ToList();

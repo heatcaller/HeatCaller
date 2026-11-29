@@ -1352,6 +1352,14 @@ public sealed class AppSettings
     public bool BigScreenIntroCards { get; set; } = true;
 
     /// <summary>
+    /// The intro cards show the car's livery - its colours and how it is
+    /// painted - under the driver's details (28 Nov 2026, asked for by
+    /// Asher: "yes as an option"). On by default; a car with no livery shows
+    /// nothing extra either way.
+    /// </summary>
+    public bool BigScreenIntroCardLivery { get; set; } = true;
+
+    /// <summary>
     /// The qualifying recap (18 Oct 2026): before a main, the driver
     /// introductions open with what qualifying decided. Its own tick on the
     /// AI Commentary tab's Segments, under the introductions it is part of.

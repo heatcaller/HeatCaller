@@ -65,6 +65,16 @@ describe("checking a change from the garage page", () => {
     assert.equal(askFieldsFrom("car", { op: "add", car: CAR }, false).ok, false, "a car needs a name");
     assert.equal(askFieldsFrom("car", { op: "edit", car: CAR, chassis: "Kyosho" }, false).ok, false);
     assert.equal(askFieldsFrom("car", { op: "edit", car: CAR, number: "123456789" }, false).ok, false);
+
+    // The livery (28 Nov 2026): its words and its colours, each kept short.
+    assert.deepEqual(askFieldsFrom("car", { op: "edit", car: CAR, livery: " red and gold ", colours: "red,gold" }, false), {
+      ok: true,
+      f: { op: "edit", car: CAR, livery: "red and gold", colours: "red,gold" },
+    });
+    assert.equal(askFieldsFrom("car", { op: "edit", car: CAR, livery: "x".repeat(61) }, false).ok, false);
+    assert.equal(askFieldsFrom("car", { op: "edit", car: CAR, colours: "red,".repeat(20) }, false).ok, false);
+    assert.equal(askFieldsFrom("car", { op: "edit", car: CAR, livery: "Red with SHIT stripes" }, false).ok, false, "said aloud, so kept clean");
+    assert.equal(askFieldsFrom("car", { op: "edit", car: CAR, livery: "bass boat blue" }, false).ok, true, "a whole word only");
     assert.deepEqual(askFieldsFrom("car", { op: "cover", car: CAR, photo: "a1b2c3d4e5f6.jpg" }, false), {
       ok: true,
       f: { op: "cover", car: CAR, photo: "a1b2c3d4e5f6.jpg" },

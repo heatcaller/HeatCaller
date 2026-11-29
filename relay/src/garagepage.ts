@@ -93,6 +93,8 @@ export const GARAGE_CSS = `
 .gover { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 1; color: var(--text); }
 .gover b { display: block; font-size: 1.3rem; font-weight: 800; line-height: 1.1; overflow-wrap: anywhere; }
 .gover span { display: block; font-size: 0.8rem; color: var(--muted); }
+.gover .gswatch { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 3px; vertical-align: -0.08em; border-radius: 2px; border: 1px solid rgba(128,128,128,.55); }
+.gover .gliv { font-style: normal; }
 .gpic .gtag { position: absolute; top: 10px; left: 10px; z-index: 1; margin: 0; }
 .gcount { position: absolute; top: 10px; right: 10px; z-index: 1; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem;
           font-weight: 700; background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--text); }
@@ -1352,6 +1354,22 @@ function carForm(parent, sec, form, car) {
 
   textBox(box, sec, form, 'body', 'Bodyshell', car ? str(car.body) : '', 60);
   textBox(box, sec, form, 'number', 'Race number', car ? str(car.number) : '', 8, { mode: 'numeric' });
+
+  // The paint (28 Nov 2026, car livery): what the announcer describes the
+  // car by. Colours from the laptop's own list, so each is a word it can say.
+  // Only when the laptop sent that list: an older HeatCaller drops a livery
+  // it doesn't know, and a box whose words vanish is worse than none.
+  const palette = liveryPalette();
+  if (palette.length > 0) {
+    textBox(box, sec, form, 'livery', 'Livery', car ? str(car.livery) : '', 60,
+      { hint: 'How it’s painted, like "red and gold". The announcer says it. Most brand names are said as the colours instead, unless it’s a club sponsor.' });
+    const had = car ? coloursOf(car) : [];
+    const choices = [['', 'None']].concat(palette.map((c) => [c.name, c.name.charAt(0).toUpperCase() + c.name.slice(1)]));
+    for (let i = 0; i < 3; i++) {
+      selectBox(box, sec, form, 'colour' + (i + 1), i === 0 ? 'Main colour' : 'Colour ' + (i + 1), choices, had[i] || '');
+    }
+  }
+
   textBox(box, sec, form, 'notes', 'Notes', car ? str(car.notes) : '', 300, { long: true });
   parent.appendChild(box);
   return { box: box, chassis: chassis.input, other: other.input, cls: clsPick.input, clsOther: clsOther.input };
@@ -1369,6 +1387,18 @@ function carFields(form, car, inputs) {
     number: cleanText(val(form, 'number', car ? str(car.number) : '')),
     notes: cleanNotes(val(form, 'notes', car ? str(car.notes) : '')),
   };
+  // Only when the laptop sent its colours: an older HeatCaller has none, and
+  // sending an empty list would clear what the desk picked.
+  if (liveryPalette().length > 0) {
+    f.livery = cleanText(val(form, 'livery', car ? str(car.livery) : ''));
+    const had = car ? coloursOf(car) : [];
+    const picked = [];
+    for (let i = 0; i < 3; i++) {
+      const c = String(val(form, 'colour' + (i + 1), had[i] || '') || '');
+      if (c !== '' && !picked.includes(c)) picked.push(c);
+    }
+    f.colours = picked.join(',');
+  }
   if (pickC === 'other' && cleanText(inputs.other.value) !== '') f.chassisOther = cleanText(inputs.other.value);
   return f;
 }
@@ -1383,6 +1413,35 @@ function liveCars() {
 function carInView() {
   const list = liveCars();
   return list.find((c) => c.id === view.carAt) || list.find((c) => c.tonight === true) || list[0] || null;
+}
+
+// The colours a livery can be picked in, as the laptop sent them: [{ name, hex }].
+function liveryPalette() {
+  return (Array.isArray(garage && garage.colours) ? garage.colours : [])
+    .filter((c) => c && typeof c.name === 'string' && c.name !== '' && typeof c.hex === 'string' && /^#[0-9a-f]{6}$/i.test(c.hex));
+}
+
+// A car's picked colours, by name.
+function coloursOf(car) {
+  return (Array.isArray(car && car.colours) ? car.colours : []).filter((c) => typeof c === 'string' && c !== '');
+}
+
+// "Livery:" on the car's picture: a swatch for each colour, then the words.
+function liveryLine(car) {
+  const words = str(car.livery);
+  const hexes = coloursOf(car)
+    .map((n) => liveryPalette().find((c) => c.name === n))
+    .filter(Boolean);
+  if (words === '' && hexes.length === 0) return null;
+  const line = el('span', 'glivery', 'Livery: ');
+  for (const c of hexes) {
+    const dot = el('i', 'gswatch');
+    dot.style.background = c.hex;
+    dot.setAttribute('title', c.name);
+    line.appendChild(dot);
+  }
+  line.appendChild(el('i', 'gliv', words !== '' ? ' ' + words : ' ' + hexes.map((c) => c.name).join(', ')));
+  return line;
 }
 
 function carFacts(car) {
@@ -1437,6 +1496,8 @@ function carPicture(car) {
   const facts = carFacts(car);
   if (facts) over.appendChild(el('span', '', facts));
   if (str(car.body)) over.appendChild(el('span', '', 'Body: ' + str(car.body)));
+  const livery = liveryLine(car);
+  if (livery) over.appendChild(livery);
   pic.appendChild(over);
   return pic;
 }

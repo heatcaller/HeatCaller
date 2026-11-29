@@ -1646,6 +1646,7 @@ public sealed partial class AnnouncementService
             var text = template
                 .Replace("{driver}", driver, StringComparison.OrdinalIgnoreCase)
                 .Replace("{car}", AnnouncementText.OrMissing(_profiles.CarModelFor(transponder)), StringComparison.OrdinalIgnoreCase)
+                .WithLivery(() => _profiles.LiveryFor(transponder))
                 .Replace("{streak}", streak.ToString(), StringComparison.OrdinalIgnoreCase)
                 // Captured at the crossing: the standings are the UI
                 // thread's to touch, and this runs on the voice queue's.
@@ -1797,6 +1798,7 @@ public sealed partial class AnnouncementService
         var text = template
             .Replace("{driver}", DisplayNameFor(transponder), StringComparison.OrdinalIgnoreCase)
             .Replace("{car}", AnnouncementText.OrMissing(_profiles.CarModelFor(transponder)), StringComparison.OrdinalIgnoreCase)
+            .WithLivery(() => _profiles.LiveryFor(transponder))
             .Replace("{streak}", streakCount.ToString(), StringComparison.OrdinalIgnoreCase)
             .Replace("{rival}", rival is null ? "the field" : DisplayNameFor(rival), StringComparison.OrdinalIgnoreCase)
             .Replace("{rivalstreak}", (rival is null ? 0 : Math.Max(chaserCount, 0)).ToString(), StringComparison.OrdinalIgnoreCase)
@@ -2176,6 +2178,7 @@ public sealed partial class AnnouncementService
             .Replace("{driver}", DisplayNameFor(driverTransponder), StringComparison.OrdinalIgnoreCase)
             .Replace("{rival}", DisplayNameFor(rivalTransponder), StringComparison.OrdinalIgnoreCase)
             .Replace("{car}", AnnouncementText.OrMissing(_profiles.CarModelFor(driverTransponder)), StringComparison.OrdinalIgnoreCase)
+            .WithLivery(() => _profiles.LiveryFor(driverTransponder))
             .Replace("{battle}", AnnouncementText.OrMissing(string.IsNullOrWhiteSpace(battleFor) ? null : $"for {battleFor}"), StringComparison.OrdinalIgnoreCase)
             .WithDriverDetails(_profiles.Get(driverTransponder))
             .TidyTemplate();

@@ -37,6 +37,8 @@ internal sealed class CarForm : Form
     private readonly ComboBox _cmbChassis = new();
     private readonly TextBox _txtShell = new();
     private readonly TextBox _txtNumber = new();
+    private readonly TextBox _txtLivery = new();
+    private readonly LiveryColourPicker _livery;
     private readonly TextBox _txtNotes = new();
 
     /// <summary>The car as edited. The instance handed in, written back into - the caller kept its own copy for the undo.</summary>
@@ -135,6 +137,13 @@ internal sealed class CarForm : Form
         _txtNumber.Text = car.RaceNumber;
         _txtNumber.MaxLength = 8;
 
+        // How it is painted (28 Nov 2026) - what the announcer describes it
+        // by. See CarLivery.
+        _txtLivery.Text = car.Livery;
+        _txtLivery.MaxLength = CarLivery.MaxText;
+        _txtLivery.PlaceholderText = "e.g. matte black with green flames";
+        _livery = new LiveryColourPicker(car.LiveryColours);
+
         _txtNotes.Text = car.Notes;
         _txtNotes.Multiline = true;
         _txtNotes.ScrollBars = ScrollBars.Vertical;
@@ -165,6 +174,9 @@ internal sealed class CarForm : Form
         captions.Add(fields.AddRow("Chassis:", _cmbChassis, stretch: true));
         captions.Add(fields.AddRow("Shell:", _txtShell, stretch: true));
         captions.Add(fields.AddRow("Race number:", _txtNumber));
+        captions.Add(fields.AddRow("Livery:", _txtLivery, stretch: true));
+        captions.Add(fields.AddRow("Colours:", _livery));
+        fields.AddHint("Said in the driver introductions and race calls - \"in red and gold\". Most brand names, and rude words, are said as the colours instead, unless the brand is one of the club's sponsors.");
         captions.Add(fields.AddRow("Notes:", _txtNotes, stretch: true));
 
         // The fields are the body: on a screen too short for all seven -
@@ -218,6 +230,8 @@ internal sealed class CarForm : Form
             _car.ChassisTypeId = (_cmbChassis.SelectedItem as ChassisChoice)?.Id ?? string.Empty;
             _car.Bodyshell = _txtShell.Text.Trim();
             _car.RaceNumber = _txtNumber.Text.Trim();
+            _car.Livery = CarLivery.CleanText(_txtLivery.Text);
+            _car.LiveryColours = _livery.Colours;
             _car.Notes = _txtNotes.Text.Trim();
 
             // A car that is no longer anybody's cannot be out on loan to
@@ -235,6 +249,7 @@ internal sealed class CarForm : Form
         // use, and the notes a few lines of their font, as the box draws
         // them (Pieces.LineHeight).
         _txtNumber.Width = UiLayout.AtTextSize(UiLayout.NumericWidth);
+        _livery.FitToChoices();
         _txtNotes.Height = NotesLines * Pieces.LineHeight(_txtNotes.Font) + UiLayout.HintGap * 2;
 
         // As wide as it was at the normal text size, at the size in use - or
@@ -1375,6 +1390,11 @@ internal sealed class CarDetailForm : Form
             facts.Add($"Number:  {_car.RaceNumber}");
         }
 
+        if (CarLivery.Screen(_car.Livery, _car.LiveryColours) is { Length: > 0 } livery)
+        {
+            facts.Add($"Livery:  {livery}");
+        }
+
         lines.Insert(0, string.Join("     ", facts));
 
         var eventId = CurrentEventId;
@@ -1616,6 +1636,13 @@ internal sealed class CarDetailForm : Form
         merged.ChassisTypeId = Pick(opened.ChassisTypeId, edited.ChassisTypeId, live.ChassisTypeId);
         merged.Bodyshell = Pick(opened.Bodyshell, edited.Bodyshell, live.Bodyshell);
         merged.RaceNumber = Pick(opened.RaceNumber, edited.RaceNumber, live.RaceNumber);
+        merged.Livery = Pick(opened.Livery, edited.Livery, live.Livery);
+
+        // The colours as one field: the desk's picks stand when it changed
+        // any of them, otherwise what is stored now (a phone's picks).
+        merged.LiveryColours = new List<string>(opened.LiveryColours.SequenceEqual(edited.LiveryColours, StringComparer.Ordinal)
+            ? live.LiveryColours
+            : edited.LiveryColours);
         merged.Notes = Pick(opened.Notes, edited.Notes, live.Notes);
         merged.LoanedToTransponder = Pick(opened.LoanedToTransponder, edited.LoanedToTransponder, live.LoanedToTransponder);
         merged.LoanedForEventId = Pick(opened.LoanedForEventId, edited.LoanedForEventId, live.LoanedForEventId);
@@ -1761,6 +1788,8 @@ internal sealed class CarDetailForm : Form
         target.ChassisTypeId = source.ChassisTypeId;
         target.Bodyshell = source.Bodyshell;
         target.RaceNumber = source.RaceNumber;
+        target.Livery = source.Livery;
+        target.LiveryColours = new List<string>(source.LiveryColours);
         target.Notes = source.Notes;
         target.PhotoFileNames = new List<string>(source.PhotoFileNames);
         target.LoanedToTransponder = source.LoanedToTransponder;

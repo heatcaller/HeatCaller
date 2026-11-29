@@ -218,7 +218,7 @@ public sealed partial class AnnouncementService
 
                 // The words here, on the thread that owns the standings; the
                 // render in the background.
-                var text = WinnerLine(lines.Templates, SpokenNameFor(row.Standing));
+                var text = WinnerLine(lines.Templates, SpokenNameFor(row.Standing), _profiles.LiveryFor(transponder));
 
                 lock (_winnerCallsLock)
                 {
@@ -307,7 +307,8 @@ public sealed partial class AnnouncementService
     /// its lead-in, the way an empty one is on every other call. A line with
     /// none is left exactly as it was.
     /// </remarks>
-    internal static string WinnerLine(IReadOnlyList<string> templates, string winner)
+    /// <param name="livery">The winner's car's livery as the voice says it (ProfileStore.LiveryFor), or empty - fills {livery} (28 Nov 2026).</param>
+    internal static string WinnerLine(IReadOnlyList<string> templates, string winner, string? livery = null)
     {
         var template = TemplateBag.Pick(templates);
         var unfilled = false;
@@ -318,6 +319,11 @@ public sealed partial class AnnouncementService
                 || match.Value.Equals("{driver}", StringComparison.OrdinalIgnoreCase))
             {
                 return match.Value;
+            }
+
+            if (match.Value.Equals("{livery}", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(livery))
+            {
+                return livery.Trim();
             }
 
             unfilled = true;
@@ -391,7 +397,7 @@ public sealed partial class AnnouncementService
             {
                 if (!_winnerCalls.TryGetValue(winner, out call))
                 {
-                    call = (WinnerLine(config.EffectiveTemplates, _standings.TryGetValue(winner, out var standing) ? SpokenNameFor(standing) : DisplayNameFor(winner)), null, null);
+                    call = (WinnerLine(config.EffectiveTemplates, _standings.TryGetValue(winner, out var standing) ? SpokenNameFor(standing) : DisplayNameFor(winner), _profiles.LiveryFor(winner)), null, null);
                 }
 
                 _winnerCalls.Clear();
@@ -634,7 +640,7 @@ public sealed partial class AnnouncementService
         {
             if (_winnerCallsAreTheFinish != madeAsTheFinish || !_winnerCalls.TryGetValue(winner, out call))
             {
-                call = (WinnerLine(templates, _standings.TryGetValue(winner, out var standing) ? SpokenNameFor(standing) : DisplayNameFor(winner)), null, null);
+                call = (WinnerLine(templates, _standings.TryGetValue(winner, out var standing) ? SpokenNameFor(standing) : DisplayNameFor(winner), _profiles.LiveryFor(winner)), null, null);
             }
 
             _winnerCalls.Clear();
