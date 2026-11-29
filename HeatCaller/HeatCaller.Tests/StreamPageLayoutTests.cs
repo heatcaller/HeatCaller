@@ -166,7 +166,8 @@ public class StreamPageLayoutTests
         var camera = new List<StreamPageLayout.FixStep> { new(R.CameraAndObs, "black", StreamChain.Fix.RestartCamera, true, null) };
 
         Assert.True(StreamPageLayout.ViewersSeeIt([], StreamChain.Picture.Black));
-        Assert.True(StreamPageLayout.ViewersSeeIt(camera, StreamChain.Picture.Unknown));
+        // A Camera and OBS problem alone (a laptop skipping frames) is not, since 29 Nov 2026.
+        Assert.False(StreamPageLayout.ViewersSeeIt(camera, StreamChain.Picture.Unknown));
         Assert.False(StreamPageLayout.ViewersSeeIt([new(R.Sound, "s", StreamChain.Fix.None, false, null)], StreamChain.Picture.Moving));
 
         Assert.Equal(StreamPageLayout.MainAction.BeRightBack, StreamPageLayout.Main(true, true, false, camera, true).Action);

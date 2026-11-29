@@ -76,6 +76,36 @@ public sealed partial class MainForm
     /// <summary>When each refused video was last asked about with videos.list (S4.3). Only the watch's own thread uses it.</summary>
     private readonly Dictionary<string, DateTime> _openOnYouTubeAsked = new(StringComparer.Ordinal);
 
+    /// <summary>When the open piece's video was last asked about with videos.list (ended or not).</summary>
+    private DateTime _endCheckNextUtc;
+
+    /// <summary>The video YouTube ended while OBS kept sending, and when.</summary>
+    private (string Video, DateTime EndedUtc)? _ytEnded;
+
+    /// <summary>
+    /// YouTube ended the open piece's video. While OBS still sends, that piece
+    /// ends then and a new one starts, with no video yet, so phones stop being
+    /// sent to the ended one; Go live makes a new broadcast and the new piece
+    /// takes it. Said once in the console.
+    /// </summary>
+    private void OnYouTubeEnded(string video, DateTime endedUtc)
+    {
+        if (_ytEnded?.Video == video || _streamTonight is not { } tonight)
+        {
+            return;
+        }
+
+        _ytEnded = (video, endedUtc);
+
+        if (_obsLink?.Status.Streaming == true)
+        {
+            tonight.Stopped(endedUtc);
+            tonight.Started(endedUtc);
+        }
+
+        OnClientRawMessage($"{AppTime.LogStampNow()}  [youtube] YouTube ended tonight's broadcast ({video}) at {AppTime.TimeOfDay(endedUtc.ToLocalTime())} while OBS kept sending.");
+    }
+
     /// <summary>Asks for a check of the open piece's link on the next pass (Check again).</summary>
     private void CheckStreamLinkNow()
     {
@@ -111,6 +141,24 @@ public sealed partial class MainForm
                 if (_settings.VideoEnabled && TierTwo && _ytApi is { } api && _streamTonight is { } tonight && !_ytHttp.Guard.QuotaGone)
                 {
                     await StreamOpenOnYouTube.CheckAsync(api, tonight, LinkCheckFor, _openOnYouTubeAsked, now, token);
+                }
+
+                // WHY (29 Nov 2026, Asher: "it still says starting soon on the app
+                // and links"): YouTube ended tonight's broadcast while OBS kept
+                // sending, and HeatCaller, restarted after, let go of it without a
+                // word. Signed in, it asks YouTube once a minute whether the open
+                // piece's video has ended (one unit of the day's allowance).
+                if (_settings.VideoEnabled && TierTwo && _ytApi is { } endApi && open is { VideoId.Length: > 0 } piece
+                    && now >= _endCheckNextUtc && !_ytHttp.Guard.QuotaGone)
+                {
+                    _endCheckNextUtc = now.AddMinutes(1);
+                    var status = await endApi.GetVideoStatusAsync(piece.VideoId, token);
+
+                    if (status?.ActualEndUtc is { } endedAt)
+                    {
+                        var video = piece.VideoId;
+                        StreamPost(() => OnYouTubeEnded(video, endedAt));
+                    }
                 }
 
                 if (!_settings.VideoEnabled || open is null)
@@ -258,6 +306,7 @@ public sealed partial class MainForm
             SignedInToYouTube = signedIn,
             BroadcastState = signedIn ? night?.Broadcast?.LifeCycleStatus ?? string.Empty : string.Empty,
             QuotaGone = night?.State == YouTubeNightState.QuotaGone || _ytHttp.Guard.QuotaGone,
+            YouTubeEndedUtc = StreamWiring.EndedWhileStreaming(_ytEnded, _obsLink?.Status.Streaming == true, _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null)?.VideoId),
             Viewers = signedIn ? night?.CurrentViewers : null,
             TierTwoLight = night?.Light switch
             {
@@ -323,6 +372,9 @@ public sealed partial class MainForm
             case StreamChain.Fix.TryPort4455:
                 _settings.VideoObsPort = 4455;
                 _settings.Save();
+                break;
+            case StreamChain.Fix.GoLiveAgain:
+                StreamRun(null, Flow.GoLiveAsync);
                 break;
             case StreamChain.Fix.CheckLinkAgain:
                 CheckStreamLinkNow();

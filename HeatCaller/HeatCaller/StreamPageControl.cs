@@ -411,6 +411,7 @@ internal sealed class StreamPageControl : UserControl
         StreamChain.Fix.SignInToYouTube => "Sign in with YouTube",
         StreamChain.Fix.TurnOnPublishing => "Open Club Website",
         StreamChain.Fix.LowerQuality => "Lower the quality",
+        StreamChain.Fix.GoLiveAgain => "Go live",
         _ => string.Empty,
     };
 
