@@ -238,24 +238,43 @@ internal static class MenuTips
 
         foreach (ToolStripItem item in menu.Items)
         {
-            item.MouseEnter += (_, _) =>
-            {
-                tip.Hide(menu);
-
-                if (string.IsNullOrWhiteSpace(item.ToolTipText))
-                {
-                    return;
-                }
-
-                // Beside the item rather than under the mouse, so it doesn't
-                // cover the next item down.
-                AppTheme.ShowToolTip(tip, item.ToolTipText, menu, item.Bounds.Right + 4, item.Bounds.Top);
-            };
-
-            item.MouseLeave += (_, _) => tip.Hide(menu);
+            Hook(menu, tip, item);
         }
 
         menu.Disposed += (_, _) => tip.Dispose();
+    }
+
+    /// <summary>
+    /// An item added to a menu after <see cref="Attach"/>, given the same
+    /// themed tip (28 Nov 2026): Call Up's Marshals and To tech list the
+    /// next race's names afresh each time they open, and each name's note
+    /// is the words it will say. Nothing happens for a menu not attached.
+    /// </summary>
+    public static void AttachItem(ToolStrip menu, ToolStripItem item)
+    {
+        if (Attached.TryGetValue(menu, out var tip))
+        {
+            Hook(menu, tip, item);
+        }
+    }
+
+    private static void Hook(ToolStrip menu, ToolTip tip, ToolStripItem item)
+    {
+        item.MouseEnter += (_, _) =>
+        {
+            tip.Hide(menu);
+
+            if (string.IsNullOrWhiteSpace(item.ToolTipText))
+            {
+                return;
+            }
+
+            // Beside the item rather than under the mouse, so it doesn't
+            // cover the next item down.
+            AppTheme.ShowToolTip(tip, item.ToolTipText, menu, item.Bounds.Right + 4, item.Bounds.Top);
+        };
+
+        item.MouseLeave += (_, _) => tip.Hide(menu);
     }
 }
 

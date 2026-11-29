@@ -1071,6 +1071,7 @@ public partial class MainForm
         // The footer's Undo, and the card's Call to the Stand (17 Nov 2026).
         today.UndoRequested += () => UndoSteps(1, " (Next Steps)");
         today.CallUp = () => _raceControlControl?.CallUpNow();
+        today.CallMenu = answered => _raceControlControl?.CallUpMenu(answered);
 
         // The Ready to Race bar's one button: the Set Up Tonight wizard, at
         // the first step still to do.

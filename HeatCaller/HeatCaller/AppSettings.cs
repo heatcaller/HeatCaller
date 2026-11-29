@@ -968,6 +968,34 @@ public sealed class AppSettings
     public bool BetweenRacesClubNotes { get; set; } = true;
     public bool BetweenRacesCountdown { get; set; } = true;
 
+    // WHY (28 Nov 2026, Asher: "add more options to a right click on the call
+    // up button ... marshals by name, what race is next, what should be in
+    // inspection, who should be thinking about getting going", and "make same
+    // options configurable", every one on). Before, the gap only ever called
+    // the next race, two races out and the marshals as one list - nobody was
+    // told to get ready further out, or sent to tech before their race.
+
+    /// <summary>What's next: the running order, with run-sheet times - see GapWords.WhatsNext.</summary>
+    public bool BetweenRacesWhatsNext { get; set; } = true;
+
+    /// <summary>How many races What's next names: 1 or 3.</summary>
+    public int BetweenRacesWhatsNextRaces { get; set; } = 3;
+
+    /// <summary>Get ready: the races due in the next few minutes (or three races out with no run-sheet times).</summary>
+    public bool BetweenRacesGetReady { get; set; } = true;
+
+    /// <summary>Get ready's window, in minutes.</summary>
+    public int BetweenRacesGetReadyMinutes { get; set; } = 15;
+
+    /// <summary>The marshal call speaks to each marshal by name ("Sam, you're on Turn 1"), not as one list.</summary>
+    public bool BetweenRacesMarshalsByName { get; set; } = true;
+
+    /// <summary>To tech: drivers in the next few races the check-in desk still has waiting at, or failed by, tech.</summary>
+    public bool BetweenRacesTech { get; set; } = true;
+
+    /// <summary>How many races ahead To tech looks: 1 to 3.</summary>
+    public int BetweenRacesTechRaces { get; set; } = 3;
+
     /// <summary>The club's own lines for the gap, one per line - see GapWords.Sort for which becomes what.</summary>
     public string BetweenRacesCustomLines { get; set; } = string.Empty;
 

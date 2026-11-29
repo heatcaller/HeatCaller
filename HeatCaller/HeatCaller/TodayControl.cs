@@ -78,6 +78,17 @@ public sealed class TodayControl : UserControl
     /// <summary>"Call to the Stand" on the card: Race Control's Call Up. What it says back is shown under the buttons.</summary>
     public Func<string?>? CallUp { get; set; }
 
+    /// <summary>
+    /// Call to the Stand's right-click: Race Control's Call Up menu, handed
+    /// what to do with each pick's answer (28 Nov 2026, Asher: "its the call
+    /// to the stand button on run sheet"). Asked for on the first right-click,
+    /// as Race Control may not be built yet when this page is.
+    /// </summary>
+    public Func<Action<string>, ContextMenuStrip?>? CallMenu { get; set; }
+
+    /// <summary>The card's Call to the Stand, for the tests.</summary>
+    internal Button CallButton => _card.CallButton;
+
     /// <summary>Whether a demo race files its result against its heat ("Let a demo fill in the race program" on Demo Mode).</summary>
     public Func<bool>? DemoFillsTheProgram { get; set; }
 
@@ -251,6 +262,7 @@ public sealed class TodayControl : UserControl
             ConnectTimerRequested?.Invoke();
         };
         _card.CallClicked += () => _card.ShowNote(CallUp?.Invoke() ?? string.Empty);
+        _card.CallMenu = () => CallMenu?.Invoke(_card.ShowNote);
         _card.SkipChosen += toTheEnd => _program.PutOffNext(toTheEnd);
         _card.SizeWanted += () => _program.NowCardResized();
         _program.HostNowCard(_card);
@@ -320,6 +332,8 @@ public sealed class TodayControl : UserControl
 
         _tips.SetToolTip(_btnMore, "Timetable, the glossary, building and printing the program - everything else is also on the sheet's right-click.");
         _tips.SetToolTip(_btnUndo, "Takes back the last change, as Ctrl+Z does.");
+        _tips.SetToolTip(_card.CallButton, "Calls the next race to the drivers stand. Right-click for more calls: what's next, get ready, "
+                                           + "each marshal by name, to tech.");
 
         _leftBar = new ButtonBar(tight: true).With(_btnMeeting, _btnReady, _btnEditDrivers, _btnAddRace);
         // A right-aligned bar fills from the right, so the last given is
@@ -1114,6 +1128,12 @@ internal sealed class NowCard : Panel
 
     public Button StartButton => _btnStart;
 
+    /// <summary>Call to the Stand.</summary>
+    public Button CallButton => _btnCall;
+
+    /// <summary>Call to the Stand's right-click menu, asked for the first time it is wanted - see TodayControl.CallMenu.</summary>
+    public Func<ContextMenuStrip?>? CallMenu { get; set; }
+
     public NowCard(Func<(int Time, int Dot)> gutter)
     {
         _gutter = gutter;
@@ -1125,6 +1145,18 @@ internal sealed class NowCard : Panel
         _btnStart.Click += (_, _) => StartClicked?.Invoke();
         _btnConnect.Click += (_, _) => ConnectTimerClicked?.Invoke();
         _btnCall.Click += (_, _) => CallClicked?.Invoke();
+
+        // The menu is put on the button before Windows asks for it: the
+        // right button's press (the menu opens on its release), or the
+        // button taking focus, for the keyboard's menu key.
+        _btnCall.MouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Right)
+            {
+                EnsureCallMenu();
+            }
+        };
+        _btnCall.GotFocus += (_, _) => EnsureCallMenu();
 
         _skipMenu = new ContextMenuStrip { Font = AppTheme.BodyFont, ShowImageMargin = false };
         _skipMenu.Items.Add(new ToolStripMenuItem("Run It After the Next Race", null, (_, _) => SkipChosen?.Invoke(false)));
@@ -1211,6 +1243,16 @@ internal sealed class NowCard : Panel
         _btnCall.Visible = false;
         _btnSkip.Visible = false;
         Changed();
+    }
+
+    /// <summary>Puts the Call Up menu on Call to the Stand, once, when the host has one to give.</summary>
+    internal void EnsureCallMenu()
+    {
+        if (_btnCall.ContextMenuStrip is null && CallMenu?.Invoke() is { } menu)
+        {
+            _btnCall.ContextMenuStrip = menu;
+            Disposed += (_, _) => menu.Dispose();
+        }
     }
 
     /// <summary>What the last command said, under the buttons for a few seconds.</summary>
