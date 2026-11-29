@@ -206,7 +206,7 @@ public class StreamSetupObsSetupTests
     // --- Run against a stand-in OBS -----------------------------------------
 
     /// <summary>A stand-in OBS that keeps scene collections, scenes and inputs, enough to set up twice.</summary>
-    private static FakeObs StatefulObs(out Func<IReadOnlyList<string>> scenesNow)
+    internal static FakeObs StatefulObs(out Func<IReadOnlyList<string>> scenesNow)
     {
         var obs = new FakeObs();
         var collection = "Untitled";

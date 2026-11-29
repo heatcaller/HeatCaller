@@ -43,7 +43,7 @@ public partial class MainForm
             program?.PapersNotInOrderTonight(),
             _settings.LastAutoBackupUtc,
             StreamProblemForReady(),
-            _streamTestedUtc);
+            StreamTestedUtc);
     }
 
     /// <summary>Tonight's Ready to race list, with the club's own lines and tonight's hand ticks.</summary>

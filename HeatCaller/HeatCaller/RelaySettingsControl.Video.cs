@@ -110,10 +110,14 @@ public sealed partial class RelaySettingsControl
         var stopped = new Button { Text = "Stream stopped", AutoSize = true };
         stopped.Click += (_, _) => Stream?.Stopped(DateTime.UtcNow);
 
+        // WHY (28 Nov 2026, stream setup plan decision 4, found by the docs
+        // review): this said "never the timing laptop" and listed the OBS and
+        // YouTube Studio steps by hand - the Stream page now does those, and
+        // OBS on this laptop works (a second PC is only the steadier choice).
         var hint = HintLabel(
-            "Stream from a second PC with OBS (never the timing laptop) to the club's own YouTube channel, with YouTube's "
-            + "Auto-start and Auto-stop on and Ultra-low latency. In OBS turn on Tools > WebSocket Server Settings. "
-            + "HeatCaller notes when the stream starts and stops; paste each piece's YouTube link below, before or after. "
+            "OBS can run on this laptop; for the steadiest timing we recommend a second PC for streaming. "
+            + "The cards above set up OBS and YouTube for you. "
+            + "HeatCaller notes when the stream starts and stops; when HeatCaller isn't signed in to YouTube, paste each piece's YouTube link below, before or after. "
             + "If a race opens in the wrong place, nudge that piece - every race in it moves. "
             + "HeatCaller only decides where it shows the link: anyone with a Public or Unlisted video's link can watch it. "
             + "Use Unlisted videos if you show video on drivers' own nights only.");

@@ -102,6 +102,6 @@ public sealed class RaceVideoDeskTests : IDisposable
     {
         var stream = new StreamTonight();
         Assert.Contains("\"lowLatency\":true", stream.Document(new AppSettings { VideoUltraLowLatency = true }, Array.Empty<string>()));
-        Assert.Contains("\"lowLatency\":false", stream.Document(new AppSettings(), Array.Empty<string>()));
+        Assert.Contains("\"lowLatency\":false", stream.Document(new AppSettings { VideoUltraLowLatency = false }, Array.Empty<string>()));
     }
 }

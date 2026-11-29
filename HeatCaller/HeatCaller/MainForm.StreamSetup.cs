@@ -35,7 +35,11 @@ public sealed partial class MainForm
     private readonly CheckBox _testYouTubeShows = new ThemedCheckBox { Text = "YouTube Studio shows the picture", AutoSize = true, Visible = false };
     private readonly TextBox _testLink = new() { ReadOnly = true };
     private readonly Button _testLinkCopy = new() { Text = "Copy", AutoSize = true };
-    private volatile bool _streamTesting;
+
+    /// <summary>Go live, Stop, Be right back, Test the stream, Set up OBS and the club's key, as flows (StreamNightFlow).</summary>
+    private StreamNightFlow? _streamFlow;
+
+    private StreamNightFlow Flow => _streamFlow ?? throw new InvalidOperationException("The Stream page isn't built yet.");
 
     // OBS (S2, S3, S4.1, S11).
     private readonly Label _obsWhere = StreamLine(string.Empty);
@@ -98,7 +102,6 @@ public sealed partial class MainForm
     private long _bytesBefore;
     private TimeSpan? _bytesAt;
     private volatile string _cameraName = string.Empty;
-    private string _keyShownForStream = string.Empty;
     private int _bitrateKbps;
     private ObsStats? _statsBefore;
     private double _skippedPercent;
@@ -106,7 +109,6 @@ public sealed partial class MainForm
     // Recording and Be right back (S11).
     private bool _wasStreaming;
     private volatile bool _weStartedRecording;
-    private bool _beRightBack;
     private bool _autoBrbDone;
 
     // ---- YouTube (S5) ----
@@ -116,9 +118,6 @@ public sealed partial class MainForm
     private volatile YouTubeLive? _ytApi;
     private volatile YouTubeSignedIn? _ytSignedIn;
     private volatile string? _ytProblem;
-    private YouTubeNight? _ytNight;
-    private string _ytPlanKey = string.Empty;
-    private string _ytNightId = string.Empty;
     private int _ytTickBusy;
     private volatile bool _ytResumeDue;
 
@@ -140,16 +139,39 @@ public sealed partial class MainForm
     /// <summary>The cards, in the page's order: Going live (hidden until there's something to say), YouTube, OBS, Sound.</summary>
     private void BuildStreamCards(StreamPageControl page)
     {
+        _streamFlow = new StreamNightFlow(new StreamNightParts
+        {
+            Settings = _settings,
+            Obs = () => _obsLink,
+            Tonight = () => _streamTonight,
+            YouTube = () => _ytApi,
+            SignedIn = () => _ytSignedIn is not null,
+            Plan = () => YouTubeNightPlan.For(_settings, PinMailer.ClubName(_settings), DateTime.Now),
+            ObsCollectionCurrent = () => _obsCollectionCurrent,
+            RaceScene = () => ObsScenes.For(_settings, _race.State),
+            LaptopAddress = OverlayBase,
+            CameraDeviceId = () => (_cmbCamera.SelectedItem as CameraItem)?.Camera.DeviceId,
+            Races = () => _sessionHistory.SavedView().Saved.Select(s => new StreamNightFlow.SavedRace(s.Id, s.Label, s.StartedAtUtc)),
+            LinkCheck = LinkCheckFor,
+            RelayLiveVideo = () => _relayLiveVideo,
+            PageAnswers = AnswersAsync,
+            Post = StreamPost,
+        }, new StreamScreen(this));
+
         _goingLiveCard = BuildGoingLiveCard();
         page.HostCard(_goingLiveCard);
         page.HostCard(BuildYouTubeCard());
         page.HostCard(BuildObsCard());
         page.HostCard(BuildSoundCard());
 
-        page.GoLiveButton.Click += (_, _) => StreamRun(page.GoLiveButton, GoLiveAsync);
-        page.StopButton.Click += (_, _) => StreamRun(page.StopButton, StopStreamAsync);
-        page.BeRightBackButton.Click += (_, _) => ToggleBeRightBack(page.BeRightBackButton);
-        page.TestButton.Click += (_, _) => StreamRun(page.TestButton, TestTheStreamAsync);
+        page.GoLiveButton.Click += (_, _) => StreamRun(page.GoLiveButton, Flow.GoLiveAsync);
+        page.StopButton.Click += (_, _) => StreamRun(page.StopButton, Flow.StopStreamAsync);
+        page.BeRightBackButton.Click += (_, _) =>
+        {
+            Flow.ToggleBeRightBack();
+            page.BeRightBackButton.Focus();
+        };
+        page.TestButton.Click += (_, _) => StreamRun(page.TestButton, Flow.TestTheStreamAsync);
 
         LoadStreamCards();
         _streamSetupTimer.Tick += (_, _) => StreamSetupTick();
@@ -329,8 +351,8 @@ public sealed partial class MainForm
         card.Add(_diskWords);
         card.Add(_chkAutoBrb, stretch: false);
 
-        _btnSetUpObs.Click += (_, _) => StreamRun(_btnSetUpObs, ct => SetUpObsAsync(askFirst: true, ct));
-        _btnClubKey.Click += (_, _) => StreamRun(_btnClubKey, UseClubStreamKeyAsync);
+        _btnSetUpObs.Click += (_, _) => StreamRun(_btnSetUpObs, ct => Flow.SetUpObsAsync(askFirst: true, ct));
+        _btnClubKey.Click += (_, _) => StreamRun(_btnClubKey, Flow.UseClubStreamKeyAsync);
         AppTheme.StyleButton(_btnSetUpObs, AppTheme.ButtonKind.Primary);
         card.Add(new ButtonBar().With(_btnSetUpObs, _btnClubKey));
         card.Add(_obsSays, gapBelow: 0);
@@ -498,7 +520,7 @@ public sealed partial class MainForm
                 _autoBrbDone = true;
                 obs.SwitchTo(ObsSetupPlan.BeRightBack);
                 SayLive("The camera picture stopped, so OBS shows Be right back. Press Back to the race when it's fixed.");
-                SetBeRightBack(true);
+                Flow.SetBeRightBack(true);
             }
 
             // Once a minute: what OBS has (Gets only), and the overlay following the laptop.
@@ -513,7 +535,7 @@ public sealed partial class MainForm
             }
 
             // S5.12: after a restart, back onto tonight's broadcast rather than a new one.
-            if (_ytResumeDue && _ytSignedIn is not null && NightFor() is { } resumed)
+            if (_ytResumeDue && _ytSignedIn is not null && Flow.NightFor() is { } resumed)
             {
                 _ytResumeDue = false;
                 _ = StreamBackground(ct => resumed.ResumeAsync(ct));
@@ -674,6 +696,8 @@ public sealed partial class MainForm
     // ---------------------------------------------------------------- OBS card buttons
 
     /// <summary>S2.2: the pasted (or typed) connect info becomes where HeatCaller looks for OBS.</summary>
+    private IStreamObs? ConnectedObs() => Flow.ConnectedObs();
+
     private void UsePastedObs()
     {
         if (StreamWiring.FromFields(_txtObsIp.Text, _txtObsPortBox.Text, _txtObsPass.Text) is not { } info)
@@ -742,113 +766,6 @@ public sealed partial class MainForm
     private sealed record CameraItem(ObsCamera Camera)
     {
         public override string ToString() => Camera.Name;
-    }
-
-    /// <summary>
-    /// Set up OBS (S3): asks first, then runs ObsSetup with a line a step.
-    /// Refused while streaming (ObsSetupPlan.Build): changing the collection
-    /// or the video settings live drops the stream.
-    /// </summary>
-    private async Task SetUpObsAsync(bool askFirst, CancellationToken token)
-    {
-        if (ConnectedObs() is not { } obs)
-        {
-            return;
-        }
-
-        var samePc = obs.ObsIsThisPc;
-
-        if (OverlayBase(samePc) is not { } laptop)
-        {
-            _obsSays.Text = "Start the phone pages server on Local Screens first, so OBS has HeatCaller's graphics to show.";
-            return;
-        }
-
-        if (askFirst && AppDialog.Show(this,
-                "Set up OBS for HeatCaller? This adds a HeatCaller scene collection; your own scenes stay as they are.",
-                "Set up OBS", MessageBoxButtons.YesNo) != DialogResult.Yes)
-        {
-            return;
-        }
-
-        var choices = new ObsSetup.Choices(
-            samePc,
-            laptop.TrimEnd('/') + "/overlay/" + OverlayLayouts.AutoId,
-            (_cmbCamera.SelectedItem as CameraItem)?.Camera.DeviceId,
-            _streamTonight?.Live == true,
-            PickedQuality(),
-            _settings.StreamMixEnabled ? ObsSetupPlan.StreamAudioUrlFor(laptop) : null);
-
-        var lines = new List<string>();
-        _obsSays.Text = "Setting up OBS...";
-        var progress = new Progress<ObsStepResult>(step =>
-        {
-            lines.Add(step.Words);
-            _obsSays.Text = string.Join(Environment.NewLine, lines.TakeLast(8));
-        });
-
-        var report = await Task.Run(() => ObsSetup.RunAsync(obs, choices, progress, token), token);
-        lines.Add(report.Words);
-        _obsSays.Text = string.Join(Environment.NewLine, lines.TakeLast(8));
-
-        if (report.Done)
-        {
-            StreamWiring.FillSceneNames(_settings);
-            _settings.Save();
-            _clubWebsite?.ReloadVideoFields();
-            _obsLookNextUtc = DateTime.MinValue;
-        }
-    }
-
-    /// <summary>
-    /// S4.1: OBS is signed in to YouTube with its own account, which makes
-    /// its own broadcast - the 16 Nov "No data". The club's stream key goes
-    /// to OBS instead, on this laptop only (N4); never kept, never logged.
-    /// </summary>
-    private async Task UseClubStreamKeyAsync(CancellationToken token)
-    {
-        if (ConnectedObs() is not { } obs)
-        {
-            return;
-        }
-
-        if (!obs.ObsIsThisPc)
-        {
-            _obsSays.Text = "OBS is on another PC, so HeatCaller won't send the key over the network. In OBS: Settings > Stream > Service: Custom, then paste the Stream URL and Stream Key from YouTube Studio.";
-            return;
-        }
-
-        using var ask = new StreamKeyForm();
-
-        if (ask.ShowDialog(this) != DialogResult.OK)
-        {
-            return;
-        }
-
-        var server = ask.Server;
-        var key = ask.Key;
-        ask.Clear();
-        var result = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs, server, key, token), token);
-        _obsSays.Text = result.Words;
-        _obsLookNextUtc = DateTime.MinValue;
-    }
-
-    /// <summary>The OBS link when it's connected; otherwise says so on the OBS card and gives null.</summary>
-    private ObsLink? ConnectedObs()
-    {
-        if (!_settings.VideoEnabled)
-        {
-            _obsSays.Text = "Turn on Race video first (the Race video card at the bottom of this page).";
-            return null;
-        }
-
-        if (_obsLink is not { Status.Connected: true } obs)
-        {
-            _obsSays.Text = "OBS isn't connected. Open OBS, and say where it is above.";
-            return null;
-        }
-
-        return obs;
     }
 
     /// <summary>Asks for a Stream URL and a stream key, the key hidden. Nothing outlives the window.</summary>
@@ -943,69 +860,10 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>
-    /// Tonight's broadcast object, made again when the plan changed (the
-    /// club's stream id, latency, privacy, made for kids, or a new race
-    /// night) - but never in the middle of going live. A new night starts
-    /// the quota guard again (one a night). UI thread only.
-    /// WHY (28 Nov 2026, stream setup plan S5.3): YouTubeNight takes its
-    /// plan when it's made, so one made before the club's stream existed
-    /// could never bind it.
-    /// </summary>
-    private YouTubeNight? NightFor()
-    {
-        if (_ytApi is not { } api)
-        {
-            return null;
-        }
-
-        var plan = YouTubeNightPlan.For(_settings, PinMailer.ClubName(_settings), DateTime.Now);
-        var key = string.Join("|", plan.NightId, plan.StreamId, plan.Privacy, plan.MadeForKids, plan.Latency, plan.Title);
-
-        if (_ytNight is { } current && (key == _ytPlanKey || current.State is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live))
-        {
-            return current;
-        }
-
-        if (plan.NightId != _ytNightId)
-        {
-            _ytHttp.Guard.Reset();
-            _ytNightId = plan.NightId;
-        }
-
-        var night = new YouTubeNight(api, new YouTubeNightFile(), plan);
-
-        // Both fire while the night holds its lock, on whatever thread
-        // called it: only hand over to the UI thread here.
-        night.WentLive += () => StreamPost(() => OnYouTubeWentLive(night));
-        night.Changed += () => StreamPost(() => { if (night.Words is { Length: > 0 } w && ReferenceEquals(night, _ytNight)) SetText(_ytSays, w); });
-        _ytNight = night;
-        _ytPlanKey = key;
-        return night;
-    }
-
-    /// <summary>S5.4: YouTube is live - the piece takes its video and YouTube's own start.</summary>
-    private void OnYouTubeWentLive(YouTubeNight night)
-    {
-        if (!ReferenceEquals(night, _ytNight) || night.VideoId is not { } video)
-        {
-            return;
-        }
-
-        var start = night.ActualStartLaptopUtc ?? night.ActualStartUtc;
-
-        if (start is { } since)
-        {
-            _streamTonight?.FromYouTube(video, since, DateTime.UtcNow);
-            CheckStreamLinkNow();
-            SayLive($"YouTube is live, since {AppTime.TimeOfDay(since.ToLocalTime())}. Races line up from YouTube's own start.");
-        }
-    }
-
     /// <summary>About once a second while waiting for live or live; YouTubeNight.Due decides what's asked.</summary>
     private void TickYouTube()
     {
-        if (_ytNight is not { State: YouTubeNightState.WaitingForLive or YouTubeNightState.Live } night
+        if (_streamFlow is not { YouTubeWatching: true } flow
             || Interlocked.Exchange(ref _ytTickBusy, 1) == 1)
         {
             return;
@@ -1016,7 +874,7 @@ public sealed partial class MainForm
         {
             try
             {
-                await night.TickAsync(token);
+                await flow.TickYouTubeAsync(token);
             }
             catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or InvalidOperationException or JsonException)
             {
@@ -1063,8 +921,7 @@ public sealed partial class MainForm
             _ytSays.Text = "Waiting for the browser...";
             var channel = await auth.SignInAsync(chooseAccount, token);
             _ytSignedIn = await Task.Run(() => auth.SignedIn, token);
-            _ytNight = null;
-            _ytPlanKey = string.Empty;
+            Flow.ForgetNight();
             _ytSays.Text = $"Signed in. Tonight streams to {channel.Title}.";
         }
         catch (YouTubeException ex)
@@ -1088,15 +945,14 @@ public sealed partial class MainForm
 
         await auth.SignOutAsync(token);
         _ytSignedIn = null;
-        _ytNight = null;
-        _ytPlanKey = string.Empty;
+        Flow.ForgetNight();
         _ytSays.Text = "Signed out: the sign-in is gone from this laptop.";
     }
 
     /// <summary>S5.16: tonight's broadcast made ahead, at the first race or an hour from now.</summary>
     private async Task ScheduleTonightAsync(CancellationToken token)
     {
-        if (!_settings.VideoEnabled || NightFor() is not { } night)
+        if (!_settings.VideoEnabled || Flow.NightFor() is not { } night)
         {
             _ytSays.Text = !_settings.VideoEnabled ? "Turn on Race video first." : _ytProblem ?? YouTubeWords.NoClientConfig;
             return;
@@ -1111,8 +967,7 @@ public sealed partial class MainForm
     }
 
     /// <summary>Tonight's broadcast is on its way or live: the channel and the sign-in mustn't change under it.</summary>
-    private bool YouTubeBusy() =>
-        _ytNight is { State: YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live };
+    private bool YouTubeBusy() => Flow.YouTubeBusy;
 
     private void SaveYouTubeAdvanced()
     {
@@ -1136,380 +991,12 @@ public sealed partial class MainForm
 
         _txtClientSecret.Text = string.Empty;
         _settings.Save();
-        _ytNight = null;
-        _ytPlanKey = string.Empty;
+        Flow.ForgetNight();
         _ytSays.Text = "Saved. HeatCaller reads the sign-in details again.";
         _ = Task.Run(() => RebuildYouTubeAuth(resume: false));
     }
 
     // ---------------------------------------------------------------- Go live, Stop, Be right back (S5.3-S5.7, S7, P8)
-
-    private async Task GoLiveAsync(CancellationToken token)
-    {
-        if (!_settings.VideoEnabled)
-        {
-            SayLive("Turn on Race video first (the Race video card at the bottom of this page).");
-            return;
-        }
-
-        var obs = _obsLink;
-        var status = obs?.Status ?? ObsStatus.Off;
-
-        if (TierTwo && _ytApi is { } api)
-        {
-            SayLive("Getting the club's YouTube stream ready...");
-            var title = BroadcastTitle.For(PinMailer.ClubName(_settings), DateTime.Now);
-            YouTubeStream stream;
-
-            try
-            {
-                stream = await Task.Run(() => YouTubeNight.EnsureStreamAsync(api, _settings.YouTubeReusableStreamId, title, token), token);
-            }
-            catch (YouTubeException ex)
-            {
-                SayLive(YouTubeWords.For(ex.Reason) + " Tier 1 still works: start OBS and paste tonight's link below.");
-                return;
-            }
-
-            if (stream.Id != _settings.YouTubeReusableStreamId)
-            {
-                _settings.YouTubeReusableStreamId = stream.Id;
-                _settings.Save();
-            }
-
-            // S5.2, N4: the key goes to OBS only over loopback; a second PC
-            // gets it shown, and OBS isn't started until it has it.
-            var here = obs is { Status.Connected: true, ObsIsThisPc: true };
-            var has = here && !status.Streaming ? await Task.Run(() => ObsSetup.ServiceAsync(obs!, token), token) : null;
-            var step = StreamWiring.GoLiveObsStepFor(
-                status.Streaming, here, StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey), _keyShownForStream == stream.Id);
-
-            if (step == StreamWiring.GoLiveObsStep.PushKey)
-            {
-                var pushed = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs!, stream.RtmpsAddress, stream.StreamKey, token), token);
-
-                if (!pushed.Done)
-                {
-                    SayLive(pushed.Words);
-                    return;
-                }
-            }
-            else if (step == StreamWiring.GoLiveObsStep.ShowKeyAndWait)
-            {
-                ShowStreamKey(stream.RtmpsAddress, stream.StreamKey);
-                _keyShownForStream = stream.Id;
-                SayLive("OBS is on another PC: in OBS, Settings > Stream, choose Custom and paste the Server and Stream Key below, press OK, then press Go live again. OBS keeps them from night to night.");
-                return;
-            }
-
-            if (NightFor() is not { } night)
-            {
-                return;
-            }
-
-            SayLive("Making tonight's broadcast on YouTube...");
-            var ready = await Task.Run(() => night.GoLiveAsync(token), token);
-
-            if (!ready)
-            {
-                SayLive((night.Words ?? YouTubeWords.SomethingElse) + " Tier 1 still works: start OBS and paste tonight's link below.");
-                return;
-            }
-
-            await StartObsForGoLiveAsync(obs, status, token, "YouTube goes live a few seconds after OBS starts sending; the piece takes the video by itself.");
-            return;
-        }
-
-        await StartObsForGoLiveAsync(obs, status, token, "When YouTube Studio shows the stream, paste its link into tonight's piece in the Race video card below.");
-    }
-
-    /// <summary>OBS onto Starting soon (P8), then its stream started when the club lets HeatCaller (decision 3).</summary>
-    private async Task StartObsForGoLiveAsync(ObsLink? obs, ObsStatus status, CancellationToken token, string then)
-    {
-        if (obs is not null && status.Connected && _obsCollectionCurrent)
-        {
-            obs.SwitchTo(ObsSetupPlan.StartingSoon);
-        }
-
-        if (status.Streaming)
-        {
-            SayLive("OBS is already streaming. " + then);
-            return;
-        }
-
-        if (_settings.ObsStartStopWithGoLive && obs is not null && status.Connected)
-        {
-            var started = await Task.Run(() => ObsSetup.StartStreamAsync(obs, token), token);
-            SayLive(started.Words + " " + then);
-            return;
-        }
-
-        SayLive("Now press Start Streaming in OBS. " + then);
-    }
-
-    private async Task StopStreamAsync(CancellationToken token)
-    {
-        if (!_settings.VideoEnabled)
-        {
-            return;
-        }
-
-        if (AppDialog.Show(this, "Stop tonight's stream?", "Stop", MessageBoxButtons.YesNo) != DialogResult.Yes)
-        {
-            return;
-        }
-
-        var obs = _obsLink;
-        var status = obs?.Status ?? ObsStatus.Off;
-        var piece = _streamTonight?.Pieces.LastOrDefault(p => !p.Test);
-
-        // P8: the close first, so viewers see it before the picture goes.
-        if (obs is not null && status.Connected && _obsCollectionCurrent)
-        {
-            obs.SwitchTo(ObsSetupPlan.ThatsIt);
-            SayLive("OBS shows That's it for tonight...");
-            await Task.Delay(TimeSpan.FromSeconds(5), token);
-        }
-
-        var said = new List<string>();
-        var night = _ytNight;
-
-        if (TierTwo && night is not null && night.Broadcast is not null)
-        {
-            var ended = await Task.Run(() => night.StopAsync(token), token);
-            said.Add(ended ? night.Words ?? "Tonight's YouTube broadcast has ended." : night.Words ?? YouTubeWords.SomethingElse);
-        }
-
-        if (_settings.ObsStartStopWithGoLive && obs is not null && status.Streaming)
-        {
-            said.Add((await Task.Run(() => ObsSetup.StopStreamAsync(obs, token), token)).Words);
-        }
-        else if (status.Streaming)
-        {
-            said.Add(TierTwo ? "OBS is still streaming: press Stop Streaming in OBS." : "Press Stop Streaming in OBS, and end the stream in YouTube Studio.");
-        }
-
-        HideStreamKey();
-        SetBeRightBack(false);
-        SayLive(string.Join(" ", said));
-
-        if (piece is not null)
-        {
-            await WriteChaptersAsync(piece, night, token);
-        }
-    }
-
-    /// <summary>
-    /// S5.15: the night's chapters. Tier 2 writes them into the video's
-    /// description (once a night, merged so a second Stop doesn't double
-    /// them); Tier 1, or a Tier 2 write that didn't take, gets Copy chapters.
-    /// </summary>
-    private async Task WriteChaptersAsync(StreamTonight.Piece piece, YouTubeNight? night, CancellationToken token)
-    {
-        var races = _sessionHistory.SavedView().Saved
-            .Where(s => s.StartedAtUtc >= piece.StartedUtc.AddMinutes(-5) && !(_streamTonight?.HiddenRaces.Contains(s.Id) ?? false))
-            .Select(s => new StreamWiring.RaceOnLaptop(string.IsNullOrWhiteSpace(s.Label) ? "Race" : s.Label.Trim(), s.StartedAtUtc))
-            .ToList();
-        var results = StreamWiring.LivePageAddress(_settings.RelayBaseUrl, _settings.RelayClub) is { Length: > 0 } live
-            ? live[..^"/live".Length] + "/results"
-            : null;
-        var tierTwo = TierTwo && night is { VideoId: { } } && night.VideoId == piece.VideoId && night.ActualStartUtc is not null;
-        var block = tierTwo
-            ? StreamWiring.ChaptersBlock(races, piece.StartedUtc, piece.EndedUtc, night!.ActualStartUtc!.Value, night.GoogleClockOffset, piece.NudgeSeconds, _settings.VideoLeadInSeconds, results)
-            : StreamWiring.ChaptersBlock(races, piece.StartedUtc, piece.EndedUtc, piece.StartedUtc, null, piece.NudgeSeconds, _settings.VideoLeadInSeconds, results);
-
-        if (block.Length == 0)
-        {
-            return;
-        }
-
-        _chaptersBlock = block;
-
-        if (tierTwo && _ytApi is { } api && night!.VideoId is { } video)
-        {
-            try
-            {
-                if (await Task.Run(() => api.UpdateDescriptionAsync(video, existing => YouTubeChapters.MergeInto(existing, block), token), token))
-                {
-                    SayLive(_liveSays.Text + " The chapters are in the video's description on YouTube.");
-                    return;
-                }
-            }
-            catch (YouTubeException ex)
-            {
-                SayLive(_liveSays.Text + " " + YouTubeWords.For(ex.Reason));
-            }
-        }
-
-        _copyChapters.Visible = true;
-        SayLive(_liveSays.Text + " Press Copy chapters and paste them into the video's description in YouTube Studio.");
-    }
-
-    /// <summary>P8: Be right back, and back to the race scene on the second press.</summary>
-    private void ToggleBeRightBack(Button button)
-    {
-        if (!_settings.VideoEnabled || _obsLink is not { Status.Connected: true } obs)
-        {
-            SayLive("OBS isn't connected.");
-            return;
-        }
-
-        if (!_obsCollectionCurrent)
-        {
-            SayLive("OBS has no Be right back scene yet: press Set up OBS on the OBS card first.");
-            return;
-        }
-
-        if (!_beRightBack)
-        {
-            obs.SwitchTo(ObsSetupPlan.BeRightBack);
-            SetBeRightBack(true);
-            SayLive("OBS shows Be right back.");
-        }
-        else
-        {
-            var scene = ObsScenes.For(_settings, _race.State);
-            obs.SwitchTo(scene is { Length: > 0 } ? scene : ObsSetupPlan.Racing);
-            SetBeRightBack(false);
-            SayLive("Back to the race.");
-        }
-
-        button.Focus();
-    }
-
-    private void SetBeRightBack(bool on)
-    {
-        _beRightBack = on;
-
-        if (_streamPage is { } page)
-        {
-            page.BeRightBackButton.Text = on ? "Back to the race" : "Be right back";
-        }
-    }
-
-    // ---------------------------------------------------------------- Test the stream (S6)
-
-    private async Task TestTheStreamAsync(CancellationToken token)
-    {
-        if (!_settings.VideoEnabled || _streamTonight is not { } tonight)
-        {
-            SayLive("Turn on Race video first (the Race video card at the bottom of this page).");
-            return;
-        }
-
-        // L23: the test hides the open piece from phones while it runs.
-        if (tonight.Pieces.LastOrDefault() is { EndedUtc: null, Test: false, VideoId.Length: > 0 }
-            && AppDialog.Show(this,
-                "Tonight's stream is live with its link. Testing hides it from drivers' phones for up to two minutes. Test anyway?",
-                "Test the stream", MessageBoxButtons.YesNo) != DialogResult.Yes)
-        {
-            return;
-        }
-
-        var obs = _obsLink;
-        var startedObs = false;
-        var marked = -1;
-        _testYouTubeShows.Checked = false;
-        _testYouTubeShows.Visible = true;
-        _goingLiveCard!.Visible = true;
-        SayLive("Testing the stream, from the camera to drivers' phones. This takes about a minute.");
-
-        if (obs is { Status: { Connected: true, Streaming: false } })
-        {
-            if (_settings.ObsStartStopWithGoLive)
-            {
-                startedObs = (await Task.Run(() => ObsSetup.StartStreamAsync(obs, token), token)).Done;
-            }
-            else
-            {
-                SayLive("Press Start Streaming in OBS (to the club's test stream, or tonight's), and the test carries on.");
-            }
-        }
-
-        _streamTesting = true;
-        long firstBytes = -1;
-        bool? overlay = null, sound = null;
-        var started = DateTime.UtcNow;
-        (bool? Passed, string Words) verdict = (null, string.Empty);
-
-        try
-        {
-            while (true)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(2), token);
-                var status = obs?.Status ?? ObsStatus.Off;
-                var pieces = tonight.Pieces;
-                var index = pieces.Count - 1;
-                var open = index >= 0 && pieces[index].EndedUtc is null ? pieces[index] : null;
-
-                // L23: the test's piece shows only on the director's own link.
-                if (open is not null && !open.Test && marked < 0)
-                {
-                    tonight.SetPieceTest(index, true);
-                    marked = index;
-                    _relayLiveNextUtc = DateTime.MinValue;
-                }
-
-                if (status.Streaming && firstBytes < 0)
-                {
-                    firstBytes = status.Bytes;
-                }
-
-                overlay = overlay == true || await AnswersAsync($"overlay/{OverlayLayouts.AutoId}", token);
-                sound = !_settings.StreamMixEnabled ? null : sound == true ? true : await AnswersAsync(ObsSetupPlan.StreamAudioPath.TrimStart('/'), token);
-
-                var facts = new StreamWiring.TestFacts
-                {
-                    ObsConnected = status.Connected,
-                    ObsStreaming = status.Streaming,
-                    ObsBytesGrowing = firstBytes >= 0 && status.Bytes > firstBytes,
-                    OverlayAnswered = overlay,
-                    SoundAnswered = sound,
-                    YouTubeConfirmed = _testYouTubeShows.Checked,
-                    VideoId = open?.VideoId ?? string.Empty,
-                    LinkCheck = LinkCheckFor(open?.VideoId ?? string.Empty),
-                    RelayLiveVideo = _relayLiveVideo,
-                    PublishingOn = _settings.RelayEnabled,
-                };
-
-                var lines = StreamWiring.TestLines(facts);
-                _testLines.Text = string.Join(Environment.NewLine, lines.Select(l => (l.Passed switch { true => "✓ ", false => "✗ ", _ => "… " }) + l.Words));
-                ShowTestLink(tonight);
-                verdict = StreamWiring.TestVerdict(lines, timeUp: DateTime.UtcNow - started >= TimeSpan.FromMinutes(2));
-
-                if (verdict.Passed is not null)
-                {
-                    break;
-                }
-            }
-        }
-        finally
-        {
-            _streamTesting = false;
-
-            if (startedObs && obs is not null)
-            {
-                // The test's own piece stays a test piece: phones never see it.
-                await Task.Run(() => ObsSetup.StopStreamAsync(obs, CancellationToken.None), CancellationToken.None);
-            }
-            else if (marked >= 0)
-            {
-                tonight.SetPieceTest(marked, false);
-            }
-
-            _testYouTubeShows.Visible = false;
-        }
-
-        if (verdict.Passed == true)
-        {
-            _streamTestedUtc = DateTime.UtcNow;
-            SayLive($"Stream tested at {AppTime.TimeOfDay(DateTime.Now)}: {verdict.Words}");
-        }
-        else
-        {
-            SayLive("The test didn't pass: " + verdict.Words);
-        }
-    }
 
     /// <summary>Whether the laptop's own web server answers a page, as OBS would ask it.</summary>
     private async Task<bool> AnswersAsync(string path, CancellationToken token)
@@ -1530,14 +1017,6 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>The director's link to Live with the test piece (L23), with Copy.</summary>
-    private void ShowTestLink(StreamTonight tonight)
-    {
-        var link = StreamTonight.TestVideoLink(StreamWiring.LivePageAddress(_settings.RelayBaseUrl, _settings.RelayClub), tonight.TestToken);
-        _testLink.Text = link ?? string.Empty;
-        _testLinkGrid.Visible = link is not null;
-    }
-
     // ---------------------------------------------------------------- the remaining fixes (S1)
 
     /// <summary>The Stream page's fix buttons that need this file's parts.</summary>
@@ -1546,13 +1025,13 @@ public sealed partial class MainForm
         switch (fix)
         {
             case StreamChain.Fix.SetUpObs:
-                StreamRun(_btnSetUpObs, ct => SetUpObsAsync(askFirst: true, ct));
+                StreamRun(_btnSetUpObs, ct => Flow.SetUpObsAsync(askFirst: true, ct));
                 return true;
             case StreamChain.Fix.RestartCamera:
                 StreamRun(null, RestartCameraAsync);
                 return true;
             case StreamChain.Fix.UseClubStreamKey:
-                StreamRun(_btnClubKey, UseClubStreamKeyAsync);
+                StreamRun(_btnClubKey, Flow.UseClubStreamKeyAsync);
                 return true;
             case StreamChain.Fix.PasteLink:
                 if (_clubWebsite?.FocusOpenPieceLink() != true)
@@ -1610,7 +1089,7 @@ public sealed partial class MainForm
             return;
         }
 
-        await SetUpObsAsync(askFirst: false, token);
+        await Flow.SetUpObsAsync(askFirst: false, token);
     }
 
     // ---------------------------------------------------------------- Sound (S10.3)
@@ -1631,7 +1110,20 @@ public sealed partial class MainForm
 
     // ---------------------------------------------------------------- plumbing
 
+    /// <summary>The Going live card's line, through the flow so it knows what was said last (the chapters add to it).</summary>
     private void SayLive(string words)
+    {
+        if (_streamFlow is { } flow)
+        {
+            flow.SayLive(words);
+        }
+        else
+        {
+            ShowLiveWords(words);
+        }
+    }
+
+    private void ShowLiveWords(string words)
     {
         _liveSays.Text = words;
 
@@ -1641,24 +1133,101 @@ public sealed partial class MainForm
         }
     }
 
-    private void ShowStreamKey(string server, string key)
+    /// <summary>
+    /// The Stream page's flows (StreamNightFlow) on this window: each call
+    /// comes on the window's thread, since the flows are started from its
+    /// buttons and come back to it after every await.
+    /// </summary>
+    private sealed class StreamScreen(MainForm form) : IStreamNightScreen
     {
-        _keyServer.Text = server;
-        _keyText.Text = key;
-        _keyText.UseSystemPasswordChar = true;
-        _keyGrid.Visible = true;
+        public void SayLive(string words) => form.ShowLiveWords(words);
 
-        if (_goingLiveCard is { } card)
+        public void SayObs(string words) => form._obsSays.Text = words;
+
+        public void SayYouTube(string words) => SetText(form._ytSays, words);
+
+        public bool Confirm(string question, string title) =>
+            AppDialog.Show(form, question, title, MessageBoxButtons.YesNo) == DialogResult.Yes;
+
+        public (string Server, string Key)? AskForClubStreamKey()
         {
-            card.Visible = true;
-        }
-    }
+            using var ask = new StreamKeyForm();
 
-    private void HideStreamKey()
-    {
-        _keyText.Text = string.Empty;
-        _keyServer.Text = string.Empty;
-        _keyGrid.Visible = false;
+            if (ask.ShowDialog(form) != DialogResult.OK)
+            {
+                return null;
+            }
+
+            var given = (ask.Server, ask.Key);
+            ask.Clear();
+            return given;
+        }
+
+        public void ShowStreamKey(string server, string key)
+        {
+            form._keyServer.Text = server;
+            form._keyText.Text = key;
+            form._keyText.UseSystemPasswordChar = true;
+            form._keyGrid.Visible = true;
+
+            if (form._goingLiveCard is { } card)
+            {
+                card.Visible = true;
+            }
+        }
+
+        public void HideStreamKey()
+        {
+            form._keyText.Text = string.Empty;
+            form._keyServer.Text = string.Empty;
+            form._keyGrid.Visible = false;
+        }
+
+        public void ShowBeRightBack(bool on)
+        {
+            if (form._streamPage is { } page)
+            {
+                page.BeRightBackButton.Text = on ? "Back to the race" : "Be right back";
+            }
+        }
+
+        public void SetChapters(string block, bool showCopyButton)
+        {
+            form._chaptersBlock = block;
+
+            if (showCopyButton)
+            {
+                form._copyChapters.Visible = true;
+            }
+        }
+
+        public void ShowTesting(bool on)
+        {
+            if (on)
+            {
+                form._testYouTubeShows.Checked = false;
+                form._goingLiveCard!.Visible = true;
+            }
+
+            form._testYouTubeShows.Visible = on;
+        }
+
+        public bool YouTubeStudioShowsPicture => form._testYouTubeShows.Checked;
+
+        public void ShowTestLines(string lines, string? phoneLink)
+        {
+            form._testLines.Text = lines;
+            form._testLink.Text = phoneLink ?? string.Empty;
+            form._testLinkGrid.Visible = phoneLink is not null;
+        }
+
+        public void LookAtObsSoon() => form._obsLookNextUtc = DateTime.MinValue;
+
+        public void VideoFieldsChanged() => form._clubWebsite?.ReloadVideoFields();
+
+        public void CheckTheLinkSoon() => form.CheckStreamLinkNow();
+
+        public void AskTheRelaySoon() => form._relayLiveNextUtc = DateTime.MinValue;
     }
 
     private void CopyStreamText(string text)

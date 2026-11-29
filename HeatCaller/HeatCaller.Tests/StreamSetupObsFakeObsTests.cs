@@ -46,6 +46,29 @@ internal sealed class FakeObs : IDisposable
     /// <summary>False: requests are taken in but never answered (a dead link that looks open).</summary>
     public bool Answering { get; set; } = true;
 
+    /// <summary>
+    /// True: StartStream and StopStream start and stop the stream, and the
+    /// StreamStateChanged event follows the answer, as OBS does (the Stream
+    /// page's flow tests). False: they're only answered.
+    /// </summary>
+    public bool FollowsStartStop { get; set; }
+
+    /// <summary>How much outputBytes grows with each GetStreamStatus answer while streaming (0: it stays put).</summary>
+    public long BytesPerAnswer { get; set; }
+
+    private long _bytes = 1234567;
+
+    /// <summary>Tells the link the stream started or stopped, as OBS's own Start Streaming button does.</summary>
+    public Task StreamStateAsync(bool started)
+    {
+        Streaming = started;
+        return SendEventAsync("StreamStateChanged", new
+        {
+            outputActive = started,
+            outputState = started ? "OBS_WEBSOCKET_OUTPUT_STARTED" : "OBS_WEBSOCKET_OUTPUT_STOPPED",
+        });
+    }
+
     /// <summary>Request types answered this late.</summary>
     public ConcurrentDictionary<string, TimeSpan> Delays { get; } = new();
 
@@ -183,6 +206,11 @@ internal sealed class FakeObs : IDisposable
                 {
                     await SendAsync(answer);
                 }
+
+                if (FollowsStartStop && type is "StartStream" or "StopStream" && !Answers.ContainsKey(type))
+                {
+                    await StreamStateAsync(type == "StartStream");
+                }
             }
         }
         catch (Exception)
@@ -208,7 +236,7 @@ internal sealed class FakeObs : IDisposable
                 outputTimecode = "00:01:00.000",
                 outputDuration = Streaming ? 60_000 : 0,
                 outputCongestion = 0.25,
-                outputBytes = 1234567,
+                outputBytes = Streaming ? Interlocked.Add(ref _bytes, BytesPerAnswer) : Interlocked.Read(ref _bytes),
                 outputSkippedFrames = 3,
                 outputTotalFrames = 3600,
             },

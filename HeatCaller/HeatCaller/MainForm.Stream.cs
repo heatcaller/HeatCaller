@@ -119,7 +119,7 @@ public sealed partial class MainForm
                 if (_settings.RelayEnabled && now >= _relayLiveNextUtc
                     && StreamWiring.RelayLiveAddress(_settings.RelayBaseUrl, _settings.RelayClub, testToken) is { } address)
                 {
-                    _relayLiveNextUtc = now.AddSeconds(_streamTesting ? 5 : 30);
+                    _relayLiveNextUtc = now.AddSeconds(_streamFlow?.Testing == true ? 5 : 30);
                     using var answer = await _relayLiveHttp.GetAsync(address, token);
 
                     if (answer.IsSuccessStatusCode)
@@ -186,7 +186,7 @@ public sealed partial class MainForm
         var open = pieces.LastOrDefault(p => p.EndedUtc is null);
         var host = (_settings.VideoObsHost ?? string.Empty).Trim();
         var obs = _obsLink?.Status ?? ObsStatus.Off;
-        var night = _ytNight;
+        var night = _streamFlow?.Night;
         var signedIn = TierTwo;
 
         return new StreamChain.Input
@@ -253,7 +253,7 @@ public sealed partial class MainForm
         };
 
     /// <summary>When Test the stream last passed (S6), for Ready to race's stream line. Tonight only.</summary>
-    private DateTime? _streamTestedUtc;
+    private DateTime? StreamTestedUtc => _streamFlow?.TestedUtc;
 
     /// <summary>Ready to race's stream line (S1.4): null with race video off, empty when no light is red or amber, else the worst light's words.</summary>
     private string? StreamProblemForReady()

@@ -2596,8 +2596,14 @@ public sealed class AppSettings
     /// The club streams with YouTube's Ultra-low latency (V4): Live's docked
     /// player then says the video runs "a few seconds" behind the timing,
     /// not about 20. Off: YouTube's normal latency.
+    /// WHY (28 Nov 2026, stream setup plan decision 9, found by the docs
+    /// review): this was off out of the box while YouTubeLatency (the same
+    /// choice, StreamWiring.SetLatency) was Ultra-low, so a fresh install's
+    /// Stream page and Race video card disagreed. Both are Ultra-low now. A
+    /// club's saved choice is untouched: the saved file's value is read over
+    /// this default.
     /// </summary>
-    public bool VideoUltraLowLatency { get; set; }
+    public bool VideoUltraLowLatency { get; set; } = true;
 
     // Stream setup plan - OBS layer (28 Nov 2026)
 

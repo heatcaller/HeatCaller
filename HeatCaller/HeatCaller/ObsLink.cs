@@ -218,7 +218,7 @@ internal sealed record ObsLinkOptions
 /// (S3.6); and a general request API (RequestAsync) for setting OBS up (S3),
 /// all sent from one send loop.
 /// </summary>
-public sealed class ObsLink : IDisposable, IObsRequests
+public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
 {
     /// <summary>The port OBS's WebSocket server uses out of the box.</summary>
     public const int UsualPort = 4455;
