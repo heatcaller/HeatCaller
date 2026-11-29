@@ -3444,6 +3444,22 @@ public sealed class AppSettings
     /// </summary>
     public DateTime? StreamUploadMeasuredUtc { get; set; }
 
+    /// <summary>
+    /// The look on the stream (29 Nov 2026, Stream page overhaul G2): an
+    /// overlay layout's id, put into HeatCaller's overlay source by the Stream
+    /// page's Look picker and by Set up OBS. Blank is Race night (auto).
+    /// </summary>
+    public string StreamOverlayId { get; set; } = string.Empty;
+
+    /// <summary>The Stream page's set-up guide steps done once on this laptop (plan section 10: set up is each step green once, not green now).</summary>
+    public List<string> StreamSetupSteps { get; set; } = new();
+
+    /// <summary>"Paste a link each night instead": the club streams without signing in to YouTube (plan L2).</summary>
+    public bool StreamPasteLinks { get; set; }
+
+    /// <summary>Test the stream has passed once on this laptop (the guide's last step).</summary>
+    public bool StreamTestPassed { get; set; }
+
     /// <summary>The stream quality picked on the OBS card ("1080p30"...), or blank to work it out from the upload speed (S3.4).</summary>
     public string StreamQualityName { get; set; } = string.Empty;
 

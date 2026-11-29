@@ -160,7 +160,7 @@ internal static class OneClick
 
     /// <summary>The stop when there's more than one camera and none chosen.</summary>
     public const string PickTheCamera =
-        "There's more than one camera. Pick the one to stream in Camera: on the OBS card, then press Go live again.";
+        "There's more than one camera. Pick the one to stream in Camera: in the Camera and OBS row, then press Go live again.";
 
     /// <summary>The stop when OBS sees no camera at all.</summary>
     public const string NoCamera =
@@ -178,7 +178,7 @@ internal static class OneClick
         }
 
         var guess = StreamWiring.LowerThan(null)!;
-        return (guess, $"Upload speed not known: streaming at {guess.Name}. Press Measure on the OBS card, or type the venue's upload.");
+        return (guess, $"Upload speed not known: streaming at {guess.Name}. Press Measure in the Upload row, or type the venue's upload.");
     }
 }
 

@@ -713,6 +713,12 @@ public sealed partial class WebServerService
             '<div>About what a viewer sees on a phone held sideways (390 px wide).</div></div>';
         }
         const DEMO = params.get('demo') === '1';
+        // &behind=camera (29 Nov 2026, Stream page G6): the camera's last
+        // picture behind the graphics, for the Studio's preview only.
+        if (params.get('behind') === 'camera') {
+          const paintBehind = () => { document.body.style.background = "#000 url('/stream/camera.png?t=" + Date.now() + "') center / cover no-repeat"; };
+          paintBehind(); setInterval(paintBehind, 5000);
+        }
         // Whether the sponsor graphic is up: said on the next poll, so the
         // laptop counts the time its logo is really on screen (section 5).
         let sponsorShowing = false;

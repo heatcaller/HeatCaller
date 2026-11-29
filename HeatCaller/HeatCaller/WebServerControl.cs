@@ -1130,6 +1130,12 @@ public sealed partial class WebServerControl : UserControl
         ShowTiles();
     }
 
+    /// <summary>
+    /// G7 (29 Nov 2026, Stream page overhaul): Edit... opens the Studio on the
+    /// Stream page, next to What people see, with this row's layout.
+    /// </summary>
+    public Action<string?>? EditOnStreamPage { get; set; }
+
     /// <summary>Opens the layout editor on the picked layout, then lists what it leaves.</summary>
     private void EditStreamOverlays()
     {
@@ -1139,6 +1145,13 @@ public sealed partial class WebServerControl : UserControl
         }
 
         var picked = (_cmbStreamOverlay.SelectedItem as StreamOverlayItem)?.Layout.Id;
+
+        if (EditOnStreamPage is { } there)
+        {
+            there(picked);
+            return;
+        }
+
         using var editor = new OverlayEditorForm(store, StreamAddress, picked, _settings);
         editor.ShowDialog(FindForm());
         FillStreamOverlays();

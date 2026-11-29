@@ -2741,6 +2741,7 @@ public partial class MainForm
         // overlays.json, read by the Wi-Fi server for /overlay/<id> and
         // edited from this page's Stream overlay row.
         var overlays = OverlayStore.Load();
+        _overlays = overlays;
 
         if (overlays.Problem.Length > 0)
         {

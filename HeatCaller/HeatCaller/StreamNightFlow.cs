@@ -248,13 +248,13 @@ internal sealed class StreamNightFlow
     {
         if (!S.VideoEnabled)
         {
-            Refuse("Turn on Race video first (the Race video card at the bottom of this page).");
+            Refuse("Turn on race video first: press Turn it on at the top of the Stream page.");
             return null;
         }
 
         if (_p.Obs() is not { Status.Connected: true } obs)
         {
-            Refuse("OBS isn't connected. Open OBS, and say where it is on the OBS card.");
+            Refuse("OBS isn't connected. Open OBS, and say where it is in the Camera and OBS row.");
             return null;
         }
 
@@ -392,7 +392,7 @@ internal sealed class StreamNightFlow
         var camera = _p.CameraDeviceId() is { Length: > 0 } boxed ? boxed
             : S.StreamCameraDeviceId is { Length: > 0 } saved ? saved
             : null;
-        var choices = SetupChoices(samePc, laptop, camera, _p.Tonight()?.Live == true, quality ?? PickedQuality(), S.StreamMixEnabled);
+        var choices = SetupChoices(samePc, laptop, camera, _p.Tonight()?.Live == true, quality ?? PickedQuality(), S.StreamMixEnabled, S.StreamOverlayId);
 
         var lines = new List<string>();
         _screen.SayObs("Setting up OBS...");
@@ -521,12 +521,14 @@ internal sealed class StreamNightFlow
     /// black the viewers saw at the start and end. They now show the
     /// Between races layout (what's next, the basics, the sponsors).
     /// </summary>
-    internal static ObsSetup.Choices SetupChoices(bool samePc, string laptop, string? cameraDeviceId, bool heatCallerStreaming, StreamQualityChoice? quality, bool streamSound)
+    internal static ObsSetup.Choices SetupChoices(bool samePc, string laptop, string? cameraDeviceId, bool heatCallerStreaming, StreamQualityChoice? quality, bool streamSound, string? lookId = null)
     {
         var root = laptop.TrimEnd('/');
+
+        // G2 (29 Nov 2026): the look picked on the Stream page, not always Race night (auto).
         return new ObsSetup.Choices(
             samePc,
-            root + "/overlay/" + OverlayLayouts.AutoId,
+            StreamWiring.LookUrl(root, lookId),
             cameraDeviceId,
             heatCallerStreaming,
             quality,
@@ -648,7 +650,7 @@ internal sealed class StreamNightFlow
             return;
         }
 
-        await StartObsForGoLiveAsync(obs, status, token, "When YouTube Studio shows the stream, paste its link into tonight's piece in the Race video card below.");
+        await StartObsForGoLiveAsync(obs, status, token, "When YouTube Studio shows the stream, paste its link into tonight's piece in the Drivers' phones row.");
     }
 
     /// <summary>
@@ -701,6 +703,13 @@ internal sealed class StreamNightFlow
                 pickedByName: StreamWiring.QualityFor(S.StreamQualityName, 0, gpuEncoder: false) is not null));
         return mbps;
     }
+
+    /// <summary>
+    /// F3 (29 Nov 2026, the fix guide): Fix both / Fix all - what Go live
+    /// does before YouTube, in order, stopping only at a step that needs a
+    /// person. It doesn't go live.
+    /// </summary>
+    public Task<bool> FixWhatItCanAsync(CancellationToken token) => GetReadyAsync(token);
 
     private async Task<bool> GetReadyAsync(CancellationToken token)
     {
@@ -808,7 +817,7 @@ internal sealed class StreamNightFlow
 
             if (!await SetUpObsAsync(askFirst: false, token, quality))
             {
-                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the OBS card.") + " Then press Go live again.");
+                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the Camera and OBS row.") + " Then press Go live again.");
             }
 
             if (note is not null)
@@ -823,7 +832,7 @@ internal sealed class StreamNightFlow
 
             if (!await SetUpObsAsync(askFirst: false, token, fresh))
             {
-                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the OBS card.") + " Then press Go live again.");
+                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the Camera and OBS row.") + " Then press Go live again.");
             }
         }
 
@@ -980,7 +989,7 @@ internal sealed class StreamNightFlow
 
         if (!_p.ObsCollectionCurrent())
         {
-            SayLive("OBS has no Be right back scene yet: press Set up OBS on the OBS card first.");
+            SayLive("OBS has no Be right back scene yet: press Set up OBS in the Camera and OBS row first.");
             return;
         }
 
@@ -1005,7 +1014,7 @@ internal sealed class StreamNightFlow
     {
         if (!S.VideoEnabled || _p.Tonight() is not { } tonight)
         {
-            SayLive("Turn on Race video first (the Race video card at the bottom of this page).");
+            SayLive("Turn on race video first: press Turn it on at the top of the Stream page.");
             return;
         }
 

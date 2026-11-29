@@ -1922,6 +1922,9 @@ public sealed partial class WebServerService
             case "/remote":
                 WriteHtml(context, BuildRemotePage());
                 break;
+            case CameraStillPath:
+                HandleCameraStill(context);
+                break;
             case "/checkin":
                 WriteHtml(context, BuildCheckInPage());
                 break;
@@ -2884,6 +2887,35 @@ public sealed partial class WebServerService
         // source may keep it as long as it likes.
         context.Response.ContentType = "image/png";
         context.Response.Headers["Cache-Control"] = "public, max-age=86400, immutable";
+        context.Response.ContentLength64 = bytes.Length;
+        context.Response.OutputStream.Write(bytes, 0, bytes.Length);
+        context.Response.OutputStream.Close();
+    }
+
+    /// <summary>
+    /// The camera's last picture (29 Nov 2026, Stream page overhaul G6): the
+    /// Studio's preview draws the graphics over it (&amp;behind=camera), so
+    /// "will the leaderboard cover the start line?" is answered by looking.
+    /// From the laptop's own copy of OBS's camera picture; never cached.
+    /// </summary>
+    public const string CameraStillPath = "/stream/camera.png";
+
+    /// <summary>The camera's last picture as PNG bytes, or null when there's none yet.</summary>
+    public Func<byte[]?>? CameraStill { get; set; }
+
+    private void HandleCameraStill(HttpListenerContext context)
+    {
+        var bytes = CameraStill?.Invoke();
+
+        if (bytes is null)
+        {
+            context.Response.StatusCode = 404;
+            WriteText(context, "Not found");
+            return;
+        }
+
+        context.Response.ContentType = "image/png";
+        context.Response.Headers["Cache-Control"] = "no-store";
         context.Response.ContentLength64 = bytes.Length;
         context.Response.OutputStream.Write(bytes, 0, bytes.Length);
         context.Response.OutputStream.Close();

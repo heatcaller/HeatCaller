@@ -337,6 +337,35 @@ internal static class StreamWiring
 
     // ---- S3.3: the overlay's address follows the laptop ----
 
+    /// <summary>The address of a look (an overlay layout) on the laptop's server; blank is Race night (auto).</summary>
+    internal static string LookUrl(string laptopBaseUrl, string? layoutId) =>
+        laptopBaseUrl.Trim().TrimEnd('/') + "/overlay/" + (string.IsNullOrWhiteSpace(layoutId) ? OverlayLayouts.AutoId : layoutId.Trim());
+
+    /// <summary>L15: the Stream ended state's line - how long it ran, the most watching, and the chapters.</summary>
+    internal static string EndedWords(DateTime? startedUtc, DateTime endedUtc, int? peakViewers, bool chapters)
+    {
+        var parts = new List<string>();
+
+        if (startedUtc is { } start && endedUtc > start)
+        {
+            var ran = endedUtc - start;
+            parts.Add("Ran " + (ran.TotalHours >= 1 ? ran.ToString(@"h\:mm\:ss") : ran.ToString(@"m\:ss")));
+        }
+
+        if (peakViewers is { } peak)
+        {
+            parts.Add($"most watching {peak}");
+        }
+
+        if (chapters)
+        {
+            parts.Add("Copy chapters is in the strip above");
+        }
+
+        parts.Add("OBS's recording, if it kept one, is in OBS's recording folder");
+        return string.Join(" · ", parts) + ".";
+    }
+
     /// <summary>
     /// The address OBS's overlay source should have now: the same overlay
     /// page (its path, so a layout picked on Local Screens stays picked) on
@@ -517,7 +546,7 @@ internal static class StreamWiring
         {
             f.ObsConnected
                 ? new(TestCheck.ObsConnected, true, "OBS is connected.")
-                : new(TestCheck.ObsConnected, false, "OBS isn't connected. Open OBS and check the OBS card below."),
+                : new(TestCheck.ObsConnected, false, "OBS isn't connected. Open OBS and check the Camera and OBS row."),
             !f.ObsStreaming
                 ? new(TestCheck.ObsSending, null, "Waiting for OBS to start streaming...")
                 : f.ObsBytesGrowing

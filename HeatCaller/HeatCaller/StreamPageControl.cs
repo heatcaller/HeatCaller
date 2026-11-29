@@ -1,44 +1,72 @@
 namespace HeatCaller;
 
 /// <summary>
-/// THE STREAM PAGE (28 Nov 2026, stream setup plan S1, asked for by Asher:
-/// "I can't get this to work and it's confusing to set up even for me ...
-/// everything needed should be in one place", then "make it look/work like
-/// you would pay $10k for it"). Before it, streaming a race night took 13
-/// steps across YouTube Studio, OBS, the Race video card (the 12th card on
-/// Club Website) and Local Screens' overlay address, and nothing said which
-/// link had broken. Top to bottom:
+/// THE STREAM PAGE (28 Nov 2026, stream setup plan S1; rebuilt 29 Nov 2026,
+/// Asher: "it's a mess right now. the experience has improved but it's
+/// confusing", plans/stream-tab-redesign-plan.md option H with the fix
+/// guide).
 ///
-///   The tiles          On air, Live for, Upload, Watching - the night at a
-///                      glance, as the other redesigned pages open.
-///   Tonight's stream   the signal path (SignalPathControl): six nodes from
-///                      the camera to drivers' phones, lit as far as the
-///                      signal gets; under it ONE callout - the worst link,
-///                      what to do, and a big button that does it - and
-///                      Go live (the page's one primary button), Test the
-///                      stream, Stop and Be right back.
-///   Every link         the six in words, each with its own button.
-///   then the cards     handed in by MainForm (HostCard): YouTube, OBS,
-///                      Sound, and the Race video card moved here from
-///                      Club Website.
+/// WHY the rebuild: the page said the same status in the signal path, a
+/// callout, Every link and each card's own line; setup (about 85% of it)
+/// and the night were mixed on one long scroll; and nothing showed what
+/// viewers actually get - which is how a stream of the Starting soon card
+/// on black looked green. Top to bottom now:
 ///
-/// What it shows comes from <see cref="InputSource"/>, read once a second;
-/// the page only draws, and every button is an event MainForm answers.
+///   Header        the one line ("Not live · 39.4 Mbps up · 1080p30" or
+///                 "LIVE 1:24:05 · 37 watching") and the one main button
+///                 (StreamPageLayout.Main), with the night's other buttons.
+///   Going live    MainForm's strip: what Go live / Test the stream are
+///                 doing, the stream key behind Show, chapters.
+///   Top           What people see (OBS's program, with its scene), the
+///                 Graphics panel beside it, and the camera on its own.
+///   The guide     set-up (B's six steps) until each has been done once;
+///                 then folded, or the fix guide for a problem later on.
+///   The rows      one per part of the stream, opening to its settings;
+///                 while live, folded into a line of lights.
+///
+/// What it shows comes from <see cref="InputSource"/> and
+/// <see cref="FactsSource"/>, read once a second; the page only draws, and
+/// every button is an event MainForm answers.
 /// </summary>
 internal sealed class StreamPageControl : UserControl
 {
     private readonly TextSize _textSize = new();
     private readonly PageStack _page;
-    private readonly StatTile[] _tiles = [new(), new(), new(), new()];
-    private static readonly string[] TileCaptions = ["On air", "Live for", "Upload", "Drivers"];
-    private readonly Section _chainCard = new("Tonight's stream");
-    private readonly SignalPathControl _path = new();
-    private readonly Label _calloutTitle = new() { AutoSize = true, UseMnemonic = false };
-    private readonly Label _calloutWords = new() { AutoSize = true, UseMnemonic = false };
-    private readonly Button _calloutFix = new() { AutoSize = true, Visible = false };
-    private StreamChain.Fix _calloutFixShown;
-    private readonly Section _linksCard = new("Every link");
-    private readonly TableLayoutPanel _rows = new()
+    private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
+    private string _drawn = string.Empty;
+
+    // Header.
+    private readonly Label _headerLine = new() { AutoSize = true, UseMnemonic = false };
+    private readonly Button _main = new() { AutoSize = true };
+    private StreamPageLayout.MainButton _mainShown = new("Go live", StreamPageLayout.MainAction.GoLive);
+
+    // Top: what people see, the graphics, the camera.
+    private readonly TopRow _top = new();
+    private readonly Section _onAir = new("What people see");
+    private readonly Label _onAirScene = new() { AutoSize = true, UseMnemonic = false };
+    private readonly Section _graphics = new("Graphics");
+    private readonly Section _camera = new("Camera");
+    private readonly Button[] _scenes =
+    [
+        new() { Text = ObsSetupPlan.StartingSoon, AutoSize = true },
+        new() { Text = ObsSetupPlan.Racing, AutoSize = true },
+        new() { Text = ObsSetupPlan.BeRightBack, AutoSize = true },
+    ];
+
+    // The guide: set-up, folded, the fix guide, fixed, or stream ended.
+    private readonly Section _guide = new();
+    private readonly Label _guideTitle = new() { AutoSize = true, UseMnemonic = false };
+    private readonly Label _guideSub = new() { AutoSize = true, UseMnemonic = false };
+    private readonly ProgressStrip _guideBar = new();
+    private readonly ButtonBar _guideSteps = new(tight: true);
+    private readonly Button[] _stepButtons = new Button[StreamPageLayout.AllSteps.Count];
+    private readonly Label _guideNow = new() { AutoSize = true, UseMnemonic = false };
+    private readonly Button _guideBack = new() { Text = "Back", AutoSize = true };
+    private readonly Button _guideDo = new() { AutoSize = true };
+    private readonly Button _guideSkip = new() { Text = "Done, next step", AutoSize = true };
+    private readonly Button _guidePaste = new() { Text = "Paste a link each night instead", AutoSize = true, Visible = false };
+    private readonly Button _guideChange = new() { Text = "Change the setup", AutoSize = true };
+    private readonly TableLayoutPanel _fixList = new()
     {
         AutoSize = true,
         AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -46,110 +74,319 @@ internal sealed class StreamPageControl : UserControl
         Margin = Padding.Empty,
         Tag = AppTheme.KeepBackColor,
     };
-    private readonly Label[] _dots = new Label[6];
-    private readonly Label[] _words = new Label[6];
-    private readonly Button[] _fixes = new Button[6];
+    private readonly Label[] _fixNumbers = new Label[6];
+    private readonly Label[] _fixWords = new Label[6];
+    private readonly Button[] _fixButtons = new Button[6];
+    private readonly ButtonBar[] _fixBars = new ButtonBar[6];
     private readonly StreamChain.Fix[] _fixShown = new StreamChain.Fix[6];
-    private readonly Label _samePc = new() { AutoSize = true, UseMnemonic = false, Visible = false };
-    private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
-    private string _drawn = string.Empty;
+    private readonly Label _stillFine = new() { AutoSize = true, UseMnemonic = false };
+    private readonly Label _flaky = new() { AutoSize = true, UseMnemonic = false };
+    private readonly ButtonBar _guideButtons = new();
 
+    // The rows.
+    private readonly Dictionary<StreamPageLayout.Row, StreamRow> _rows = new();
+    private readonly SignalPathControl _lights = new() { Visible = false };
+    private readonly Label _notice = new() { AutoSize = true, UseMnemonic = false };
+
+    // The Studio, when it's open in the page (plan G3).
+    private readonly Section _studioBar = new() { Visible = false };
+    private readonly Panel _studioHost = new() { Visible = false, Margin = Padding.Empty };
+    private Control? _studio;
+
+    // State the guide needs between ticks.
+    private StreamPageLayout.Row? _open;
+    private bool _openedByPerson;
+    private StreamPageLayout.Step? _focus;
+    private bool _guideHidden;
+    private DateTime? _fixedUntilUtc;
+    private int _lastFixCount;
+    private readonly DateTime _startedUtc = DateTime.UtcNow;
+    private IReadOnlySet<StreamPageLayout.Step> _done = new HashSet<StreamPageLayout.Step>();
+
+    /// <summary>The night's problems (F4, F7, F8): fed once a second whether or not the page shows.</summary>
+    public StreamProblemLog Problems { get; } = new();
+
+    /// <summary>Go live as a second button, beside a fix (fix guide look-back).</summary>
     public Button GoLiveButton { get; } = new() { Text = "Go live", AutoSize = true };
     public Button TestButton { get; } = new() { Text = "Test the stream", AutoSize = true };
     public Button StopButton { get; } = new() { Text = "Stop", AutoSize = true };
     public Button BeRightBackButton { get; } = new() { Text = "Be right back", AutoSize = true };
 
+    /// <summary>The program picture (What people see).</summary>
+    public PictureBox OnAirPicture { get; } = new() { SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black };
+
     /// <summary>What the page is worked out from, read once a second. Null draws every light off.</summary>
     public Func<StreamChain.Input>? InputSource { get; set; }
 
-    /// <summary>A fix button was pressed - the callout's or one beside a link.</summary>
+    /// <summary>The rest of what the page needs: the graphics, the saved steps, the live numbers.</summary>
+    public Func<PageFacts>? FactsSource { get; set; }
+
+    /// <summary>A fix button was pressed - a row's, a step's or the guide's.</summary>
     public event Action<StreamChain.Fix>? FixRequested;
 
-    /// <summary>The six statuses last drawn - for Race Control's STREAM block and the tests.</summary>
+    /// <summary>The one main button was pressed.</summary>
+    public event Action<StreamPageLayout.MainButton>? MainRequested;
+
+    /// <summary>The steps done changed: MainForm saves them.</summary>
+    public event Action<IReadOnlySet<StreamPageLayout.Step>>? StepsChanged;
+
+    /// <summary>"Paste a link each night instead" (plan L2).</summary>
+    public event Action? PasteLinksChosen;
+
+    /// <summary>A scene button under What people see.</summary>
+    public event Action<string>? SceneRequested;
+
+    /// <summary>The six statuses last drawn - for Race Control's STREAM block and the tests (L4).</summary>
     public IReadOnlyList<StreamChain.Status> Shown { get; private set; } = [];
+
+    /// <summary>The six rows last drawn.</summary>
+    public IReadOnlyList<StreamPageLayout.RowLook> RowsShown { get; private set; } = [];
+
+    /// <summary>The main button last drawn.</summary>
+    public StreamPageLayout.MainButton MainShown => _mainShown;
+
+    /// <summary>The row open, if any.</summary>
+    public StreamPageLayout.Row? OpenRow => _open;
+
+    /// <summary>What the page needs beyond the chain's input.</summary>
+    public sealed record PageFacts
+    {
+        public StreamPageLayout.GraphicsFacts Graphics { get; init; } = new(false, false, string.Empty, true, 0, 0);
+        public IReadOnlyList<string> SavedSteps { get; init; } = [];
+        public bool YouTubeChosen { get; init; }
+        public bool Tested { get; init; }
+        public bool BeRightBackOn { get; init; }
+        public int? Watching { get; init; }
+        public double UploadMbps { get; init; }
+        public string? Quality { get; init; }
+        public string OnAirScene { get; init; } = string.Empty;
+
+        /// <summary>The Stream ended words (L15, F8), or empty.</summary>
+        public string EndedWords { get; init; } = string.Empty;
+    }
 
     public StreamPageControl()
     {
         using var building = LayoutFreeze.HoldWhileBuilding();
         Dock = DockStyle.Fill;
         BackColor = AppTheme.Background;
-
         _page = new PageStack();
 
-        var intro = _textSize.Wear(new Label
-        {
-            Text = "Everything to stream the night to the club's YouTube channel and drivers' phones, in one place. "
-                 + "The signal path shows how far the picture gets; anything in its way is said under it, with the button that fixes it.",
-            AutoSize = true,
-            ForeColor = AppTheme.TextMuted,
-            UseMnemonic = false,
-        }, () => AppTheme.SmallFont);
+        // Header: the one line and the buttons.
+        _textSize.Wear(_headerLine, () => AppTheme.HeadingFont);
+        _main.Click += (_, _) => MainRequested?.Invoke(_mainShown);
+        AppTheme.StyleButton(_main, AppTheme.ButtonKind.Primary);
 
-        for (var i = 0; i < _tiles.Length; i++)
+        foreach (var b in new[] { GoLiveButton, TestButton, StopButton, BeRightBackButton })
         {
-            _textSize.Wear(_tiles[i].Value, () => AppTheme.TitleFont);
-            _textSize.Wear(_tiles[i].Caption, () => AppTheme.MicroFont);
-            _tiles[i].Set("-", TileCaptions[i]);
+            AppTheme.StyleButton(b, AppTheme.ButtonKind.Secondary);
         }
 
-        // The callout: one problem, said once, with the button that fixes it.
-        _textSize.Wear(_calloutTitle, () => AppTheme.BoldFont);
-        _textSize.Wear(_calloutWords, () => AppTheme.BodyFont);
-        _calloutWords.MaximumSize = new Size(UiLayout.AtTextSize(820), 0);
-        _calloutFix.Click += (_, _) => FixRequested?.Invoke(_calloutFixShown);
-        AppTheme.StyleButton(_calloutFix, AppTheme.ButtonKind.Primary);
+        // Top: what people see, its scene and the scene buttons; then the graphics; then the camera.
+        OnAirPicture.Size = new Size(UiLayout.AtTextSize(420), UiLayout.AtTextSize(236));
+        OnAirPicture.AccessibleName = "What people see: OBS's picture";
+        _onAir.Add(OnAirPicture, stretch: false, gapBelow: UiLayout.HintGap);
+        _textSize.Wear(_onAirScene, () => AppTheme.SmallFont);
+        _onAirScene.ForeColor = AppTheme.TextMuted;
+        _onAir.Add(_onAirScene, gapBelow: UiLayout.HintGap);
 
-        AppTheme.StyleButton(GoLiveButton, AppTheme.ButtonKind.Primary);
-        AppTheme.StyleButton(TestButton, AppTheme.ButtonKind.Secondary);
-        AppTheme.StyleButton(StopButton, AppTheme.ButtonKind.Secondary);
-        AppTheme.StyleButton(BeRightBackButton, AppTheme.ButtonKind.Secondary);
+        foreach (var b in _scenes)
+        {
+            var scene = b.Text;
+            b.Tag = scene;
+            AppTheme.StyleButton(b, AppTheme.ButtonKind.Secondary);
+            b.Click += (_, _) => SceneRequested?.Invoke(scene);
+        }
 
-        _textSize.Wear(_samePc, () => AppTheme.SmallFont);
-        _samePc.ForeColor = AppTheme.TextMuted;
-        _samePc.Text = "OBS is on this laptop. That works; for the steadiest timing we recommend a second PC for streaming.";
+        _onAir.Add(new ButtonBar(tight: true).With(_scenes), gapBelow: 0);
+        _top.Set(_onAir, _graphics, _camera);
 
-        _chainCard.Add(_path, gapBelow: UiLayout.SectionGap);
-        _chainCard.Add(_calloutTitle, stretch: false, gapBelow: UiLayout.HintGap);
-        _chainCard.Add(_calloutWords, stretch: false, gapBelow: UiLayout.RowGap);
-        _chainCard.Add(_samePc, gapBelow: UiLayout.RowGap);
+        // The guide.
+        _textSize.Wear(_guideTitle, () => AppTheme.BoldFont);
+        _textSize.Wear(_guideSub, () => AppTheme.SmallFont);
+        _guideSub.ForeColor = AppTheme.TextMuted;
+        _textSize.Wear(_guideNow, () => AppTheme.BodyFont);
+        _textSize.Wear(_stillFine, () => AppTheme.SmallFont);
+        _stillFine.ForeColor = AppTheme.TextMuted;
+        _textSize.Wear(_flaky, () => AppTheme.SmallFont);
+        _flaky.ForeColor = AppTheme.Warning;
 
-        // The callout's fix first, where the eye is, then the night's own buttons.
-        _chainCard.Add(new ButtonBar().With(_calloutFix, GoLiveButton, TestButton, StopButton, BeRightBackButton), gapBelow: 0);
+        for (var i = 0; i < _stepButtons.Length; i++)
+        {
+            var step = StreamPageLayout.AllSteps[i];
+            _stepButtons[i] = new Button { AutoSize = true, Text = StreamPageLayout.StepName(step) };
+            AppTheme.StyleButton(_stepButtons[i], AppTheme.ButtonKind.Secondary);
+            _stepButtons[i].Click += (_, _) => FocusStep(step);
+        }
 
-        // Every link, in words, each with its own button.
-        _rows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-        _rows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _guideSteps.With(_stepButtons);
+
+        _guideBack.Click += (_, _) => MoveFocus(-1);
+        _guideSkip.Click += (_, _) => SkipStep();
+        _guideDo.Click += (_, _) => DoStep();
+        _guidePaste.Click += (_, _) => PasteLinksChosen?.Invoke();
+        _guideChange.Click += (_, _) =>
+        {
+            _guideHidden = false;
+            _focus = StreamPageLayout.AllSteps[0];
+            _changing = true;
+            Redraw(force: true);
+        };
+        AppTheme.StyleButton(_guideDo, AppTheme.ButtonKind.Secondary);
+
+        foreach (var b in new[] { _guideBack, _guideSkip, _guidePaste, _guideChange })
+        {
+            AppTheme.StyleButton(b, AppTheme.ButtonKind.Secondary);
+        }
+
+        _fixList.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _fixList.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        _fixList.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         for (var i = 0; i < 6; i++)
         {
             var index = i;
-            _dots[i] = new Label { Text = "●", AutoSize = true, ForeColor = AppTheme.TextMuted, Margin = new Padding(0, 4, 8, 4), UseMnemonic = false };
-            _words[i] = new Label { AutoSize = true, Margin = new Padding(0, 4, 8, 4), UseMnemonic = false, MaximumSize = new Size(UiLayout.AtTextSize(760), 0) };
-            _fixes[i] = new Button { AutoSize = true, Visible = false, Margin = new Padding(0, 0, 0, 2) };
-            _fixes[i].Click += (_, _) => FixRequested?.Invoke(_fixShown[index]);
-            _rows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            _rows.Controls.Add(_dots[i], 0, i);
-            _rows.Controls.Add(_words[i], 1, i);
-            _rows.Controls.Add(_fixes[i], 2, i);
+            _fixNumbers[i] = _textSize.Wear(new Label { AutoSize = true, Margin = new Padding(0, 6, 10, 4), UseMnemonic = false }, () => AppTheme.BoldFont);
+            _fixWords[i] = _textSize.Wear(new Label { AutoSize = true, Margin = new Padding(0, 6, 8, 4), UseMnemonic = false, MaximumSize = new Size(UiLayout.AtTextSize(640), 0) }, () => AppTheme.BodyFont);
+            _fixButtons[i] = new Button { AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+            _fixBars[i] = new ButtonBar(tight: true).With(_fixButtons[i]);
+            AppTheme.StyleButton(_fixButtons[i], AppTheme.ButtonKind.Secondary);
+            _fixButtons[i].Click += (_, _) => FixRequested?.Invoke(_fixShown[index]);
+            _fixList.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _fixList.Controls.Add(_fixNumbers[i], 0, i);
+            _fixList.Controls.Add(_fixWords[i], 1, i);
+            _fixList.Controls.Add(_fixBars[i], 2, i);
         }
 
-        _linksCard.Add(_rows, gapBelow: 0);
+        _guide.Add(_guideTitle, gapBelow: UiLayout.HintGap);
+        _guide.Add(_guideSub, gapBelow: UiLayout.HintGap);
+        _guide.Add(_guideBar, gapBelow: UiLayout.RowGap);
+        _guide.Add(_guideSteps, gapBelow: UiLayout.RowGap);
+        _guide.Add(_fixList, gapBelow: UiLayout.HintGap);
+        _guide.Add(_guideNow, gapBelow: UiLayout.HintGap);
+        _textSize.Wear(_notice, () => AppTheme.SmallFont);
+        _guide.Add(_stillFine, gapBelow: UiLayout.HintGap);
+        _guide.Add(_flaky, gapBelow: UiLayout.HintGap);
+        _guide.Add(_guideButtons.With(_guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange), gapBelow: 0);
 
-        _page.Add(intro, gapBelow: UiLayout.RowGap);
-        _page.Add(new TileStrip(_tiles), gapBelow: UiLayout.SectionGap);
-        _page.Add(_chainCard);
-        _page.Add(_linksCard);
+        // The rows.
+        foreach (var row in StreamPageLayout.AllRows)
+        {
+            var r = new StreamRow(row, _textSize);
+            r.Toggled += () => ToggleRow(row);
+            r.FixPressed += fix => FixRequested?.Invoke(fix);
+            _rows[row] = r;
+        }
+
+        _textSize.Wear(_notice, () => AppTheme.SmallFont);
+        _notice.ForeColor = AppTheme.TextMuted;
+        _notice.Text = "This event is streamed: put the notice on the door (Print the notice, under Sound), and keep the camera off the pits.";
+
+        // The Studio's bar: back to the stream (G3).
+        var back = new Button { Text = "← Back to the stream", AutoSize = true };
+        AppTheme.StyleButton(back, AppTheme.ButtonKind.Secondary);
+        back.Click += (_, _) => StudioClosed?.Invoke();
+        _studioBar.Add(new ButtonBar().With(back), gapBelow: 0);
+
+        _page.Add(_headerLine, gapBelow: UiLayout.HintGap);
+        _page.Add(new ButtonBar().With(_main, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
         Controls.Add(_page);
 
         _tick.Tick += (_, _) => Redraw();
         _tick.Start();
         Disposed += (_, _) => _tick.Dispose();
-        Redraw();
     }
 
-    /// <summary>A card under the chain, in the order handed in (MainForm: YouTube, OBS, Sound, then Race video).</summary>
-    public void HostCard(Control card, bool last = false) => _page.Add(card, gapBelow: last ? 0 : UiLayout.SectionGap);
+    private bool _changing;
+    private bool _built;
+
+    /// <summary>The Back to the stream button above the Studio.</summary>
+    public event Action? StudioClosed;
+
+    /// <summary>MainForm's Going live strip, under the header (L7, L8, L14).</summary>
+    public void HostStrip(Control strip) => _page.Add(strip, gapBelow: UiLayout.SectionGap);
+
+    /// <summary>The Graphics panel's content (G1).</summary>
+    public void HostGraphics(Control content) => _graphics.Add(content, gapBelow: 0);
+
+    /// <summary>The camera picture and its line.</summary>
+    public void HostCamera(Control picture, Control words)
+    {
+        _camera.Add(picture, stretch: false, gapBelow: UiLayout.HintGap);
+        _camera.Add(words, gapBelow: 0);
+    }
+
+    /// <summary>A row's settings.</summary>
+    public void HostRow(StreamPageLayout.Row row, Control body) => _rows[row].HostBody(body);
+
+    /// <summary>Puts the top, the guide and the rows on the page, once the hosted parts are in.</summary>
+    public void Finish()
+    {
+        if (_built)
+        {
+            return;
+        }
+
+        _built = true;
+        _page.Add(_top, gapBelow: UiLayout.SectionGap);
+        _page.Add(_guide, gapBelow: UiLayout.SectionGap);
+        _page.Add(_lights, gapBelow: UiLayout.RowGap);
+
+        foreach (var row in StreamPageLayout.AllRows)
+        {
+            _page.Add(_rows[row].Card, gapBelow: UiLayout.RowGap);
+        }
+
+        _page.Add(_notice, gapBelow: UiLayout.SectionGap);
+        _page.Add(_studioBar, gapBelow: UiLayout.RowGap);
+        _page.Add(_studioHost, gapBelow: 0);
+        Redraw(force: true);
+    }
+
+    /// <summary>
+    /// The Studio in the page (G3): the top, the guide and the rows step
+    /// aside; the header (the main button, Be right back, Stop) stays.
+    /// </summary>
+    public void ShowStudio(Control studio, int height)
+    {
+        _studio = studio;
+        _studioHost.Controls.Clear();
+        studio.Dock = DockStyle.Fill;
+        _studioHost.Height = height;
+        _studioHost.Controls.Add(studio);
+        SetStudioShown(true);
+    }
+
+    /// <summary>The Studio gone again: the page back as it was.</summary>
+    public void HideStudio()
+    {
+        _studioHost.Controls.Clear();
+        _studio = null;
+        SetStudioShown(false);
+    }
+
+    public bool StudioShown => _studio is not null;
+
+    private void SetStudioShown(bool on)
+    {
+        SuspendLayout();
+        _top.Visible = !on;
+        _guide.Visible = !on && _guideVisible;
+        _notice.Visible = !on;
+
+        foreach (var r in _rows.Values)
+        {
+            r.Card.Visible = !on && _rowsVisible;
+        }
+
+        _lights.Visible = !on && !_rowsVisible;
+        _studioBar.Visible = on;
+        _studioHost.Visible = on;
+        ResumeLayout();
+    }
+
+    private bool _guideVisible = true;
+    private bool _rowsVisible = true;
 
     /// <summary>What a fix button reads.</summary>
     internal static string FixWords(StreamChain.Fix fix) => fix switch
@@ -172,7 +409,7 @@ internal sealed class StreamPageControl : UserControl
         _ => string.Empty,
     };
 
-    /// <summary>The callout's heading and words for the chain: the worst link, or all's well, or nothing to say.</summary>
+    /// <summary>The chain's worst link said as a heading and words (kept for Race Control's words and the tests).</summary>
     internal static (string Title, string Words, StreamChain.Light Light, StreamChain.Fix Fix) Callout(IReadOnlyList<StreamChain.Status> chain)
     {
         var worst = StreamChain.Worst(chain);
@@ -188,14 +425,96 @@ internal sealed class StreamPageControl : UserControl
         };
     }
 
+    /// <summary>Go live's caption, whether it can be pressed, and its weight (the old one-main-button rule, kept for the tests).</summary>
+    internal static (string Text, bool Enabled, AppTheme.ButtonKind Kind) GoLiveLook(bool live, bool fixShowing) =>
+        live ? ("Live", false, AppTheme.ButtonKind.Secondary)
+        : fixShowing ? ("Go live", true, AppTheme.ButtonKind.Secondary)
+        : ("Go live", true, AppTheme.ButtonKind.Primary);
+
+    // ---------------------------------------------------------------- the guide's buttons
+
+    private void FocusStep(StreamPageLayout.Step step)
+    {
+        _focus = step;
+
+        if (StreamPageLayout.RowFor(step) is { } row)
+        {
+            _open = row;
+            _openedByPerson = true;
+        }
+
+        Redraw(force: true);
+    }
+
+    private void MoveFocus(int by)
+    {
+        var steps = StreamPageLayout.AllSteps;
+        var at = _focus is { } f ? steps.ToList().IndexOf(f) : 0;
+        FocusStep(steps[Math.Clamp(at + by, 0, steps.Count - 1)]);
+    }
+
+    /// <summary>"Done, next step": a step marked done by hand (a club streaming without HeatCaller's sound, say).</summary>
+    private void SkipStep()
+    {
+        if (_focus is not { } step)
+        {
+            return;
+        }
+
+        var done = new HashSet<StreamPageLayout.Step>(_done) { step };
+        _done = done;
+        StepsChanged?.Invoke(done);
+        _focus = StreamPageLayout.FirstToDo(done);
+
+        if (_focus is null)
+        {
+            _changing = false;
+        }
+
+        Redraw(force: true);
+    }
+
+    private StreamChain.Fix _stepFix;
+    private StreamPageLayout.MainAction? _stepAction;
+
+    private void DoStep()
+    {
+        if (_stepAction is { } action)
+        {
+            MainRequested?.Invoke(new StreamPageLayout.MainButton(_guideDo.Text, action));
+        }
+        else if (_stepFix != StreamChain.Fix.None)
+        {
+            FixRequested?.Invoke(_stepFix);
+        }
+    }
+
+    private void ToggleRow(StreamPageLayout.Row row)
+    {
+        _open = _open == row ? null : row;
+        _openedByPerson = true;
+
+        // Opening a row moves the guide to its step (plan section 10).
+        if (_open is { } opened && StreamPageLayout.StepFor(opened) is { } step)
+        {
+            _focus = step;
+        }
+
+        Redraw(force: true);
+    }
+
+    // ---------------------------------------------------------------- drawing
+
     /// <summary>The page worked out again and drawn when anything changed.</summary>
-    internal void Redraw()
+    internal void Redraw(bool force = false)
     {
         StreamChain.Input input;
+        PageFacts facts;
 
         try
         {
             input = InputSource?.Invoke() ?? new StreamChain.Input { NowUtc = DateTime.UtcNow };
+            facts = FactsSource?.Invoke() ?? new PageFacts();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or NullReferenceException)
         {
@@ -203,14 +522,74 @@ internal sealed class StreamPageControl : UserControl
             return;
         }
 
+        var now = input.NowUtc == default ? DateTime.UtcNow : input.NowUtc;
         var chain = StreamChain.For(input);
         Shown = chain;
-        var tiles = StreamChain.Tiles(input);
-        var key = string.Join("|", chain.Select(s => $"{s.Light}:{s.Words}:{s.Fix}"))
-                  + "|" + string.Join("|", tiles.Select(t => t.Value + t.Caption))
-                  + "|" + (input.VideoOn && input.ObsOnThisPc);
+        // Rule 2 (one status, said once): race video and the server come from the chain's input, never a second source.
+        var rows = StreamPageLayout.Rows(chain, facts.Graphics with { VideoOn = input.VideoOn, ServerRunning = input.WebServerRunning });
+        RowsShown = rows;
+        var live = input.VideoOn && (input.OpenPieceSinceUtc is not null || input.Obs == StreamChain.ObsState.Streaming);
+        Problems.Update(rows, now, live);
+        var startingUp = now - _startedUtc < TimeSpan.FromMinutes(1);
+        var steps = StreamPageLayout.FixSteps(rows, row => StreamPageLayout.ShouldOpen(Problems.BadSince(row), now, startingUp));
 
-        if (key == _drawn)
+        // The steps done: saved, plus green now (an existing club starts from what works).
+        var guideFacts = new StreamPageLayout.GuideFacts
+        {
+            VideoOn = input.VideoOn,
+            YouTubeChosen = facts.YouTubeChosen,
+            ServerRunning = input.WebServerRunning,
+            Camera = rows[0].Light,
+            Sound = rows.Single(r => r.Row == StreamPageLayout.Row.Sound).Light,
+            Tested = facts.Tested,
+        };
+        var done = StreamPageLayout.Done(facts.SavedSteps, guideFacts);
+
+        if (!done.SetEquals(_done))
+        {
+            var grew = done.Except(_done).Any();
+            _done = done;
+
+            if (grew && done.Except(facts.SavedSteps.Select(s => Enum.TryParse<StreamPageLayout.Step>(s, out var x) ? x : (StreamPageLayout.Step?)null).OfType<StreamPageLayout.Step>()).Any())
+            {
+                StepsChanged?.Invoke(done);
+            }
+        }
+
+        var setUp = StreamPageLayout.SetUp(done) && !_changing;
+
+        if (!setUp && _focus is null)
+        {
+            _focus = StreamPageLayout.FirstToDo(done) ?? StreamPageLayout.AllSteps[0];
+        }
+
+        // "Fixed" for ten seconds after the last problem clears (F4).
+        if (_lastFixCount > 0 && steps.Count == 0)
+        {
+            _fixedUntilUtc = now.AddSeconds(10);
+        }
+
+        _lastFixCount = steps.Count;
+        var fixedShowing = _fixedUntilUtc is { } until && now < until;
+
+        var picture = input.Picture;
+        var main = StreamPageLayout.Main(input.VideoOn, live, facts.BeRightBackOn, steps, StreamPageLayout.ViewersSeeIt(steps, picture));
+        _mainShown = main;
+
+        // The row that's open: the person's pick, else the guide's step, else the first problem.
+        if (!_openedByPerson)
+        {
+            _open = !setUp && _focus is { } f && StreamPageLayout.RowFor(f) is { } stepRow ? stepRow
+                : steps.Count > 0 ? steps[0].Row
+                : null;
+        }
+
+        var key = string.Join("|", rows.Select(r => $"{r.Light}:{r.Words}:{r.Fix}"))
+                  + $"|{main}|{live}|{setUp}|{_focus}|{_open}|{fixedShowing}|{_guideHidden}|{string.Join(",", steps.Select(s => s.Row))}"
+                  + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{(live ? (int)(now - (input.OpenPieceSinceUtc ?? now)).TotalSeconds : 0)}"
+                  + $"|{facts.Watching ?? input.Viewers}|{facts.UploadMbps}|{facts.Quality}|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}";
+
+        if (key == _drawn && !force)
         {
             return;
         }
@@ -218,59 +597,454 @@ internal sealed class StreamPageControl : UserControl
         _drawn = key;
         SuspendLayout();
 
-        for (var i = 0; i < tiles.Count && i < _tiles.Length; i++)
+        var liveFor = live && input.OpenPieceSinceUtc is { } since ? now - since : TimeSpan.Zero;
+        _headerLine.Text = StreamPageLayout.HeaderLine(input.VideoOn, live, liveFor, facts.Watching ?? input.Viewers, facts.UploadMbps, facts.Quality);
+        _headerLine.ForeColor = live ? AppTheme.Danger : AppTheme.TextDark;
+
+        // The one main button, and the night's other buttons beside it.
+        _main.Text = main.Text;
+        AppTheme.StyleButton(_main, main.Action == StreamPageLayout.MainAction.Stop ? AppTheme.ButtonKind.Danger : AppTheme.ButtonKind.Primary);
+        GoLiveButton.Visible = input.VideoOn && !live && main.Action is StreamPageLayout.MainAction.Fix or StreamPageLayout.MainAction.FixAll;
+        TestButton.Visible = input.VideoOn && !live;
+        BeRightBackButton.Visible = live && main.Action != StreamPageLayout.MainAction.BeRightBack;
+        StopButton.Visible = live && main.Action != StreamPageLayout.MainAction.Stop;
+
+        _onAirScene.Text = facts.OnAirScene.Length > 0
+            ? (live ? "On air now: " : "OBS is showing: ") + facts.OnAirScene + (facts.OnAirScene == ObsSetupPlan.StartingSoon ? " (until the first heat is staged)" : string.Empty)
+            : input.VideoOn ? "OBS isn't connected yet." : "Race video is off.";
+
+        foreach (var b in _scenes)
         {
-            _tiles[i].Set(tiles[i].Value, tiles[i].Caption);
-            _tiles[i].Value.ForeColor = i == 0 && tiles[i].Value == "LIVE" ? AppTheme.Danger : AppTheme.TextDark;
+            b.Enabled = input.VideoOn && input.Obs is StreamChain.ObsState.Connected or StreamChain.ObsState.Streaming && input.ObsSetUp;
+            // The scene on air is ticked, not a second main button (rule 4).
+            var name = (string)b.Tag!;
+            b.Text = (name == facts.OnAirScene ? "✓ " : string.Empty) + name;
         }
 
-        _path.Show(chain);
+        DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture);
+        _guideButtons.Visible = _wanted.Overlaps([_guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange]);
 
-        var callout = Callout(chain);
-        _calloutTitle.Text = callout.Title;
-        _calloutTitle.ForeColor = LightColour(callout.Light, AppTheme.TextDark);
-        _calloutWords.Text = callout.Words;
-        _calloutFixShown = callout.Fix;
-        _calloutFix.Text = FixWords(callout.Fix);
-        _calloutFix.Visible = callout.Fix != StreamChain.Fix.None;
+        // While live, the rows fold into the line of lights, unless one is wrong (it opens with its fix).
+        _rowsVisible = !live || steps.Count > 0 || _openedByPerson;
+        _lights.Show(chain);
 
-        _samePc.Visible = input.VideoOn && input.ObsOnThisPc;
-
-        // One main button at a time (28 Nov 2026, the $10k pass's look at the
-        // page): with a problem said, the fix is the button that matters, so
-        // Go live steps back; while live, Go live has nothing left to do.
-        var live = input.VideoOn && (input.OpenPieceSinceUtc is not null || input.Obs == StreamChain.ObsState.Streaming);
-        var (goLiveText, goLiveEnabled, goLiveKind) = GoLiveLook(live, _calloutFix.Visible);
-        GoLiveButton.Text = goLiveText;
-        GoLiveButton.Enabled = goLiveEnabled;
-        AppTheme.StyleButton(GoLiveButton, goLiveKind);
-        StopButton.Enabled = live;
-
-        for (var i = 0; i < chain.Count && i < 6; i++)
+        foreach (var r in rows)
         {
-            var s = chain[i];
-            _dots[i].ForeColor = LightColour(s.Light, AppTheme.TextMuted);
-            _dots[i].AccessibleName = s.Light.ToString();
-            _words[i].Text = $"{s.Name}:  {s.Words}";
-            _fixShown[i] = s.Fix;
-            _fixes[i].Text = FixWords(s.Fix);
-            _fixes[i].Visible = s.Fix != StreamChain.Fix.None && s.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
+            var row = _rows[r.Row];
+            row.Show(r, open: _open == r.Row);
+            row.Card.Visible = !StudioShown && (_rowsVisible || _open == r.Row);
         }
 
+        _lights.Visible = !StudioShown && live && !_rowsVisible;
+        _notice.Visible = !StudioShown && input.VideoOn && !live;
+        _guide.Visible = !StudioShown && _guideVisible;
+        _top.Visible = !StudioShown;
         ResumeLayout();
     }
 
-    /// <summary>Go live's caption, whether it can be pressed, and its weight: "Live" and greyed while live; quiet while a fix is the button to press.</summary>
-    internal static (string Text, bool Enabled, AppTheme.ButtonKind Kind) GoLiveLook(bool live, bool fixShowing) =>
-        live ? ("Live", false, AppTheme.ButtonKind.Secondary)
-        : fixShowing ? ("Go live", true, AppTheme.ButtonKind.Secondary)
-        : ("Go live", true, AppTheme.ButtonKind.Primary);
+    /// <summary>
+    /// Which of the guide's buttons are meant to show. WHY (29 Nov 2026): a
+    /// control's Visible reads false while its parent is hidden, so a bar
+    /// hidden once (nothing in it to show) never showed again when read back.
+    /// </summary>
+    private readonly HashSet<Control> _wanted = new();
 
-    private static Color LightColour(StreamChain.Light light, Color off) => light switch
+    private void Want(Control c, bool on)
     {
-        StreamChain.Light.Green => AppTheme.Success,
-        StreamChain.Light.Amber => AppTheme.Warning,
-        StreamChain.Light.Red => AppTheme.Danger,
-        _ => off,
+        c.Visible = on;
+
+        if (on)
+        {
+            _wanted.Add(c);
+        }
+        else
+        {
+            _wanted.Remove(c);
+        }
+    }
+
+    private void DrawGuide(bool videoOn, bool live, bool setUp, IReadOnlySet<StreamPageLayout.Step> done, IReadOnlyList<StreamPageLayout.FixStep> steps,
+        IReadOnlyList<StreamPageLayout.RowLook> rows, bool fixedShowing, PageFacts facts, DateTime now, StreamChain.Picture picture)
+    {
+        _guideVisible = true;
+        _stepAction = null;
+        _stepFix = StreamChain.Fix.None;
+        var fixMode = setUp && steps.Count > 0;
+        var setUpMode = !setUp;
+
+        _guideBar.Visible = setUpMode;
+        _guideSteps.Visible = setUpMode;
+        Want(_guideBack, setUpMode);
+        Want(_guideSkip, setUpMode && _focus is { } fs && !done.Contains(fs) && fs != StreamPageLayout.Step.TurnOn);
+        Want(_guideChange, !setUpMode && !fixMode);
+        _fixList.Visible = fixMode;
+        _stillFine.Visible = fixMode;
+        _flaky.Visible = false;
+        Want(_guidePaste, false);
+        Want(_guideDo, false);
+        _guideDo.Text = string.Empty;
+        _guideNow.Visible = true;
+        _guideTitle.ForeColor = AppTheme.TextDark;
+
+        if (setUpMode)
+        {
+            var step = _focus ?? StreamPageLayout.AllSteps[0];
+            _guideTitle.Text = "Set up streaming";
+            _guideSub.Text = StreamPageLayout.Progress(done) + (_changing ? " · changing the setup" : string.Empty);
+            _guideBar.Fraction = StreamPageLayout.AllSteps.Count(done.Contains) / (double)StreamPageLayout.AllSteps.Count;
+
+            for (var i = 0; i < _stepButtons.Length; i++)
+            {
+                var s = StreamPageLayout.AllSteps[i];
+                _stepButtons[i].Text = (done.Contains(s) ? "✓ " : $"{i + 1} ") + StreamPageLayout.StepName(s);
+                AppTheme.StyleButton(_stepButtons[i], s == step ? AppTheme.ButtonKind.Primary : AppTheme.ButtonKind.Secondary);
+            }
+
+            _guideNow.Text = (done.Contains(step) ? "Done: " : "Now: ") + StreamPageLayout.StepWords(step);
+
+            // The step's own button: what it needs, from its row's fix or the step itself.
+            var rowLook = StreamPageLayout.RowFor(step) is { } r ? rows.Single(x => x.Row == r) : null;
+
+            if (step == StreamPageLayout.Step.TurnOn && !videoOn)
+            {
+                _stepAction = StreamPageLayout.MainAction.TurnOn;
+                _guideDo.Text = "Turn it on";
+            }
+            else if (step == StreamPageLayout.Step.YouTube && !done.Contains(step))
+            {
+                _stepFix = StreamChain.Fix.SignInToYouTube;
+                _guideDo.Text = FixWords(_stepFix);
+                Want(_guidePaste, true);
+            }
+            else if (rowLook is { Fix: not StreamChain.Fix.None } && rowLook.Light is StreamChain.Light.Red or StreamChain.Light.Amber)
+            {
+                _stepFix = rowLook.Fix;
+                _guideDo.Text = FixWords(rowLook.Fix);
+            }
+
+            // Not twice: when the step's button is the header's main button, the header's is the one.
+            Want(_guideDo, _guideDo.Text.Length > 0 && (_stepAction is not null || _stepFix != StreamChain.Fix.None) && _guideDo.Text != _mainShown.Text);
+            Want(_guideBack, step != StreamPageLayout.AllSteps[0]);
+
+            if (step == StreamPageLayout.Step.Test && !done.Contains(step))
+            {
+                _guideNow.Text += " Press Test the stream above.";
+            }
+
+            return;
+        }
+
+        if (fixMode)
+        {
+            var lead = steps[0];
+            _guideTitle.Text = live && StreamPageLayout.ViewersSeeIt(steps, picture)
+                ? StreamPageLayout.LiveProblemWords(picture, now - (Problems.BadSince(lead.Row) ?? now), lead.Words)
+                : StreamPageLayout.FixTitle(steps.Count, live);
+            _guideTitle.ForeColor = steps.Any(s => rows.Single(x => x.Row == s.Row).Light == StreamChain.Light.Red) ? AppTheme.Danger : AppTheme.Warning;
+            _guideSub.Text = live && StreamPageLayout.ViewersSeeIt(steps, picture) && !facts.BeRightBackOn
+                ? "Viewers see it now. Put Be right back on while you fix it."
+                : steps.All(s => s.ByItself) && steps.Count > 1
+                    ? $"{_mainShown.Text} does them in order and stops only if one needs you."
+                    : "Each step ticks off as it turns green.";
+
+            for (var i = 0; i < 6; i++)
+            {
+                var shown = i < steps.Count;
+                _fixNumbers[i].Visible = shown;
+                _fixWords[i].Visible = shown;
+                var buttonShows = shown && steps[i].Fix != StreamChain.Fix.None && steps[i].WaitsFor is null;
+                _fixButtons[i].Visible = buttonShows;
+                _fixBars[i].Visible = buttonShows;
+
+                if (!shown)
+                {
+                    continue;
+                }
+
+                var s = steps[i];
+                _fixNumbers[i].Text = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                _fixWords[i].Text = StreamPageLayout.RowName(s.Row) + ": " + s.Words
+                                    + (s.WaitsFor is { } w ? $" (checked once {StreamPageLayout.RowName(w)} is fixed)" : s.ByItself ? " HeatCaller can do this itself." : string.Empty);
+                _fixShown[i] = s.Fix;
+                _fixButtons[i].Text = FixWords(s.Fix);
+            }
+
+            _stillFine.Text = StreamPageLayout.StillFine(rows);
+            _stillFine.Visible = _stillFine.Text.Length > 0;
+            var flaky = steps.Select(s => Problems.FlakyWords(s.Row, now)).FirstOrDefault(w => w is not null);
+            _flaky.Text = flaky ?? string.Empty;
+            _flaky.Visible = flaky is not null;
+            _guideNow.Visible = false;
+            return;
+        }
+
+        if (facts.EndedWords.Length > 0 && !live)
+        {
+            _guideTitle.Text = "Stream ended";
+            _guideSub.Text = facts.EndedWords;
+            var night = Problems.NightWords();
+            _guideNow.Text = night.Length > 0 ? night : "No problems tonight.";
+            return;
+        }
+
+        if (fixedShowing)
+        {
+            _guideTitle.Text = "Fixed: everything's working again.";
+            _guideTitle.ForeColor = AppTheme.Success;
+            _guideSub.Text = live ? "Racing is on air again." : "Go live when you're ready.";
+            _guideNow.Visible = false;
+            return;
+        }
+
+        // Folded: one line.
+        _guideTitle.Text = "Set up · all six done";
+        _guideSub.Text = videoOn ? (live ? "Everything's working." : "Go live when you're ready.") : "Race video is off.";
+        _guideNow.Visible = false;
+        _guideVisible = !_guideHidden;
+    }
+
+    /// <summary>The set-up is finished (Change the setup closes again once every step is done).</summary>
+    public void SetUpFinished()
+    {
+        _changing = false;
+        Redraw(force: true);
+    }
+}
+
+/// <summary>
+/// The page's top: What people see, the Graphics panel beside it, and the
+/// camera. Three across when they fit; on a narrower screen (1366 px, or a
+/// large text size) the camera goes under What people see; narrower still,
+/// one under another (plan section 10's look-back).
+/// </summary>
+internal sealed class TopRow : Panel
+{
+    private Control? _onAir;
+    private Control? _graphics;
+    private Control? _camera;
+
+    public TopRow()
+    {
+        Margin = Padding.Empty;
+        Padding = Padding.Empty;
+        Tag = AppTheme.KeepBackColor;
+        BackColor = AppTheme.Background;
+    }
+
+    public void Set(Control onAir, Control graphics, Control camera)
+    {
+        _onAir = onAir;
+        _graphics = graphics;
+        _camera = camera;
+        Controls.AddRange([onAir, graphics, camera]);
+    }
+
+    private static int Gap => UiLayout.AtTextSize(12);
+
+    private static int LeastGraphics => UiLayout.AtTextSize(300);
+
+    /// <summary>Where each goes at a width, and the height it all takes.</summary>
+    private (Rectangle OnAir, Rectangle Graphics, Rectangle Camera, int Height) Plan(int width)
+    {
+        if (_onAir is null || _graphics is null || _camera is null)
+        {
+            return (Rectangle.Empty, Rectangle.Empty, Rectangle.Empty, 0);
+        }
+
+        int H(Control c, int w) => c.GetPreferredSize(new Size(w, 0)).Height;
+        var a = Math.Min(width, _onAir.GetPreferredSize(Size.Empty).Width);
+        var c = Math.Min(width, _camera.GetPreferredSize(Size.Empty).Width);
+
+        if (a + Gap + LeastGraphics + Gap + c <= width)
+        {
+            var g = width - a - c - 2 * Gap;
+            var h = Math.Max(H(_onAir, a), Math.Max(H(_graphics, g), H(_camera, c)));
+            return (new Rectangle(0, 0, a, h), new Rectangle(a + Gap, 0, g, h), new Rectangle(width - c, 0, c, h), h);
+        }
+
+        if (a + Gap + LeastGraphics <= width)
+        {
+            var g = width - a - Gap;
+            var h1 = Math.Max(H(_onAir, a), H(_graphics, g));
+            var hc = H(_camera, c);
+            return (new Rectangle(0, 0, a, h1), new Rectangle(a + Gap, 0, g, h1), new Rectangle(0, h1 + Gap, c, hc), h1 + Gap + hc);
+        }
+
+        var ha = H(_onAir, width);
+        var hg = H(_graphics, width);
+        var hcam = H(_camera, width);
+        return (new Rectangle(0, 0, width, ha), new Rectangle(0, ha + Gap, width, hg), new Rectangle(0, ha + hg + 2 * Gap, width, hcam), ha + hg + hcam + 2 * Gap);
+    }
+
+    public override Size GetPreferredSize(Size proposedSize)
+    {
+        var width = proposedSize.Width > 0 ? proposedSize.Width : Math.Max(Width, 1);
+        return new Size(width, Plan(width).Height);
+    }
+
+    protected override void OnLayout(LayoutEventArgs levent)
+    {
+        base.OnLayout(levent);
+
+        if (_onAir is null || _graphics is null || _camera is null)
+        {
+            return;
+        }
+
+        var p = Plan(Width);
+        _onAir.Bounds = p.OnAir;
+        _graphics.Bounds = p.Graphics;
+        _camera.Bounds = p.Camera;
+
+        if (Height != p.Height)
+        {
+            Height = p.Height;
+        }
+    }
+}
+
+/// <summary>A thin bar for the guide's progress.</summary>
+internal sealed class ProgressStrip : Control
+{
+    private double _fraction;
+
+    public ProgressStrip()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Height = UiLayout.AtTextSize(6);
+        Margin = Padding.Empty;
+        Tag = AppTheme.KeepBackColor;
+        AccessibleRole = AccessibleRole.ProgressBar;
+    }
+
+    public double Fraction
+    {
+        get => _fraction;
+        set
+        {
+            _fraction = Math.Clamp(value, 0, 1);
+            AccessibleName = $"{_fraction:P0} set up";
+            Invalidate();
+        }
+    }
+
+    public override Size GetPreferredSize(Size proposedSize) => new(Math.Max(10, proposedSize.Width), UiLayout.AtTextSize(6));
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        using var back = new SolidBrush(AppTheme.SecondaryButton);
+        e.Graphics.FillRectangle(back, ClientRectangle);
+        using var fill = new SolidBrush(AppTheme.Primary);
+        e.Graphics.FillRectangle(fill, 0, 0, (int)(Width * _fraction), Height);
+    }
+}
+
+/// <summary>
+/// One row of the Stream page (plan option C): its light, its name, its one
+/// line, its fix, and a button that opens it to its settings.
+/// </summary>
+internal sealed class StreamRow
+{
+    /// <summary>The row's card on the page.</summary>
+    public Section Card { get; } = new();
+
+    private readonly TableLayoutPanel _head = new()
+    {
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        ColumnCount = 5,
+        RowCount = 1,
+        Margin = Padding.Empty,
+        Tag = AppTheme.KeepBackColor,
     };
+    private readonly Label _dot = new() { Text = "●", AutoSize = true, Margin = new Padding(0, 6, 8, 4), UseMnemonic = false };
+    private readonly Label _name = new() { AutoSize = true, Margin = new Padding(0, 6, 12, 4), UseMnemonic = false };
+    private readonly Label _words = new() { AutoSize = true, Margin = new Padding(0, 6, 8, 4), UseMnemonic = false };
+    private readonly Button _fix = new() { AutoSize = true, Visible = false, Margin = new Padding(0, 0, 6, 2) };
+    private readonly Button _openIt = new() { AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+    private Control? _body;
+    private readonly ButtonBar _fixBar;
+    private StreamChain.Fix _fixShown;
+
+    public StreamPageLayout.Row Row { get; }
+
+    public event Action? Toggled;
+
+    public event Action<StreamChain.Fix>? FixPressed;
+
+    public StreamRow(StreamPageLayout.Row row, TextSize textSize)
+    {
+        Row = row;
+        _head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        _head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        textSize.Wear(_name, () => AppTheme.BoldFont);
+        textSize.Wear(_words, () => AppTheme.BodyFont);
+        textSize.Wear(_dot, () => AppTheme.HeadingFont);
+        _dot.Margin = new Padding(0, 0, 8, 0);
+        _name.Text = StreamPageLayout.RowName(row);
+        _words.MaximumSize = new Size(UiLayout.AtTextSize(520), 0);
+        // Rule 4 (look-back 1): the page's one main button is the header's; a row's fix is a second one.
+        AppTheme.StyleButton(_fix, AppTheme.ButtonKind.Secondary);
+        AppTheme.StyleButton(_openIt, AppTheme.ButtonKind.Secondary);
+        _openIt.Text = "Open";
+        _openIt.AccessibleName = $"Open {StreamPageLayout.RowName(row)}";
+        _openIt.Click += (_, _) => Toggled?.Invoke();
+        _fix.Click += (_, _) => FixPressed?.Invoke(_fixShown);
+        _name.Click += (_, _) => Toggled?.Invoke();
+        _words.Click += (_, _) => Toggled?.Invoke();
+        _head.Controls.Add(_dot, 0, 0);
+        _head.Controls.Add(_name, 1, 0);
+        _head.Controls.Add(_words, 2, 0);
+        // Each in a ButtonBar, which measures its button again when the text size changes (LayoutTests).
+        _fixBar = new ButtonBar(tight: true).With(_fix);
+        _head.Controls.Add(_fixBar, 3, 0);
+        _head.Controls.Add(new ButtonBar(tight: true).With(_openIt), 4, 0);
+        Card.Add(_head, gapBelow: 0);
+    }
+
+    /// <summary>The row's settings, under its line; shown while it's open.</summary>
+    public void HostBody(Control body)
+    {
+        _body = body;
+        body.Visible = false;
+        body.Margin = new Padding(UiLayout.AtTextSize(20), UiLayout.RowGap, 0, 0);
+        Card.Add(body, gapBelow: 0);
+    }
+
+    public void Show(StreamPageLayout.RowLook look, bool open)
+    {
+        _dot.ForeColor = look.Light switch
+        {
+            StreamChain.Light.Green => AppTheme.Success,
+            StreamChain.Light.Amber => AppTheme.Warning,
+            StreamChain.Light.Red => AppTheme.Danger,
+            _ => AppTheme.TextMuted,
+        };
+        _dot.AccessibleName = look.Light switch
+        {
+            StreamChain.Light.Green => "working",
+            StreamChain.Light.Amber => "needs you",
+            StreamChain.Light.Red => "not working",
+            _ => "off",
+        };
+        _words.Text = look.Words;
+        _fixShown = look.Fix;
+        _fix.Text = StreamPageControl.FixWords(look.Fix);
+        var fixShows = look.Fix != StreamChain.Fix.None && look.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
+        _fix.Visible = fixShows;
+        _fixBar.Visible = fixShows;
+
+        // L18: the row said in words for a screen reader.
+        Card.AccessibleName = $"{look.Name}, {_dot.AccessibleName}: {look.Words}";
+        _openIt.Text = open ? "Close" : "Open";
+        _openIt.Visible = _body is not null;
+
+        if (_body is not null)
+        {
+            _body.Visible = open;
+        }
+    }
 }

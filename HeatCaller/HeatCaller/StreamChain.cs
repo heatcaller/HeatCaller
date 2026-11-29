@@ -196,7 +196,7 @@ public static class StreamChain
         {
             case ObsState.Off:
                 return new(LinkId.CameraAndObs, name, Light.Amber,
-                    "HeatCaller isn't watching OBS. Say where OBS is under OBS below.", Fix.OpenObsHelp);
+                    "HeatCaller isn't watching OBS. Say where OBS is under Advanced in the Camera and OBS row.", Fix.OpenObsHelp);
             case ObsState.Connecting:
                 return new(LinkId.CameraAndObs, name, Light.Amber, $"Connecting to OBS on {where}...");
             case ObsState.PasswordRefused:
@@ -262,7 +262,7 @@ public static class StreamChain
         if (i.CameraMissing)
         {
             return new(LinkId.CameraAndObs, name, Light.Amber,
-                "OBS has no camera picked, so the stream would show no picture. Pick it in Camera: on the OBS card.", Fix.FindCameras);
+                "OBS has no camera picked, so the stream would show no picture. Pick it in Camera: in the Camera and OBS row.", Fix.FindCameras);
         }
 
         var camera = i.CameraName.Length > 0 ? " · " + i.CameraName : string.Empty;

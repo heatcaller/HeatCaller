@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stream page mockups</title>
+<style>
+:root{
+  --bg:#0d0a19; --page:#150f27; --side:#110c20; --card:#1c1534; --card2:#231a40; --line:#33285a;
+  --text:#f2edff; --muted:#a69cc9; --dim:#6f6696; --pink:#ff2d95; --pink2:#ff5aac; --cyan:#22d3ee;
+  --green:#34d399; --amber:#fbbf24; --red:#f87171; --note:#fff7d6; --noteText:#3b2f00;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Bahnschrift,"Segoe UI",system-ui,sans-serif;font-size:14px}
+header{padding:20px 16px 8px;max-width:1320px;margin:0 auto}
+header h1{margin:0 0 4px;font-size:22px;letter-spacing:.02em}
+header p{margin:0;color:var(--muted);max-width:900px;line-height:1.45}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .in{max-width:1320px;margin:0 auto;display:flex;gap:6px;padding:10px 16px;overflow-x:auto}
+nav button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer;white-space:nowrap}
+nav button.on{background:var(--pink);border-color:var(--pink);color:#fff}
+nav button .rec{font-size:11px;background:var(--green);color:#062b1d;border-radius:6px;padding:1px 6px;margin-left:6px}
+.view{display:none;max-width:1320px;margin:0 auto;padding:16px}
+.view.on{display:block}
+.intro{display:grid;grid-template-columns:1fr;gap:12px;margin-bottom:14px}
+@media(min-width:900px){.intro{grid-template-columns:2fr 1fr 1fr}}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;line-height:1.45}
+.box h3{margin:0 0 6px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--pink2)}
+.box ul{margin:0;padding-left:18px}
+.box li{margin:2px 0}
+.good h3{color:var(--green)} .bad h3{color:var(--amber)}
+.scroll{overflow-x:auto;padding-bottom:6px}
+/* the app window */
+.win{min-width:1180px;background:var(--page);border:1px solid #2a2148;border-radius:10px;overflow:hidden;box-shadow:0 10px 40px #0008;position:relative}
+.bar{height:30px;background:#0f0b1d;display:flex;align-items:center;padding:0 10px;color:var(--muted);font-size:12px;gap:8px}
+.bar .dot{width:10px;height:10px;border-radius:50%;background:var(--pink)}
+.body{display:flex;min-height:760px}
+.side{width:200px;background:var(--side);padding:14px 12px;flex:none}
+.logo{width:96px;height:96px;border-radius:50%;margin:0 auto 12px;background:radial-gradient(circle at 40% 40%,#ff8a3d,#5a1b0b 60%,#1c0f08);border:3px solid #ff8a3d55;display:flex;align-items:center;justify-content:center;font-weight:700;font-style:italic;font-size:15px;color:#fff;text-shadow:0 2px 3px #000}
+.search{background:#1d1636;border:1px solid var(--line);border-radius:7px;padding:6px 8px;color:var(--dim);font-size:13px;margin-bottom:12px}
+.grp{font-size:11px;letter-spacing:.12em;color:var(--muted);margin:10px 4px 4px}
+.nav{padding:8px 10px;border-radius:7px;color:#d8d0f5;font-size:14px;margin:2px 0}
+.nav.on{background:#2a1838;border-left:3px solid var(--pink);color:#fff}
+.main{flex:1;padding:14px 22px 22px;min-width:0}
+.ptitle{font-size:13px;letter-spacing:.32em;color:var(--pink);font-weight:700;margin:2px 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.ch{font-size:12px;letter-spacing:.22em;color:#cfc6f2;text-transform:uppercase;margin:0 0 10px;font-weight:600}
+.muted{color:var(--muted)} .small{font-size:12px} .dim{color:var(--dim)}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:7px;padding:8px 14px;font-weight:600;font-size:14px;border:1px solid var(--line);background:#2a2150;color:#fff;margin:2px 6px 2px 0;white-space:nowrap}
+.btn.p{background:var(--pink);border-color:var(--pink)}
+.btn.big{padding:12px 26px;font-size:17px;border-radius:9px}
+.btn.q{background:transparent;color:#d8d0f5}
+.btn.red{background:#7f1d3a;border-color:#a3264c}
+.btn.off{opacity:.45}
+.row{display:flex;align-items:center;gap:10px}
+.wrap{flex-wrap:wrap}
+.sp{flex:1}
+.l{width:12px;height:12px;border-radius:50%;flex:none;display:inline-block}
+.l.g{background:var(--green);box-shadow:0 0 8px #34d39988}.l.a{background:var(--amber);box-shadow:0 0 8px #fbbf2488}.l.r{background:var(--red);box-shadow:0 0 8px #f8717188}.l.o{background:#4b4370}
+.field{display:grid;grid-template-columns:190px 1fr;gap:8px 12px;align-items:center;margin:8px 0}
+.in{background:#120d24;border:1px solid var(--line);border-radius:6px;padding:7px 9px;color:#e9e3ff;min-height:32px;font-size:13px}
+.in.dd::after{content:"  ▾";color:var(--muted);float:right}
+.chk{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:13.5px}
+.chk i{width:15px;height:15px;border-radius:4px;border:1px solid #6e63a0;flex:none;margin-top:2px;background:#120d24}
+.chk i.on{background:var(--pink);border-color:var(--pink)}
+.hint{font-size:12px;color:var(--muted);margin:2px 0 8px}
+/* pictures */
+.pic{position:relative;border-radius:8px;overflow:hidden;background:linear-gradient(180deg,#36495e 0%,#4c5b52 38%,#3d4a3c 39%,#2f3a30 100%);border:1px solid #3d3366}
+.pic::before{content:"";position:absolute;left:8%;right:8%;top:52%;height:26%;border-radius:50%/60%;border:6px solid #c9c9c9aa;border-left-color:#d33a;border-right-color:#d33a}
+.pic .car{position:absolute;width:9%;height:7%;background:#ff7a2f;border-radius:3px;top:60%;left:42%;box-shadow:16px -8px 0 -2px #2f80ff,-30px 10px 0 -2px #ffd23f}
+.pic .tagp{position:absolute;left:8px;top:8px;background:#000a;padding:3px 8px;border-radius:5px;font-size:11px;letter-spacing:.06em}
+.pic .tagp.live{background:var(--red);color:#fff;font-weight:700}
+.pic .ov{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#2b2e36ee;border-radius:6px;padding:8px 12px;font-size:11px;min-width:42%}
+.pic .ov b{display:block;letter-spacing:.14em;font-size:10px;margin-bottom:4px;border-bottom:1px solid #fff4;padding-bottom:3px}
+.pic .lower{position:absolute;left:4%;bottom:6%;background:#000b;border-left:3px solid var(--cyan);padding:4px 8px;font-size:10px}
+.pic.black{background:#000}.pic.black::before,.pic.black .car{display:none}
+/* the signal path */
+.path{display:flex;align-items:center;gap:0;margin:6px 0 10px}
+.node{display:flex;flex-direction:column;align-items:center;gap:6px;flex:none;width:96px;font-size:12px;color:#d8d0f5}
+.node .c{width:38px;height:38px;border-radius:50%;border:2px solid #4b4370;display:flex;align-items:center;justify-content:center;background:#120d24}
+.node.g .c{border-color:var(--green)} .node.a .c{border-color:var(--amber)} .node.r .c{border-color:var(--red)}
+.node .c::after{content:"";width:12px;height:12px;border-radius:50%;background:#4b4370}
+.node.g .c::after{background:var(--green)}.node.a .c::after{background:var(--amber)}.node.r .c::after{background:var(--red)}
+.wire{flex:1;height:3px;background:#3a3164;min-width:20px;margin-bottom:20px}
+.wire.g{background:var(--green)}
+/* tiles */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.tile b{display:block;font-size:24px;color:#fff}
+.tile span{font-size:10px;letter-spacing:.22em;color:var(--muted);text-transform:uppercase}
+.tile.gr b{color:var(--green)}
+/* problem markers on Today */
+.prob{position:relative;outline:2px dashed #f87171aa;outline-offset:3px}
+.pt{position:absolute;right:-6px;top:-12px;background:var(--red);color:#fff;font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;z-index:2;box-shadow:0 2px 6px #0008}
+/* checklist (C) */
+.ck{border:1px solid var(--line);border-radius:10px;background:var(--card);margin-bottom:8px;overflow:hidden}
+.ck .hd{display:flex;align-items:center;gap:12px;padding:12px 16px}
+.ck .hd .nm{font-weight:700;font-size:15px;width:170px}
+.ck .hd .st{color:#d8d0f5;flex:1}
+.ck .hd .chev{color:var(--muted)}
+.ck.open{border-color:#5b4a99;background:var(--card2)}
+.ck .bd{padding:4px 16px 14px 40px;border-top:1px solid var(--line)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.adv{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px;color:var(--muted);font-size:13px}
+/* tabs (D) */
+.tabs{display:flex;gap:26px;border-bottom:1px solid var(--line);margin:-4px 0 14px;padding-left:4px}
+.tab{padding:8px 2px 10px;color:#b9aee6;font-weight:600;display:flex;gap:7px;align-items:center}
+.tab.on{color:var(--pink2);border-bottom:2px solid var(--pink)}
+/* drawer (A) */
+.drawer{position:absolute;right:0;top:30px;bottom:0;width:430px;background:#1a1331;border-left:1px solid #4a3c80;box-shadow:-20px 0 40px #0009;padding:16px 18px;overflow:hidden}
+.acc{border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:10px 12px;display:flex;align-items:center;gap:10px}
+.acc.open{display:block;background:#211943}
+.shade{position:absolute;left:200px;right:430px;top:30px;bottom:0;background:#0007}
+/* steps (B) */
+.steps{display:flex;gap:0;margin:4px 0 16px}
+.stp{flex:1;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.stp .n{width:28px;height:28px;border-radius:50%;border:2px solid #4b4370;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.stp.done .n{background:var(--green);border-color:var(--green);color:#062b1d}
+.stp.now .n{border-color:var(--pink);color:#fff;background:#3a1530}
+.stp.now{color:#fff;font-weight:600}
+.stp .ln{flex:1;height:2px;background:#3a3164;margin:0 8px}
+.stp.done .ln{background:var(--green)}
+.prog{height:6px;border-radius:3px;background:#2a2150;overflow:hidden;margin:6px 0 2px}
+.prog i{display:block;height:100%;background:linear-gradient(90deg,var(--pink),var(--cyan))}
+/* path as menu (F) */
+.fnodes{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-bottom:12px}
+.fn{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center;position:relative}
+.fn .nm{font-weight:700;margin:6px 0 2px}
+.fn .st{font-size:12px;color:var(--muted)}
+.fn.on{border-color:var(--pink);background:#2a1838;box-shadow:0 0 0 1px var(--pink) inset}
+.fn::after{content:"→";position:absolute;right:-9px;top:40%;color:#5c518d;font-size:13px}
+.fn:last-child::after,.fn.tn::after{content:""}
+.big-n{font-size:30px;font-weight:700}
+.kv{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kv div{background:#120d24;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.kv b{display:block;font-size:22px}
+.kv span{font-size:10px;letter-spacing:.2em;color:var(--muted);text-transform:uppercase}
+.callout{border-left:4px solid var(--amber);background:#2a2240;border-radius:8px;padding:10px 14px;margin:8px 0}
+.callout.ok{border-left-color:var(--green)}
+.callout b{display:block;margin-bottom:2px}
+.toc{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.toc span{background:#120d24;border:1px solid var(--line);border-radius:20px;padding:4px 12px;font-size:12.5px}
+.toc span.on{border-color:var(--pink);color:var(--pink2)}
+.lock{font-size:11px;background:#3b2f6b;color:#d9d0ff;border-radius:5px;padding:1px 6px;margin-left:6px}
+.state-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+.mini{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.mini h4{margin:0 0 8px;font-size:12px;letter-spacing:.14em;color:var(--pink2);text-transform:uppercase}
+.caption{color:var(--muted);font-size:12.5px;margin:10px 2px 18px;line-height:1.45}
+</style>
+</head>
+<body>
+<header>
+  <h1>Stream page: six ways to simplify it</h1>
+  <p>Mockups for <b>plans/stream-tab-redesign-plan.md</b> (29 Nov 2026). Each tab shows the page at full size in a HeatCaller window, in the state a director sees most: set up, ready, about to go live. Under each are the other states (first visit, live, a problem). <b>Today</b> marks the problems P1 to P10 from the plan on the current page.</p>
+</header>
+<nav><div class="in">
+  <button data-v="h" class="on">H · Combined <span class="rec">picked</span></button>
+  <button data-v="today">Today</button>
+  <button data-v="a">A · Control room</button>
+  <button data-v="b">B · Guide, then Tonight</button>
+  <button data-v="c">C · Checklist <span class="rec">recommended</span></button>
+  <button data-v="d">D · Tabs</button>
+  <button data-v="e">E · Two columns</button>
+  <button data-v="f">F · Path as menu</button>
+  <button data-v="g">G · Graphics (the Studio)</button>
+</div></nav>
+
+<!-- ============================================================ TODAY -->
+<!-- ============================================================ H -->
+<section class="view on" id="h">
+  <div class="intro">
+    <div class="box"><h3>H · C with B's guide and G's graphics</h3>Asher's mix (29 Nov 2026). <b>Top:</b> what people see (On air) with the <b>Graphics</b> panel right beside it, then the camera, then the main button. <b>Middle:</b> B's set-up guide: progress and the one step to do now. It folds to one line once set up. <b>Bottom:</b> C's checklist. The guide's current step is the row that's open.</div>
+    <div class="box good"><h3>From each</h3><ul><li>C: status and settings in one row each</li><li>B: "3 of 6", what to do next</li><li>G: change the look next to the picture</li></ul></div>
+    <div class="box bad"><h3>Watch out</h3><ul><li>The guide and the rows must always agree</li><li>The top is busy at 1366 px (see the note)</li></ul></div>
+  </div>
+  <div class="scroll"><div class="win">
+    <div class="bar"><span class="dot"></span>HeatCaller - BETA 0.64.0 · setting up, not live</div>
+    <div class="body">
+      <div class="side"><div class="logo">UPSTATE</div><div class="search">Search pages...</div><div class="grp">CLUB TOOLS</div><div class="nav">Club Website</div><div class="nav on">Stream</div><div class="nav">Local Screens</div></div>
+      <div class="main">
+        <div class="row"><div class="ptitle">STREAM</div><div class="sp"></div><span class="small muted" style="margin-right:10px">Not live · 39.4 Mbps up · 1080p30</span><span class="btn">Test the stream</span><span class="btn p big">Go live</span></div>
+
+        <!-- top: what people see + graphics + camera -->
+        <div class="row" style="align-items:stretch;gap:12px;margin-bottom:12px">
+          <div style="flex:none;width:420px">
+            <div class="pic" style="height:236px"><div class="car"></div><span class="tagp">WHAT PEOPLE SEE · Starting soon</span><div class="ov"><b>STARTING SOON</b>1 · Q1 Heat 1 (Box Stock)<br><span style="opacity:.7">Al Gorithm, Dee Ploy, Ella Valor</span></div><div class="lower">RACING WORDS · A personal best (PB) is a driver's own fastest lap</div></div>
+            <div class="row small" style="margin-top:6px;gap:6px"><span class="muted">On air:</span><span class="btn" style="padding:3px 9px;font-size:12px;border-color:var(--pink)">Starting soon</span><span class="btn" style="padding:3px 9px;font-size:12px">Racing</span><span class="btn" style="padding:3px 9px;font-size:12px">Be right back</span></div><div class="small dim" style="margin-top:2px">HeatCaller switches the scene with the race by itself.</div>
+          </div>
+          <div class="card" style="margin:0;flex:1;min-width:250px;padding:12px 14px">
+            <div class="row"><div class="ch" style="margin:0">Graphics</div><div class="sp"></div><span class="l g"></span></div>
+            <div class="field" style="grid-template-columns:52px 1fr;margin:8px 0 6px"><span>Look:</span><div class="in dd">Race night (auto)</div></div>
+            <div class="small muted" style="margin-bottom:6px">Follows the race by itself. Picking another look puts it on the stream now.</div>
+            <div class="small" style="line-height:1.9">👁 Leaderboard &nbsp;👁 Lap counter &nbsp;👁 Race timer<br>👁 Up next &nbsp;👁 Racing words &nbsp;<span class="dim">◌ Sponsor logos</span><br><span class="dim">9 of 16 showing</span></div>
+            <div style="margin-top:8px"><span class="btn p">Edit the graphics</span><span class="btn">Make a copy</span></div>
+          </div>
+          <div style="flex:none;width:220px">
+            <div class="pic" style="height:124px"><div class="car"></div><span class="tagp">CAMERA · Elgato Facecam 4K</span></div>
+            <div class="small muted" style="margin-top:6px">The camera on its own, whatever scene is on air.</div>
+          </div>
+        </div>
+
+        <!-- middle: the guide -->
+        <div class="card" style="padding:12px 16px;border-color:#5b4a99">
+          <div class="row"><b style="font-size:16px">Set up streaming</b><span class="small muted" style="margin-left:10px">3 of 6 done · about 4 minutes left</span><div class="sp"></div><span class="small dim">Hide the guide</span></div>
+          <div class="prog"><i style="width:50%"></i></div>
+          <div class="steps" style="margin:12px 0 10px">
+            <div class="stp done"><span class="n">✓</span>Turn it on<span class="ln"></span></div>
+            <div class="stp done"><span class="n">✓</span>YouTube<span class="ln"></span></div>
+            <div class="stp done"><span class="n">✓</span>Graphics<span class="ln"></span></div>
+            <div class="stp now"><span class="n">4</span>Camera and OBS<span class="ln"></span></div>
+            <div class="stp"><span class="n">5</span>Sound<span class="ln"></span></div>
+            <div class="stp"><span class="n">6</span>Test the stream</div>
+          </div>
+          <div class="row" style="background:#120d24;border:1px solid var(--line);border-radius:8px;padding:10px 12px"><span class="l a"></span><div><b>Now: pick the camera.</b> <span class="muted">There are two. Is the picture above the track? Pick it in the open row below.</span></div><div class="sp"></div><span class="btn q">← Back</span><span class="btn p">Next: Sound</span></div>
+        </div>
+
+        <!-- bottom: the checklist -->
+        <div class="ck open">
+          <div class="hd"><span class="l a"></span><span class="nm">Camera and OBS</span><span class="st">OBS 32.0.2 on this laptop, set up · two cameras, pick one</span><span class="btn p">Pick the camera</span><span class="chev">▴</span></div>
+          <div class="bd">
+            <div class="field" style="grid-template-columns:150px 1fr;max-width:640px"><span>Camera:</span><div class="in dd">Pick one: Elgato Facecam 4K · HP Wide Vision HD</div><span>OBS:</span><div class="in">OBS 32.0.2 on this laptop · HeatCaller scenes set up</div></div>
+            <div class="chk"><i></i>Start OBS with HeatCaller</div>
+            <div class="chk"><i class="on"></i>Keep a recording on OBS's PC while it streams <span class="dim small">(212 GB free)</span></div>
+            <div style="margin-top:8px"><span class="btn">Set up OBS</span><span class="btn">Find cameras</span></div>
+            <div class="adv">▸ Advanced: OBS on a second PC · scene names by hand · Be right back by itself if the camera freezes · Use the club's stream key instead</div>
+          </div>
+        </div>
+        <div class="ck"><div class="hd"><span class="l g"></span><span class="nm">Graphics</span><span class="st">Race night (auto) · 9 of 16 showing · edit above</span><span class="chev">▾</span></div></div>
+        <div class="ck"><div class="hd"><span class="l o"></span><span class="nm">Sound</span><span class="st">Not checked yet: step 5</span><span class="chev">▾</span></div></div>
+        <div class="ck"><div class="hd"><span class="l g"></span><span class="nm">YouTube</span><span class="st">Signed in: Upstate Miniz · Unlisted · Ultra-low latency</span><span class="chev">▾</span></div></div>
+        <div class="ck"><div class="hd"><span class="l g"></span><span class="nm">Upload</span><span class="st">39.4 Mbps up, measured tonight · 1080p30 · Measure, quality</span><span class="chev">▾</span></div></div>
+        <div class="ck"><div class="hd"><span class="l g"></span><span class="nm">Drivers' phones</span><span class="st">Race video on · each race's moment on the drivers' pages</span><span class="chev">▾</span></div></div>
+        <div class="small dim" style="margin:10px 2px">This event is streamed: <u>Print the notice</u> for the door, and keep the camera off the pits.</div>
+      </div>
+    </div>
+  </div></div>
+  <p class="caption">The guide and the checklist are the same six things, in the same order. The guide says <i>which</i> to do now; the row below holds <i>how</i>. Clicking a step opens its row, and opening a row moves the guide to it. Graphics sits next to what people see, so a change to the look is checked against the picture it changes.</p>
+
+  <div class="scroll"><div class="win" style="min-height:0">
+    <div class="bar"><span class="dot"></span>The same page on race night: set up, then live</div>
+    <div class="body" style="min-height:0">
+      <div class="side" style="padding-top:20px"><div class="nav on">Stream</div></div>
+      <div class="main">
+        <div class="row" style="margin-bottom:10px"><div class="ptitle" style="margin:0">STREAM</div><span class="tagp live" style="position:static;background:var(--red);padding:4px 10px;border-radius:6px;font-weight:700;margin-left:12px">● LIVE 1:24:05</span><span class="small" style="margin-left:10px">37 watching · 3,000 kbps steady</span><div class="sp"></div><span class="btn">Be right back</span><span class="btn red big">Stop</span></div>
+        <div class="row" style="align-items:stretch;gap:12px;margin-bottom:12px">
+          <div style="flex:none;width:420px"><div class="pic" style="height:236px"><div class="car"></div><span class="tagp live">● WHAT PEOPLE SEE · Racing</span><div class="lower">P1 #7 Sam K · 18 laps · +0.4<br>P2 #3 Ana R · 18 laps · +1.9</div><div class="ov" style="left:86%;top:16%;min-width:0">LAP 18/25</div></div></div>
+          <div class="card" style="margin:0;flex:1;padding:12px 14px"><div class="row"><div class="ch" style="margin:0">Graphics</div><div class="sp"></div><span class="l g"></span></div><div class="field" style="grid-template-columns:52px 1fr;margin:8px 0 6px"><span>Look:</span><div class="in dd">Race night (auto)</div></div><div class="callout" style="border-left-color:var(--red);margin:6px 0"><span class="small">You're live: changes show on the stream as you make them.</span></div><span class="btn">Edit the graphics</span></div>
+          <div style="flex:none;width:220px"><div class="pic" style="height:124px"><div class="car"></div><span class="tagp">CAMERA</span></div></div>
+        </div>
+        <div class="card" style="padding:8px 14px"><div class="row small"><span class="l g"></span><b>Set up</b><span class="muted">· all six done</span><div class="sp"></div><span class="muted">Change the setup</span></div></div>
+        <div class="row small" style="gap:6px;margin:4px 2px 8px"><span class="l g"></span>Camera and OBS<span class="l g"></span>Graphics<span class="l g"></span>Sound<span class="l g"></span>YouTube<span class="l g"></span>Upload<span class="l g"></span>Drivers' phones<span class="dim">· a light that turns amber or red opens its row with the fix</span></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="state-strip">
+    <div class="mini"><h4>First visit (video off)</h4><div class="small">The pictures read "OBS isn't open yet". The guide is at step 1 with one button: <span class="btn p" style="padding:4px 10px">Turn it on</span>. The rows are grey and closed.</div></div>
+    <div class="mini"><h4>Smaller laptop (1366 px)</h4><div class="small">The camera picture moves under What people see, and the Graphics panel keeps its place beside it. The guide's step names shorten to numbers with the current one named.</div></div>
+    <div class="mini"><h4>A problem later on</h4><div class="small">The folded guide line becomes the <b>fix guide</b>: only what's wrong, in the order to fix it, with one button for all of it. Drawn below, before going live and while live.</div></div>
+  </div>
+
+  <div class="scroll" style="margin-top:16px"><div class="win" style="min-height:0">
+    <div class="bar"><span class="dot"></span>A problem later on (not live): the fix guide</div>
+    <div class="body" style="min-height:0">
+      <div class="side" style="padding-top:20px"><div class="nav on">Stream</div></div>
+      <div class="main">
+        <div class="row" style="margin-bottom:10px"><div class="ptitle" style="margin:0">STREAM</div><div class="sp"></div><span class="small muted" style="margin-right:10px">2 things need you</span><span class="btn">Go live</span><span class="btn p big">Fix both</span></div>
+        <div class="row" style="align-items:stretch;gap:12px;margin-bottom:12px">
+          <div style="flex:none;width:420px"><div class="pic black" style="height:236px"><span class="tagp">WHAT PEOPLE SEE · OBS isn't open</span><div class="ov" style="background:#1c1534;text-align:center">No picture yet.<br><span style="opacity:.7">Fix both starts OBS.</span></div></div></div>
+          <div class="card" style="margin:0;flex:1;padding:12px 14px;opacity:.55"><div class="ch" style="margin:0 0 8px">Graphics</div><div class="field" style="grid-template-columns:52px 1fr;margin:0"><span>Look:</span><div class="in dd">Race night (auto)</div></div><div class="small muted" style="margin-top:6px">Ready. Shows once OBS is open.</div></div>
+          <div style="flex:none;width:220px"><div class="pic black" style="height:124px"><span class="tagp">CAMERA</span></div></div>
+        </div>
+        <div class="card" style="padding:12px 16px;border-color:var(--amber);background:#2a2240">
+          <div class="row"><span class="l a"></span><b style="font-size:16px">2 things need you before going live</b><span class="small muted" style="margin-left:10px">Set up was done on 29 Nov; this is tonight's check</span><div class="sp"></div><span class="small dim">Why?</span></div>
+          <div style="margin:10px 0 4px">
+            <div class="row" style="background:#120d24;border:1px solid #6b5520;border-radius:8px;padding:9px 12px;margin-bottom:6px"><span class="stp now" style="flex:none"><span class="n">1</span></span><div><b>OBS isn't open on this laptop.</b> <span class="muted">HeatCaller can start it and connect.</span></div><div class="sp"></div><span class="small dim" style="margin-right:8px">by itself</span><span class="btn">Start OBS</span></div>
+            <div class="row" style="background:#120d24;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-bottom:6px"><span class="stp" style="flex:none"><span class="n">2</span></span><div><b>The camera:</b> <span class="muted">checked once OBS is open. The Facecam was picked last time.</span></div><div class="sp"></div><span class="small dim">waits for 1</span></div>
+            <div class="row" style="border:1px dashed var(--line);border-radius:8px;padding:9px 12px;opacity:.7"><span class="l g"></span><span class="small">Still fine: Graphics · Sound · YouTube (signed in) · Upload 39.4 Mbps · Drivers' phones</span></div>
+          </div>
+          <div class="small muted" style="margin-top:6px"><b style="color:#fff">Fix both</b> does them in order and stops only if one needs you. Each step ticks off as it turns green; the guide folds again when they're all done.</div>
+        </div>
+        <div class="ck open"><div class="hd"><span class="l r"></span><span class="nm">Camera and OBS</span><span class="st">OBS isn't open on this laptop</span><span class="btn">Start OBS</span><span class="chev">▴</span></div><div class="bd small muted">The row holds the settings as usual; the fix guide above says what to do first.</div></div>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="scroll" style="margin-top:14px"><div class="win" style="min-height:0">
+    <div class="bar"><span class="dot"></span>A problem while live: the fix guide doesn't take over</div>
+    <div class="body" style="min-height:0">
+      <div class="side" style="padding-top:20px"><div class="nav on">Stream</div></div>
+      <div class="main">
+        <div class="row" style="margin-bottom:10px"><div class="ptitle" style="margin:0">STREAM</div><span class="tagp live" style="position:static;background:var(--red);padding:4px 10px;border-radius:6px;font-weight:700;margin-left:12px">● LIVE 1:24:05</span><span class="small" style="margin-left:10px">37 watching</span><div class="sp"></div><span class="btn">Stop</span></div>
+        <div class="card" style="padding:12px 16px;border-color:var(--red);background:#331425">
+          <div class="row"><span class="l r"></span><div><b style="font-size:16px">The camera went black 20 seconds ago.</b><div class="small muted">Viewers see a black picture under the graphics. Put Be right back on while you fix it.</div></div><div class="sp"></div><span class="btn p big">Be right back</span></div>
+          <div class="row" style="background:#120d24;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-top:10px"><span class="stp now" style="flex:none"><span class="n">1</span></span><div><b>Check the camera's cable,</b> <span class="muted">and close any app showing its picture (Elgato Studio can take it).</span></div><div class="sp"></div><span class="btn">Find cameras</span></div>
+          <div class="row" style="background:#120d24;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-top:6px"><span class="stp" style="flex:none"><span class="n">2</span></span><div><b>Back to the race</b> <span class="muted">once the picture's back: HeatCaller puts Racing on air.</span></div><div class="sp"></div><span class="small dim">by itself</span></div>
+        </div>
+        <div class="row small" style="gap:6px;margin:4px 2px"><span class="l r"></span>Camera and OBS<span class="l g"></span>Graphics<span class="l g"></span>Sound<span class="l g"></span>YouTube<span class="l g"></span>Upload<span class="l g"></span>Drivers' phones</div>
+        <div class="callout ok" style="margin-top:12px"><b>Fixed: the camera's back after 1:12. Racing is on air again.</b><span class="small">Shown for ten seconds, then the guide folds. Tonight's problems are listed after the stream.</span></div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<section class="view" id="today">
+  <div class="intro">
+    <div class="box"><h3>Today's page</h3>About 115 controls on one scrolling page: tiles, the signal path, <b>Every link</b>, then the YouTube, OBS, Sound and Race video cards. Shown here end to end; on a 1366 × 768 laptop only the top third fits on screen.</div>
+    <div class="box bad"><h3>Biggest problems</h3><ul><li>P1 setup and the night mixed</li><li>P2 the status said 3-4 times</li><li>P3 settings in two places</li></ul></div>
+    <div class="box bad"><h3>Also</h3><ul><li>P7 no "what viewers see" picture</li><li>P6 about 25 equal buttons</li><li>P4 the order isn't the order of doing</li></ul></div>
+  </div>
+  <div class="scroll"><div class="win">
+    <div class="bar"><span class="dot"></span>HeatCaller - BETA 0.64.0</div>
+    <div class="body">
+      <div class="side"><div class="logo">UPSTATE</div><div class="search">Search pages...</div><div class="grp">CLUB TOOLS</div><div class="nav">Club Website</div><div class="nav on">Stream</div><div class="nav">Local Screens</div></div>
+      <div class="main">
+        <div class="ptitle">STREAM</div>
+        <p class="small muted prob" style="margin-top:0">Everything to stream the night to the club's YouTube channel and drivers' phones, in one place. The signal path shows how far the picture gets; anything in its way is said under it, with the button that fixes it.<span class="pt">P9</span></p>
+        <div class="tiles prob"><span class="pt">P8</span><div class="tile"><b>Live</b><span>On air</span></div><div class="tile"><b>2:46</b><span>Live for</span></div><div class="tile"><b>3,000</b><span>Upload</span></div><div class="tile"><b>4</b><span>Drivers</span></div></div>
+        <div class="card"><div class="ch">Tonight's stream</div>
+          <div class="path"><div class="node g"><div class="c"></div>Camera</div><div class="wire g"></div><div class="node g"><div class="c"></div>Sound</div><div class="wire g"></div><div class="node g"><div class="c"></div>Upload</div><div class="wire g"></div><div class="node g"><div class="c"></div>YouTube</div><div class="wire g"></div><div class="node g"><div class="c"></div>HeatCaller</div><div class="wire g"></div><div class="node g"><div class="c"></div>Phones</div></div>
+          <b>All green.</b><div class="muted">The stream is on YouTube and drivers' phones have it.</div>
+          <div class="small dim" style="margin:6px 0">OBS is on this laptop. That works; for the steadiest timing we recommend a second PC for streaming.</div>
+          <div class="prob" style="display:inline-block"><span class="pt">P6</span><span class="btn off">Live</span><span class="btn">Test the stream</span><span class="btn">Stop</span><span class="btn">Be right back</span></div>
+        </div>
+        <div class="card prob"><span class="pt">P2</span><div class="ch">Every link</div>
+          <div class="row small" style="margin:5px 0"><span class="l g"></span>Camera and OBS: OBS 32.0.2 on this laptop · HeatCaller scenes set up · camera Elgato Facecam 4K</div>
+          <div class="row small" style="margin:5px 0"><span class="l g"></span>Sound: HeatCaller's stream sound is playing in OBS</div>
+          <div class="row small" style="margin:5px 0"><span class="l g"></span>OBS to YouTube: Sending 3,000 kbps to YouTube</div>
+          <div class="row small" style="margin:5px 0"><span class="l g"></span>YouTube: Live, 0 watching</div>
+          <div class="row small" style="margin:5px 0"><span class="l g"></span>HeatCaller: Tonight's races are lined up with the video</div>
+          <div class="row small" style="margin:5px 0"><span class="l g"></span>Drivers' phones: The relay has tonight's video</div>
+        </div>
+        <div class="card"><div class="ch">Tonight's stream: going live</div><div class="small">Live on YouTube. OBS is streaming. The piece takes the video by itself.</div><div class="field"><span>Server:</span><div class="in">rtmps://a.rtmps.youtube.com/live2</div><span>Stream Key:</span><div class="in">●●●●●●●●●●●●●●●●</div></div><span class="btn">Show</span><span class="btn">Copy the key</span><span class="btn">Copy the server</span><span class="btn">Copy chapters</span></div>
+        <div class="card prob"><span class="pt">P4</span><div class="ch">YouTube</div><div class="small">Signed in as Upstate Miniz (club channel).</div><div style="margin:6px 0"><span class="btn">Sign in with YouTube</span><span class="btn">Switch channel</span><span class="btn">Sign out</span><span class="btn">Schedule tonight's stream</span></div>
+          <div class="field"><span class="prob">Latency:<span class="pt">P3</span></span><div class="in dd">Ultra-low</div><span>Who can watch:</span><div class="in dd">Unlisted</div></div>
+          <div class="chk prob"><i></i>Made for kids (YouTube's own setting; turns comments and some features off)<span class="pt">P9</span></div><div class="chk"><i class="on"></i>Start and stop OBS's stream with Go live</div><div class="hint">Live chat: Turn live chat off for this stream in YouTube Studio. HeatCaller can't do that for you.</div><span class="btn">Advanced...</span></div>
+        <div class="card"><div class="ch">OBS</div><div class="small">OBS on: this laptop</div>
+          <div class="chk"><i class="on"></i>Find OBS on this laptop by itself (the port and password from OBS's own settings)</div><div class="chk"><i></i>Start OBS with HeatCaller (when OBS is on this laptop)</div>
+          <div class="prob"><span class="pt">P5</span><div class="field"><span>Paste OBS's connect info:</span><div class="in dim">obsws://... or OBS's three lines</div><span>Server IP:</span><div class="in">127.0.0.1</div><span>Server Port:</span><div class="in">4455</div><span>Server Password:</span><div class="in"></div></div><span class="btn">Use this OBS</span></div>
+          <div class="field"><span>Camera:</span><div class="in dd">Elgato Facecam 4K</div><span class="prob">What the camera sees:<span class="pt">P7</span></span><div class="pic" style="width:300px;height:168px"><div class="car"></div></div></div><span class="btn">Find cameras</span>
+          <div class="field"><span>Upload speed (Mbps):</span><div class="in">39.4</div></div><span class="btn">Measure</span><div class="field"><span>Quality:</span><div class="in dd">720p30</div></div>
+          <div class="chk"><i class="on"></i>Keep a recording on OBS's PC while it streams</div><div class="chk"><i></i>Switch OBS to Be right back by itself if the camera freezes or goes black while racing</div>
+          <span class="btn p">Set up OBS</span><span class="btn">Use the club's stream key instead</span></div>
+        <div class="card"><div class="ch">Sound</div><div class="chk"><i class="on"></i>Stream sound: HeatCaller makes the stream's sound - the announcer, the effects and music that's safe to stream</div><div class="small">This event is streamed: put the notice on the door, and keep the camera off the pits.</div><span class="btn">Print the notice</span></div>
+        <div class="card prob"><span class="pt">P3</span><div class="ch">Race video (YouTube)</div>
+          <div class="chk"><i class="on"></i>Race video: put each race's moment in the club's YouTube stream on the drivers' pages</div><div class="chk"><i></i>Show it on the public results too</div><div class="chk"><i class="on"></i>We stream with YouTube's Ultra-low latency (...)</div>
+          <div class="field"><span>OBS on:</span><div class="in">localhost</div><span>Port:</span><div class="in">4455</div><span>OBS password:</span><div class="in"></div><span>Lead-in (seconds):</span><div class="in">5</div></div>
+          <div class="chk"><i class="on"></i>Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)</div>
+          <div class="field"><span>Scene for the grid:</span><div class="in">Grid</div><span>Scene while racing:</span><div class="in">Racing</div><span>Scene for the result:</span><div class="in">Result</div><span>Scene between races:</span><div class="in">Between races</div></div>
+          <span class="btn">Stream went live now</span><span class="btn">Stream stopped</span><span class="btn">Hide races...</span></div>
+      </div>
+    </div>
+  </div></div>
+  <p class="caption">Red dashes mark the problems from the plan's section 2. The same OBS address is on the OBS card and the Race video card; Latency is on YouTube and as a tick on Race video; the status is said in the path, in <b>Every link</b> and in each card's own line. Nothing shows the picture viewers actually get. Tonight that was <i>Starting soon</i>, the card on black.</p>
+</section>
+
+<!-- ============================================================ A -->
+<section class="view" id="a">
+  <div class="intro">
+    <div class="box"><h3>A · Control room</h3>The page is the night: a big status banner, the <b>On air</b> picture (what YouTube gets) and the <b>Camera</b> beside it, four lights, and the night's buttons. Every setting moves into a <b>Settings</b> drawer that slides in from the right (drawn open here).</div>
+    <div class="box good"><h3>Good</h3><ul><li>Cleanest night view, nothing to scroll</li><li>Feels like broadcast software</li><li>Readable from across the room</li></ul></div>
+    <div class="box bad"><h3>Watch out</h3><ul><li>Setup is "hidden" for a new club</li><li>A drawer is new to this app</li><li>A long form in a narrow drawer</li></ul></div>
+  </div>
+  <div class="scroll"><div class="win">
+    <div class="bar"><span class="dot"></span>HeatCaller - BETA 0.64.0</div>
+    <div class="body">
+      <div class="side"><div class="logo">UPSTATE</div><div class="search">Search pages...</div><div class="grp">CLUB TOOLS</div><div class="nav">Club Website</div><div class="nav on">Stream</div><div class="nav">Local Screens</div></div>
+      <div class="main">
+        <div class="row"><div class="ptitle">STREAM</div><div class="sp"></div><span class="btn q">⚙ Settings</span></div>
+        <div class="card" style="background:linear-gradient(90deg,#1f3b2f,#1c1534 60%);border-color:#2f6b4f">
+          <div class="row"><span class="l g" style="width:16px;height:16px"></span><div><div style="font-size:24px;font-weight:700">Ready to go live</div><div class="muted">Camera, OBS, YouTube and the phones are all ready. Go live starts tonight's broadcast and OBS's stream.</div></div><div class="sp"></div><span class="btn p big">Go live</span></div>
+        </div>
+        <div class="row" style="align-items:stretch;gap:14px">
+          <div style="flex:2"><div class="pic" style="height:330px"><div class="car"></div><span class="tagp">ON AIR · Starting soon</span><div class="ov"><b>STARTING SOON</b>1 · Q1 Heat 1 (Box Stock)</div><div class="lower">RACING WORDS · A personal best (PB) is a driver's own fastest lap</div></div><div class="small muted" style="margin-top:6px">What viewers get, from OBS, every 5 seconds. Switch scene: <span class="btn" style="padding:3px 9px;font-size:12px">Starting soon</span><span class="btn" style="padding:3px 9px;font-size:12px">Racing</span><span class="btn" style="padding:3px 9px;font-size:12px">Be right back</span></div></div>
+          <div style="flex:1;display:flex;flex-direction:column;gap:10px">
+            <div class="pic" style="height:150px"><div class="car"></div><span class="tagp">CAMERA · Elgato Facecam 4K</span></div>
+            <div class="card" style="margin:0;flex:1">
+              <div class="row" style="margin:6px 0"><span class="l g"></span><b style="width:120px">Camera & OBS</b><span class="small muted">OBS 32.0.2, set up</span></div>
+              <div class="row" style="margin:6px 0"><span class="l g"></span><b style="width:120px">Sound</b><span class="small muted">Stream sound on</span></div>
+              <div class="row" style="margin:6px 0"><span class="l g"></span><b style="width:120px">YouTube</b><span class="small muted">Upstate Miniz</span></div>
+              <div class="row" style="margin:6px 0"><span class="l g"></span><b style="width:120px">Phones</b><span class="small muted">Relay ready</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px"><span class="btn">Test the stream</span><span class="btn off">Be right back</span><span class="btn off">Stop</span><div class="sp"></div><span class="small muted">Upload 39.4 Mbps · 1080p30 · Print the notice for the door</span></div>
+      </div>
+    </div>
+    <div class="shade"></div>
+    <div class="drawer">
+      <div class="row"><b style="font-size:16px">Settings</b><div class="sp"></div><span class="muted">✕</span></div>
+      <div class="acc open"><div class="row"><span class="l g"></span><b>Camera and OBS</b><div class="sp"></div>▴</div>
+        <div class="field" style="grid-template-columns:120px 1fr"><span>Camera:</span><div class="in dd">Elgato Facecam 4K</div><span>Upload speed:</span><div class="row"><div class="in" style="flex:1">39.4 Mbps</div><span class="btn" style="padding:6px 10px">Measure</span></div><span>Quality:</span><div class="in dd">From the upload speed (1080p30)</div></div>
+        <div class="chk"><i></i>Start OBS with HeatCaller</div><div class="chk"><i class="on"></i>Keep a recording while it streams</div>
+        <span class="btn">Set up OBS</span><span class="btn">Find cameras</span>
+        <div class="adv">▸ Advanced: OBS on a second PC, scene names, Be right back by itself</div></div>
+      <div class="acc"><span class="l g"></span><b>YouTube</b><span class="small muted">Upstate Miniz · Unlisted · Ultra-low</span><div class="sp"></div>▾</div>
+      <div class="acc"><span class="l g"></span><b>Sound</b><span class="small muted">Stream sound on</span><div class="sp"></div>▾</div>
+      <div class="acc"><span class="l g"></span><b>Race video on phones</b><span class="small muted">On · not on public results</span><div class="sp"></div>▾</div>
+      <div class="acc"><span class="l o"></span><b>Advanced</b><span class="small muted">sign-in details, lead-in, hide races</span><div class="sp"></div>▾</div>
+    </div>
+  </div></div>
+  <div class="state-strip">
+    <div class="mini"><h4>First visit (video off)</h4><div class="small">The banner reads <b>Stream the night to YouTube</b>, with one button: <span class="btn p" style="padding:4px 10px">Turn it on</span>. The pictures show "OBS isn't open yet".</div></div>
+    <div class="mini"><h4>Live</h4><div class="small">Banner turns red: <b>LIVE · 1:24:05 · 37 watching · 3,000 kbps steady</b>. Buttons: <span class="btn" style="padding:4px 10px">Be right back</span><span class="btn red" style="padding:4px 10px">Stop</span>.</div></div>
+    <div class="mini"><h4>A problem</h4><div class="small">Banner turns amber with the one sentence and its fix as the big button: <b>OBS isn't open on this laptop.</b> <span class="btn p" style="padding:4px 10px">Start OBS</span>. Its light opens its Settings section.</div></div>
+  </div>
+</section>
+
+<!-- ============================================================ B -->
+<section class="view" id="b">
+  <div class="intro">
+    <div class="box"><h3>B · Guide, then Tonight</h3>Until the club is set up, the page is a five-step guide with <b>Next</b> and a progress bar. When all five are done once, it becomes a short Tonight view. <b>Change the setup</b> reopens the guide at any step.</div>
+    <div class="box good"><h3>Good</h3><ul><li>A new club can't get lost</li><li>"3 of 5" answers "am I done?"</li><li>Room to explain each step</li></ul></div>
+    <div class="box bad"><h3>Watch out</h3><ul><li>Extra clicks to change one setting</li><li>Two layouts to build and test</li><li>"Set up" needs a clear rule</li></ul></div>
+  </div>
+  <div class="scroll"><div class="win">
+    <div class="bar"><span class="dot"></span>HeatCaller - BETA 0.64.0</div>
+    <div class="body">
+      <div class="side"><div class="logo">UPSTATE</div><div class="search">Search pages...</div><div class="grp">CLUB TOOLS</div><div class="nav">Club Website</div><div class="nav on">Stream</div><div class="nav">Local Screens</div></div>
+      <div class="main">
+        <div class="ptitle">STREAM · SET UP</div>
+        <div class="card">
+          <div class="row"><b style="font-size:18px">Set up streaming</b><div class="sp"></div><span class="small muted">2 of 5 done · about 5 minutes left</span></div>
+          <div class="prog"><i style="width:40%"></i></div>
+          <div class="steps" style="margin-top:14px">
+            <div class="stp done"><span class="n">✓</span>Turn it on<span class="ln"></span></div>
+            <div class="stp done"><span class="n">✓</span>YouTube<span class="ln"></span></div>
+            <div class="stp now"><span class="n">3</span>Camera and OBS<span class="ln"></span></div>
+            <div class="stp"><span class="n">4</span>Sound<span class="ln"></span></div>
+            <div class="stp"><span class="n">5</span>Test the stream</div>
+          </div>
+        </div>
+        <div class="card" style="padding:20px 24px">
+          <div style="font-size:20px;font-weight:700;margin-bottom:4px">3 · Camera and OBS</div>
+          <div class="muted" style="margin-bottom:14px">OBS sends the picture to YouTube. HeatCaller starts it, sets it up and picks the camera. You only check the picture.</div>
+          <div class="two">
+            <div>
+              <div class="row" style="margin:8px 0"><span class="l g"></span>OBS 32.0.2 is open on this laptop</div>
+              <div class="row" style="margin:8px 0"><span class="l g"></span>HeatCaller's scenes are set up</div>
+              <div class="row" style="margin:8px 0"><span class="l a"></span>Two cameras: pick the one to stream</div>
+              <div class="field" style="grid-template-columns:110px 1fr"><span>Camera:</span><div class="in dd">Elgato Facecam 4K</div><span>Upload:</span><div class="row"><div class="in" style="flex:1">39.4 Mbps · 1080p30</div><span class="btn" style="padding:6px 10px">Measure</span></div></div>
+              <div class="chk"><i class="on"></i>Start OBS with HeatCaller</div>
+              <div class="adv">▸ OBS on a second PC</div>
+              <div class="adv">▸ More: quality by hand, recording, Be right back by itself</div>
+            </div>
+            <div><div class="pic" style="height:230px"><div class="car"></div><span class="tagp">CAMERA · Elgato Facecam 4K</span></div><div class="small muted" style="margin-top:6px">Is this the track? If not, pick the other camera.</div></div>
+          </div>
+          <div class="row" style="margin-top:18px"><span class="btn q">← Back</span><div class="sp"></div><span class="btn">Set up OBS again</span><span class="btn p big">Next: Sound</span></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="state-strip">
+    <div class="mini"><h4>After the five steps: Tonight</h4><div class="pic" style="height:110px;margin-bottom:8px"><div class="car"></div><span class="tagp">ON AIR · Racing</span></div><div class="small"><span class="btn p" style="padding:4px 10px">Go live</span><span class="btn" style="padding:4px 10px">Test the stream</span> · <span class="muted">Change the setup</span></div></div>
+    <div class="mini"><h4>Step 2 · YouTube</h4><div class="small">One button: <span class="btn p" style="padding:4px 10px">Sign in with YouTube</span>. Or <span class="muted">"I'll paste a link each night instead"</span>, which switches to the paste-a-link way with no sign-in.</div></div>
+    <div class="mini"><h4>Step 5 · Test the stream</h4><div class="small">The one-minute test runs with its lines ticking off and the phone link to watch. Passing it finishes the guide: "You're set up. Next race night, just press Go live."</div></div>
+  </div>
+</section>
+
+<!-- ============================================================ C -->
+<section class="view" id="c">
+  <div class="intro">
+    <div class="box"><h3>C · Checklist (recommended)</h3>A top bar that never moves: the <b>On air</b> picture with its scene, the <b>Camera</b>, and the one main button. Under it, five rows in the order you do them; each shows its light, one line and its fix, and opens in place to its settings. The first row that isn't green opens by itself. Drawn here with <b>Camera and OBS</b> open.</div>
+    <div class="box good"><h3>Good</h3><ul><li>Status and settings are one thing</li><li>Order of doing, progress by colour</li><li>Fits 1366 × 768: closed rows are one line</li></ul></div>
+    <div class="box bad"><h3>Watch out</h3><ul><li>Camera and OBS is still a big row</li><li>Needs a row that opens (small)</li></ul></div>
+  </div>
+  <div class="scroll"><div class="win">
+    <div class="bar"><span class="dot"></span>HeatCaller - BETA 0.64.0</div>
+    <div class="body">
+      <div class="side"><div class="logo">UPSTATE</div><div class="search">Search pages...</div><div class="grp">CLUB TOOLS</div><div class="nav">Club Website</div><div class="nav on">Stream</div><div class="nav">Local Screens</div></div>
+      <div class="main">
+        <div class="ptitle">STREAM</div>
+        <div class="card" style="padding:12px">
+          <div class="row" style="align-items:stretch;gap:12px">
+            <div class="pic" style="width:330px;height:186px;flex:none"><div class="car"></div><span class="tagp">ON AIR · Starting soon</span><div class="ov"><b>STARTING SOON</b>1 · Q1 Heat 1 (Box Stock)</div></div>
+            <div class="pic" style="width:180px;height:101px;flex:none;align-self:flex-start"><div class="car"></div><span class="tagp">CAMERA</span></div>
+            <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between">
+              <div><div style="font-size:22px;font-weight:700">Ready to go live</div><div class="muted">4 of 5 ready. Pick the camera below, or Go live and HeatCaller asks.</div><div class="small dim" style="margin-top:6px">Viewers will see <b style="color:#d8d0f5">Starting soon</b> (with the camera behind it) until the first heat is staged.</div></div>
+              <div class="row wrap" style="justify-content:flex-end"><span class="btn">Test the stream</span><span class="btn p big">Go live</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ck open">
+          <div class="hd"><span class="l a"></span><span class="nm">Camera and OBS</span><span class="st">OBS 32.0.2 on this laptop, set up · two cameras, pick one</span><span class="btn p">Pick the camera</span><span class="chev">▴</span></div>
+          <div class="bd">
+            <div class="two">
+              <div>
+                <div class="field" style="grid-template-columns:150px 1fr"><span>Camera:</span><div class="in dd">Pick one: Elgato Facecam 4K · HP Wide Vision HD</div><span>OBS:</span><div class="in">OBS 32.0.2 on this laptop · HeatCaller scenes set up</div></div>
+                <div class="hint">The quality and the upload speed are on the Upload row.</div>
+                <div class="chk"><i></i>Start OBS with HeatCaller</div>
+                <div class="chk"><i class="on"></i>Keep a recording on OBS's PC while it streams <span class="dim small">(212 GB free)</span></div>
+                <div style="margin-top:8px"><span class="btn">Set up OBS</span><span class="btn">Find cameras</span></div>
+              </div>
+              <div>
+                <div class="small muted" style="margin-bottom:6px">Scenes OBS has (click to put one on air):</div>
+                <div class="row wrap"><span class="btn" style="padding:4px 10px;font-size:12px;border-color:var(--pink)">Starting soon</span><span class="btn" style="padding:4px 10px;font-size:12px">Grid</span><span class="btn" style="padding:4px 10px;font-size:12px">Racing</span><span class="btn" style="padding:4px 10px;font-size:12px">Result</span><span class="btn" style="padding:4px 10px;font-size:12px">Between races</span><span class="btn" style="padding:4px 10px;font-size:12px">Be right back</span><span class="btn" style="padding:4px 10px;font-size:12px">That's it for tonight</span></div>
+                <div class="hint" style="margin-top:8px">HeatCaller switches these with the race by itself.</div>
+              </div>
+            </div>
+            <div class="adv">▸ Advanced: OBS on a second PC (paste OBS's connect info) · scene names by hand · Switch to Be right back by itself if the camera freezes · Use the club's stream key instead</div>
+          </div>
+        </div>
+        <div class="ck"><div class="hd"><span class="l g"></span><span class="nm">Sound</span><span class="st">HeatCaller's stream sound: the announcer, effects and music safe to stream</span><span class="chev">▾</span></div></div>
+        <div class="ck"><div class="hd"><span class="l g"></span><span class="nm">YouTube</span><span class="st">Signed in: Upstate Miniz · Unlisted · Ultra-low latency</span><span class="chev">▾</span></div></div>
+        <div class="ck"><div class="hd"><span class="l g"></span><span class="nm">Upload</span><span class="st">39.4 Mbps up, measured tonight · streaming at 1080p30 · Measure, quality</span><span class="chev">▾</span></div></div>
+        <div class="ck"><div class="hd"><span class="l g"></span><span class="nm">Drivers' phones</span><span class="st">Race video on · each race's moment on the drivers' pages</span><span class="chev">▾</span></div></div>
+        <div class="small dim" style="margin:10px 2px">This event is streamed: <u>Print the notice</u> for the door, and keep the camera off the pits.</div>
+      </div>
+    </div>
+  </div></div>
+  <p class="caption">One status, said once: the five rows <i>are</i> the signal path (Camera and OBS, Sound, YouTube, Upload, Drivers' phones). "HeatCaller" (races lined up with the video) folds into Drivers' phones, since it only ever matters there. <b>Every link</b>, the intro and the Race video card's copies of OBS's address and Latency are gone.</p>
+  <div class="scroll"><div class="win" style="min-height:0">
+    <div class="bar"><span class="dot"></span>Live: the same page an hour in</div>
+    <div class="body" style="min-height:0">
+      <div class="side" style="padding-top:20px"><div class="nav on">Stream</div></div>
+      <div class="main">
+        <div class="card" style="padding:12px;border-color:#7f1d3a;background:linear-gradient(90deg,#3a1022,#1c1534 55%)">
+          <div class="row" style="align-items:stretch;gap:12px">
+            <div class="pic" style="width:330px;height:186px;flex:none"><div class="car"></div><span class="tagp live">● LIVE · Racing</span><div class="lower">P1 #7 Sam K · 18 laps · +0.4</div></div>
+            <div style="flex:1">
+              <div class="kv"><div><b>1:24:05</b><span>Live for</span></div><div><b>37</b><span>Watching</span></div><div><b style="color:var(--green)">Steady</b><span>3,000 kbps</span></div><div><b>Q2 H3</b><span>On air now</span></div></div>
+              <div class="row" style="margin-top:12px"><span class="l g"></span><span class="small">Camera</span><span class="l g"></span><span class="small">Sound</span><span class="l g"></span><span class="small">YouTube</span><span class="l g"></span><span class="small">Upload</span><span class="l g"></span><span class="small">Phones</span><div class="sp"></div><span class="btn">Be right back</span><span class="btn red big">Stop</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="small muted">While live, the five rows fold into the line of lights; a light that turns amber or red opens its row with the fix, as before.</div>
+      </div>
+    </div>
+  </div></div>
+  <div class="state-strip">
+    <div class="mini"><h4>First visit (video off)</h4><div class="small">The top bar reads <b>Stream the night to YouTube</b> with <span class="btn p" style="padding:4px 10px">Turn it on</span>; the rows show grey and closed.</div></div>
+    <div class="mini"><h4>Not signed in to YouTube</h4><div class="small">The YouTube row opens with <span class="btn p" style="padding:4px 10px">Sign in with YouTube</span>, or "Paste tonight's link instead" with <b>Stream went live now</b> / <b>Stream stopped</b>, the only time those show.</div></div>
+    <div class="mini"><h4>OBS on a second PC</h4><div class="small">The Camera and OBS row shows the pairing open (paste OBS's connect info) instead of under Advanced, every night, since that club needs it.</div></div>
+  </div>
+</section>
+
+<!-- ============================================================ D -->
+<section class="view" id="d">
+  <div class="intro">
+    <div class="box"><h3>D · Tabs</h3>Tabs along the top, as <b>Club Website</b> and <b>Setup</b> already have: <b>Tonight</b> · <b>Camera &amp; OBS</b> · <b>YouTube</b> · <b>Sound</b> · <b>Race video</b>. Tonight is short; each other tab is today's card, cleaned up. A light on a tab's name says it needs you.</div>
+    <div class="box good"><h3>Good</h3><ul><li>Smallest change, a known pattern</li><li>Each tab is short</li><li>Fewest docs and tests to change</li></ul></div>
+    <div class="box bad"><h3>Watch out</h3><ul><li>Status and settings stay apart</li><li>Five tab names to learn</li><li>"Which tab is it on?"</li></ul></div>
+  </div>
+  <div class="scroll"><div class="win">
+    <div class="bar"><span class="dot"></span>HeatCaller - BETA 0.64.0</div>
+    <div class="body">
+      <div class="side"><div class="logo">UPSTATE</div><div class="search">Search pages...</div><div class="grp">CLUB TOOLS</div><div class="nav">Club Website</div><div class="nav on">Stream</div><div class="nav">Local Screens</div></div>
+      <div class="main">
+        <div class="ptitle">STREAM</div>
+        <div class="tabs"><span class="tab on">Tonight</span><span class="tab">Camera &amp; OBS <span class="l a"></span></span><span class="tab">YouTube</span><span class="tab">Sound</span><span class="tab">Race video</span></div>
+        <div class="row" style="align-items:stretch;gap:14px">
+          <div style="flex:3">
+            <div class="card">
+              <div class="path"><div class="node a"><div class="c"></div>Camera</div><div class="wire"></div><div class="node g"><div class="c"></div>Sound</div><div class="wire g"></div><div class="node g"><div class="c"></div>Upload</div><div class="wire g"></div><div class="node g"><div class="c"></div>YouTube</div><div class="wire g"></div><div class="node g"><div class="c"></div>HeatCaller</div><div class="wire g"></div><div class="node g"><div class="c"></div>Phones</div></div>
+              <div class="callout"><b>There's more than one camera.</b>Pick the one to stream. It's on the Camera &amp; OBS tab.<div style="margin-top:8px"><span class="btn p">Pick the camera</span></div></div>
+              <div class="row"><span class="btn">Go live</span><span class="btn">Test the stream</span><span class="btn off">Be right back</span><span class="btn off">Stop</span></div>
+            </div>
+            <div class="card"><div class="ch">Tonight</div><div class="kv"><div><b>-</b><span>Live for</span></div><div><b>-</b><span>Watching</span></div><div><b>39.4</b><span>Mbps up</span></div><div><b>1080p30</b><span>Quality</span></div></div><div class="small dim" style="margin-top:10px">This event is streamed: <u>Print the notice</u> for the door.</div></div>
+          </div>
+          <div style="flex:2"><div class="pic" style="height:220px"><div class="car"></div><span class="tagp">ON AIR · Starting soon</span><div class="ov"><b>STARTING SOON</b>1 · Q1 Heat 1</div></div><div class="pic" style="height:120px;margin-top:10px;width:60%"><div class="car"></div><span class="tagp">CAMERA</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="scroll" style="margin-top:14px"><div class="win" style="min-height:0">
+    <div class="bar"><span class="dot"></span>The Camera &amp; OBS tab</div>
+    <div class="body" style="min-height:0">
+      <div class="side" style="padding-top:20px"><div class="nav on">Stream</div></div>
+      <div class="main">
+        <div class="tabs"><span class="tab">Tonight</span><span class="tab on">Camera &amp; OBS <span class="l a"></span></span><span class="tab">YouTube</span><span class="tab">Sound</span><span class="tab">Race video</span></div>
+        <div class="two">
+          <div class="card" style="margin:0"><div class="ch">Camera</div><div class="field" style="grid-template-columns:120px 1fr"><span>Camera:</span><div class="in dd">Pick one: Elgato Facecam 4K / HP Wide Vision</div></div><span class="btn">Find cameras</span><div class="ch" style="margin-top:16px">Quality</div><div class="field" style="grid-template-columns:120px 1fr"><span>Upload speed:</span><div class="row"><div class="in" style="flex:1">39.4 Mbps</div><span class="btn" style="padding:6px 10px">Measure</span></div><span>Quality:</span><div class="in dd">From the upload speed: 1080p30</div></div></div>
+          <div class="card" style="margin:0"><div class="ch">OBS</div><div class="small">OBS 32.0.2 on this laptop · HeatCaller scenes set up</div><div class="chk"><i></i>Start OBS with HeatCaller</div><div class="chk"><i class="on"></i>Keep a recording while it streams</div><span class="btn p">Set up OBS</span><div class="adv">▸ Advanced: second PC, scene names, Be right back by itself, the club's stream key</div></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============================================================ E -->
+<section class="view" id="e">
+  <div class="intro">
+    <div class="box"><h3>E · Two columns</h3>A fixed left column, <b>Now</b>: the pictures, the compact path, the callout and the night's buttons. It never scrolls away. The right column scrolls with the setup groups and a row of jump links.</div>
+    <div class="box good"><h3>Good</h3><ul><li>The night's controls never scroll away</li><li>All setup still visible in one form</li></ul></div>
+    <div class="box bad"><h3>Watch out</h3><ul><li>Cramped at 1366 px, one column below 1200</li><li>The right column is still long</li></ul></div>
+  </div>
+  <div class="scroll"><div class="win">
+    <div class="bar"><span class="dot"></span>HeatCaller - BETA 0.64.0</div>
+    <div class="body">
+      <div class="side"><div class="logo">UPSTATE</div><div class="search">Search pages...</div><div class="grp">CLUB TOOLS</div><div class="nav">Club Website</div><div class="nav on">Stream</div><div class="nav">Local Screens</div></div>
+      <div class="main" style="display:flex;gap:16px">
+        <div style="width:400px;flex:none">
+          <div class="ptitle">STREAM · NOW</div>
+          <div class="pic" style="height:225px"><div class="car"></div><span class="tagp">ON AIR · Starting soon</span><div class="ov"><b>STARTING SOON</b>1 · Q1 Heat 1</div></div>
+          <div class="row" style="margin:8px 0;gap:8px"><div class="pic" style="width:150px;height:84px"><div class="car"></div><span class="tagp">CAMERA</span></div><div class="small muted">Elgato Facecam 4K<br>1080p30 · 39.4 Mbps up</div></div>
+          <div class="row small" style="gap:6px;margin:10px 0"><span class="l a"></span>Camera<span class="l g"></span>Sound<span class="l g"></span>Upload<span class="l g"></span>YouTube<span class="l g"></span>Phones</div>
+          <div class="callout"><b>Two cameras: pick one.</b><span class="small">Or Go live and HeatCaller asks.</span></div>
+          <span class="btn p big" style="width:100%;justify-content:center">Go live</span>
+          <div class="row" style="margin-top:8px"><span class="btn">Test the stream</span><span class="btn off">Be right back</span><span class="btn off">Stop</span></div>
+        </div>
+        <div style="flex:1;border-left:1px solid var(--line);padding-left:16px;min-width:0">
+          <div class="ptitle">SET UP</div>
+          <div class="toc"><span class="on">Camera &amp; OBS</span><span>YouTube</span><span>Sound</span><span>Race video</span><span>Advanced</span></div>
+          <div class="card"><div class="ch">Camera &amp; OBS</div><div class="field"><span>Camera:</span><div class="in dd">Elgato Facecam 4K</div><span>Upload speed (Mbps):</span><div class="row"><div class="in" style="flex:1">39.4</div><span class="btn" style="padding:6px 10px">Measure</span></div><span>Quality:</span><div class="in dd">From the upload speed</div></div><div class="chk"><i></i>Start OBS with HeatCaller</div><div class="chk"><i class="on"></i>Keep a recording while it streams</div><span class="btn">Set up OBS</span><span class="btn">Find cameras</span></div>
+          <div class="card"><div class="ch">YouTube</div><div class="small">Signed in: Upstate Miniz (club channel)</div><div class="field"><span>Latency:</span><div class="in dd">Ultra-low</div><span>Who can watch:</span><div class="in dd">Unlisted</div></div><span class="btn">Switch channel</span><span class="btn">Sign out</span></div>
+          <div class="card" style="opacity:.6"><div class="ch">Sound</div><div class="chk"><i class="on"></i>Stream sound</div></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============================================================ F -->
+<section class="view" id="f">
+  <div class="intro">
+    <div class="box"><h3>F · Path as menu</h3>The signal path grows into the page's menu: <b>Tonight</b>, then a big button for each link with its light and a word of status. The selected one opens below with its sentence, its fix and its settings. Something wrong? That link is selected by itself.</div>
+    <div class="box good"><h3>Good</h3><ul><li>Teaches the chain while you use it</li><li>Status, fix and settings together</li><li>Very compact</li></ul></div>
+    <div class="box bad"><h3>Watch out</h3><ul><li>Seven picture-tabs is a lot</li><li>Upload and HeatCaller panels are thin</li></ul></div>
+  </div>
+  <div class="scroll"><div class="win">
+    <div class="bar"><span class="dot"></span>HeatCaller - BETA 0.64.0</div>
+    <div class="body">
+      <div class="side"><div class="logo">UPSTATE</div><div class="search">Search pages...</div><div class="grp">CLUB TOOLS</div><div class="nav">Club Website</div><div class="nav on">Stream</div><div class="nav">Local Screens</div></div>
+      <div class="main">
+        <div class="row"><div class="ptitle">STREAM</div><div class="sp"></div><span class="small muted" style="margin-right:10px">4 of 6 ready</span><span class="btn">Test the stream</span><span class="btn p">Go live</span></div>
+        <div class="fnodes">
+          <div class="fn tn"><div class="big-n" style="font-size:20px">▶</div><div class="nm">Tonight</div><div class="st">ready</div></div>
+          <div class="fn on"><span class="l a"></span><div class="nm">Camera</div><div class="st">pick one</div></div>
+          <div class="fn"><span class="l g"></span><div class="nm">Sound</div><div class="st">on</div></div>
+          <div class="fn"><span class="l g"></span><div class="nm">Upload</div><div class="st">39.4 Mbps</div></div>
+          <div class="fn"><span class="l g"></span><div class="nm">YouTube</div><div class="st">signed in</div></div>
+          <div class="fn"><span class="l g"></span><div class="nm">HeatCaller</div><div class="st">lined up</div></div>
+          <div class="fn"><span class="l g"></span><div class="nm">Phones</div><div class="st">ready</div></div>
+        </div>
+        <div class="card" style="border-color:#5b4a99;background:var(--card2)">
+          <div class="row" style="align-items:flex-start;gap:18px">
+            <div style="flex:1">
+              <div style="font-size:19px;font-weight:700">Camera and OBS</div>
+              <div class="callout"><b>There's more than one camera.</b>Pick the one to stream. A plug-in camera usually beats the laptop's own.</div>
+              <div class="field" style="grid-template-columns:120px 1fr"><span>Camera:</span><div class="in dd">Elgato Facecam 4K</div><span>OBS:</span><div class="in">OBS 32.0.2 on this laptop · set up</div></div>
+              <div class="chk"><i></i>Start OBS with HeatCaller</div><div class="chk"><i class="on"></i>Keep a recording while it streams</div>
+              <span class="btn p">Use this camera</span><span class="btn">Set up OBS</span><span class="btn">Find cameras</span>
+              <div class="adv">▸ Advanced: second PC, scene names, Be right back by itself, the club's stream key</div>
+            </div>
+            <div style="width:360px"><div class="pic" style="height:202px"><div class="car"></div><span class="tagp">CAMERA · Elgato Facecam 4K</span></div><div class="pic" style="height:120px;width:60%;margin-top:8px"><div class="car"></div><span class="tagp">ON AIR · Starting soon</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="state-strip">
+    <div class="mini"><h4>Tonight selected (all green)</h4><div class="small">The big On air picture, live for, watching, upload health and the scene on air, with <b>Be right back</b> and <b>Stop</b> while live.</div></div>
+    <div class="mini"><h4>Upload selected</h4><div class="small">The speed, when it was measured, <b>Measure</b>, the quality picker and its line, and the live bitrate graph once streaming.</div></div>
+    <div class="mini"><h4>Phones selected</h4><div class="small">Race video on, public results, tonight's pieces with their links and <b>Hide races...</b>.</div></div>
+  </div>
+</section>
+
+<!-- ============================================================ G -->
+<section class="view" id="g">
+  <div class="intro">
+    <div class="box"><h3>G · The overlay editor moves in</h3>Drawn on option C. A <b>Graphics</b> row joins the checklist: pick the look and it goes on the stream. <b>Edit the graphics</b> opens the Studio inside the page, keeping the top bar so <b>Be right back</b> and <b>Stop</b> are still one click away.</div>
+    <div class="box good"><h3>Fixes</h3><ul><li>Picking a look on Local Screens never reached OBS</li><li>The Studio's window covered the stream controls</li><li>Preview over the real camera</li></ul></div>
+    <div class="box bad"><h3>Watch out</h3><ul><li>Edits while live go on air at once</li><li>The Studio needs WebView2</li></ul></div>
+  </div>
+  <div class="scroll"><div class="win" style="min-height:0">
+    <div class="bar"><span class="dot"></span>1 · The Graphics row, open</div>
+    <div class="body" style="min-height:0">
+      <div class="side"><div class="logo">UPSTATE</div><div class="nav on">Stream</div></div>
+      <div class="main">
+        <div class="ck"><div class="hd"><span class="l g"></span><span class="nm">Camera and OBS</span><span class="st">OBS 32.0.2 on this laptop, set up · Elgato Facecam 4K</span><span class="chev">▾</span></div></div>
+        <div class="ck open">
+          <div class="hd"><span class="l g"></span><span class="nm">Graphics</span><span class="st">Race night (auto) · follows the race by itself</span><span class="chev">▴</span></div>
+          <div class="bd">
+            <div class="two">
+              <div>
+                <div class="field" style="grid-template-columns:120px 1fr"><span>Look:</span><div class="in dd">Race night (auto)</div></div>
+                <div class="hint">Presets: Race night (auto), Big leaderboard, Clean (timer only), Results table · Yours: Upstate (our copy)</div>
+                <div class="small" style="margin:6px 0">Picking one puts it on the stream now. Set up OBS keeps it.</div>
+                <span class="btn p">Edit the graphics</span><span class="btn">Make a copy to change</span>
+                <div class="adv">Its address for your own OBS scenes is on Local Screens.</div>
+              </div>
+              <div><div class="pic" style="height:200px"><div class="car"></div><span class="tagp">GRAPHICS over the camera</span><div class="lower">P1 #7 Sam K · 18 laps · +0.4</div><div class="ov" style="left:84%;top:22%;min-width:0;font-size:10px">LAP 18/25</div></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="ck"><div class="hd"><span class="l g"></span><span class="nm">Sound</span><span class="st">HeatCaller's stream sound</span><span class="chev">▾</span></div></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="scroll" style="margin-top:14px"><div class="win">
+    <div class="bar"><span class="dot"></span>2 · Edit the graphics: the Studio in the page (while live)</div>
+    <div class="body">
+      <div class="side"><div class="logo">UPSTATE</div><div class="nav on">Stream</div></div>
+      <div class="main">
+        <div class="card" style="padding:8px 12px;border-color:#7f1d3a;background:linear-gradient(90deg,#3a1022,#1c1534 55%)"><div class="row"><span class="btn q">← Back to the stream</span><div class="pic" style="width:120px;height:68px"><div class="car"></div><span class="tagp live" style="font-size:9px">● LIVE · Racing</span></div><b>LIVE 1:24:05 · 37 watching</b><div class="sp"></div><span class="btn">Be right back</span><span class="btn red">Stop</span></div></div>
+        <div class="callout" style="border-left-color:var(--red)"><b>You're live: changes show on the stream as you make them.</b><span class="small">Undo takes the last one back.</span></div>
+        <div class="row" style="align-items:stretch;gap:12px">
+          <div class="card" style="width:240px;flex:none;margin:0"><div class="ch">Upstate (our copy)</div>
+            <div class="small" style="line-height:2.1">👁 Leaderboard <span class="dim">●●●○</span><br>👁 Lap counter <span class="dim">○●○○</span><br>👁 Race timer <span class="dim">●●○○</span><br>👁 Battle <span class="dim">○●○○</span><br><span class="dim">◌ Fastest lap</span> <span class="dim">○●●○</span><br>👁 Up next <span class="dim">○○○●</span><br>👁 Sponsor logos <span class="dim">●●●●</span><br><span class="dim">…9 more</span></div></div>
+          <div style="flex:1">
+            <div class="tabs" style="margin:0 0 8px"><span class="tab">Grid</span><span class="tab on">Racing</span><span class="tab">Result</span><span class="tab">Between races</span><div class="sp"></div><span class="btn" style="padding:4px 10px">▶ Play the night</span></div>
+            <div class="pic" style="height:330px"><div class="car"></div><span class="tagp">PREVIEW over the camera's last picture</span><div class="lower" style="outline:2px solid var(--pink);outline-offset:2px">P1 #7 Sam K · 18 laps · +0.4<br>P2 #3 Ana R · 18 laps · +1.9</div><div class="ov" style="left:86%;top:16%;min-width:0">LAP 18/25</div></div>
+            <div class="row" style="margin-top:8px"><span class="btn">Undo</span><span class="small muted">Saved as you go · Drag to move, the pink dot to resize, arrow keys to nudge</span></div>
+          </div>
+          <div class="card" style="width:250px;flex:none;margin:0"><div class="ch">Leaderboard</div><div class="small muted">Place</div><div class="row wrap" style="gap:4px;margin:4px 0 10px">▫▫▫<br>▪▫▫<br>▫▫▫</div><div class="field" style="grid-template-columns:70px 1fr"><span>Across:</span><div class="in">4%</div><span>Down:</span><div class="in">72%</div><span>Size:</span><div class="in">100%</div><span>Drivers:</span><div class="in dd">5</div></div><div class="small muted">Shows: Auto (grid, racing, result)</div></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <p class="caption">The Studio's three panes are today's (plans/overlay-editor-mockups.html, option A). What's new is where it sits, the top bar kept above it, the live warning, and the preview drawn over the camera's last picture instead of a plain background. Local Screens keeps the overlay addresses for clubs that build their own OBS scenes.</p>
+</section>
+
+<script>
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === b.dataset.v));
+  try { localStorage.setItem('streamMockTab', b.dataset.v); } catch (e) {}
+  window.scrollTo(0, 0);
+}));
+try { const t = localStorage.getItem('streamMockTab'); const b = t && document.querySelector('nav button[data-v="' + t + '"]'); if (b) b.click(); } catch (e) {}
+</script>
+</body>
+</html>

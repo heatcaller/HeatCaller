@@ -9,16 +9,20 @@ Stream overlays are graphics for a race stream: positions, the closest battle, f
 
 ## The overlay Set up OBS adds
 
-**Set up OBS** on the **Stream** page puts the **Race night (auto)** layout into OBS for you, as the **HeatCaller overlay** source over the camera in the **Grid**, **Racing**, **Result** and **Between races** scenes, at 1920 × 1080. It uses `localhost` when OBS is on the timing laptop and the laptop's network address when OBS is on a second PC, and it follows the laptop if that address changes. There's nothing to copy.
+**Set up OBS** on the **Stream** page puts the look picked in **Graphics** (**Race night (auto)** unless you pick another) into OBS for you, as the **HeatCaller overlay** source over the camera in the **Grid**, **Racing**, **Result** and **Between races** scenes, at 1920 × 1080. It uses `localhost` when OBS is on the timing laptop and the laptop's network address when OBS is on a second PC, and it follows the laptop if that address changes. There's nothing to copy.
 
 ## Use a different layout
+
+On the **Stream** page, pick it in **Look:** under **Graphics**, beside **What people see**. It goes on the stream at once, and **Set up OBS** keeps it. See [Graphics](../online/race-video.md#graphics).
+
+To use a layout in OBS scenes of your own instead:
 
 1. On the **Local Screens** page, pick a layout from **Stream overlay:**.
 2. Press **Preview** to see it with a made-up race, or **Phone view** to see it the size most viewers do: on a phone held sideways.
 3. Press **Copy** beside **Its address:**.
 4. In OBS, add a **Browser** source the size of your canvas (1920 × 1080 is usual) and paste the address. Everything except the graphics is see-through. Hide the **HeatCaller overlay** source in those scenes so the two don't overlap.
 
-Pressing **Set up OBS** again brings the **HeatCaller overlay** source back to **Race night (auto)**. A source you added yourself is left alone.
+A source you added yourself is left alone by **Set up OBS**.
 
 <!-- screenshot: Local Screens page, Stream overlay row with Race night (auto) picked -->
 
@@ -61,7 +65,7 @@ The sponsor report counts how long each logo was on the stream, and how many "pr
 
 ## Make your own layout
 
-On the **Local Screens** page, press **Edit** beside **Stream overlay:**. The **Stream overlays** window opens in three parts: the layout's graphics on the left, a live picture of the overlay in the middle, and the picked graphic's settings on the right. The picture is the real overlay running a made-up race, so what you see there is what OBS will show.
+On the **Stream** page, press **Edit the graphics** under **Graphics** (or **Edit** beside **Stream overlay:** on **Local Screens**, which opens it there). The overlay editor opens inside the **Stream** page, with **← Back to the stream** above it, in three parts: the layout's graphics on the left, a live picture of the overlay in the middle, and the picked graphic's settings on the right. The picture is the real overlay running a made-up race, so what you see there is what OBS will show.
 
 1. Pick a layout from **Layout:**, or press **Pick a look** to choose from live pictures of them all. With no layouts of your own yet, the window opens on **Pick a look**.
 2. Change anything. A preset can't change, so your first change goes into a copy of your own, named "(our copy)", and a yellow strip says so. Its address is new, so copy it again for OBS. **Undo** in the strip takes the copy away again.
@@ -106,7 +110,7 @@ New to RC racing? | Races run for a set time. Most laps wins.
 
 HeatCaller puts OBS on a different scene for each part of the night. **Set up OBS** on the **Stream** page turns this on and fills in its own scenes' names, so there's nothing to do.
 
-To use scenes of your own instead, on the **Race video (YouTube)** card of the **Stream** page tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type each scene's name exactly as OBS has it: **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. See [Switching OBS scenes with the race](../online/race-video.md#switching-obs-scenes-with-the-race).
+To use scenes of your own instead, under **Advanced** in the **Camera and OBS** row of the **Stream** page, tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type each scene's name exactly as OBS has it: **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. See [Switching OBS scenes with the race](../online/race-video.md#switching-obs-scenes-with-the-race).
 
 It never switches for practice or a demo. If OBS doesn't have a scene of that name, the console says so.
 
