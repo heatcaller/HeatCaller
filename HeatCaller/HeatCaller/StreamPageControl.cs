@@ -328,6 +328,11 @@ internal sealed class StreamPageControl : UserControl
         }
 
         _built = true;
+
+        // WHY (29 Nov 2026, Asher): the streamed-event notice sat under the
+        // last row, where a director setting up never scrolled to it. It is
+        // the first thing under the buttons now.
+        _page.Add(_notice, gapBelow: UiLayout.SectionGap);
         _page.Add(_top, gapBelow: UiLayout.SectionGap);
         _page.Add(_guide, gapBelow: UiLayout.SectionGap);
         _page.Add(_lights, gapBelow: UiLayout.RowGap);
@@ -337,7 +342,6 @@ internal sealed class StreamPageControl : UserControl
             _page.Add(_rows[row].Card, gapBelow: UiLayout.RowGap);
         }
 
-        _page.Add(_notice, gapBelow: UiLayout.SectionGap);
         _page.Add(_studioBar, gapBelow: UiLayout.RowGap);
         _page.Add(_studioHost, gapBelow: 0);
         Redraw(force: true);
