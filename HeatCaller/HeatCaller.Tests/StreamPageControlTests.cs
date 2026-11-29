@@ -62,7 +62,7 @@ public class StreamPageControlTests
                 act(page, by =>
                 {
                     now += by;
-                    page.Redraw(force: true);
+                    page.Redraw();
                 });
             }
             catch (Exception ex)
@@ -205,5 +205,70 @@ public class StreamPageControlTests
 
         var choices = StreamNightFlow.SetupChoices(true, "http://localhost:8080/", null, false, null, false);
         Assert.Equal("http://localhost:8080/overlay/auto", choices.OverlayUrl);
+    }
+
+    // ---------------------------------------------------------------- The flicker (29 Nov 2026, Asher's screen recording)
+
+    /// <summary>A fixed start for the live made-up nights (their own clock moves; this doesn't).</summary>
+    private static readonly DateTime Since = DateTime.UtcNow.AddMinutes(-25);
+
+    private static IEnumerable<Control> All(Control c) => c.Controls.Cast<Control>().SelectMany(x => All(x).Prepend(x));
+
+    [Fact]
+    public void A_steady_live_night_draws_the_page_once_and_only_the_clock_moves()
+    {
+        // WHY: the live clock's seconds were in what decided "something changed",
+        // so the whole page was drawn again every second and flickered.
+        OnPage((page, tick) =>
+        {
+            tick(TimeSpan.Zero);
+            var draws = page.FullDraws;
+            var keyBefore = page.DrawnKey;
+            var first = page.Controls.Cast<Control>().SelectMany(All).OfType<Label>().First(l => l.Text.StartsWith("LIVE", StringComparison.Ordinal)).Text;
+
+            for (var i = 0; i < 5; i++)
+            {
+                tick(TimeSpan.FromSeconds(1));
+            }
+
+            Assert.True(draws == page.FullDraws, keyBefore + "  >>>  " + page.DrawnKey);
+            var after = page.Controls.Cast<Control>().SelectMany(All).OfType<Label>().First(l => l.Text.StartsWith("LIVE", StringComparison.Ordinal)).Text;
+            Assert.NotEqual(first, after);
+        }, now => Ready(now) with { Obs = StreamChain.ObsState.Streaming, OpenPieceSinceUtc = Since, BitrateKbps = 3000, RelayAskedUtc = now.AddSeconds(-20), RelayLiveVideo = "abc", OpenPieceVideoId = "abc", PublishingOn = true, LinkCheck = StreamChain.VideoCheck.Playable, BroadcastState = "live", StreamHealth = "good" });
+    }
+
+    [Theory]
+    [InlineData("setup")]
+    [InlineData("fix")]
+    [InlineData("live")]
+    [InlineData("folded")]
+    public void Drawing_the_page_again_never_hides_and_shows_a_part(string state)
+    {
+        // WHY: each drawing hid parts of the guide and showed them again, and
+        // each flip made the cards measure again - the scroll bar flashed.
+        Func<DateTime, StreamChain.Input> input = state switch
+        {
+            "fix" => now => Ready(now) with { CameraMissing = true, WebServerRunning = false },
+            "live" => now => Ready(now) with { Obs = StreamChain.ObsState.Streaming, OpenPieceSinceUtc = now.AddMinutes(-30), Picture = StreamChain.Picture.Black, Racing = true },
+            _ => Ready,
+        };
+        Func<StreamPageControl.PageFacts> facts = state == "setup" ? () => Facts(steps: ["TurnOn", "YouTube"]) with { Tested = false } : () => Facts();
+
+        OnPage((page, tick) =>
+        {
+            tick(TimeSpan.Zero);
+            tick(TimeSpan.FromSeconds(6));
+
+            var flips = 0;
+            foreach (var c in All(page))
+            {
+                c.VisibleChanged += (_, _) => flips++;
+                c.TextChanged += (_, _) => flips++;
+            }
+
+            page.Redraw(force: true);
+            page.Redraw(force: true);
+            Assert.Equal(0, flips);
+        }, input, facts);
     }
 }

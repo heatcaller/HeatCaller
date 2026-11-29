@@ -370,18 +370,19 @@ internal sealed class StreamPageControl : UserControl
     private void SetStudioShown(bool on)
     {
         SuspendLayout();
-        _top.Visible = !on;
-        _guide.Visible = !on && _guideVisible;
-        _notice.Visible = !on;
+        Show(_top, !on);
+        Show(_guide, !on && _guideVisible);
+        Show(_notice, !on);
 
         foreach (var r in _rows.Values)
         {
-            r.Card.Visible = !on && _rowsVisible;
+            Show(r.Card, !on && _rowsVisible);
         }
 
-        _lights.Visible = !on && !_rowsVisible;
-        _studioBar.Visible = on;
-        _studioHost.Visible = on;
+        Show(_lights, !on && !_rowsVisible);
+        Show(_studioBar, on);
+        Show(_studioHost, on);
+        ApplyShows();
         ResumeLayout();
     }
 
@@ -584,10 +585,28 @@ internal sealed class StreamPageControl : UserControl
                 : null;
         }
 
-        var key = string.Join("|", rows.Select(r => $"{r.Light}:{r.Words}:{r.Fix}"))
+        // WHY (29 Nov 2026, Asher's screen recording: the page flickered once
+        // a second while live, the scroll bar flashing at its edge): the live
+        // clock's seconds were part of this key, so the whole page was drawn
+        // again every second. The clock is the top line's alone now.
+        var liveFor = live && input.OpenPieceSinceUtc is { } since ? now - since : TimeSpan.Zero;
+        SetText(_headerLine, StreamPageLayout.HeaderLine(input.VideoOn, live, liveFor, facts.Watching ?? input.Viewers, facts.UploadMbps, facts.Quality));
+
+        // Only the fix guide's live line ("went black 20 seconds ago") counts the seconds itself.
+        var counting = live && steps.Count > 0 && StreamPageLayout.ViewersSeeIt(steps, picture) ? (int)(now - (Problems.BadSince(steps[0].Row) ?? now)).TotalSeconds : 0;
+        // A row's own words can count too ("checked 20 s ago"): they're the
+        // row's alone, set every tick; only lights, fixes and the guide's state
+        // draw the page again.
+        foreach (var r in rows)
+        {
+            _rows[r.Row].Show(r, open: _open == r.Row);
+        }
+
+        var key = string.Join("|", rows.Select(r => $"{r.Light}:{r.Fix}"))
+                  + "|" + string.Join(",", steps.Select(s => s.Words))
                   + $"|{main}|{live}|{setUp}|{_focus}|{_open}|{fixedShowing}|{_guideHidden}|{string.Join(",", steps.Select(s => s.Row))}"
-                  + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{(live ? (int)(now - (input.OpenPieceSinceUtc ?? now)).TotalSeconds : 0)}"
-                  + $"|{facts.Watching ?? input.Viewers}|{facts.UploadMbps}|{facts.Quality}|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}";
+                  + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{counting}"
+                  + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}";
 
         if (key == _drawn && !force)
         {
@@ -595,34 +614,32 @@ internal sealed class StreamPageControl : UserControl
         }
 
         _drawn = key;
+        FullDraws++;
         SuspendLayout();
-
-        var liveFor = live && input.OpenPieceSinceUtc is { } since ? now - since : TimeSpan.Zero;
-        _headerLine.Text = StreamPageLayout.HeaderLine(input.VideoOn, live, liveFor, facts.Watching ?? input.Viewers, facts.UploadMbps, facts.Quality);
         _headerLine.ForeColor = live ? AppTheme.Danger : AppTheme.TextDark;
 
         // The one main button, and the night's other buttons beside it.
         _main.Text = main.Text;
         AppTheme.StyleButton(_main, main.Action == StreamPageLayout.MainAction.Stop ? AppTheme.ButtonKind.Danger : AppTheme.ButtonKind.Primary);
-        GoLiveButton.Visible = input.VideoOn && !live && main.Action is StreamPageLayout.MainAction.Fix or StreamPageLayout.MainAction.FixAll;
-        TestButton.Visible = input.VideoOn && !live;
-        BeRightBackButton.Visible = live && main.Action != StreamPageLayout.MainAction.BeRightBack;
-        StopButton.Visible = live && main.Action != StreamPageLayout.MainAction.Stop;
+        Show(GoLiveButton, input.VideoOn && !live && main.Action is StreamPageLayout.MainAction.Fix or StreamPageLayout.MainAction.FixAll);
+        Show(TestButton, input.VideoOn && !live);
+        Show(BeRightBackButton, live && main.Action != StreamPageLayout.MainAction.BeRightBack);
+        Show(StopButton, live && main.Action != StreamPageLayout.MainAction.Stop);
 
-        _onAirScene.Text = facts.OnAirScene.Length > 0
+        SetText(_onAirScene, facts.OnAirScene.Length > 0
             ? (live ? "On air now: " : "OBS is showing: ") + facts.OnAirScene + (facts.OnAirScene == ObsSetupPlan.StartingSoon ? " (until the first heat is staged)" : string.Empty)
-            : input.VideoOn ? "OBS isn't connected yet." : "Race video is off.";
+            : input.VideoOn ? "OBS isn't connected yet." : "Race video is off.");
 
         foreach (var b in _scenes)
         {
             b.Enabled = input.VideoOn && input.Obs is StreamChain.ObsState.Connected or StreamChain.ObsState.Streaming && input.ObsSetUp;
             // The scene on air is ticked, not a second main button (rule 4).
             var name = (string)b.Tag!;
-            b.Text = (name == facts.OnAirScene ? "✓ " : string.Empty) + name;
+            SetText(b, (name == facts.OnAirScene ? "✓ " : string.Empty) + name);
         }
 
         DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture);
-        _guideButtons.Visible = _wanted.Overlaps([_guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange]);
+        Show(_guideButtons, new Control[] { _guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange }.Any(c => _next.TryGetValue(c, out var on) && on));
 
         // While live, the rows fold into the line of lights, unless one is wrong (it opens with its fix).
         _rowsVisible = !live || steps.Count > 0 || _openedByPerson;
@@ -631,37 +648,61 @@ internal sealed class StreamPageControl : UserControl
         foreach (var r in rows)
         {
             var row = _rows[r.Row];
-            row.Show(r, open: _open == r.Row);
-            row.Card.Visible = !StudioShown && (_rowsVisible || _open == r.Row);
+            Show(row.Card, !StudioShown && (_rowsVisible || _open == r.Row));
         }
 
-        _lights.Visible = !StudioShown && live && !_rowsVisible;
-        _notice.Visible = !StudioShown && input.VideoOn && !live;
-        _guide.Visible = !StudioShown && _guideVisible;
-        _top.Visible = !StudioShown;
+        Show(_lights, !StudioShown && live && !_rowsVisible);
+        Show(_notice, !StudioShown && input.VideoOn && !live);
+        Show(_guide, !StudioShown && _guideVisible);
+        Show(_top, !StudioShown);
+        ApplyShows();
         ResumeLayout();
     }
 
     /// <summary>
-    /// Which of the guide's buttons are meant to show. WHY (29 Nov 2026): a
-    /// control's Visible reads false while its parent is hidden, so a bar
-    /// hidden once (nothing in it to show) never showed again when read back.
+    /// What each part is to show after this drawing, the last word winning.
+    /// WHY (29 Nov 2026, Asher's recording): the guide hid parts and showed
+    /// them again in the same drawing, every second, and each flip made the
+    /// cards measure themselves again - the page's height wobbled and its
+    /// scroll bar flashed. Now each part's showing is worked out first and
+    /// set once, only when it changes. (And a control's Visible reads false
+    /// inside a hidden parent, so it's never read back to decide.)
     /// </summary>
-    private readonly HashSet<Control> _wanted = new();
+    private readonly Dictionary<Control, bool> _next = new();
 
-    private void Want(Control c, bool on)
+    /// <summary>What each part was last set to.</summary>
+    private readonly Dictionary<Control, bool> _shownNow = new();
+
+    private void Show(Control c, bool on) => _next[c] = on;
+
+    private void ApplyShows()
     {
-        c.Visible = on;
-
-        if (on)
+        foreach (var (c, on) in _next)
         {
-            _wanted.Add(c);
+            if (!_shownNow.TryGetValue(c, out var was) || was != on)
+            {
+                c.Visible = on;
+                _shownNow[c] = on;
+            }
         }
-        else
+
+        _next.Clear();
+    }
+
+    /// <summary>Text set only when it changes (a label that's given its own text again still measures itself).</summary>
+    internal static void SetText(Control c, string text)
+    {
+        if (c.Text != text)
         {
-            _wanted.Remove(c);
+            c.Text = text;
         }
     }
+
+    /// <summary>How many times the whole page has been drawn (the tests: a steady live night draws once).</summary>
+    internal int FullDraws { get; private set; }
+
+    /// <summary>What decided the last drawing (the tests say what changed).</summary>
+    internal string DrawnKey => _drawn;
 
     private void DrawGuide(bool videoOn, bool live, bool setUp, IReadOnlySet<StreamPageLayout.Step> done, IReadOnlyList<StreamPageLayout.FixStep> steps,
         IReadOnlyList<StreamPageLayout.RowLook> rows, bool fixedShowing, PageFacts facts, DateTime now, StreamChain.Picture picture)
@@ -672,25 +713,25 @@ internal sealed class StreamPageControl : UserControl
         var fixMode = setUp && steps.Count > 0;
         var setUpMode = !setUp;
 
-        _guideBar.Visible = setUpMode;
-        _guideSteps.Visible = setUpMode;
-        Want(_guideBack, setUpMode);
-        Want(_guideSkip, setUpMode && _focus is { } fs && !done.Contains(fs) && fs != StreamPageLayout.Step.TurnOn);
-        Want(_guideChange, !setUpMode && !fixMode);
-        _fixList.Visible = fixMode;
-        _stillFine.Visible = fixMode;
-        _flaky.Visible = false;
-        Want(_guidePaste, false);
-        Want(_guideDo, false);
-        _guideDo.Text = string.Empty;
-        _guideNow.Visible = true;
+        Show(_guideBar, setUpMode);
+        Show(_guideSteps, setUpMode);
+        Show(_guideBack, setUpMode);
+        Show(_guideSkip, setUpMode && _focus is { } fs && !done.Contains(fs) && fs != StreamPageLayout.Step.TurnOn);
+        Show(_guideChange, !setUpMode && !fixMode);
+        Show(_fixList, fixMode);
+        Show(_stillFine, fixMode);
+        Show(_flaky, false);
+        Show(_guidePaste, false);
+        Show(_guideDo, false);
+        var doText = string.Empty;
+        Show(_guideNow, true);
         _guideTitle.ForeColor = AppTheme.TextDark;
 
         if (setUpMode)
         {
             var step = _focus ?? StreamPageLayout.AllSteps[0];
-            _guideTitle.Text = "Set up streaming";
-            _guideSub.Text = StreamPageLayout.Progress(done) + (_changing ? " · changing the setup" : string.Empty);
+            SetText(_guideTitle, "Set up streaming");
+            SetText(_guideSub, StreamPageLayout.Progress(done) + (_changing ? " · changing the setup" : string.Empty));
             _guideBar.Fraction = StreamPageLayout.AllSteps.Count(done.Contains) / (double)StreamPageLayout.AllSteps.Count;
 
             for (var i = 0; i < _stepButtons.Length; i++)
@@ -700,7 +741,7 @@ internal sealed class StreamPageControl : UserControl
                 AppTheme.StyleButton(_stepButtons[i], s == step ? AppTheme.ButtonKind.Primary : AppTheme.ButtonKind.Secondary);
             }
 
-            _guideNow.Text = (done.Contains(step) ? "Done: " : "Now: ") + StreamPageLayout.StepWords(step);
+            var nowWords = (done.Contains(step) ? "Done: " : "Now: ") + StreamPageLayout.StepWords(step);
 
             // The step's own button: what it needs, from its row's fix or the step itself.
             var rowLook = StreamPageLayout.RowFor(step) is { } r ? rows.Single(x => x.Row == r) : null;
@@ -708,28 +749,31 @@ internal sealed class StreamPageControl : UserControl
             if (step == StreamPageLayout.Step.TurnOn && !videoOn)
             {
                 _stepAction = StreamPageLayout.MainAction.TurnOn;
-                _guideDo.Text = "Turn it on";
+                doText = "Turn it on";
             }
             else if (step == StreamPageLayout.Step.YouTube && !done.Contains(step))
             {
                 _stepFix = StreamChain.Fix.SignInToYouTube;
-                _guideDo.Text = FixWords(_stepFix);
-                Want(_guidePaste, true);
+                doText = FixWords(_stepFix);
+                Show(_guidePaste, true);
             }
             else if (rowLook is { Fix: not StreamChain.Fix.None } && rowLook.Light is StreamChain.Light.Red or StreamChain.Light.Amber)
             {
                 _stepFix = rowLook.Fix;
-                _guideDo.Text = FixWords(rowLook.Fix);
+                doText = FixWords(rowLook.Fix);
             }
 
             // Not twice: when the step's button is the header's main button, the header's is the one.
-            Want(_guideDo, _guideDo.Text.Length > 0 && (_stepAction is not null || _stepFix != StreamChain.Fix.None) && _guideDo.Text != _mainShown.Text);
-            Want(_guideBack, step != StreamPageLayout.AllSteps[0]);
+            Show(_guideDo, doText.Length > 0 && (_stepAction is not null || _stepFix != StreamChain.Fix.None) && doText != _mainShown.Text);
+            SetText(_guideDo, doText);
+            Show(_guideBack, step != StreamPageLayout.AllSteps[0]);
 
             if (step == StreamPageLayout.Step.Test && !done.Contains(step))
             {
-                _guideNow.Text += " Press Test the stream above.";
+                nowWords += " Press Test the stream above.";
             }
+
+            SetText(_guideNow, nowWords);
 
             return;
         }
@@ -737,24 +781,24 @@ internal sealed class StreamPageControl : UserControl
         if (fixMode)
         {
             var lead = steps[0];
-            _guideTitle.Text = live && StreamPageLayout.ViewersSeeIt(steps, picture)
+            SetText(_guideTitle, live && StreamPageLayout.ViewersSeeIt(steps, picture)
                 ? StreamPageLayout.LiveProblemWords(picture, now - (Problems.BadSince(lead.Row) ?? now), lead.Words)
-                : StreamPageLayout.FixTitle(steps.Count, live);
+                : StreamPageLayout.FixTitle(steps.Count, live));
             _guideTitle.ForeColor = steps.Any(s => rows.Single(x => x.Row == s.Row).Light == StreamChain.Light.Red) ? AppTheme.Danger : AppTheme.Warning;
-            _guideSub.Text = live && StreamPageLayout.ViewersSeeIt(steps, picture) && !facts.BeRightBackOn
+            SetText(_guideSub, live && StreamPageLayout.ViewersSeeIt(steps, picture) && !facts.BeRightBackOn
                 ? "Viewers see it now. Put Be right back on while you fix it."
                 : steps.All(s => s.ByItself) && steps.Count > 1
                     ? $"{_mainShown.Text} does them in order and stops only if one needs you."
-                    : "Each step ticks off as it turns green.";
+                    : "Each step ticks off as it turns green.");
 
             for (var i = 0; i < 6; i++)
             {
                 var shown = i < steps.Count;
-                _fixNumbers[i].Visible = shown;
-                _fixWords[i].Visible = shown;
+                Show(_fixNumbers[i], shown);
+                Show(_fixWords[i], shown);
                 var buttonShows = shown && steps[i].Fix != StreamChain.Fix.None && steps[i].WaitsFor is null;
-                _fixButtons[i].Visible = buttonShows;
-                _fixBars[i].Visible = buttonShows;
+                Show(_fixButtons[i], buttonShows);
+                Show(_fixBars[i], buttonShows);
 
                 if (!shown)
                 {
@@ -762,44 +806,45 @@ internal sealed class StreamPageControl : UserControl
                 }
 
                 var s = steps[i];
-                _fixNumbers[i].Text = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                _fixWords[i].Text = StreamPageLayout.RowName(s.Row) + ": " + s.Words
-                                    + (s.WaitsFor is { } w ? $" (checked once {StreamPageLayout.RowName(w)} is fixed)" : s.ByItself ? " HeatCaller can do this itself." : string.Empty);
+                SetText(_fixNumbers[i], (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                SetText(_fixWords[i], StreamPageLayout.RowName(s.Row) + ": " + s.Words
+                                    + (s.WaitsFor is { } w ? $" (checked once {StreamPageLayout.RowName(w)} is fixed)" : s.ByItself ? " HeatCaller can do this itself." : string.Empty));
                 _fixShown[i] = s.Fix;
-                _fixButtons[i].Text = FixWords(s.Fix);
+                SetText(_fixButtons[i], FixWords(s.Fix));
             }
 
-            _stillFine.Text = StreamPageLayout.StillFine(rows);
-            _stillFine.Visible = _stillFine.Text.Length > 0;
+            var fine = StreamPageLayout.StillFine(rows);
+            SetText(_stillFine, fine);
+            Show(_stillFine, fine.Length > 0);
             var flaky = steps.Select(s => Problems.FlakyWords(s.Row, now)).FirstOrDefault(w => w is not null);
-            _flaky.Text = flaky ?? string.Empty;
-            _flaky.Visible = flaky is not null;
-            _guideNow.Visible = false;
+            SetText(_flaky, flaky ?? string.Empty);
+            Show(_flaky, flaky is not null);
+            Show(_guideNow, false);
             return;
         }
 
         if (facts.EndedWords.Length > 0 && !live)
         {
-            _guideTitle.Text = "Stream ended";
-            _guideSub.Text = facts.EndedWords;
+            SetText(_guideTitle, "Stream ended");
+            SetText(_guideSub, facts.EndedWords);
             var night = Problems.NightWords();
-            _guideNow.Text = night.Length > 0 ? night : "No problems tonight.";
+            SetText(_guideNow, night.Length > 0 ? night : "No problems tonight.");
             return;
         }
 
         if (fixedShowing)
         {
-            _guideTitle.Text = "Fixed: everything's working again.";
+            SetText(_guideTitle, "Fixed: everything's working again.");
             _guideTitle.ForeColor = AppTheme.Success;
-            _guideSub.Text = live ? "Racing is on air again." : "Go live when you're ready.";
-            _guideNow.Visible = false;
+            SetText(_guideSub, live ? "Racing is on air again." : "Go live when you're ready.");
+            Show(_guideNow, false);
             return;
         }
 
         // Folded: one line.
-        _guideTitle.Text = "Set up · all six done";
-        _guideSub.Text = videoOn ? (live ? "Everything's working." : "Go live when you're ready.") : "Race video is off.";
-        _guideNow.Visible = false;
+        SetText(_guideTitle, "Set up · all six done");
+        SetText(_guideSub, videoOn ? (live ? "Everything's working." : "Go live when you're ready.") : "Race video is off.");
+        Show(_guideNow, false);
         _guideVisible = !_guideHidden;
     }
 
@@ -1030,16 +1075,16 @@ internal sealed class StreamRow
             StreamChain.Light.Red => "not working",
             _ => "off",
         };
-        _words.Text = look.Words;
+        StreamPageControl.SetText(_words, look.Words);
         _fixShown = look.Fix;
-        _fix.Text = StreamPageControl.FixWords(look.Fix);
+        StreamPageControl.SetText(_fix, StreamPageControl.FixWords(look.Fix));
         var fixShows = look.Fix != StreamChain.Fix.None && look.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
         _fix.Visible = fixShows;
         _fixBar.Visible = fixShows;
 
         // L18: the row said in words for a screen reader.
         Card.AccessibleName = $"{look.Name}, {_dot.AccessibleName}: {look.Words}";
-        _openIt.Text = open ? "Close" : "Open";
+        StreamPageControl.SetText(_openIt, open ? "Close" : "Open");
         _openIt.Visible = _body is not null;
 
         if (_body is not null)
