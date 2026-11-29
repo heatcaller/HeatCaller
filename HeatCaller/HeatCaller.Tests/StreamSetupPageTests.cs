@@ -72,6 +72,14 @@ public class StreamSetupPageTests
     }
 
     [Fact]
+    public void Only_one_main_button_at_a_time()
+    {
+        Assert.Equal(("Go live", true, AppTheme.ButtonKind.Primary), StreamPageControl.GoLiveLook(live: false, fixShowing: false));
+        Assert.Equal(AppTheme.ButtonKind.Secondary, StreamPageControl.GoLiveLook(live: false, fixShowing: true).Kind);
+        Assert.Equal(("Live", false, AppTheme.ButtonKind.Secondary), StreamPageControl.GoLiveLook(live: true, fixShowing: false));
+    }
+
+    [Fact]
     public void Video_off_says_so()
     {
         var callout = StreamPageControl.Callout(StreamChain.For(new StreamChain.Input { NowUtc = Now }));

@@ -233,6 +233,16 @@ internal sealed class StreamPageControl : UserControl
 
         _samePc.Visible = input.VideoOn && input.ObsOnThisPc;
 
+        // One main button at a time (28 Nov 2026, the $10k pass's look at the
+        // page): with a problem said, the fix is the button that matters, so
+        // Go live steps back; while live, Go live has nothing left to do.
+        var live = input.VideoOn && (input.OpenPieceSinceUtc is not null || input.Obs == StreamChain.ObsState.Streaming);
+        var (goLiveText, goLiveEnabled, goLiveKind) = GoLiveLook(live, _calloutFix.Visible);
+        GoLiveButton.Text = goLiveText;
+        GoLiveButton.Enabled = goLiveEnabled;
+        AppTheme.StyleButton(GoLiveButton, goLiveKind);
+        StopButton.Enabled = live;
+
         for (var i = 0; i < chain.Count && i < 6; i++)
         {
             var s = chain[i];
@@ -246,6 +256,12 @@ internal sealed class StreamPageControl : UserControl
 
         ResumeLayout();
     }
+
+    /// <summary>Go live's caption, whether it can be pressed, and its weight: "Live" and greyed while live; quiet while a fix is the button to press.</summary>
+    internal static (string Text, bool Enabled, AppTheme.ButtonKind Kind) GoLiveLook(bool live, bool fixShowing) =>
+        live ? ("Live", false, AppTheme.ButtonKind.Secondary)
+        : fixShowing ? ("Go live", true, AppTheme.ButtonKind.Secondary)
+        : ("Go live", true, AppTheme.ButtonKind.Primary);
 
     private static Color LightColour(StreamChain.Light light, Color off) => light switch
     {
