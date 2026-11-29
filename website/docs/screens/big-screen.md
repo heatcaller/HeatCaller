@@ -293,10 +293,10 @@ Each leaderboard in HeatCaller keeps its own choice of columns, because what's u
 | Race Control | Right-click a column heading on the **Race Control** leaderboard | Pos, Driver, Car, Laps, Best Lap, Gap to P1, Streak |
 | Practice | **Choose Columns** on the **Practice** page | Driver, Laps, Last Lap, vs Best, Best Lap, Rolling Avg, Std Dev, Streak, Best Streak, Streak Pace, Trend, PBs |
 | Big Screen | **Choose Big Screen Columns** on the **Local Screens** page | Pos, Driver, Laps, Best Lap, Gap to P1 |
-| OBS overlay on the Wi-Fi | **Choose Web Columns** on the **Local Screens** page | Pos, Driver, Laps, Last Lap, Best Lap, Gap to P1, Trend |
-| The live board on the club's website | **Choose Live Board Columns** on the **What gets published** card of the **Club Website** page | The OBS overlay's columns |
+| The results table overlay on the Wi-Fi | **Choose Web Columns** on the **Local Screens** page | Pos, Driver, Laps, Last Lap, Best Lap, Gap to P1, Trend |
+| The live board on the club's website | **Choose Live Board Columns** on the **What gets published** card of the **Club Website** page | The results table overlay's columns |
 
-The club's website follows the OBS overlay's columns until you pick its own. **Transponder** isn't offered for it, and is never shown online. The line under the button says which columns it shows. A pick that comes out the same as the overlay's (which is what **Restore Defaults** gives) goes back to following the overlay.
+The club's website follows the results table overlay's columns until you pick its own. **Transponder** isn't offered for it, and is never shown online. The line under the button says which columns it shows. A pick that comes out the same as the overlay's (which is what **Restore Defaults** gives) goes back to following the overlay.
 
 To change the columns:
 

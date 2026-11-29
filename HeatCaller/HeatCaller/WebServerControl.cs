@@ -38,7 +38,6 @@ public sealed partial class WebServerControl : UserControl
     private readonly TextBox _txtRemoteUrl = new();
     private readonly TextBox _txtCheckInUrl = new();
     private readonly TextBox _txtManageUrl = new();
-    private readonly TextBox _txtOverlayUrl = new();
     private readonly TextBox _txtBroadcastUrl = new();
 
     /// <summary>
@@ -257,7 +256,7 @@ public sealed partial class WebServerControl : UserControl
         var btnWebColumns = new Button { Text = "Choose Web Columns..." };
         btnWebColumns.Click += (_, _) =>
         {
-            using var form = new KpiPickerForm("OBS overlay", _settings.WebKpis, KpiCatalog.DefaultWeb);
+            using var form = new KpiPickerForm("Results table overlay", _settings.WebKpis, KpiCatalog.DefaultWeb);
             if (form.ShowDialog(this) == DialogResult.OK)
             {
                 // The picker's Restore Defaults lands here too, so the old
@@ -266,7 +265,7 @@ public sealed partial class WebServerControl : UserControl
                 var before = _settings.WebKpis.ToList();
                 if (!before.SequenceEqual(form.SelectedKeys))
                 {
-                    _undo?.Capture("Change the OBS overlay columns", () =>
+                    _undo?.Capture("Change the Results table overlay columns", () =>
                     {
                         _settings.WebKpis = before.ToList();
                         _settings.Save();
@@ -349,7 +348,7 @@ public sealed partial class WebServerControl : UserControl
 
         var bigScreen = new Section("Big Screen");
 
-        bigScreen.Add(Hint("The crowd screen for a TV in the pits, and the columns it and the OBS overlay show."));
+        bigScreen.Add(Hint("The crowd screen for a TV in the pits, and the columns it and the Results table overlay show."));
         bigScreen.Add(new ButtonBar().With(btnWebColumns, btnBigScreenColumns, btnOpenBigScreen), gapBelow: UiLayout.RowGap);
         bigScreen.Add(lblLooksNote, gapBelow: UiLayout.HintGap);
         bigScreen.Add(lblColumnsHint, gapBelow: 0);
@@ -606,14 +605,14 @@ public sealed partial class WebServerControl : UserControl
     }
 
     /// <summary>
-    /// The five addresses, their captions in one column, each box followed
+    /// The addresses, their captions in one column, each box followed
     /// by its Copy and QR code buttons - which go under the box when the
     /// line is too narrow for them (FieldGrid.Inline) - and a note under
     /// them.
     ///
     /// Live Results and the phone coach page were taken off the LAN (13 Nov
-    /// 2026) and their rows with them; the results table lives on only as
-    /// the OBS overlay, at /overlay.
+    /// 2026) and their rows with them. The OBS overlay row (/overlay, the
+    /// results table) went on 29 Nov 2026; the address still answers.
     /// </summary>
     private Section BuildUrlCard(out FieldGrid grid)
     {
@@ -623,10 +622,9 @@ public sealed partial class WebServerControl : UserControl
         var btnQrCheckIn = new Button { Text = "QR code" };
         var btnCopyManage = new Button { Text = "Copy" };
         var btnQrManage = new Button { Text = "QR code" };
-        var btnCopyOverlay = new Button { Text = "Copy" };
         var btnCopyBroadcast = new Button { Text = "Copy" };
 
-        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtOverlayUrl, _txtBroadcastUrl })
+        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtBroadcastUrl })
         {
             box.ReadOnly = true;
         }
@@ -697,7 +695,12 @@ public sealed partial class WebServerControl : UserControl
         grid.AddRow("Junior drivers:", _cmbJuniorNames);
         grid.AddHint("How an under-18's name shows on every stream overlay and its captions. A stream is public; the room and their own night keep the full name.");
 
-        grid.AddRow("OBS overlay:", FieldGrid.Inline(_txtOverlayUrl, btnCopyOverlay));
+        // WHY (29 Nov 2026, Asher): the OBS overlay row is gone. It sat next to
+        // Broadcast graphics and looked like a second way to do the same job,
+        // with a Wi-Fi address that broke a saved OBS source whenever the
+        // venue's Wi-Fi gave the laptop a new address. /overlay still answers,
+        // so a source already pointed at it keeps working, and the results
+        // table is still on offer as the Results table stream overlay.
 
         // The broadcast graphics for a stream - see WebServerService.Camera.
         grid.AddRow("Broadcast graphics:", FieldGrid.Inline(_txtBroadcastUrl, btnCopyBroadcast));
@@ -705,7 +708,6 @@ public sealed partial class WebServerControl : UserControl
         btnCopyRemote.Click += (_, _) => CopyIfPresent(_txtRemoteUrl.Text);
         btnCopyCheckIn.Click += (_, _) => CopyIfPresent(_txtCheckInUrl.Text);
         btnCopyManage.Click += (_, _) => CopyIfPresent(_txtManageUrl.Text);
-        btnCopyOverlay.Click += (_, _) => CopyIfPresent(_txtOverlayUrl.Text);
         btnCopyBroadcast.Click += (_, _) => CopyIfPresent(_txtBroadcastUrl.Text);
 
         btnQrRemote.Click += (_, _) => ShowPoster(
@@ -720,8 +722,8 @@ public sealed partial class WebServerControl : UserControl
         var lblUrlHint = new Label
         {
             Text = "All devices must be on the same Wi-Fi. Stream overlay is the one to paste into OBS as a Browser source "
-                 + "(1920 x 1080); Preview shows it with a made-up race. The OBS overlay and Broadcast graphics addresses "
-                 + "still work, for sources already set up. The check-in wall poster is Self Check-In Poster on Race Day > Who's Racing.",
+                 + "(1920 x 1080); Preview shows it with a made-up race. The Broadcast graphics address "
+                 + "still works, for sources already set up. The check-in wall poster is Self Check-In Poster on Race Day > Who's Racing.",
             AutoSize = true,
             ForeColor = AppTheme.TextMuted,
         };
@@ -867,7 +869,7 @@ public sealed partial class WebServerControl : UserControl
             Fit(box, pin);
         }
 
-        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtOverlayUrl, _txtBroadcastUrl, _txtStreamUrl })
+        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtBroadcastUrl, _txtStreamUrl })
         {
             Fit(box, url);
         }
@@ -1108,7 +1110,6 @@ public sealed partial class WebServerControl : UserControl
             _txtRemoteUrl.Text = _server.LocalUrl() + "remote";
             _txtCheckInUrl.Text = _server.LocalUrl() + "checkin";
             _txtManageUrl.Text = _server.LocalUrl() + "manage";
-            _txtOverlayUrl.Text = _server.LocalUrl() + "overlay";
             // localhost, not the network address: OBS runs on this PC, and a
             // saved source must not break when the venue's Wi-Fi hands the
             // laptop a different address.
@@ -1122,7 +1123,6 @@ public sealed partial class WebServerControl : UserControl
             _txtRemoteUrl.Text = string.Empty;
             _txtCheckInUrl.Text = string.Empty;
             _txtManageUrl.Text = string.Empty;
-            _txtOverlayUrl.Text = string.Empty;
             _txtBroadcastUrl.Text = string.Empty;
         }
 

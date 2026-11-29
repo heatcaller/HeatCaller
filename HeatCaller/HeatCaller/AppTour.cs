@@ -75,7 +75,7 @@ public sealed class AppTour : Form
 
         new("Local Screens", "Local Screens",
             "Screens and phones at the track, over the laptop's own Wi-Fi - no internet needed. Live results on "
-            + "any phone, a remote for the race director, self check-in and an OBS overlay."),
+            + "any phone, a remote for the race director, self check-in and stream overlays for OBS."),
 
         new("Stream", "Stream",
             "Stream the night to the club's YouTube channel, with each race on drivers' phones at its moment in the "
