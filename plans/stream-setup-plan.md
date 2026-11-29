@@ -695,5 +695,5 @@ Tier 2 brings it down to:
    - sign in from the YouTube card;
    - run **Test the stream**;
    - stream one heat with a clock in the shot (S0.4 and S0.6e).
-4. **Decision 5:** "Open in YouTube" when a channel can't embed.
+4. ~~Decision 5: "Open in YouTube" when a channel can't embed.~~ "Show it" (28 Nov 2026), built.
 5. ~~Whether to keep the STREAM block on Race Control.~~ Kept (28 Nov 2026).
