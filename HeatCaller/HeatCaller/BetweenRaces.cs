@@ -76,7 +76,29 @@ internal enum GapLine
 
     /// <summary>"Frank and Joe, please bring your cars to tech before Heat 4."</summary>
     Tech,
+
+    /// <summary>
+    /// The commentary's "Where we are" (28 Nov 2026): where the night is and
+    /// the call-ups, written as one piece. When it is said it stands in for
+    /// the call-ups it covered - see GapState.SaidWhereWeAre.
+    /// </summary>
+    WhereWeAre,
 }
+
+/// <summary>
+/// Where the night is, for "Where we are" (28 Nov 2026) - worked out by Race
+/// Control from tonight's program and run sheet, as plain numbers.
+/// </summary>
+/// <param name="RacesRun">Tonight's races already run.</param>
+/// <param name="RacesPlanned">Tonight's races in all, run or not.</param>
+/// <param name="Part">"qualifying", "the mains", or empty when the night has neither.</param>
+/// <param name="LeftInPart">Races still to run in that part, the next one included.</param>
+/// <param name="NextPart">What comes after this part - "the mains" - or empty.</param>
+/// <param name="NextPartStarts">The first race of the next part, "A-Main for Stock", or empty.</param>
+/// <param name="NextPartDueUtc">When that race is due by the run sheet, or null.</param>
+/// <param name="MinutesLate">How late the night is running by the run sheet: negative is early, null when it can't say.</param>
+internal sealed record NightWhere(int RacesRun, int RacesPlanned, string Part, int LeftInPart, string NextPart, string NextPartStarts,
+    DateTime? NextPartDueUtc, int? MinutesLate);
 
 /// <summary>
 /// One race still to run, as the gap says it (28 Nov 2026): the first is the
@@ -197,6 +219,41 @@ internal sealed record GapRules
     /// <summary>How many races ahead To tech looks, the next race included.</summary>
     public int TechRaces { get; init; } = 3;
 
+    // "Where we are" (28 Nov 2026, Asher: "an AI commentary segment that goes
+    // through where you are in the night and the call ups", every option on
+    // the Voice page). Its own tick, then what it may cover - a part that is
+    // off is never handed to the model, so it can't say it.
+
+    /// <summary>The commentary's "Where we are" between races - see <see cref="GapLine.WhereWeAre"/>.</summary>
+    public bool WhereWeAre { get; init; } = true;
+
+    /// <summary>It says how far through the night it is: races run, qualifying or the mains, what's next.</summary>
+    public bool WhereWeAreNight { get; init; } = true;
+
+    /// <summary>It says how late or early the night is running by the run sheet.</summary>
+    public bool WhereWeAreLate { get; init; } = true;
+
+    /// <summary>It gives the running order, with times.</summary>
+    public bool WhereWeAreWhatsNext { get; init; } = true;
+
+    /// <summary>It calls the next race up, two out and the races to get ready.</summary>
+    public bool WhereWeAreCallUps { get; init; } = true;
+
+    /// <summary>It calls the marshals.</summary>
+    public bool WhereWeAreMarshals { get; init; } = true;
+
+    /// <summary>It names who isn't checked in.</summary>
+    public bool WhereWeAreNotCheckedIn { get; init; } = true;
+
+    /// <summary>It names who still needs tech.</summary>
+    public bool WhereWeAreTech { get; init; } = true;
+
+    /// <summary>
+    /// The written call-up is said after it as well (decision 3, "with the
+    /// option to run again"). Off: Where we are is the call-up.
+    /// </summary>
+    public bool WhereWeAreCallUpAgain { get; init; }
+
     /// <summary>The most races What's next and To tech can be set to look at.</summary>
     public const int MostRacesAhead = 3;
 
@@ -242,6 +299,7 @@ internal sealed record GapRules
             GapLine.WhatsNext => WhatsNext,
             GapLine.GetReady => GetReady,
             GapLine.Tech => Tech,
+            GapLine.WhereWeAre => WhereWeAre,
             _ => false,
         };
 
@@ -254,7 +312,7 @@ internal sealed record GapRules
         {
             GapLevel.Quiet => IsACall(kind),
             // What's next is a running order, like the hand-over: told, not sent anywhere.
-            GapLevel.Light => IsACall(kind) || kind is GapLine.HandOver or GapLine.Notice or GapLine.WhatsNext,
+            GapLevel.Light => IsACall(kind) || kind is GapLine.HandOver or GapLine.Notice or GapLine.WhatsNext or GapLine.WhereWeAre,
             _ => true,
         };
     }
@@ -271,7 +329,7 @@ internal sealed record GapRules
 
     /// <summary>Lines the director writes or picks (not Race Control's calls) - they stand down when On Air has the gap.</summary>
     public static bool IsTheDirectors(GapLine kind) =>
-        kind is GapLine.HandOver or GapLine.ComingUpNext or GapLine.Segment or GapLine.Sponsor or GapLine.ClubNote;
+        kind is GapLine.HandOver or GapLine.ComingUpNext or GapLine.Segment or GapLine.Sponsor or GapLine.ClubNote or GapLine.WhereWeAre;
 
     /// <summary>The settings as they stand, with the race day's own preset over them when it has one.</summary>
     public static GapRules From(AppSettings settings, string? dayPreset = null)
@@ -311,6 +369,15 @@ internal sealed record GapRules
             MarshalsByName = settings.BetweenRacesMarshalsByName,
             Tech = settings.BetweenRacesTech,
             TechRaces = Math.Clamp(settings.BetweenRacesTechRaces, 1, MostRacesAhead),
+            WhereWeAre = settings.BetweenRacesWhereWeAre,
+            WhereWeAreNight = settings.BetweenRacesWhereWeAreNight,
+            WhereWeAreLate = settings.BetweenRacesWhereWeAreLate,
+            WhereWeAreWhatsNext = settings.BetweenRacesWhereWeAreWhatsNext,
+            WhereWeAreCallUps = settings.BetweenRacesWhereWeAreCallUps,
+            WhereWeAreMarshals = settings.BetweenRacesWhereWeAreMarshals,
+            WhereWeAreNotCheckedIn = settings.BetweenRacesWhereWeAreNotCheckedIn,
+            WhereWeAreTech = settings.BetweenRacesWhereWeAreTech,
+            WhereWeAreCallUpAgain = settings.BetweenRacesWhereWeAreCallUpAgain,
             CustomLines = LinesFrom(settings.BetweenRacesCustomLines),
         };
 
@@ -351,6 +418,15 @@ internal sealed record GapRules
         settings.BetweenRacesMarshalsByName = MarshalsByName;
         settings.BetweenRacesTech = Tech;
         settings.BetweenRacesTechRaces = TechRaces;
+        settings.BetweenRacesWhereWeAre = WhereWeAre;
+        settings.BetweenRacesWhereWeAreNight = WhereWeAreNight;
+        settings.BetweenRacesWhereWeAreLate = WhereWeAreLate;
+        settings.BetweenRacesWhereWeAreWhatsNext = WhereWeAreWhatsNext;
+        settings.BetweenRacesWhereWeAreCallUps = WhereWeAreCallUps;
+        settings.BetweenRacesWhereWeAreMarshals = WhereWeAreMarshals;
+        settings.BetweenRacesWhereWeAreNotCheckedIn = WhereWeAreNotCheckedIn;
+        settings.BetweenRacesWhereWeAreTech = WhereWeAreTech;
+        settings.BetweenRacesWhereWeAreCallUpAgain = WhereWeAreCallUpAgain;
         settings.BetweenRacesCustomLines = string.Join("\n", CustomLines);
     }
 
@@ -416,7 +492,7 @@ internal sealed record GapPreset(string Key, string Name, string What, Func<GapR
             CallUpRepeatSeconds = 120, CallUpsPerRace = 3, QuietAfterRecapSeconds = 10, QuietBeforeCallSeconds = 20,
             CallUps = true, TwoOut = false, Marshals = true, NotCheckedIn = false, HandOver = true,
             ComingUpNext = false, Segments = false, ClubNotes = true, Countdown = true,
-            WhatsNext = true, GetReady = true, MarshalsByName = true, Tech = true,
+            WhatsNext = true, GetReady = true, MarshalsByName = true, Tech = true, WhereWeAre = true,
         });
 
     public static GapPreset RaceDay { get; } = new("raceday", "Race day", "Normal, every default on the card.",
@@ -436,7 +512,7 @@ internal sealed record GapPreset(string Key, string Name, string What, Func<GapR
             CallUpRepeatSeconds = 120, CallUpsPerRace = 3, SponsorEveryMinutes = 2,
             CallUps = true, TwoOut = true, Marshals = true, NotCheckedIn = true, HandOver = true,
             ComingUpNext = true, Segments = true, ClubNotes = true, Countdown = true,
-            WhatsNext = true, GetReady = true, MarshalsByName = true, Tech = true,
+            WhatsNext = true, GetReady = true, MarshalsByName = true, Tech = true, WhereWeAre = true,
         });
 
     public static GapPreset JustCallUps { get; } = new("calls", "Just the call-ups", "Quiet: call-ups, marshals, get ready and to tech only.",
@@ -446,6 +522,8 @@ internal sealed record GapPreset(string Key, string Name, string What, Func<GapR
             CallUps = true, TwoOut = false, Marshals = true, NotCheckedIn = false, HandOver = false,
             ComingUpNext = false, Segments = false, ClubNotes = false, Countdown = true,
             WhatsNext = true, GetReady = true, MarshalsByName = true, Tech = true,
+            // No commentary at Quiet, so nothing to write Where we are (decision 5).
+            WhereWeAre = false,
         });
 
     public static IReadOnlyList<GapPreset> All { get; } = new[] { ClubNight, RaceDay, BigEvent, JustCallUps };
@@ -514,6 +592,15 @@ internal sealed record GapFacts
     /// <summary>Drivers in the next few races not yet through tech at the desk (28 Nov 2026), for To tech. Empty when the desk runs no tech.</summary>
     public IReadOnlyList<TechDue> NeedsTech { get; init; } = Array.Empty<TechDue>();
 
+    /// <summary>Where the night is, for Where we are (28 Nov 2026). Null when the caller doesn't fill it in.</summary>
+    public NightWhere? Night { get; init; }
+
+    /// <summary>
+    /// The commentary is on and can write (28 Nov 2026): only then does the
+    /// call-up wait a moment for Where we are to be written.
+    /// </summary>
+    public bool CommentaryWrites { get; init; }
+
     public bool HasNext => NextId is not null;
 }
 
@@ -564,6 +651,18 @@ internal sealed class GapState
     private bool _notCheckedInSaid;
     private bool _whatsNextSaid;
     private bool _techSaid;
+
+    // Where we are (28 Nov 2026): when the commentary started writing it for
+    // the next race, whether it has been said (or given up on), and the facts
+    // it was said from - for Say Where We Are again.
+    private DateTime? _whereWeAreClaimUtc;
+    private bool _whereWeAreDone;
+    private GapFacts? _whereWeAreSaidFrom;
+
+    // The last call-up was Where we are's, not a written one: a Call Up press
+    // straight after it says the written call-up (as a repeat) rather than
+    // being answered "Already called up" - plan decision 3.
+    private bool _lastCallUpWasWhereWeAre;
     private readonly HashSet<string> _twoOutSaidFor = new(StringComparer.Ordinal);
 
     // Get ready, once per race whichever gap it falls in, as two out is: the
@@ -707,6 +806,10 @@ internal sealed class GapState
             _whatsNextSaid = false;
             _techSaid = false;
             _saidByHand.Clear();
+            _whereWeAreClaimUtc = null;
+            _whereWeAreDone = false;
+            _whereWeAreSaidFrom = null;
+            _lastCallUpWasWhereWeAre = false;
             _marksSaid.Clear();
             _pushedBackMinutes = 0;
         }
@@ -771,10 +874,178 @@ internal sealed class GapState
     /// </summary>
     public void SaidByTheDirector(GapLine kind, DateTime nowUtc)
     {
-        if (IsOpen)
+        if (!IsOpen)
         {
-            Said(kind, nowUtc);
+            return;
         }
+
+        if (kind == GapLine.WhereWeAre)
+        {
+            GapRules rules;
+            GapFacts facts;
+
+            lock (_gate)
+            {
+                rules = _published;
+                facts = _publishedFacts;
+            }
+
+            SaidWhereWeAre(rules, facts, nowUtc);
+            return;
+        }
+
+        Said(kind, nowUtc);
+    }
+
+    /// <summary>What Race Control last published - the rules and the next race's facts - for Where we are's facts and its check before it plays.</summary>
+    public (GapRules Rules, GapFacts Facts) PublishedNow()
+    {
+        lock (_gate)
+        {
+            return (_published, _publishedFacts);
+        }
+    }
+
+    // ------------------------------------------------------------------ Where we are
+
+    /// <summary>
+    /// How long after the quiet the call-up waits to see whether Where we are
+    /// is being written. The director asks twice a second, so a write that is
+    /// going to start has started well inside this.
+    /// </summary>
+    public static readonly TimeSpan WhereWeAreGrace = TimeSpan.FromSeconds(6);
+
+    /// <summary>How long a Where we are being written holds the call-up, at most - then the call-up goes without it.</summary>
+    public static readonly TimeSpan WhereWeAreWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The commentary started writing Where we are, or has it written and is
+    /// about to say it: the call-up waits for it, for <see cref="WhereWeAreWait"/>
+    /// from now at most.
+    /// </summary>
+    public void ClaimWhereWeAre(DateTime nowUtc)
+    {
+        lock (_gate)
+        {
+            if (!_whereWeAreDone)
+            {
+                _whereWeAreClaimUtc = nowUtc;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Where we are won't be said for this race - the write failed, it was
+    /// dropped as out of date, or the announcer was muted. The call-up goes
+    /// as it always did, and Where we are isn't tried again for this race.
+    /// </summary>
+    public void WhereWeAreLetGo()
+    {
+        lock (_gate)
+        {
+            if (_whereWeAreClaimUtc is not null)
+            {
+                _whereWeAreClaimUtc = null;
+                _whereWeAreDone = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Where we are was heard. It IS the call-ups it covered, so each is
+    /// booked as said - the call-up (unless Say the call-up again after it is
+    /// ticked), two out and get ready by the races they told, the marshals,
+    /// not checked in, to tech and what's next - and the written lines don't
+    /// say the same thing again.
+    /// </summary>
+    public void SaidWhereWeAre(GapRules rules, GapFacts facts, DateTime nowUtc)
+    {
+        // Read before the lock: get ready leaves out the races already told.
+        var getReady = rules.WhereWeAreCallUps
+            ? GapWords.GetReadyRaces(facts, rules, nowUtc, GetReadySaidFor).Races.Select(r => r.Id).ToList()
+            : new List<string>();
+
+        lock (_gate)
+        {
+            _lines++;
+            _lastLineUtc = nowUtc;
+            _lastKind = GapLine.WhereWeAre;
+            _whereWeAreDone = true;
+            _whereWeAreClaimUtc = null;
+            _whereWeAreSaidFrom = facts;
+
+            if (rules.WhereWeAreCallUps && facts.HasNext)
+            {
+                if (!rules.WhereWeAreCallUpAgain)
+                {
+                    _callUps++;
+                    _lastCallUpUtc = nowUtc;
+                    _lastSaidCallUpUtc = nowUtc;
+                    _lastCallUpWasWhereWeAre = true;
+                }
+
+                if (facts.TwoOutId is { } twoOut)
+                {
+                    _twoOutSaidFor.Add(twoOut);
+                }
+
+                foreach (var id in getReady)
+                {
+                    _getReadySaidFor.Add(id);
+                }
+            }
+
+            _marshalsSaid |= rules.WhereWeAreMarshals && facts.Marshals.Count > 0;
+            _notCheckedInSaid |= rules.WhereWeAreNotCheckedIn && facts.NotCheckedIn.Count > 0;
+            _techSaid |= rules.WhereWeAreTech && GapWords.TechDueFor(facts, rules.TechRaces).Count > 0;
+            _whatsNextSaid |= rules.WhereWeAreWhatsNext && facts.Upcoming.Count > 0;
+        }
+    }
+
+    /// <summary>
+    /// Why Where we are can't be said again now (Call Up's right-click), or
+    /// null when it can: said for this race, and still true - see
+    /// <see cref="WhereWeAreFacts.WhyStale"/>.
+    /// </summary>
+    public string? WhyNotSayWhereWeAreAgain(GapFacts now, DateTime nowUtc)
+    {
+        GapFacts? said;
+
+        lock (_gate)
+        {
+            said = _whereWeAreSaidFrom;
+        }
+
+        return said is null
+            ? "Where we are hasn't been said for the next race."
+            : WhereWeAreFacts.WhyStale(said, now, nowUtc) is { } stale
+                ? $"It's out of date: {stale}."
+                : null;
+    }
+
+    /// <summary>Whether Where we are has been heard for the next race - Call Up's right-click shows Say Where We Are again only then.</summary>
+    public bool WhereWeAreSaid
+    {
+        get { lock (_gate) { return _whereWeAreSaidFrom is not null; } }
+    }
+
+    /// <summary>Why the call-up should wait for Where we are now, or null. Under the lock.</summary>
+    private string? WaitingForWhereWeAre(GapRules rules, DateTime nowUtc, GapFacts facts, bool onAirHasTheGap)
+    {
+        if (!rules.Allows(GapLine.WhereWeAre) || !rules.WhereWeAreCallUps || !facts.CommentaryWrites || onAirHasTheGap
+            || _whereWeAreDone || _callUps > 0)
+        {
+            return null;
+        }
+
+        if (_whereWeAreClaimUtc is { } claim)
+        {
+            return nowUtc - claim < WhereWeAreWait ? "Where we are is being written - the call-up waits for it" : null;
+        }
+
+        return _floorFreeSinceUtc is { } free && nowUtc - free < TimeSpan.FromSeconds(rules.QuietAfterRecapSeconds) + WhereWeAreGrace
+            ? "waiting a moment for Where we are"
+            : null;
     }
 
     /// <summary>
@@ -801,6 +1072,7 @@ internal sealed class GapState
     {
         SegmentKind.ComingUpNext => GapLine.ComingUpNext,
         SegmentKind.ClubAside => GapLine.ClubNote,
+        SegmentKind.WhereWeAre => GapLine.WhereWeAre,
         _ => GapLine.Segment,
     };
 
@@ -844,6 +1116,7 @@ internal sealed class GapState
                     _callUps++;
                     _lastCallUpUtc = nowUtc;
                     _lastSaidCallUpUtc = nowUtc;
+                    _lastCallUpWasWhereWeAre = false;
                     break;
                 case GapLine.Marshals:
                     _marshalsSaid = true;
@@ -1028,7 +1301,7 @@ internal sealed class GapState
             }
 
             // The last one said, not skipped - a skip said nothing (10 Nov 2026, bug hunt 16).
-            if (_lastSaidCallUpUtc is { } last && nowUtc >= last
+            if (!_lastCallUpWasWhereWeAre && _lastSaidCallUpUtc is { } last && nowUtc >= last
                 && nowUtc - last < TimeSpan.FromSeconds(CallUpAgainAfterSeconds))
             {
                 return $"Already called up {round} {(nowUtc - last).TotalSeconds:0}s ago.";
@@ -1124,7 +1397,7 @@ internal sealed class GapState
 
             // The call-up first: the director's filler waits until the next
             // race has been called once, when a call-up is due to go at all.
-            if (GapRules.IsTheDirectors(kind) && kind != GapLine.HandOver && _callUps == 0 && facts.HasNext
+            if (GapRules.IsTheDirectors(kind) && kind != GapLine.HandOver && kind != GapLine.WhereWeAre && _callUps == 0 && facts.HasNext
                 && rules.Allows(GapLine.CallUp) && WhyNotACallUp(rules, nowUtc, facts) is null)
             {
                 return "the call-up goes first";
@@ -1134,7 +1407,7 @@ internal sealed class GapState
             // can go: with the call-up's box unticked they would wait all gap.
             return kind switch
             {
-                GapLine.CallUp => WhyNotACallUp(rules, nowUtc, facts),
+                GapLine.CallUp => WhyNotACallUp(rules, nowUtc, facts) ?? WaitingForWhereWeAre(rules, nowUtc, facts, onAirHasTheGap),
                 GapLine.Marshals => !facts.HasNext ? "the program has nothing next"
                     : facts.Marshals.Count == 0 ? "nobody is posted to marshal it"
                     : _marshalsSaid ? "the marshals have been called"
@@ -1150,6 +1423,12 @@ internal sealed class GapState
                     : _callUps == 0 && facts.HasNext && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
                     : null,
                 // The three new calls (28 Nov 2026) wait for the call-up as two out does.
+                // Where we are is the call-up, so once the written call-up
+                // has gone (it missed its moment) it would only repeat it.
+                GapLine.WhereWeAre => !facts.HasNext ? "the program has nothing next"
+                    : _whereWeAreDone ? "already said for this race"
+                    : _callUps > 0 && rules.WhereWeAreCallUps ? "the call-up has gone already"
+                    : null,
                 GapLine.WhatsNext => facts.Upcoming.Count == 0 ? "the program has nothing next"
                     : _whatsNextSaid ? "already said this gap"
                     : _callUps == 0 && facts.HasNext && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
@@ -1163,6 +1442,12 @@ internal sealed class GapState
                     : _callUps == 0 && facts.HasNext && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
                     : null,
                 GapLine.HandOver => _handOverSaid ? "already handed over this gap" : null,
+
+                // Where we are gave the running order already (28 Nov 2026):
+                // the commentary's Coming up next would only say it again.
+                GapLine.ComingUpNext => _whereWeAreSaidFrom is not null && rules.WhereWeAreWhatsNext
+                    ? "Where we are has said what's next"
+                    : null,
                 GapLine.Sponsor => _lastSponsorUtc is { } read && nowUtc - read < rules.SponsorSpacing
                     ? $"a sponsor read went out {(nowUtc - read).TotalSeconds:0}s ago"
                     : null,
@@ -1882,6 +2167,7 @@ internal static class GapPreview
             new GapRace("sample-three-out", "Heat 1", "Mod", new[] { "Pat", "Lee", "Ann" }, startUtc + untilDue + TimeSpan.FromMinutes(12)),
         },
         NeedsTech = new[] { new TechDue("Lee", "Heat 1", 2, Failed: false) },
+        Night = new NightWhere(14, 31, "qualifying", 6, "the mains", "A-Main for Box Stock", startUtc + untilDue + TimeSpan.FromMinutes(40), 6),
     };
 
     /// <summary>
@@ -1898,6 +2184,10 @@ internal static class GapPreview
         state.Open("preview", startUtc);
         state.NextRace(facts.NextId);
 
+        // The call-up waits a moment for Where we are only when there is a
+        // commentary to write it, as on the night.
+        facts = facts with { CommentaryWrites = commentaryOn };
+
         var steps = new List<Step>();
         var end = facts.DueUtc ?? startUtc + TimeSpan.FromMinutes(4);
         DateTime? busyUntil = null;
@@ -1906,6 +2196,8 @@ internal static class GapPreview
 
         if (commentaryOn)
         {
+            // First: it is the call-up, and the director asks for it first (Core, before Coming up next).
+            directorOrder.Insert(0, GapLine.WhereWeAre);
             directorOrder.Add(GapLine.ComingUpNext);
             directorOrder.Add(GapLine.Segment);
         }
@@ -1975,8 +2267,17 @@ internal static class GapPreview
                 if (state.WhyNot(kind, rules, now, facts, held: false, onAirOpensTheNextRace) is null)
                 {
                     directorSaid.Add(kind);
-                    state.Said(kind, now);
-                    Add(kind, DirectorStandIn(kind, facts), kind is GapLine.ComingUpNext or GapLine.Segment or GapLine.ClubNote);
+
+                    if (kind == GapLine.WhereWeAre)
+                    {
+                        state.SaidWhereWeAre(rules, facts, now);
+                    }
+                    else
+                    {
+                        state.Said(kind, now);
+                    }
+
+                    Add(kind, DirectorStandIn(kind, facts), kind is GapLine.ComingUpNext or GapLine.Segment or GapLine.ClubNote or GapLine.WhereWeAre);
                     break;
                 }
             }
@@ -2033,6 +2334,7 @@ internal static class GapPreview
         GapLine.Segment => "A segment from Through the night, like the form guide, goes here.",
         GapLine.Sponsor => "A sponsor's read goes here.",
         GapLine.ClubNote => "One of tonight's club notes goes here.",
+        GapLine.WhereWeAre => $"Where we are goes here: how far through the night it is, then the call-ups for {facts.Round.Trim()}.",
         _ => string.Empty,
     };
 
@@ -2054,6 +2356,7 @@ internal static class GapPreview
         GapLine.WhatsNext => "what's next",
         GapLine.GetReady => "get ready",
         GapLine.Tech => "to tech",
+        GapLine.WhereWeAre => "where we are",
         _ => kind.ToString(),
     };
 

@@ -646,7 +646,7 @@ A race day can use a different preset for that day only: **Between-race talk:** 
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Between races:** | **Quiet** is call-ups, marshals, get ready, to tech and the countdown only. **Light** adds the hand-over, what's next and your own notices. **Normal** is everything ticked under **What it says**. **Busy** is Normal with two more lines a gap and sponsor reads twice as often. **How chatty** still sets the races themselves. | Normal |
+| **Between races:** | **Quiet** is call-ups, marshals, get ready, to tech and the countdown only. **Light** adds the hand-over, what's next, Where we are and your own notices. **Normal** is everything ticked under **What it says**. **Busy** is Normal with two more lines a gap and sponsor reads twice as often. **How chatty** still sets the races themselves. | Normal |
 | **Longest a line can run:** | How long a line the commentary writes in the gap may be. **Short** is one sentence; **Long** lets a form guide run three or four. Call-ups are always short. It only applies once the recap show is over: the show's own parts keep their length. | Medium |
 | **Most lines in one gap:** | The most lines between one race and the next. Call-ups always get through, and count toward it. | 4 |
 | **Space between lines:** | The least time between two lines in the gap. | 30 seconds |
@@ -679,6 +679,22 @@ A race day can use a different preset for that day only: **Between-race talk:** 
 In a gap they go in this order: the call-up, the marshals, not checked in, to tech, what's next, two out, get ready, then your notices. To tech, what's next and get ready wait for the call-up, as two out does.
 
 To say any of them now, right-click **Call Up** on **Race Control** or **Call to the Stand** on **Race Day → Next Steps** (see [The flag row after the flag](../race-control/running-a-race.md#the-flag-row-after-the-flag)).
+
+#### Where we are
+
+**Where we are (written by the commentary): how far through the night it is, then the call-ups** has the commentary do the call-ups in one piece, in the announcer's own voice, in place of the separate lines. For example: "That's 14 of 31 races run, with six qualifiers left before the mains at about 9:15, and we're running six minutes late. Heat 3 for Box Stock, Sam and Bill, you're up next, to the drivers stand please. Heat 4, two races away, get your cars ready. Jo, you're on Turn 1. Frank, we still need you at the desk." It's on, in every preset except **Just the call-ups**, which has no commentary.
+
+**It covers:** picks what it may say: **where the night is** (races run, qualifying or the mains, and when the next part starts by the run sheet), **running late or early**, **what's next**, **call-ups** (the next race, two out and the races to get ready), **marshals**, **not checked in** and **to tech**. Anything unticked is never handed to the commentary, so it can't come up.
+
+When it has said the call-ups, each line it covered counts as said, so the written lines don't say the same thing again. **Say the call-up again after it** has the written call-up follow it as well. It's off by default.
+
+It's said once for each next race. The written call-ups still go out:
+
+- when commentary is off, or the announcer is muted;
+- when it can't be written in time: the call-up waits for it about 30 seconds at most, and only a few seconds if it isn't being written at all;
+- when something it says has changed before it plays. If the next race changes, someone it names checks in or passes tech, the marshals change, or a time it gives moves or passes, it's dropped rather than said late. The console says why, for example "Written, then dropped - it's out of date: Frank has checked in since."
+
+**Hear the Gap** plays a sample of it as the first line when the commentary is on.
 
 **The call-up goes first.** Once the program has a next race, nothing the commentary writes is said in the gap until that race has been called up once. So a form guide never plays over a grid that hasn't been told to come to the stand.
 

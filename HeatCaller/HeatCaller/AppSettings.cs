@@ -996,6 +996,25 @@ public sealed class AppSettings
     /// <summary>How many races ahead To tech looks: 1 to 3.</summary>
     public int BetweenRacesTechRaces { get; set; } = 3;
 
+    // "Where we are" (28 Nov 2026, Asher: "an AI commentary segment that goes
+    // through were you are in the night and the call ups. make same options
+    // configerable in the voices tab"): the commentary's own piece between
+    // races, and what it may cover. On, as every new line is (decision 5).
+
+    /// <summary>Where we are, written by the commentary - see GapLine.WhereWeAre.</summary>
+    public bool BetweenRacesWhereWeAre { get; set; } = true;
+
+    public bool BetweenRacesWhereWeAreNight { get; set; } = true;
+    public bool BetweenRacesWhereWeAreLate { get; set; } = true;
+    public bool BetweenRacesWhereWeAreWhatsNext { get; set; } = true;
+    public bool BetweenRacesWhereWeAreCallUps { get; set; } = true;
+    public bool BetweenRacesWhereWeAreMarshals { get; set; } = true;
+    public bool BetweenRacesWhereWeAreNotCheckedIn { get; set; } = true;
+    public bool BetweenRacesWhereWeAreTech { get; set; } = true;
+
+    /// <summary>The written call-up is said after Where we are as well. Off: Where we are is the call-up.</summary>
+    public bool BetweenRacesWhereWeAreCallUpAgain { get; set; }
+
     /// <summary>The club's own lines for the gap, one per line - see GapWords.Sort for which becomes what.</summary>
     public string BetweenRacesCustomLines { get; set; } = string.Empty;
 

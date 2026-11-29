@@ -249,6 +249,25 @@ public partial class AnnouncerControl
             // races card, by the gap Race Control keeps - see GapState.
             _director.GapRefuses = kind => GapState.Shared.WhyNotForTheDirector(GapState.LineFor(kind), DateTime.UtcNow);
 
+            // WHERE WE ARE (28 Nov 2026): built from what Race Control
+            // published, and the call-up waits while it is written. A write
+            // that comes back with nothing lets the call-up go at once.
+            _director.WhereWeAreNow = GapState.Shared.PublishedNow;
+            _director.WriteStarted = kind =>
+            {
+                if (kind == SegmentKind.WhereWeAre)
+                {
+                    GapState.Shared.ClaimWhereWeAre(DateTime.UtcNow);
+                }
+            };
+            _director.WriteGaveUp = kind =>
+            {
+                if (kind == SegmentKind.WhereWeAre)
+                {
+                    GapState.Shared.WhereWeAreLetGo();
+                }
+            };
+
             // THE PACE DETECTOR'S HISTORY, WHICH WAS NEVER WIRED
             // (15 Oct 2026). PaceWatch takes its history as three
             // callbacks so the detector is a table test, and all three
@@ -2701,6 +2720,7 @@ public partial class AnnouncerControl
 
         // Outside the try so the finally can answer for it - see below.
         SpokenSegment? said = null;
+        var heard = false;
 
         try
         {
@@ -2748,6 +2768,13 @@ public partial class AnnouncerControl
                 return;
             }
 
+            // Where we are is written and still true: the call-up keeps
+            // waiting for it while it is said (28 Nov 2026).
+            if (said.Kind == SegmentKind.WhereWeAre)
+            {
+                GapState.Shared.ClaimWhereWeAre(DateTime.UtcNow);
+            }
+
             // Held while this one was being written. It was asked for and
             // paid for, and it is not going to be said over whatever the
             // race director picked the mic up for - which is the whole
@@ -2782,6 +2809,7 @@ public partial class AnnouncerControl
             // Booked with the gap Race Control keeps, so the director's line
             // and Race Control's calls count toward one cap and one spacing.
             GapState.Shared.SaidByTheDirector(GapState.LineFor(said.Kind), DateTime.UtcNow);
+            heard = true;
 
             // It went out. A block the race overtook before a word of it was
             // queued has already said Dropped (RunAsShowAsync), and then
@@ -2800,6 +2828,13 @@ public partial class AnnouncerControl
             // see CommitWhenSpoken - so this gives the rest back. Does
             // nothing for one already answered for, or for none at all.
             director.Dropped(said);
+
+            // A Where we are that was written but never heard lets the
+            // call-up go now, not when its wait runs out (28 Nov 2026).
+            if (said?.Kind == SegmentKind.WhereWeAre && !heard)
+            {
+                GapState.Shared.WhereWeAreLetGo();
+            }
 
             _segmentInFlight = false;
         }
@@ -2908,6 +2943,15 @@ public partial class AnnouncerControl
             return _race.State == RaceState.Racing
                 ? "the race went green while it was being written"
                 : "the race finished while it was being written";
+        }
+
+        // WHERE WE ARE (28 Nov 2026): the next race, a name or a time it gives
+        // has moved on since it was written - dropped rather than said late,
+        // and the written call-ups go instead. See WhereWeAreFacts.WhyStale.
+        if (said?.GapAsked is { } asked
+            && WhereWeAreFacts.WhyStale(asked, GapState.Shared.PublishedNow().Facts, DateTime.UtcNow) is { } stale)
+        {
+            return $"it's out of date: {stale}";
         }
 
         // WHY (23 Nov 2026, bug hunt 24): and an in-race line written across

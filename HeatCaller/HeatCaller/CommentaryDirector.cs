@@ -21,6 +21,14 @@ public sealed record SpokenSegment(SegmentKind Kind, string Text, IReadOnlyList<
     /// AnnouncementService.Freshness.
     /// </summary>
     public RaceFactsStamp? Facts { get; init; }
+
+    /// <summary>
+    /// For Where we are, the gap's facts it was written from (28 Nov 2026), so
+    /// the announcer can drop it if the next race, a name or a time has moved
+    /// on before it plays - see WhereWeAreFacts.WhyStale. Internal: GapFacts
+    /// is (CS0053).
+    /// </summary>
+    internal GapFacts? GapAsked { get; init; }
 }
 
 /// <summary>
@@ -1469,6 +1477,25 @@ public sealed class CommentaryDirector
     internal Func<SegmentKind, string?>? GapRefuses { get; set; }
 
     /// <summary>
+    /// The gap's rules and the next race's facts, for Where we are (28 Nov
+    /// 2026) - set by the Announcer screen from GapState.PublishedNow.
+    /// </summary>
+    internal Func<(GapRules Rules, GapFacts Facts)>? WhereWeAreNow { get; set; }
+
+    /// <summary>
+    /// A segment's write is starting - after every check that could refuse it
+    /// and before the relay is asked (28 Nov 2026). The Announcer screen uses
+    /// it to hold the call-up while Where we are is being written.
+    /// </summary>
+    internal Action<SegmentKind>? WriteStarted { get; set; }
+
+    /// <summary>A write that started came back with nothing to say: refused, failed, too late or out of date.</summary>
+    internal Action<SegmentKind>? WriteGaveUp { get; set; }
+
+    /// <summary>The facts the last Where we are was built from, carried on its line - see SpokenSegment.GapAsked.</summary>
+    private GapFacts? _whereWeAreAsked;
+
+    /// <summary>
     /// Held for the length of a pass, so there is only ever one - see
     /// ForTheProgrammeAsync, which waits for it, and NextAsync, which gives
     /// way to it.
@@ -2492,6 +2519,11 @@ public sealed class CommentaryDirector
         // for the report only once the line is said (Commit) and given back on
         // every drop below - BuildSegmentAsync used to count it as written.
         var sponsors = new SponsorCreditsHeld();
+
+        // Told the write is starting, and told again in the finally when it
+        // came back with nothing (28 Nov 2026, Where we are holds the call-up).
+        var cameBack = false;
+        WriteStarted?.Invoke(kind);
         var charges = new RelayCommentaryClient.Charges();
 
         try
@@ -2673,6 +2705,12 @@ public sealed class CommentaryDirector
                 written = written with { About = BattlePair.Of(gap) };
             }
 
+            // Where we are carries the facts it was written from, for the check before it plays.
+            if (kind == SegmentKind.WhereWeAre)
+            {
+                written = written with { GapAsked = _whereWeAreAsked };
+            }
+
             SpokenSegment spokenLine = written;
 
             void Commit()
@@ -2748,6 +2786,7 @@ public sealed class CommentaryDirector
             {
                 Commit();
 
+                cameBack = true;
                 return written;
             }
 
@@ -2759,6 +2798,7 @@ public sealed class CommentaryDirector
                 _awaiting[written] = new AwaitingWord(Commit, ticket, pack.Keys, _clock(), sponsors);
             }
 
+            cameBack = true;
             return written;
         }
         catch (Exception ex)
@@ -2774,6 +2814,13 @@ public sealed class CommentaryDirector
         finally
         {
             Writing = false;
+
+            // Every way out but the two that hand the line back (28 Nov 2026).
+            if (!cameBack)
+            {
+                WriteGaveUp?.Invoke(kind);
+            }
+
             FallbackCommentaryBrain.RelayOnly = false;
             RelayCommentaryClient.Charging = null;
         }
@@ -3028,6 +3075,21 @@ public sealed class CommentaryDirector
                 return CommentaryFacts.RecordThreat(threat, names, _raceKey) is { } block
                     ? new[] { block }
                     : Array.Empty<FactBlock>();
+            }
+
+            case SegmentKind.WhereWeAre:
+            {
+                // Only while the Between races card has it on and a gap is
+                // open with a next race - the gap's own rules decide, as for
+                // every line in it.
+                if (WhereWeAreNow?.Invoke() is not { } gap || !gap.Rules.WhereWeAre
+                    || WhereWeAreFacts.Block(gap.Facts, gap.Rules, DateTime.UtcNow) is not { } block)
+                {
+                    return Array.Empty<FactBlock>();
+                }
+
+                _whereWeAreAsked = gap.Facts;
+                return new[] { block };
             }
 
             case SegmentKind.ComingUpNext:

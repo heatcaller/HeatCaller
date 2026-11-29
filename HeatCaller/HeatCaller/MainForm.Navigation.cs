@@ -309,6 +309,7 @@ public partial class MainForm
 
                 // The Between races card's calls (28 Nov 2026).
                 "between races", "call-ups", "call ups", "get ready", "what's next", "to tech", "marshals by name",
+                "where we are",
             }),
             ("Cast", new[]
             {

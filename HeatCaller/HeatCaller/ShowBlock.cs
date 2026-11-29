@@ -688,6 +688,7 @@ internal sealed class ShowBlock
         SegmentKind.ThisDayInHistory => "This Day At The Track",
         SegmentKind.MechanicInterview => "In The Pits",
         SegmentKind.ComingUpNext => "Coming Up",
+        SegmentKind.WhereWeAre => "Where We Are",
         _ => null,
     };
 

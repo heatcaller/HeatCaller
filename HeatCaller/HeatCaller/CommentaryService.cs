@@ -7194,6 +7194,9 @@ public sealed class CommentaryService
         SegmentKind.PaceNote =>
             "Call this lap in one sentence, as a commentator would the moment it flashed up.",
 
+        // WHERE WE ARE (28 Nov 2026): the night, then the calls, exactly - see WhereWeAreFacts.
+        SegmentKind.WhereWeAre => WhereWeAreFacts.Brief,
+
         // A record NOT YET gone (7 Nov 2026, known issues) - the facts are
         // what the laps have been and what the mark is, and nothing more.
         SegmentKind.RecordWatch =>
@@ -7328,6 +7331,7 @@ public sealed class CommentaryService
         SegmentKind.ChampionshipCheck => "Championship",
         SegmentKind.MidMeetingStandings => "Standings",
         SegmentKind.ThisDayInHistory => "This day",
+        SegmentKind.WhereWeAre => "Where we are",
         _ => kind.ToString(),
     };
 

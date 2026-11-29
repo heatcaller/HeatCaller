@@ -688,7 +688,9 @@ public sealed class BetweenRaceCallsTests
     [Fact]
     public void Hear_the_gap_plays_the_call_up_and_its_marshals_and_keeps_to_the_cap()
     {
-        var rules = GapRules.Default;
+        // The written call-up and its marshals: Where we are (28 Nov 2026, on by
+        // default) would make them itself - that gap is WhereWeAreTests'.
+        var rules = GapRules.Default with { WhereWeAre = false };
         var facts = GapPreview.Sample(T0, TimeSpan.FromMinutes(4));
 
         var steps = GapPreview.Run(rules, facts, T0, withTheDirector: true, commentaryOn: true, sponsorReads: true, onAirOpensTheNextRace: false).ToList();

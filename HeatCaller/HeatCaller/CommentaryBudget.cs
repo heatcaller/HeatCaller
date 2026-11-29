@@ -67,6 +67,10 @@ public enum SegmentKind
     // The booth live in a quiet stretch (11 Nov 2026): a throw to the
     // co-host in pit lane, mid-race. Appended for Horizon's reason.
     PitLaneLive,
+
+    // "Where we are" between races (28 Nov 2026): the night so far and the
+    // call-ups in one piece - see WhereWeAreFacts. Appended for Horizon's reason.
+    WhereWeAre,
 }
 
 /// <summary>
@@ -390,6 +394,14 @@ public sealed class CommentaryBudget
             // reason - "on the doorstep" is stale three laps later.
             new(SegmentKind.RecordWatch,        SegmentTier.Core, 1, true, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30), 6,  3, "Record in danger", "Calls a driver whose last few laps are closing on the layout record - before it falls."),
             new(SegmentKind.ComingUpNext,       SegmentTier.Core, 1, true, TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(20), 12, 12, "Coming up next", "Says what is on next, in the gap between races."),
+            // WHERE WE ARE (28 Nov 2026) - the night so far and the call-ups,
+            // in place of the written call-ups. Its life is under the call-up's
+            // wait (GapState.WhereWeAreWait), so one that comes back too late
+            // is dropped here and the written call-up goes, rather than both.
+            // Once a race (its fact key is the next race), so a night's cap
+            // that no club reaches. Its switch is on the Between races card,
+            // not in Through the night (CommentaryControl.NotOffered).
+            new(SegmentKind.WhereWeAre,         SegmentTier.Core, 1, true, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(5), 200, int.MaxValue, "Where we are", "Between races, how far through the night it is and the call-ups, in one piece."),
             new(SegmentKind.ChampionshipCheck,  SegmentTier.Core, 1, true, TimeSpan.FromMinutes(3),  TimeSpan.FromSeconds(20), 6,  1, "Championship check", "Where the season stands, after a class's last main.", true),
 
             // --- Colour: depth ---
