@@ -30,6 +30,17 @@ internal static class AnnouncementText
     /// </summary>
     internal const string Missing = "\u0001";
 
+    /// <summary>
+    /// Fills {livery} (28 Nov 2026, car livery) - asking for it only when the
+    /// line has one, since finding the car the driver is in tonight is a
+    /// walk of the garage, and this runs on the voice queue's thread for
+    /// every line.
+    /// </summary>
+    internal static string WithLivery(this string text, Func<string> livery) =>
+        text.Contains("{livery}", StringComparison.OrdinalIgnoreCase)
+            ? text.Replace("{livery}", OrMissing(livery()), StringComparison.OrdinalIgnoreCase)
+            : text;
+
     /// <summary>Marks an empty value so <see cref="TidyTemplate"/> can take its clause out.</summary>
     internal static string OrMissing(string? value) =>
         string.IsNullOrWhiteSpace(value) ? Missing : value;

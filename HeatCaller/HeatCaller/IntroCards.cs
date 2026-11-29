@@ -10,6 +10,8 @@ namespace HeatCaller;
 /// <param name="Number">Racing number, or empty.</param>
 /// <param name="Hometown">Home club or town, or empty.</param>
 /// <param name="Slot">Grid slot, 1 for pole - 0 for a race with no grid.</param>
+/// <param name="Livery">The car's livery as a screen shows it (CarLivery.Screen), or empty.</param>
+/// <param name="LiveryColours">The car's livery colours, by palette name, drawn as swatches - or none.</param>
 public sealed record IntroCard(
     string Transponder,
     string SpokenName,
@@ -17,7 +19,9 @@ public sealed record IntroCard(
     string PhotoFileName = "",
     string Number = "",
     string Hometown = "",
-    int Slot = 0);
+    int Slot = 0,
+    string Livery = "",
+    IReadOnlyList<string>? LiveryColours = null);
 
 /// <summary>
 /// Where in the driver introductions each driver's card goes up (1 Nov 2026,

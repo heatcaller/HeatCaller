@@ -262,6 +262,7 @@ public sealed record DriverAgainstPractice(
 /// stops believing the next one.
 /// </param>
 /// <param name="StartsBefore">Their starts at this club before this race. A second night out is not a switch of class.</param>
+/// <param name="Livery">How that car is painted, as the voice may say it (CarLivery.Spoken - no brand the club hasn't allowed), or null.</param>
 public sealed record RaceCar(
     string DriverId,
     string Name,
@@ -270,7 +271,8 @@ public sealed record RaceCar(
     string? InGarageSince = null,
     string? FirstRaceInClass = null,
     string? OnlyClassBefore = null,
-    int StartsBefore = 0);
+    int StartsBefore = 0,
+    string? Livery = null);
 
 /// <summary>
 /// A race's SETTING as the club's own stores know it, for a race intro:
@@ -1006,13 +1008,20 @@ public static class CommentaryRaceFacts
                 FactTheme.Driver(car.DriverId));
         }
 
+        // THE PAINT (28 Nov 2026, car livery, asked for by Asher): said with
+        // the car's other fact, as how "that car" looks - a description, not
+        // a second name for it (see the note on RaceCar). Never with a class
+        // switch above: that is the story, and one fact a driver is the rule.
+        var livery = CommentaryFacts.Clean(car.Livery);
+        var painted = livery.Length > 0 ? $" {name}'s car is painted in {livery}." : string.Empty;
+
         if (car.OnLoanForThisDay)
         {
             return new FactBlock(
                 $"car:{key}:{car.DriverId}",
-                car.ClubOwned
+                (car.ClubOwned
                     ? $"The car {name} raced is the club's own, out to them for this race day."
-                    : $"The car {name} raced is not their own - it is on loan to them for this race day.",
+                    : $"The car {name} raced is not their own - it is on loan to them for this race day.") + painted,
                 FactTheme.Driver(car.DriverId));
         }
 
@@ -1022,8 +1031,13 @@ public static class CommentaryRaceFacts
         {
             return new FactBlock(
                 $"car:{key}:{car.DriverId}",
-                $"{name} has had that car in the club's garage since {since}.",
+                $"{name} has had that car in the club's garage since {since}." + painted,
                 FactTheme.Driver(car.DriverId));
+        }
+
+        if (painted.Length > 0)
+        {
+            return new FactBlock($"car:{key}:{car.DriverId}", painted.Trim(), FactTheme.Driver(car.DriverId));
         }
 
         return null;

@@ -294,7 +294,10 @@ public sealed partial class RaceControlControl
             }
 
             IntroOnAir.Shared.Arm(grid
-                .Select(d => IntroCardsFromProfiles.CardFor(d, _profiles.Get(d.Transponder)))
+                .Select(d => IntroCardsFromProfiles.CardFor(
+                    d,
+                    _profiles.Get(d.Transponder),
+                    _settings.BigScreenIntroCardLivery ? _profiles.RaceCarFor?.Invoke(d.Transponder) : null))
                 .ToList(), words);
         }
         catch (Exception ex)
@@ -404,7 +407,8 @@ public sealed partial class RaceControlControl
                     profile?.RaceNumber ?? string.Empty,
                     profile?.HomeTrack ?? string.Empty,
                     DriverIntros.Stat(history, transponder, now),
-                    DriverIntros.Career(history, transponder, now, DriverTargets.TargetMs(transponder)));
+                    DriverIntros.Career(history, transponder, now, DriverTargets.TargetMs(transponder)),
+                    _profiles.LiveryFor(transponder));
             }).ToList();
 
             var qualifying = isMain && round is not null && _settings.CommentaryQualifyingRecap ? QualifyingRecapFor(round, field) : null;
@@ -449,7 +453,9 @@ public sealed partial class RaceControlControl
     internal static string IntroductionsFingerprint(IReadOnlyList<IntroDriver> grid) =>
         WrittenAhead.Fingerprint(grid.Select(d => d.Transponder))
         + "\u001D"
-        + string.Join("\u001E", grid.Select(d => string.Join("\u001F", d.SpokenName, d.ScreenName, d.Number, d.Hometown)));
+        // The livery too (28 Nov 2026): a car repainted on the desk after the
+        // last result was filed was otherwise still introduced in its old paint.
+        + string.Join("\u001E", grid.Select(d => string.Join("\u001F", d.SpokenName, d.ScreenName, d.Number, d.Hometown, d.Livery)));
 
     /// <summary>Guards the held introductions and their version: written from a pool thread, taken on the UI thread.</summary>
     private readonly object _introductionsAheadLock = new();

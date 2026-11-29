@@ -386,6 +386,42 @@ describe("garage page: what it sends", () => {
     assert.match(said(carCard(page, "MR-03 Red")), /Sent — HeatCaller will have it/);
   });
 
+  it("a car's livery: shown on its picture, and its words and colours sent from the sheet (28 Nov 2026)", async () => {
+    const colours = [{ name: "red", hex: "#D7263D" }, { name: "gold", hex: "#D4A72C" }, { name: "white", hex: "#F5F5F5" }];
+    const g = garage({ colours });
+    const cars = g["cars"] as Record<string, unknown>[];
+    cars[0]!["livery"] = "red and gold";
+    cars[0]!["colours"] = ["red", "gold"];
+    const page = await open(relay({ read: () => ({ status: 200, body: { ok: true, garage: g, pin: false, signedIn: false, asks: [] } }) }));
+
+    assert.match(carCard(page, "MR-03 Red").textContent, /Livery: +red and gold/);
+
+    await press(page, await manage(page, "MR-03 Red"), /^Edit details$/);
+    const card = sheet(page);
+    assert.equal(field(card, /^Livery/).value, "red and gold");
+    assert.equal(field(card, /^Main colour/).value, "red");
+    assert.equal(field(card, /^Colour 2/).value, "gold");
+    type(field(card, /^Livery/), "red with white stripes");
+    type(field(card, /^Colour 2/), "white");
+    type(field(card, /^Colour 3/), "white");
+    await press(page, card, /^Save the car$/);
+
+    const f = asks(page)[0]?.body["f"] as Record<string, string>;
+    assert.equal(f["livery"], "red with white stripes");
+    assert.equal(f["colours"], "red,white", "each colour once, in order");
+  });
+
+  it("offers no livery to a laptop that sends no colours, so nothing typed is lost and the desk's stay", async () => {
+    const page = await open(relay({}));
+    await press(page, await manage(page, "MR-03 Red"), /^Edit details$/);
+    const card = sheet(page);
+    assert.equal(card.find((n) => n.tagName === "LABEL" && /^(Main colour|Livery)/.test(n.textContent)).length, 0);
+    await press(page, card, /^Save the car$/);
+    const f = asks(page)[0]?.body["f"] as Record<string, string>;
+    assert.equal("colours" in f, false);
+    assert.equal("livery" in f, false);
+  });
+
   it("adding a car, racing tonight, retiring, cover and removing a photo", async () => {
     const page = await open(relay({}));
     await press(page, page.get("gg"), /^\+ Add a car/);

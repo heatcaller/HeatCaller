@@ -154,6 +154,7 @@ public sealed partial class AnnouncementService
         return profile.SanitiseForModel(template
             .Replace("{driver}", DisplayNameFor(transponderId), StringComparison.OrdinalIgnoreCase)
             .Replace("{car}", AnnouncementText.OrMissing(_profiles.CarModelFor(transponderId)), StringComparison.OrdinalIgnoreCase)
+            .WithLivery(() => _profiles.LiveryFor(transponderId))
             .WithDriverDetails(driverProfile)
             .TidyTemplate());
     }

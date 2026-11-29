@@ -336,6 +336,7 @@ internal static class SettingsTable
             nameof(AppSettings.BigScreenSynthwave),
             nameof(AppSettings.BigScreenCaptions),
             nameof(AppSettings.BigScreenIntroCards),
+            nameof(AppSettings.BigScreenIntroCardLivery),
 
             // Local Screens: the Port row, the Race-day manager, result editing.
             nameof(AppSettings.WebServerPort),

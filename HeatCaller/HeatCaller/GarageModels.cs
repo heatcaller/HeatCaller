@@ -99,6 +99,25 @@ public sealed class Car
 
     public string RaceNumber { get; set; } = string.Empty;
 
+    /// <summary>
+    /// How it is painted, in words - "matte black with green flames" - or
+    /// empty. See <see cref="CarLivery"/>.
+    ///
+    /// WHY (28 Nov 2026, asked for by Asher): the room knows a car by its
+    /// paint long before it knows the driver's name, and the introductions
+    /// and calls had nothing to say about it. On the car rather than the
+    /// driver, so a borrowed club car brings its own paint with it.
+    /// </summary>
+    public string Livery { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The colours it is painted in, from <see cref="CarLivery.Palette"/> by
+    /// name, main colour first - at most <see cref="CarLivery.MaxColours"/>.
+    /// What the voice says when the words name a brand, or there are none,
+    /// and what the Big Screen draws.
+    /// </summary>
+    public List<string> LiveryColours { get; set; } = new();
+
     public string Notes { get; set; } = string.Empty;
 
     /// <summary>
@@ -172,6 +191,8 @@ public sealed class Car
         ClassName = ClassName,
         Bodyshell = Bodyshell,
         RaceNumber = RaceNumber,
+        Livery = Livery,
+        LiveryColours = new List<string>(LiveryColours),
         Notes = Notes,
         PhotoFileNames = new List<string>(PhotoFileNames),
         LoanedToTransponder = LoanedToTransponder,
@@ -476,6 +497,11 @@ public sealed class CarStore
                         car.Bodyshell ??= string.Empty;
                         car.RaceNumber ??= string.Empty;
                         car.Notes ??= string.Empty;
+
+                        // Read aloud, so kept to what CarLivery allows
+                        // whatever a hand-edited or restored file says.
+                        car.Livery = CarLivery.CleanText(car.Livery);
+                        car.LiveryColours = CarLivery.CleanColours(car.LiveryColours);
                         car.LoanedToTransponder ??= string.Empty;
                         car.LoanedForEventId ??= string.Empty;
                         car.Transfers = (car.Transfers ?? new List<CarTransfer>()).Where(t => t is not null).ToList();
@@ -1048,6 +1074,70 @@ internal static class GarageSync
                && cars.Get(carId) is { Retired: false } car
             ? car
             : null;
+    }
+
+    /// <summary>
+    /// The Garage car a row on the race board is in tonight, for what the
+    /// announcer says about it (its livery) - or null when the Garage can't
+    /// say without guessing. In this order:
+    ///
+    ///   the car the transponder heard is fitted to (FittedCar),
+    ///   the one car lent to them for this race day - a driver who borrowed
+    ///   the club's car for the night is in it, whatever their own active
+    ///   car is,
+    ///   the car of theirs their active car (CarModel) names,
+    ///   their only car in use.
+    ///
+    /// WHY (28 Nov 2026, car livery): CarModelFor answers with a name, and a
+    /// name typed on a profile may have no Garage car behind it at all. The
+    /// livery is on the car, so this finds the car - and a driver with two
+    /// cars and an active car that names neither gets no livery rather than
+    /// the paint off the wrong one.
+    ///
+    /// Read from the voice queue's thread; the stores it reads are safe for
+    /// that (see FittedCar).
+    /// </summary>
+    /// <param name="rowTransponder">The row on the board - the driver's main transponder.</param>
+    /// <param name="heardAs">The transponder actually heard for the row, when it was another of theirs.</param>
+    /// <param name="eventId">Tonight's race day, for loans - null when none is open.</param>
+    public static Car? CarFor(string? rowTransponder, string? heardAs, string? eventId, ProfileStore profiles, CarStore cars)
+    {
+        if (FittedCar(string.IsNullOrWhiteSpace(heardAs) ? rowTransponder : heardAs, profiles, cars) is { } fitted)
+        {
+            return fitted;
+        }
+
+        if (string.IsNullOrWhiteSpace(rowTransponder) || profiles.GetForAnyThread(rowTransponder) is not { } profile)
+        {
+            return null;
+        }
+
+        var ids = profile.AllTransponderIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var theirs = cars.InUse
+            .Where(c => c.DriverFor(eventId) is { Length: > 0 } driver && ids.Contains(driver.Trim()))
+            .ToList();
+
+        var lent = theirs
+            .Where(c => !(c.OwnerTransponder is { Length: > 0 } owner && ids.Contains(owner.Trim())))
+            .ToList();
+
+        if (lent.Count == 1)
+        {
+            return lent[0];
+        }
+
+        var model = profile.CarModel?.Trim() ?? string.Empty;
+
+        if (model.Length > 0
+            && theirs.FirstOrDefault(c =>
+                string.Equals(c.DisplayName, model, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(c.Name?.Trim(), model, StringComparison.OrdinalIgnoreCase)) is { } named)
+        {
+            return named;
+        }
+
+        return theirs.Count == 1 ? theirs[0] : null;
     }
 
     /// <summary>

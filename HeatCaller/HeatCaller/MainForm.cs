@@ -777,6 +777,38 @@ public partial class MainForm : Form
         // car the transponder heard is fitted to, when its driver has said.
         _profiles.RaceCarName = row => GarageSync.FittedCar(_race.HeardAs(row), _profiles, _cars)?.DisplayName;
 
+        // The car itself, for its livery (28 Nov 2026). Asked from the voice
+        // queue's thread too, where the race day's list may be changing
+        // under it: a read that fails then just doesn't see tonight's loans
+        // for that one line, rather than losing the line.
+        _profiles.RaceCarFor = row =>
+        {
+            string? eventId;
+
+            try
+            {
+                eventId = _raceEvents.Active?.Id;
+            }
+            catch (InvalidOperationException)
+            {
+                eventId = null;
+            }
+
+            return GarageSync.CarFor(row, _race.HeardAs(row), eventId, _profiles, _cars);
+        };
+
+        _profiles.ClubSponsorNames = () =>
+        {
+            try
+            {
+                return (_sponsors?.Sponsors ?? Array.Empty<SponsorBooking>()).Select(s => s.Name).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+            }
+            catch (InvalidOperationException)
+            {
+                return Array.Empty<string>();
+            }
+        };
+
         // A driver with a second car carries two transponders. Both the race
         // and the unknown-transponder watch ask the profiles which driver an
         // alternate belongs to, so a lap from the second car is filed under

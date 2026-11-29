@@ -3972,6 +3972,13 @@ public static partial class CommentaryReaders
     /// <param name="cars">Every car in the garage.</param>
     /// <param name="nowLocal">Now, in local time, for how long a car has been in the garage. Defaults to now.</param>
     /// <param name="most">How many finishers to read. Four - see <see cref="MostCars"/>.</param>
+    /// <summary>The names a driver's livery may say aloud: the club's sponsors and their own (see CarLivery.Spoken).</summary>
+    private static IEnumerable<string> LiveryAllowed(ProfileStore profiles, string transponder) =>
+        (profiles.ClubSponsorNames?.Invoke() ?? Array.Empty<string>())
+            .Append(profiles.GetForAnyThread(transponder)?.Sponsors ?? string.Empty);
+
+    private static string? NullIfEmpty(string text) => string.IsNullOrWhiteSpace(text) ? null : text;
+
     public static IReadOnlyList<RaceCar> Cars(
         SessionRecord race,
         string? className,
@@ -4141,7 +4148,11 @@ public static partial class CommentaryReaders
                     : null,
                 FirstRaceInClass: firstInClass,
                 OnlyClassBefore: onlyBefore,
-                StartsBefore: starts));
+                StartsBefore: starts,
+
+                // Only for the one car they were in - see "only" above. A
+                // brand the club hasn't allowed is said as the colours.
+                Livery: only is null ? null : NullIfEmpty(CarLivery.Spoken(only.Livery, only.LiveryColours, LiveryAllowed(profiles, transponder)))));
         }
 
         return found;

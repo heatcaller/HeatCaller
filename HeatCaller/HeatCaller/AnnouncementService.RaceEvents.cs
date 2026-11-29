@@ -710,6 +710,7 @@ public sealed partial class AnnouncementService
         var text = _voiceStore.Current.SanitiseForModel(template
             .Replace("{driver}", DisplayNameFor(transponderId), StringComparison.OrdinalIgnoreCase)
             .Replace("{car}", AnnouncementText.OrMissing(_profiles.CarModelFor(transponderId)), StringComparison.OrdinalIgnoreCase)
+            .WithLivery(() => _profiles.LiveryFor(transponderId))
             .Replace("{achievement}", AnnouncementText.OrMissing(badgeName), StringComparison.OrdinalIgnoreCase)
             // {badge} is the old name for {achievement} - still filled in so
             // a line a club wrote before the rename is spoken right (17 Oct 2026).

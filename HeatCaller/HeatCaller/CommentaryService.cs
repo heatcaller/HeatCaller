@@ -2735,6 +2735,14 @@ public sealed class CommentaryService
             + " Use each driver's racing number, home, form and \"also\" line only where they are listed, exactly as written, and only "
             + "for that driver. Never give a driver a number, a town, a result, a nickname or a record that is not listed "
             + "against them. The race has not started: describe no laps, battles or results in it."
+            // THE PAINT (28 Nov 2026, car livery): a description of the car,
+            // said as one ("in red and gold"), never turned into the car's
+            // name or a nickname for the driver.
+            + (grid.Any(d => !string.IsNullOrWhiteSpace(d.Livery))
+                ? " Where a driver's car is listed as painted in something, you may say it once in their introduction, as how "
+                  + "their car looks (\"in red and gold\"), exactly as written - never as a name for the car or the driver, and "
+                  + "never for a driver it is not listed against."
+                : string.Empty)
             // QUALIFYING INSIDE THE INTRODUCTIONS (19 Oct 2026). It used to
             // be "open with one sentence on what qualifying decided", and
             // that sentence named the top three - so the room heard the
@@ -5619,6 +5627,8 @@ public sealed class CommentaryService
 
         var name = Field(mechanicName);
         var car = Field(CarFor(winner));
+        // How the car is painted (28 Nov 2026, car livery) - a description, said after "in", never its name.
+        var painted = Field(_profiles.LiveryFor(winner.Transponder), CarLivery.MaxText);
         var team = Field(_profiles.Get(winner.Transponder)?.Team);
 
         // The winner's own words for their Technical Lead (15 Nov 2026,
@@ -5657,6 +5667,7 @@ public sealed class CommentaryService
             (kind is not null ? $"Type: {kind}\n" : string.Empty) +
             $"Winner: {PromptName(winner.Transponder)}\n" +
             (car.Length > 0 ? $"Winner's car: {car}\n" : string.Empty) +
+            (painted.Length > 0 ? $"Winner's car painted in: {painted}\n" : string.Empty) +
             (team.Length > 0 ? $"Winner's team: {team}\n" : string.Empty) +
             $"Winner's laps: {winner.Laps}\n" +
             $"How close it was: {DescribeMargin(ordered)}\n" +
@@ -5855,6 +5866,8 @@ public sealed class CommentaryService
         var name = Field(principalName);
         var driver = PromptName(winner.Transponder);
         var car = Field(CarFor(winner));
+        // How the car is painted (28 Nov 2026, car livery) - a description, said after "in", never its name.
+        var painted = Field(_profiles.LiveryFor(winner.Transponder), CarLivery.MaxText);
         // Any-thread, as NameFor (23 Nov 2026, bug hunt 24): this runs on the thread pool.
         var team = Field(_profiles.GetForAnyThread(winner.Transponder)?.Team);
 
@@ -5922,6 +5935,7 @@ public sealed class CommentaryService
             (kind is not null ? $"Type: {kind}\n" : string.Empty) +
             $"Winner: {driver}\n" +
             (car.Length > 0 ? $"Winner's car: {car}\n" : string.Empty) +
+            (painted.Length > 0 ? $"Winner's car painted in: {painted}\n" : string.Empty) +
             (team.Length > 0 ? $"Winner's team: {team}\n" : string.Empty) +
             $"How close it was: {DescribeMargin(ordered)}\n" +
             (teammates.Count > 0 ? $"The team's other drivers in this race: {string.Join(", ", teammates)}\n" : string.Empty) +
@@ -6105,6 +6119,8 @@ public sealed class CommentaryService
         var driver = PromptName(focus);
         var profile = _profiles.GetForAnyThread(focus);
         var car = Field(profile?.CarModel);
+        // How the car is painted (28 Nov 2026, car livery) - a description, said after "in", never its name.
+        var painted = Field(_profiles.LiveryFor(focus), CarLivery.MaxText);
         var team = Field(profile?.Team);
 
         if (driver.Length == 0)
@@ -6169,6 +6185,7 @@ public sealed class CommentaryService
             "This race has NOT been run yet.\n" +
             $"Driver: {driver}\n" +
             (car.Length > 0 ? $"Driver's car: {car}\n" : string.Empty) +
+            (painted.Length > 0 ? $"Driver's car painted in: {painted}\n" : string.Empty) +
             (team.Length > 0 ? $"Driver's team: {team}\n" : string.Empty) +
             (grid.Count > 0 ? $"On the grid: {string.Join(", ", grid)}\n" : string.Empty) +
             FieldSizeFact(fieldSize, grid.Count) +

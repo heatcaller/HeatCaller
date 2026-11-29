@@ -120,6 +120,9 @@ export const ASK_MAX_CAR_NAME = 60;
 export const ASK_MAX_CAR_CLASS = 40;
 export const ASK_MAX_CAR_BODY = 60;
 export const ASK_MAX_CAR_NUMBER = 8;
+/** A car's livery: the words, and its colours as palette names joined with commas (28 Nov 2026). */
+export const ASK_MAX_CAR_LIVERY = 60;
+export const ASK_MAX_CAR_COLOURS = 40;
 export const ASK_MAX_SHEET_VALUE = 80;
 export const ASK_MAX_SHEET_VALUES = 80;
 
@@ -618,6 +621,8 @@ function carFrom(input: Record<string, unknown>): AskCheck {
       ["cls", ASK_MAX_CAR_CLASS, "class"],
       ["body", ASK_MAX_CAR_BODY, "bodyshell"],
       ["number", ASK_MAX_CAR_NUMBER, "race number"],
+      ["livery", ASK_MAX_CAR_LIVERY, "livery"],
+      ["colours", ASK_MAX_CAR_COLOURS, "colours"],
       ["notes", ASK_MAX_NOTES, "notes"],
     ] as const) {
       const bad = textInto(out, input, name, max, words);
@@ -625,6 +630,12 @@ function carFrom(input: Record<string, unknown>): AskCheck {
       if (bad !== undefined) {
         return bad;
       }
+    }
+
+    // The announcer reads a livery out (28 Nov 2026), so a rude one is
+    // turned away here, as a crew name is, rather than at the desk.
+    if (crewRude(out["livery"] ?? "")) {
+      return refuse(400, CREW_RUDE_WORDS);
     }
 
     if (input["chassis"] !== undefined) {

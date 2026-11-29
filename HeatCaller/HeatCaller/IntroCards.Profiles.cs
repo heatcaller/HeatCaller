@@ -8,7 +8,8 @@ internal static class IntroCardsFromProfiles
     /// unless their profile keeps it off the Big Screen (a young driver, say),
     /// when the card shows their name with their initials instead.
     /// </summary>
-    internal static IntroCard CardFor(IntroDriver driver, DriverProfile? profile) =>
+    /// <param name="car">The car they are in tonight, for its livery on the card - null for none, or when the club keeps liveries off the cards.</param>
+    internal static IntroCard CardFor(IntroDriver driver, DriverProfile? profile, Car? car = null) =>
         new(
             driver.Transponder,
             driver.SpokenName,
@@ -16,7 +17,10 @@ internal static class IntroCardsFromProfiles
             PhotoFor(profile),
             driver.Number,
             driver.Hometown,
-            driver.Slot);
+            driver.Slot,
+            // As typed: a screen shows the brand; only the voice leaves it out.
+            car is null ? string.Empty : CarLivery.Screen(car.Livery, car.LiveryColours),
+            car is null ? Array.Empty<string>() : CarLivery.CleanColours(car.LiveryColours));
 
     /// <summary>The photo the Big Screen may show for this driver, or empty.</summary>
     internal static string PhotoFor(DriverProfile? profile) =>

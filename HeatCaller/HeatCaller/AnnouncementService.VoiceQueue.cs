@@ -261,6 +261,10 @@ public sealed partial class AnnouncementService
             StatusMessage?.Invoke($"[voice] Template chosen: \"{chosenTemplate}\"  resolved driver=\"{driver}\"");
         }
         var car = transponder is null ? string.Empty : _profiles.CarModelFor(transponder);
+        // Only when the line asks for it - see AnnouncementText.WithLivery.
+        var livery = transponder is null || !chosenTemplate.Contains("{livery}", StringComparison.OrdinalIgnoreCase)
+            ? string.Empty
+            : _profiles.LiveryFor(transponder);
         var lap = standing?.Laps.ToString() ?? string.Empty;
         var time = standing is { FastLapMs: > 0 } ? FormatSecondsForSpeech(standing.FastLapMs) : string.Empty;
         var lapTimeText = lapTimeMs.HasValue ? FormatSecondsForSpeech(lapTimeMs.Value) : string.Empty;
@@ -302,6 +306,7 @@ public sealed partial class AnnouncementService
         var text = WithExtras(chosenTemplate, display: false)
             .Replace("{driver}", driver, StringComparison.OrdinalIgnoreCase)
             .Replace("{car}", AnnouncementText.OrMissing(car), StringComparison.OrdinalIgnoreCase)
+            .Replace("{livery}", AnnouncementText.OrMissing(livery), StringComparison.OrdinalIgnoreCase)
             .Replace("{lap}", AnnouncementText.OrMissing(lap), StringComparison.OrdinalIgnoreCase)
             .Replace("{time}", AnnouncementText.OrMissing(time), StringComparison.OrdinalIgnoreCase)
             .Replace("{laptime}", AnnouncementText.OrMissing(lapTimeText), StringComparison.OrdinalIgnoreCase)
@@ -316,6 +321,7 @@ public sealed partial class AnnouncementService
         var displayText = WithExtras(chosenTemplate, display: true)
             .Replace("{driver}", driver, StringComparison.OrdinalIgnoreCase)
             .Replace("{car}", AnnouncementText.OrMissing(car), StringComparison.OrdinalIgnoreCase)
+            .Replace("{livery}", AnnouncementText.OrMissing(livery), StringComparison.OrdinalIgnoreCase)
             .Replace("{lap}", AnnouncementText.OrMissing(lap), StringComparison.OrdinalIgnoreCase)
             .Replace("{time}", AnnouncementText.OrMissing(timeDisplay), StringComparison.OrdinalIgnoreCase)
             .Replace("{laptime}", AnnouncementText.OrMissing(lapTimeDisplay), StringComparison.OrdinalIgnoreCase)

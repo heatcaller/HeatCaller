@@ -378,6 +378,39 @@ public sealed class ProfileStore : IDriverLookup
     }
 
     /// <summary>
+    /// The Garage car a row on the race board is in tonight
+    /// (GarageSync.CarFor). Given by MainForm, which has the race, the
+    /// garage and the race day; null leaves every row with no livery.
+    /// </summary>
+    public Func<string, Car?>? RaceCarFor { get; set; }
+
+    /// <summary>The club's sponsors' names, which a livery may name aloud (see CarLivery). Given by MainForm.</summary>
+    public Func<IReadOnlyList<string>>? ClubSponsorNames { get; set; }
+
+    /// <summary>
+    /// What the voice says about a row's paint, to go after "in" - "red and
+    /// gold", "matte black with green flames" - or empty. A livery naming a
+    /// brand that is neither a club sponsor nor the driver's own is said as
+    /// its colours (CarLivery.Spoken). Safe from the voice queue's thread.
+    /// </summary>
+    public string LiveryFor(string rowTransponder)
+    {
+        if (string.IsNullOrWhiteSpace(rowTransponder) || RaceCarFor?.Invoke(rowTransponder) is not { } car)
+        {
+            return string.Empty;
+        }
+
+        var allowed = new List<string>(ClubSponsorNames?.Invoke() ?? Array.Empty<string>());
+
+        if (GetForAnyThread(rowTransponder)?.Sponsors is { Length: > 0 } own)
+        {
+            allowed.Add(own);
+        }
+
+        return CarLivery.Spoken(car.Livery, car.LiveryColours, allowed);
+    }
+
+    /// <summary>
     /// When this id is a driver's ALTERNATE transponder (and nobody's main
     /// one), that driver's main transponder; otherwise null.
     ///

@@ -206,6 +206,8 @@ internal static class DriverGarage
                 ["chassisName"] = chassis?.DisplayName ?? string.Empty,
                 ["cls"] = car.ClassName ?? string.Empty,
                 ["body"] = car.Bodyshell ?? string.Empty,
+                ["livery"] = car.Livery ?? string.Empty,
+                ["colours"] = CarLivery.CleanColours(car.LiveryColours),
                 ["number"] = car.RaceNumber ?? string.Empty,
                 ["notes"] = car.Notes ?? string.Empty,
                 ["retired"] = car.Retired,
@@ -233,6 +235,10 @@ internal static class DriverGarage
         }).ToList();
 
         doc["classes"] = from.Classes.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        // The colours a livery can be picked in (28 Nov 2026), so the phone
+        // offers exactly the laptop's list and draws each the same.
+        doc["colours"] = CarLivery.Palette.Select(c => new Dictionary<string, object?> { ["name"] = c.Name, ["hex"] = c.Hex }).ToList();
 
         // EVERY SHEET IN THE GARAGE (7 Nov 2026, Asher: the phone's setup
         // card "should present the setup sheet that is accessible in the
