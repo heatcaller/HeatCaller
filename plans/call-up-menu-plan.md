@@ -251,3 +251,6 @@ Step 6, checked against what was built on `claude/remote-call-menu`.
 **Found in this look back**
 
 - The first build listed the menu's own items under a "Call up" heading in a different order from the laptop's. Fixed: the order is now the menu's, and only its submenus have headings.
+- **Say Where We Are again could play over a race on track.** It waited only for mute and for being out of date, and **Call to the Stand**'s menu on the run sheet opens mid-race, so the laptop had this too. It now waits for the race, as Call Up does ("Call Up waits until the race on track is finished."), and the phone greys every choice but **Push the next race back 1 minute** while a race is on track.
+- **No limit on `/api/callmenu`.** Unlike `/api/command` it has no `RemoteCommandGate`. It only reads, it needs the remote PIN (wrong guesses count toward the PIN lockout), and it's asked once each time MORE CALLS opens, so it was left without one.
+- After a pick, the answer shows on the line above the flag buttons, which may be scrolled off a phone's screen, as it is for **CALL UP** and the other between-races buttons today.

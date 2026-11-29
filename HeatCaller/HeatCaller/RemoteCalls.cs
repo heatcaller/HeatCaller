@@ -75,10 +75,13 @@ internal static class RemoteCalls
     /// item on the menu itself has none), as the laptop's menu shows them
     /// when it opens: greyed with why when they can't go, left out where the
     /// menu hides them (To tech with nobody to inspect, Not checked in with
-    /// everybody in, Say Where We Are again before it has been said).
+    /// everybody in, Say Where We Are again before it has been said). While
+    /// a race is on track (<paramref name="raceOnTrack"/>, the reason) every
+    /// call is greyed with it, as Race Control refuses them then; only
+    /// pushing the next race back still goes.
     /// </summary>
     internal static IReadOnlyList<RemoteCall> Of(GapFacts facts, GapRules rules, DateTime nowUtc,
-        bool whereWeAreSaid, string? whyNotWhereWeAreAgain, bool muted)
+        bool whereWeAreSaid, string? whyNotWhereWeAreAgain, bool muted, string? raceOnTrack = null)
     {
         var calls = new List<RemoteCall>();
 
@@ -138,7 +141,9 @@ internal static class RemoteCalls
                 why ?? "Plays Where we are again, as the room heard it."));
         }
 
-        return calls;
+        return raceOnTrack is null
+            ? calls
+            : calls.Select(c => c.Action == ActionFor("pushback") ? c : c with { Enabled = false, Words = raceOnTrack }).ToList();
     }
 
     /// <summary>A name the phone can send back and Parse will take: never one too long, blank or with a control character in it.</summary>

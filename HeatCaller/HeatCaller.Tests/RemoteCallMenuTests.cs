@@ -272,6 +272,50 @@ public sealed class RemoteCallMenuTests
     }
 
     [Fact]
+    public void A_name_with_accents_reaches_race_control_as_typed()
+    {
+        var server = Server();
+        string? ran = null;
+        server.RunCommand = (action, _, _) =>
+        {
+            ran = action;
+            return RemoteCommandOutcome.Done("Called José Núñez to Turn 1.");
+        };
+
+        var (head, _) = Send(server, "HandleCommand", "/api/command?action=" + Uri.EscapeDataString("callup:marshal:José Núñez"), TestPin);
+
+        Assert.Contains(" 200 ", head);
+        Assert.Equal("callup:marshal:José Núñez", ran);
+    }
+
+    [Fact]
+    public void While_a_race_is_on_track_every_call_is_greyed_with_why_but_push_back()
+    {
+        var calls = RemoteCalls.Of(Night(), GapRules.Default, T0, true, null, false, RaceControlControl.WaitsForTheRace);
+
+        Assert.All(calls.Where(c => c.Action != "callup:pushback"), c =>
+        {
+            Assert.False(c.Enabled, c.Label);
+            Assert.Equal(RaceControlControl.WaitsForTheRace, c.Words);
+        });
+        Assert.True(calls.Single(c => c.Action == "callup:pushback").Enabled);
+    }
+
+    [Fact]
+    public void Say_where_we_are_again_waits_for_the_race_on_track_on_the_laptop_and_the_phone()
+    {
+        var gap = Source("RaceControlControl.BetweenRaces.cs");
+        var again = gap[gap.IndexOf("internal string SayWhereWeAreAgain()", StringComparison.Ordinal)..];
+        again = again[..again.IndexOf("\n    }\n", StringComparison.Ordinal)];
+
+        // Before anything is played - the menu on Call to the Stand opens mid-race.
+        Assert.True(again.IndexOf("if (RaceOnTrack)", StringComparison.Ordinal) is var wait and >= 0
+                    && wait < again.IndexOf("PlayLinesAgain(", StringComparison.Ordinal));
+        Assert.Contains("var whyNotAgain = RaceOnTrack ? WaitsForTheRace : Gap.WhyNotSayWhereWeAreAgain(facts, now);", gap);
+        Assert.Contains("RaceOnTrack ? WaitsForTheRace : null);", gap);
+    }
+
+    [Fact]
     public void A_pick_that_is_not_one_of_the_choices_never_reaches_race_control()
     {
         var server = Server();
