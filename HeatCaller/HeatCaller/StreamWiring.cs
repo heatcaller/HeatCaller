@@ -358,6 +358,37 @@ internal static class StreamWiring
         return ObsSetup.OverlayNeedsUpdate(obsHas, wanted) ? wanted : null;
     }
 
+    /// <summary>
+    /// Every HeatCaller browser source whose laptop address is out of date,
+    /// with the address it should have: the overlay, and the opening and
+    /// closing card (/overlay/between). Empty outside HeatCaller's own
+    /// collection or with nothing to change.
+    /// WHY (28 Nov 2026, stream setup plan S3.3, look-back): only the
+    /// overlay followed the laptop; the card Set up OBS adds to Starting
+    /// soon, Be right back and That's it for tonight kept the old address.
+    /// </summary>
+    internal static IReadOnlyList<(string Input, string Url)> FollowedSources(ObsLookResult look, string? laptopBaseUrl)
+    {
+        var moves = new List<(string Input, string Url)>();
+
+        if (!look.CollectionCurrent)
+        {
+            return moves;
+        }
+
+        if (FollowedOverlayUrl(look.OverlayUrl, laptopBaseUrl) is { } overlay)
+        {
+            moves.Add((ObsSetupPlan.OverlayInput, overlay));
+        }
+
+        if (FollowedOverlayUrl(look.CardUrl, laptopBaseUrl) is { } card)
+        {
+            moves.Add((ObsSetupPlan.CardInput, card));
+        }
+
+        return moves;
+    }
+
     // ---- S4.7 and S6: the relay's video/live ----
 
     /// <summary>

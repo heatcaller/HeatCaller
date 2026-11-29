@@ -78,6 +78,9 @@ internal sealed class FakeObs : IDisposable
     /// <summary>Every request taken in, in order: type and requestData as JSON ("" for none).</summary>
     public ConcurrentQueue<(string Type, string Data)> Requests { get; } = new();
 
+    /// <summary>An answer chosen from the request's data (one input's settings, not another's); null falls through to Answers.</summary>
+    public Func<string, string, (bool Ok, int Code, string Comment, object? Data)?>? AnswerFor { get; set; }
+
     public int Connections;
     public int Identified;
     public int PasswordRefusals;
@@ -196,7 +199,9 @@ internal sealed class FakeObs : IDisposable
                     continue;
                 }
 
-                var answer = Answer(type, id);
+                var answer = AnswerFor?.Invoke(type, data) is { } picked
+                    ? Reply(type, id, picked.Ok, picked.Code, picked.Comment, picked.Data)
+                    : Answer(type, id);
 
                 if (Delays.TryGetValue(type, out var late))
                 {

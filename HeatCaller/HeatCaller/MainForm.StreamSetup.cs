@@ -661,12 +661,12 @@ public sealed partial class MainForm
             _obsOwnYouTube = false;
         }
 
-        // S3.3: the overlay follows the laptop - only in HeatCaller's own
-        // collection, and only when the address OBS has is really out of date.
-        if (look.CollectionCurrent && OverlayBase(obs.ObsIsThisPc) is { } laptop
-            && StreamWiring.FollowedOverlayUrl(look.OverlayUrl, laptop) is { } wanted)
+        // S3.3: the overlay and the opening and closing card follow the
+        // laptop - only in HeatCaller's own collection, and only when the
+        // address OBS has is really out of date.
+        foreach (var (input, wanted) in StreamWiring.FollowedSources(look, OverlayBase(obs.ObsIsThisPc)))
         {
-            var moved = await ObsSetup.FollowOverlayAsync(obs, wanted, token);
+            var moved = await ObsSetup.FollowOverlayAsync(obs, wanted, token, input);
             StreamPost(() => _obsSays.Text = moved.Words);
         }
     }

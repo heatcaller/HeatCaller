@@ -7,7 +7,8 @@ namespace HeatCaller;
 /// <param name="CollectionCurrent">It's the collection OBS is showing, so its scenes and sources can be used.</param>
 /// <param name="TakesDesktopAudio">OBS's Desktop Audio is unmuted - every Windows ding goes on the stream. Only asked when OBS is on this PC.</param>
 /// <param name="OverlayUrl">The address in HeatCaller's overlay source, or empty when there's none to read.</param>
-internal sealed record ObsLookResult(bool HasCollection, bool CollectionCurrent, bool TakesDesktopAudio, string OverlayUrl);
+/// <param name="CardUrl">The address in HeatCaller's opening and closing card, or empty when there's none to read.</param>
+internal sealed record ObsLookResult(bool HasCollection, bool CollectionCurrent, bool TakesDesktopAudio, string OverlayUrl, string CardUrl = "");
 
 /// <summary>
 /// THE ONCE-A-MINUTE LOOK AT OBS (28 Nov 2026, stream setup plan S3, S3.3,
@@ -63,17 +64,29 @@ internal static class StreamObsLook
         }
 
         var overlay = string.Empty;
+        var card = string.Empty;
 
         if (current)
         {
-            var settings = ObsJson.Data(await obs.RequestAsync("GetInputSettings", new { inputName = ObsSetupPlan.OverlayInput }, Ask, token));
+            overlay = await UrlOfAsync(obs, ObsSetupPlan.OverlayInput, token);
 
-            if (settings.ValueKind == JsonValueKind.Object && settings.TryGetProperty("inputSettings", out var inside))
-            {
-                overlay = ObsJson.Text(inside, "url");
-            }
+            // WHY (28 Nov 2026, stream setup plan S3.3, look-back): the
+            // opening and closing card is a page on the laptop too, but only
+            // the overlay's address was read, so at a new venue's Wi-Fi
+            // Starting soon, Be right back and That's it for tonight went blank.
+            card = await UrlOfAsync(obs, ObsSetupPlan.CardInput, token);
         }
 
-        return new ObsLookResult(names.Contains(ObsSetupPlan.Collection), current, takes, overlay);
+        return new ObsLookResult(names.Contains(ObsSetupPlan.Collection), current, takes, overlay, card);
+    }
+
+    /// <summary>A browser source's address, or empty when OBS has no such source or no address in it.</summary>
+    private static async Task<string> UrlOfAsync(IObsRequests obs, string inputName, CancellationToken token)
+    {
+        var settings = ObsJson.Data(await obs.RequestAsync("GetInputSettings", new { inputName }, Ask, token));
+
+        return settings.ValueKind == JsonValueKind.Object && settings.TryGetProperty("inputSettings", out var inside)
+            ? ObsJson.Text(inside, "url")
+            : string.Empty;
     }
 }

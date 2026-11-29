@@ -103,6 +103,57 @@ public class StreamSetupWiringObsTests
         Assert.Contains("http://10.0.0.7:8080/overlay/auto", set.Data);
     }
 
+    /// <summary>
+    /// S3.3 look-back (28 Nov 2026): the opening and closing card Set up OBS
+    /// adds is a laptop page too, and follows a new venue's address like the overlay.
+    /// </summary>
+    [Fact]
+    public async Task The_opening_and_closing_card_follows_a_new_venue_address_too()
+    {
+        using var obs = HeatCallerObs(desktopMuted: true);
+        obs.AnswerFor = (type, data) => type == "GetInputSettings" && data.Contains(ObsSetupPlan.CardInput)
+            ? (true, 100, "", new { inputKind = "browser_source", inputSettings = new { url = "http://192.168.1.142:8080/overlay/between", width = 1920 } })
+            : null;
+        using var link = TestLinks.Make(TestLinks.Settings(obs.Port), samePc: false);
+        link.Start();
+        Assert.True(await TestLinks.Within(Wait, () => link.Status.Connected), link.State);
+
+        var look = await StreamObsLook.LookAsync(link, CancellationToken.None);
+        Assert.Equal("http://192.168.1.142:8080/overlay/between", look!.CardUrl);
+        Assert.All(obs.RequestTypes, t => Assert.StartsWith("Get", t));
+
+        var moves = StreamWiring.FollowedSources(look, "http://10.0.0.7:8080/");
+        Assert.Equal(
+            [(ObsSetupPlan.OverlayInput, "http://10.0.0.7:8080/overlay/auto"), (ObsSetupPlan.CardInput, "http://10.0.0.7:8080/overlay/between")],
+            moves);
+
+        foreach (var (input, url) in moves)
+        {
+            var moved = await ObsSetup.FollowOverlayAsync(link, url, CancellationToken.None, input);
+            Assert.True(moved.Done, moved.Words);
+        }
+
+        var card = obs.Requests.Single(r => r.Type == "SetInputSettings" && r.Data.Contains(ObsSetupPlan.CardInput));
+        Assert.Contains("http://10.0.0.7:8080/overlay/between", card.Data);
+        Assert.Equal(2, obs.Requests.Count(r => r.Type == "SetInputSettings"));
+    }
+
+    [Fact]
+    public void The_card_is_left_alone_when_its_address_is_current_or_not_the_laptops()
+    {
+        var current = new ObsLookResult(true, true, false, "http://10.0.0.7:8080/overlay/auto", "http://10.0.0.7:8080/overlay/between");
+        Assert.Empty(StreamWiring.FollowedSources(current, "http://10.0.0.7:8080/"));
+
+        var clubs = current with { CardUrl = "https://club.example/opening" };
+        Assert.Equal([(ObsSetupPlan.OverlayInput, "http://10.0.0.9:8080/overlay/auto")], StreamWiring.FollowedSources(clubs, "http://10.0.0.9:8080/"));
+
+        var notOurs = current with { CollectionCurrent = false };
+        Assert.Empty(StreamWiring.FollowedSources(notOurs, "http://10.0.0.9:8080/"));
+
+        var noCard = current with { CardUrl = "" };
+        Assert.Single(StreamWiring.FollowedSources(noCard, "http://10.0.0.9:8080/"));
+    }
+
     [Fact]
     public async Task No_answer_is_no_look()
     {

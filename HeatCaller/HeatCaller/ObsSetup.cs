@@ -609,18 +609,21 @@ public static class ObsSetup
     /// WHY (28 Nov 2026, stream setup plan S3.3 / L5): at a different venue's
     /// Wi-Fi the overlay silently showed nothing.
     /// </summary>
-    public static async Task<ObsResult> FollowOverlayAsync(IObsRequests obs, string overlayUrl, CancellationToken token)
+    /// <param name="inputName">The overlay source, or (S3.3 look-back, 28 Nov 2026) the opening and closing card.</param>
+    public static async Task<ObsResult> FollowOverlayAsync(IObsRequests obs, string overlayUrl, CancellationToken token, string inputName = ObsSetupPlan.OverlayInput)
     {
         var answer = await obs.RequestAsync("SetInputSettings", new
         {
-            inputName = ObsSetupPlan.OverlayInput,
+            inputName,
             inputSettings = new Dictionary<string, object?> { ["url"] = overlayUrl.Trim() },
             overlay = true,
         }, StepWait, token);
 
+        var what = inputName == ObsSetupPlan.CardInput ? "opening and closing card" : "overlay";
+
         return ObsJson.Succeeded(answer)
-            ? new ObsResult(true, "OBS's overlay has the laptop's new address.")
-            : new ObsResult(false, Failed("Updating the overlay's address", answer));
+            ? new ObsResult(true, $"OBS's {what} has the laptop's new address.")
+            : new ObsResult(false, Failed($"Updating the {what}'s address", answer));
     }
 
     /// <summary>Whether the overlay source needs the new address: only when it's really different.</summary>
