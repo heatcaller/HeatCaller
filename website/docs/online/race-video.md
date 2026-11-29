@@ -237,6 +237,12 @@ When you're not signed in, paste each piece's link into its **YouTube link** box
 
 HeatCaller asks YouTube about the link at once. If YouTube won't let it play on other sites, the YouTube light says so; fix it in YouTube Studio, then press **Check again**. Phones show the video within about a minute. Drivers with alerts on get **Videos from tonight are up** once.
 
+### When YouTube won't let the video play on other sites
+
+When the video won't play on the club's pages, drivers' phones usually show nothing for it. There's one exception. When you're signed in with **Sign in with YouTube**, HeatCaller asks YouTube whether the video is Unlisted or Public with only **Allow embedding** off. If it is, the video still plays on YouTube itself, so drivers get **Open in YouTube at this race** (and **Open in YouTube** while you're live) in place of **Watch my race**. On a phone it opens the YouTube app at their race, under the line "This club's videos play on YouTube's own site." The YouTube light is amber, not red, while this is on.
+
+With a pasted link and no sign-in, HeatCaller can't tell a Private video from one with embedding off. A Private video's link would open a dead page, so the phones show nothing. Either way, turning on **Allow embedding** brings the player back on the club's pages. Hidden races, juniors' races and the public results setting work the same as with the player.
+
 ### When a race opens in the wrong place
 
 Open any race from that piece on a phone and see where it lands. Then use the piece's **-30s / -5s / -1s / +1s / +5s / +30s** buttons. Every race in that piece moves together.
@@ -297,6 +303,7 @@ What each light says when it isn't green, and what to do.
 
 | It says | Do this |
 |---|---|
+| "YouTube won't let this video play on other sites, so drivers' phones show Open in YouTube at this race instead." | Drivers can still watch on YouTube. To get the player back on the club's pages, turn on **Allow embedding** in the stream's settings in YouTube Studio, then press **Check again**. |
 | "YouTube won't let this video play on other sites." | In YouTube Studio, check the stream is Unlisted or Public and **Allow embedding** is on, then press **Check again**. If they already are, the channel may not be allowed to embed live video yet: see **YouTube Studio → Settings → Channel → Feature eligibility**. |
 | "Paste tonight's YouTube link so drivers can watch live." | Press **Paste the link** and paste it. |
 | "YouTube isn't getting anything from OBS." | OBS is sending to another stream key or broadcast. Check OBS's **Settings → Stream**, or look under **Content → Live** in YouTube Studio. |
@@ -319,6 +326,7 @@ What each light says when it isn't green, and what to do.
 |---|---|
 | "Online publishing is off ..." | Press **Open Club Website** and turn publishing on. |
 | "Phones will see it within a minute ..." | Wait a minute: HeatCaller asks the club's pages again by itself. |
+| "Phones show Open in YouTube, not the player ..." | YouTube won't let the video play on other sites. See the YouTube light. |
 
 **Other things**
 
