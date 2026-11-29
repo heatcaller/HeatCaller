@@ -995,6 +995,68 @@ public sealed class StreamSetupFlowTests
     }
 
     [Fact]
+    public async Task An_obs_set_up_before_with_a_blank_upload_is_measured_and_gets_the_new_quality()
+    {
+        // WHY (29 Nov 2026, the build's review): Asher's OBS was set up already
+        // with 0.0 in the box; measuring only before a first Set up OBS skipped him.
+        using var rig = SpeedRig(measured: 20);
+        rig.CollectionCurrent = true;
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(1, rig.Measures);
+        Assert.Contains("Putting 1080p30 into OBS...", rig.Screen.Live);
+        Assert.Equal("6000", VideoBitrate(rig));
+        Assert.Single(rig.Sent("StartStream"));
+        var types = rig.Fake.RequestTypes.ToList();
+        Assert.True(types.IndexOf("SetProfileParameter") < types.IndexOf("StartStream"));
+    }
+
+    [Fact]
+    public async Task An_obs_set_up_before_with_nothing_new_measured_is_left_alone()
+    {
+        using var rig = SpeedRig(measured: null);
+        rig.CollectionCurrent = true;
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(1, rig.Measures);
+        Assert.Empty(rig.Sent("CreateSceneCollection"));
+        Assert.Empty(rig.Sent("SetVideoSettings"));
+        Assert.DoesNotContain(rig.Screen.Live, w => w.StartsWith("Putting ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Measure_is_refused_while_obs_streams()
+    {
+        using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));
+        rig.Fake.Streaming = true;
+        rig.Upload = 30;
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.Streaming));
+        var said = new List<string>();
+
+        Assert.Null(await rig.Flow.MeasureUploadAsync(said.Add, CancellationToken.None));
+
+        Assert.Equal(0, rig.Measures);
+        Assert.Equal([StreamNightFlow.NotWhileStreaming], said);
+    }
+
+    [Fact]
+    public async Task A_failed_measure_says_it_is_using_the_last_speed()
+    {
+        using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));
+        rig.Settings.StreamUploadMbps = 6;
+        rig.Upload = null;
+        var said = new List<string>();
+
+        await rig.Flow.MeasureUploadAsync(said.Add, CancellationToken.None);
+
+        Assert.Equal(6, rig.Settings.StreamUploadMbps);
+        Assert.Equal("The upload speed couldn't be measured. Using the last one, 6 Mbps.", said[^1]);
+    }
+
+    [Fact]
     public async Task Measure_on_the_obs_card_measures_even_over_a_typed_speed()
     {
         using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));

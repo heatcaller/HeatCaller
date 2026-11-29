@@ -665,17 +665,23 @@ internal sealed class StreamNightFlow
     /// THE AUTO SPEED CHECK (29 Nov 2026, Asher: "Add the auto speed check"):
     /// measures the upload when UploadCheck.Needed says so, and keeps it.
     /// </summary>
-    public async Task MeasureUploadIfNeededAsync(Action<string> say, CancellationToken token)
-    {
-        if (UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow()))
-        {
-            await MeasureUploadAsync(say, token);
-        }
-    }
+    public async Task<double?> MeasureUploadIfNeededAsync(Action<string> say, CancellationToken token) =>
+        UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow())
+            ? await MeasureUploadAsync(say, token)
+            : null;
+
+    /// <summary>Measure refused: ten seconds of test data would take the upload from the stream.</summary>
+    internal const string NotWhileStreaming = "OBS is streaming, so measuring now would take the upload from the stream. Measure after the stream stops.";
 
     /// <summary>Measures the upload now (the OBS card's Measure button), keeps it, and says what it found.</summary>
     public async Task<double?> MeasureUploadAsync(Action<string> say, CancellationToken token)
     {
+        if (_p.Obs() is { Status.Streaming: true })
+        {
+            say(NotWhileStreaming);
+            return null;
+        }
+
         say(UploadCheck.MeasuringWords);
         var mbps = await _p.MeasureUpload(token) is { } got && got > 0 ? got : (double?)null;
 
@@ -687,7 +693,11 @@ internal sealed class StreamNightFlow
             _screen.ShowUpload(found);
         }
 
-        say(UploadCheck.Words(mbps, mbps is null ? null : PickedQuality()));
+        // WHY (29 Nov 2026, the build's review): a failed measure kept the
+        // last one without saying so. Said, so the quality isn't a mystery.
+        say(mbps is null && S.StreamUploadMbps > 0
+            ? $"{UploadCheck.Words(null, null)} Using the last one, {S.StreamUploadMbps:0.#} Mbps."
+            : UploadCheck.Words(mbps, mbps is null ? null : PickedQuality()));
         return mbps;
     }
 
@@ -785,9 +795,13 @@ internal sealed class StreamNightFlow
             return true;
         }
 
+        // WHY (29 Nov 2026, the build's review): measured whether or not OBS
+        // is about to be set up - a club that set OBS up before has a blank
+        // upload too, and a later night's venue is a different line.
+        var measured = await MeasureUploadIfNeededAsync(SayLive, token);
+
         if (!_p.ObsCollectionCurrent() && !SetUpThisRun)
         {
-            await MeasureUploadIfNeededAsync(SayLive, token);
             SayLive(OneClick.Words(OneClick.Step.SetUpObs));
             var (quality, note) = OneClick.QualityFor(S.StreamQualityName, S.StreamUploadMbps);
 
@@ -799,6 +813,16 @@ internal sealed class StreamNightFlow
             if (note is not null)
             {
                 SayLive(note);
+            }
+        }
+        else if (measured is not null && !SetUpThisRun && PickedQuality() is { } fresh)
+        {
+            // OBS set up already: the new quality goes in as Lower the quality puts one in, by Set up OBS.
+            SayLive($"Putting {fresh.Name} into OBS...");
+
+            if (!await SetUpObsAsync(askFirst: false, token, fresh))
+            {
+                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the OBS card.") + " Then press Go live again.");
             }
         }
 
