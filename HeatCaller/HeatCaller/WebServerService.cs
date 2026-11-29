@@ -1826,6 +1826,28 @@ public sealed partial class WebServerService
             return;
         }
 
+        // What viewers see (28 Nov 2026, stream setup plan S11.4): the Stream
+        // page's small player holds YouTube's own player in this page,
+        // because YouTube's player won't play without a page address to say
+        // where it is shown. For this laptop only, and only ever a video id
+        // in the frame (StreamWiring.ViewersPageHtml). Its own referrer and
+        // frame rules, since every other page here sends no referrer and
+        // frames nothing.
+        if (path == StreamWiring.ViewersPath)
+        {
+            if (!context.Request.IsLocal || StreamWiring.ViewersPageHtml(context.Request.QueryString["v"]) is not { } viewers)
+            {
+                context.Response.StatusCode = 404;
+                WriteText(context, "Not found.");
+                return;
+            }
+
+            context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+            context.Response.Headers["Content-Security-Policy"] = StreamWiring.ViewersPagePolicy;
+            WriteHtml(context, viewers);
+            return;
+        }
+
         // Every layout as a live thumbnail, for the editor's Pick a look
         // (17 Nov 2026, WebServerService.OverlayEdit). Only looks at layouts.
         if (path == OverlayGalleryPath)

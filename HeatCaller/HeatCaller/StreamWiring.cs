@@ -696,6 +696,76 @@ internal static class StreamWiring
         return note;
     }
 
+    // ---- S11.4: what viewers see ----
+
+    /// <summary>The laptop's page that holds the small player (WebServerService answers it).</summary>
+    internal const string ViewersPath = "/stream/viewers";
+
+    /// <summary>
+    /// What the viewers page may load: its own inline style, and YouTube's
+    /// privacy-enhanced player in a frame - nothing else.
+    /// </summary>
+    internal const string ViewersPagePolicy =
+        "default-src 'none'; style-src 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'";
+
+    /// <summary>
+    /// The video to show: the open stream piece's, else the one YouTube went
+    /// live with tonight, else the latest piece that has one. Null: nothing
+    /// to show yet.
+    /// </summary>
+    internal static string? TonightsVideoId(IReadOnlyList<StreamTonight.Piece>? pieces, string? youTubeNightVideo)
+    {
+        var list = pieces ?? Array.Empty<StreamTonight.Piece>();
+
+        if (list.Count > 0 && list[^1].EndedUtc is null && StreamTonight.VideoIdFrom(list[^1].VideoId) is { } open)
+        {
+            return open;
+        }
+
+        return StreamTonight.VideoIdFrom(youTubeNightVideo)
+            ?? list.Reverse().Select(p => StreamTonight.VideoIdFrom(p.VideoId)).FirstOrDefault(id => id is not null);
+    }
+
+    /// <summary>YouTube's privacy-enhanced player for the video, muted, playing at once. Null for anything that isn't a video id.</summary>
+    internal static string? ViewersEmbedUrl(string? videoId) =>
+        StreamTonight.VideoIdFrom(videoId) is { } id && id == videoId?.Trim()
+            ? $"https://www.youtube-nocookie.com/embed/{id}?autoplay=1&mute=1&playsinline=1"
+            : null;
+
+    /// <summary>The video on YouTube itself, for the browser when there's no player in the window.</summary>
+    internal static string WatchUrl(string videoId) => "https://www.youtube.com/watch?v=" + Uri.EscapeDataString(videoId.Trim());
+
+    /// <summary>The viewers page on the laptop's own server, or null with the server off or no video.</summary>
+    internal static string? ViewersPageAddress(string? laptopBaseUrl, string? videoId) =>
+        string.IsNullOrWhiteSpace(laptopBaseUrl) || ViewersEmbedUrl(videoId) is null
+            ? null
+            : laptopBaseUrl.Trim().TrimEnd('/') + ViewersPath + "?v=" + Uri.EscapeDataString(videoId!.Trim());
+
+    /// <summary>
+    /// The page the small player opens: YouTube's player filling it, on
+    /// black. Null for anything that isn't a video id, so nothing else can
+    /// be put in the frame.
+    /// WHY (28 Nov 2026, stream setup plan S11.4): YouTube's player refuses
+    /// to play without a page address to say where it is shown, so it is
+    /// held by a page on the laptop's own server rather than written
+    /// straight into the window.
+    /// </summary>
+    internal static string? ViewersPageHtml(string? videoId)
+    {
+        if (ViewersEmbedUrl(videoId) is not { } embed)
+        {
+            return null;
+        }
+
+        return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"strict-origin-when-cross-origin\">"
+            + "<title>What viewers see</title>"
+            + "<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style>"
+            + "</head><body>"
+            + $"<iframe src=\"{WebUtility.HtmlEncode(embed)}\" title=\"What viewers see\" allow=\"autoplay; encrypted-media; picture-in-picture\" "
+            + "referrerpolicy=\"strict-origin-when-cross-origin\" allowfullscreen></iframe>"
+            + "</body></html>";
+    }
+
     // ---- S5.17: tonight's peak viewers ----
 
     /// <summary>

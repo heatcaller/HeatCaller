@@ -126,6 +126,53 @@ public class StreamSetupFinishTests
         Assert.StartsWith("HeatCaller's own sounds always go on the stream", StreamFiles.ToggledWords(0, null));
     }
 
+    // ---- S11.4: what viewers see ----
+
+    private static StreamTonight.Piece Piece(string video, bool open = false) =>
+        new() { StartedUtc = Now, EndedUtc = open ? null : Now.AddHours(1), VideoId = video };
+
+    [Fact]
+    public void What_viewers_see_shows_the_open_piece_then_YouTubes_then_the_latest()
+    {
+        Assert.Equal("bbbbbbbbbbb", StreamWiring.TonightsVideoId([Piece("aaaaaaaaaaa"), Piece("bbbbbbbbbbb", open: true)], "ccccccccccc"));
+        Assert.Equal("ccccccccccc", StreamWiring.TonightsVideoId([Piece("aaaaaaaaaaa")], "ccccccccccc"));
+        Assert.Equal("aaaaaaaaaaa", StreamWiring.TonightsVideoId([Piece("aaaaaaaaaaa"), Piece("", open: true)], null));
+        Assert.Null(StreamWiring.TonightsVideoId([], null));
+        Assert.Null(StreamWiring.TonightsVideoId(null, ""));
+    }
+
+    [Fact]
+    public void What_viewers_see_is_youtubes_muted_privacy_player_on_the_laptops_own_page()
+    {
+        Assert.Equal("https://www.youtube-nocookie.com/embed/z1VDKrXxHw8?autoplay=1&mute=1&playsinline=1", StreamWiring.ViewersEmbedUrl("z1VDKrXxHw8"));
+        Assert.Equal("http://localhost:8080/stream/viewers?v=z1VDKrXxHw8", StreamWiring.ViewersPageAddress("http://localhost:8080/", "z1VDKrXxHw8"));
+        Assert.Equal("https://www.youtube.com/watch?v=z1VDKrXxHw8", StreamWiring.WatchUrl("z1VDKrXxHw8"));
+
+        // The server off, or no video: no page, and the browser is used instead.
+        Assert.Null(StreamWiring.ViewersPageAddress(null, "z1VDKrXxHw8"));
+        Assert.Null(StreamWiring.ViewersPageAddress("http://localhost:8080/", null));
+
+        var page = StreamWiring.ViewersPageHtml("z1VDKrXxHw8")!;
+        Assert.Contains("src=\"https://www.youtube-nocookie.com/embed/z1VDKrXxHw8?autoplay=1&amp;mute=1&amp;playsinline=1\"", page);
+        Assert.Contains("referrerpolicy=\"strict-origin-when-cross-origin\"", page);
+        Assert.DoesNotContain("<script", page);
+        Assert.Contains("frame-src https://www.youtube-nocookie.com", StreamWiring.ViewersPagePolicy);
+        Assert.StartsWith("default-src 'none'", StreamWiring.ViewersPagePolicy);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("short")]
+    [InlineData("z1VDKrXxHw8\"><script>")]
+    [InlineData("https://www.youtube.com/watch?v=z1VDKrXxHw8")]
+    [InlineData("../../etc/passwd")]
+    public void What_viewers_see_frames_nothing_but_a_video_id(string? asked)
+    {
+        Assert.Null(StreamWiring.ViewersPageHtml(asked));
+        Assert.Null(StreamWiring.ViewersEmbedUrl(asked));
+    }
+
     // ---- S5.13: a sign-in made on another laptop ----
 
     [Fact]

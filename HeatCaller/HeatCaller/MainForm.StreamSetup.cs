@@ -75,6 +75,12 @@ public sealed partial class MainForm
     private readonly TextBox _txtClientFile = new();
     private readonly Label _ytSays = StreamLine(string.Empty);
 
+    // What viewers see (S11.4): closed until pressed.
+    private readonly Button _btnViewers = new() { Text = ShowViewersCaption, AutoSize = true };
+    private readonly StreamViewersPlayer _viewers = new();
+    private const string ShowViewersCaption = "Show what viewers see";
+    private const string HideViewersCaption = "Hide what viewers see";
+
     // Sound (S9, S10).
     private readonly CheckBox _chkStreamSound = new ThemedCheckBox { Text = "Stream sound: HeatCaller makes the stream's sound - the announcer, the effects and music that's safe to stream", AutoSize = true };
     private readonly Label _soundLevel = StreamLine(string.Empty);
@@ -225,6 +231,11 @@ public sealed partial class MainForm
         _btnSchedule.Click += (_, _) => StreamRun(_btnSchedule, ScheduleTonightAsync);
         AppTheme.StyleButton(_btnSignIn, AppTheme.ButtonKind.Primary);
         card.Add(new ButtonBar().With(_btnSignIn, _btnSwitchChannel, _btnSignOut, _btnSchedule));
+
+        // S11.4: tonight's live video, small and muted, only once pressed.
+        _btnViewers.Click += async (_, _) => await ToggleViewersAsync();
+        card.Add(new ButtonBar().With(_btnViewers));
+        card.Add(_viewers, stretch: false);
 
         _cmbLatency.Items.AddRange(["Ultra-low", "Low"]);
         _cmbLatency.SelectedIndexChanged += (_, _) =>
@@ -921,6 +932,46 @@ public sealed partial class MainForm
         catch (YouTubeException ex)
         {
             _ytSays.Text = YouTubeWords.For(ex.Reason);
+        }
+    }
+
+    /// <summary>
+    /// Show what viewers see (28 Nov 2026, stream setup plan S11.4): tonight's
+    /// video in the small player, or in the browser when the player can't
+    /// open here (no WebView2, or the Wi-Fi server off). Pressed again, it
+    /// closes and nothing more is fetched.
+    /// </summary>
+    private async Task ToggleViewersAsync()
+    {
+        if (_viewers.Open)
+        {
+            _viewers.Close();
+            _btnViewers.Text = ShowViewersCaption;
+            return;
+        }
+
+        if (StreamWiring.TonightsVideoId(_streamTonight?.Pieces, _streamFlow?.Night?.VideoId) is not { } video)
+        {
+            _ytSays.Text = "There's no video for tonight yet. Go live, or paste tonight's YouTube link on the Race video card.";
+            return;
+        }
+
+        _btnViewers.Enabled = false;
+
+        try
+        {
+            if (StreamWiring.ViewersPageAddress(OverlayBase(samePc: true), video) is { } page && await _viewers.OpenAsync(page))
+            {
+                _btnViewers.Text = HideViewersCaption;
+                return;
+            }
+
+            AppSupport.Open(StreamWiring.WatchUrl(video));
+            _ytSays.Text = "Tonight's video opened in the browser: the small player needs Microsoft Edge WebView2 and the Wi-Fi server.";
+        }
+        finally
+        {
+            _btnViewers.Enabled = true;
         }
     }
 
