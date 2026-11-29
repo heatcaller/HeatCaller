@@ -30,6 +30,9 @@ public sealed partial class RelaySettingsControl
     private readonly System.Windows.Forms.Timer _obsTimer = new() { Interval = 1000 };
     private bool _piecesStale;
 
+    /// <summary>"Stream went live now" and "Stream stopped" show only while the OBS link isn't up (S2.7).</summary>
+    internal static bool ManualPieceButtonsShown(string? obsState) => obsState is not ("connected" or "streaming");
+
     /// <summary>The Race video card, built with this page and hosted on the Stream page (stream setup plan S1.1).</summary>
     internal Section? VideoCard { get; private set; }
 
@@ -117,7 +120,8 @@ public sealed partial class RelaySettingsControl
         var hint = HintLabel(
             "OBS can run on this laptop; for the steadiest timing we recommend a second PC for streaming. "
             + "The cards above set up OBS and YouTube for you. "
-            + "HeatCaller notes when the stream starts and stops; when HeatCaller isn't signed in to YouTube, paste each piece's YouTube link below, before or after. "
+            + "HeatCaller notes when the stream starts and stops; when HeatCaller isn't signed in to YouTube, paste each piece's YouTube link below, before or after, "
+            + "and turn on Auto-start and Auto-stop in YouTube Studio's stream settings, or races open early. "
             + "If a race opens in the wrong place, nudge that piece - every race in it moves. "
             + "HeatCaller only decides where it shows the link: anyone with a Public or Unlisted video's link can watch it. "
             + "Use Unlisted videos if you show video on drivers' own nights only.");
@@ -140,6 +144,15 @@ public sealed partial class RelaySettingsControl
         _obsTimer.Tick += (_, _) =>
         {
             _lblObsState.Text = ObsWords();
+
+            // WHY (28 Nov 2026, stream setup plan S2.7, look-back L17): on
+            // 28 Nov the hand buttons and the OBS link both made pieces and
+            // fought - a piece said 3:25-3:32 when OBS ran 3:19-3:29 and from
+            // 3:31, and every race would have opened 1 min 53 s out. While the
+            // OBS link is up, OBS's own times are the only ones.
+            var handButtons = ManualPieceButtonsShown(Obs?.State);
+            live.Visible = handButtons;
+            stopped.Visible = handButtons;
 
             // Redrawn when the relay's word on a video changes (V7).
             var dead = string.Join(",", (DeadVideos?.Invoke() ?? Array.Empty<string>()).Order(StringComparer.Ordinal));

@@ -322,7 +322,11 @@ internal sealed class StreamNightFlow
 
         var lines = new List<string>();
         _screen.SayObs("Setting up OBS...");
-        var progress = new Progress<ObsStepResult>(step =>
+        // WHY (28 Nov 2026, the build's look-back): Progress<T> posts each step
+        // to the thread pool, so a step's "done" could land after the
+        // summary - the page ended on "Show Starting soon: done." under
+        // "OBS is set up for HeatCaller." Said in order, as it happens.
+        var progress = new InOrderProgress<ObsStepResult>(step =>
         {
             string said;
 
@@ -779,4 +783,10 @@ internal sealed class StreamNightFlow
             SayLive("The test didn't pass: " + verdict.Words);
         }
     }
+}
+
+/// <summary>An IProgress that hands each report on at once, on the reporting thread, so reports keep their order (unlike Progress&lt;T&gt;).</summary>
+internal sealed class InOrderProgress<T>(Action<T> handler) : IProgress<T>
+{
+    public void Report(T value) => handler(value);
 }

@@ -362,8 +362,27 @@ public sealed partial class RelayPublisher : IDisposable
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeoutFor(request));
 
-        return await _http.SendAsync(request, limit.Token).ConfigureAwait(false);
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        try
+        {
+            return await _http.SendAsync(request, limit.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            // WHY (28 Nov 2026, stream setup plan S4.10, network review N7):
+            // a stream filling the venue's upload delays these posts - the
+            // race state and Listen Live - and phones then show late timing
+            // with nothing saying why. The Stream page reads how long the last
+            // post took and says so while OBS is streaming.
+            Volatile.Write(ref _lastPostSeconds, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds);
+        }
     }
+
+    private double _lastPostSeconds = double.NaN;
+
+    /// <summary>How long the last post to the relay took, in seconds; NaN before the first.</summary>
+    public double LastPostSeconds => Volatile.Read(ref _lastPostSeconds);
 
     /// <summary>The blocking form, for the worker thread. Same limit.</summary>
     private HttpResponseMessage Send(HttpRequestMessage request, CancellationToken token) =>

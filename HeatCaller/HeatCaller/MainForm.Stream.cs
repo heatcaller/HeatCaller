@@ -207,6 +207,12 @@ public sealed partial class MainForm
             SkippedFramesPercent = _skippedPercent,
             WebServerRunning = _webServer.IsRunning,
 
+            // S2.9: only matters with OBS on another PC; asked once a minute at most.
+            NetworkIsPublic = ObsHost.IsThisPc(host) ? null : NetworkProfile.ConnectedNetworkIsPublic(),
+
+            // S4.10: how long the laptop's last post to the relay took.
+            RelayPostSeconds = double.IsNaN(_relayPublisher.LastPostSeconds) ? null : _relayPublisher.LastPostSeconds,
+
             // OBS to YouTube (S3.6, S4.1): between OBS's own snapshots.
             ObsTakesDesktopAudio = _obsTakesDesktopAudio,
             ObsReconnecting = obs.Reconnecting,
