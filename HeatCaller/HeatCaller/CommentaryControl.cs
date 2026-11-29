@@ -55,6 +55,9 @@ public sealed class CommentaryControl : UserControl
     {
         SegmentKind.MechanicInterview,
         SegmentKind.Honours,
+
+        // Switched on and off on the Between races card, with what it covers (28 Nov 2026).
+        SegmentKind.WhereWeAre,
     };
 
     /// <summary>

@@ -70,6 +70,9 @@ public sealed partial class RaceControlControl
     /// <summary>The next race's facts, worked out at most every few seconds - the marshals are a roster to build.</summary>
     private (string? NextId, DateTime ReadUtc, GapFacts Facts)? _gapFacts;
 
+    /// <summary>The race Where we are last called up, so RaceCalledUp is raised once for it.</summary>
+    private string? _calledByWhereWeAre;
+
     /// <summary>What the Broadcast window last said about the gap, so it is only redrawn on a change.</summary>
     private string? _gapSaid;
 
@@ -138,6 +141,16 @@ public sealed partial class RaceControlControl
 
         // For the Announcer screen's director, judged by the same reading.
         Gap.Publish(rules, facts, held, onAirHasTheGap);
+
+        // Where we are made the call-up (28 Nov 2026): the race was called
+        // then, as SayGapLine says for a written call-up, so NightPace still
+        // cuts the gap at it.
+        if (rules.WhereWeAreCallUps && Gap.WhereWeAreSaid && facts.NextId is { } calledId
+            && !string.Equals(_calledByWhereWeAre, calledId, StringComparison.Ordinal))
+        {
+            _calledByWhereWeAre = calledId;
+            RaceCalledUp?.Invoke(calledId);
+        }
 
         ShowGapInBroadcast(Gap.DueNext(rules, now, facts, held, onAirHasTheGap));
 
@@ -380,6 +393,8 @@ public sealed partial class RaceControlControl
         {
             Upcoming = GapRacesOf(upcoming, next, facts.DueUtc),
             NeedsTech = TechDueOf(upcoming),
+            Night = NightWhereNow(now),
+            CommentaryWrites = Commentary?.Invoke() is not null && _settings.CommentaryEnabled && !_announcer.Muted,
         };
 
         _gapFacts = (next.Id, now, facts);
@@ -394,6 +409,54 @@ public sealed partial class RaceControlControl
     /// phones' estimate, moved by the minutes the director pushed back, as
     /// pushing the next race back pushes every race after it.
     /// </summary>
+    /// <summary>
+    /// Where the night is, for Where we are (28 Nov 2026): tonight's program
+    /// (the rounds this page runs), how much of it has run, which part it is
+    /// in, when the next part starts by the run sheet, and how late the night
+    /// is running. The rule is NightWhereOf; this only reads the stores.
+    /// </summary>
+    private NightWhere NightWhereNow(DateTime now)
+    {
+        var program = OrderedProgram();
+        var schedule = _daySchedule?.All ?? Array.Empty<ScheduleEntry>();
+        var late = _daySchedule?.MinutesLate();
+
+        return NightWhereOf(program, late, id => RaceEta.ScheduledUtc(id, schedule, late, now)?.AddMinutes(Gap.PushedBackMinutes));
+    }
+
+    /// <summary>
+    /// The rule behind NightWhereNow, away from the stores. The part is the
+    /// next race's: qualifying while qualifiers are still to run, then the
+    /// mains. Practice and the pole shootout aren't parts a room is told about.
+    /// </summary>
+    /// <param name="program">Tonight's rounds in running order.</param>
+    /// <param name="dueUtc">A round's run-sheet time by its id, or null.</param>
+    internal static NightWhere NightWhereOf(IReadOnlyList<RoundDefinition> program, int? minutesLate, Func<string, DateTime?> dueUtc)
+    {
+        var raced = program.Where(r => r.Kind is RoundKind.Qualifier or RoundKind.Main).ToList();
+        var left = raced.Where(r => !r.IsRecorded).ToList();
+        var run = raced.Count - left.Count;
+
+        if (left.Count == 0)
+        {
+            return new NightWhere(run, raced.Count, string.Empty, 0, string.Empty, string.Empty, null, minutesLate);
+        }
+
+        if (left[0].Kind == RoundKind.Qualifier)
+        {
+            var qualifiers = left.Count(r => r.Kind == RoundKind.Qualifier);
+            var firstMain = left.FirstOrDefault(r => r.Kind == RoundKind.Main);
+
+            return firstMain is null
+                ? new NightWhere(run, raced.Count, "qualifying", qualifiers, string.Empty, string.Empty, null, minutesLate)
+                : new NightWhere(run, raced.Count, "qualifying", qualifiers, "the mains",
+                    GapWords.Race(firstMain.RoundLabel, GapWords.SpokenClassOf(firstMain)), dueUtc(firstMain.Id), minutesLate);
+        }
+
+        return new NightWhere(run, raced.Count, "the mains", left.Count(r => r.Kind == RoundKind.Main), string.Empty, string.Empty, null,
+            minutesLate);
+    }
+
     /// <summary>The program's rounds by id - the first, should an id ever be there twice.</summary>
     private Dictionary<string, RoundDefinition> ProgramById() =>
         OrderedProgram()
@@ -882,6 +945,49 @@ public sealed partial class RaceControlControl
         StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [gap] The next call-up for {facts.Round} was skipped from the Broadcast window.");
     }
 
+    /// <summary>
+    /// Say Where We Are again (28 Nov 2026, decision 3, "with the option to
+    /// run again"): plays the last Where we are again from the audio the room
+    /// heard, as Play Again does - so it costs nothing - but only while it is
+    /// still true for the next race (GapState.WhyNotSayWhereWeAreAgain).
+    /// </summary>
+    internal string SayWhereWeAreAgain()
+    {
+        var now = DateTime.UtcNow;
+        var facts = GapFactsNow(now);
+
+        if (_announcer.Muted)
+        {
+            return "The announcer is muted on the Mixer.";
+        }
+
+        if (Gap.WhyNotSayWhereWeAreAgain(facts, now) is { } why)
+        {
+            StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [gap] Say Where We Are again: {why}");
+            return why;
+        }
+
+        var lines = WhereWeAreLines(_announcer.Said);
+
+        return lines.Count == 0
+            ? "Where we are isn't kept to play again any more."
+            : PlayLinesAgain(lines, "Say Where We Are again");
+    }
+
+    /// <summary>
+    /// The last Where we are among tonight's kept lines (newest first), as
+    /// one piece: every line of its exchange, in the order they were said.
+    /// Empty when there is none.
+    /// </summary>
+    internal static IReadOnlyList<SaidLine> WhereWeAreLines(IReadOnlyList<SaidLine> log)
+    {
+        var label = ShowBlock.NameFor(SegmentKind.WhereWeAre);
+
+        return log.FirstOrDefault(l => string.Equals(l.Label, label, StringComparison.Ordinal)) is { } last
+            ? log.Where(l => l.Group == last.Group).OrderBy(l => l.N).ToList()
+            : Array.Empty<SaidLine>();
+    }
+
     /// <summary>What one of Call Up's right-click items would say, or why it can't - see <see cref="MenuCall"/>.</summary>
     /// <param name="Text">The words said.</param>
     /// <param name="OnAir">What the On Air bar calls it.</param>
@@ -1071,10 +1177,13 @@ public sealed partial class RaceControlControl
         tech.DropDownItems.Add(allTech);
 
         var notIn = new ToolStripMenuItem("Not checked in", null, (_, _) => Answer(CallUpNow(CallUpChoice.NotCheckedIn)));
+        var sayAgain = new ToolStripMenuItem("Say Where We Are again", null, (_, _) => Answer(SayWhereWeAreAgain()));
+        var sayAgainLine = new ToolStripSeparator();
 
         menu.Items.AddRange(new ToolStripItem[]
         {
             pushBack, new ToolStripSeparator(), whatsNext, twoOut, getReady, new ToolStripSeparator(), marshals, tech, notIn,
+            sayAgainLine, sayAgain,
         });
 
         // Each submenu asks for its items' tips, which MenuTips themes below.
@@ -1137,6 +1246,13 @@ public sealed partial class RaceControlControl
 
             notIn.Visible = facts.HasNext && facts.NotCheckedIn.Count > 0;
             notIn.ToolTipText = notIn.Visible ? GapWords.NotCheckedIn(facts) : string.Empty;
+
+            // Only once Where we are has been said for the next race; greyed with why once it isn't true any more.
+            var whyNotAgain = Gap.WhyNotSayWhereWeAreAgain(facts, now);
+            sayAgain.Visible = Gap.WhereWeAreSaid;
+            sayAgainLine.Visible = sayAgain.Visible;
+            sayAgain.Enabled = whyNotAgain is null && !_announcer.Muted;
+            sayAgain.ToolTipText = whyNotAgain ?? (_announcer.Muted ? "The announcer is muted on the Mixer." : "Plays Where we are again, as the room heard it.");
         };
 
         AppTheme.StyleContextMenu(menu);

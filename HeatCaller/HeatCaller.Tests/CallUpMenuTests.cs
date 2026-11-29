@@ -534,9 +534,10 @@ public sealed class CallUpMenuTests
             var steps = GapPreview.Run(rules, facts, T0, withTheDirector: true, commentaryOn: true, sponsorReads: true,
                 onAirOpensTheNextRace: false);
 
-            Assert.True(steps.Any(s => s.Kind == GapLine.CallUp), $"{preset.Name}: {GapPreview.RunningOrder(steps)}");
-            Assert.True(steps.Any(s => s.Kind == GapLine.GetReady), $"{preset.Name}: {GapPreview.RunningOrder(steps)}");
-            Assert.True(steps.Any(s => s.Kind == GapLine.Tech), $"{preset.Name}: {GapPreview.RunningOrder(steps)}");
+            // Made by its own line, or by Where we are (28 Nov 2026), which makes them all.
+            Assert.True(steps.Any(s => s.Kind is GapLine.CallUp or GapLine.WhereWeAre), $"{preset.Name}: {GapPreview.RunningOrder(steps)}");
+            Assert.True(steps.Any(s => s.Kind is GapLine.GetReady or GapLine.WhereWeAre), $"{preset.Name}: {GapPreview.RunningOrder(steps)}");
+            Assert.True(steps.Any(s => s.Kind is GapLine.Tech or GapLine.WhereWeAre), $"{preset.Name}: {GapPreview.RunningOrder(steps)}");
         }
     }
 

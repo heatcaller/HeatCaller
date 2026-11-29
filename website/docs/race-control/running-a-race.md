@@ -87,6 +87,7 @@ Right-click **Call Up**, or **Call to the Stand** on **Race Day → Next Steps**
 | **To tech** → **Everyone still to inspect (next 3 races)** | Drivers in the next three races the check-in desk hasn't cleared through tech, a failed car first. |
 | **To tech** → a name, for example **Joe (Heat 4)** | That one driver: "Joe, please bring your car to tech before Heat 4." A car that failed reads **(Heat 4, failed)**. |
 | **Not checked in** | Who in the next race hasn't checked in. Only there while somebody hasn't. |
+| **Say Where We Are again** | Plays the commentary's last **Where we are** again, from the audio the room heard, so it costs nothing (see [Where we are](../announcer/commentary.md#where-we-are)). Only there once it has been said for the next race, and grayed out once anything in it has changed, for example "It's out of date: Frank has checked in since." |
 
 **To tech** is only there while somebody in the next three races still needs tech, so a club that doesn't inspect never sees it. The names in **Marshals** and **To tech** are read each time the menu opens, so they're always the next race's.
 

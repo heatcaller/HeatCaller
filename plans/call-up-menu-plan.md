@@ -2,7 +2,7 @@
 
 28 Nov 2026, asked for by Asher: "add more options to a right click on the call up button on next steps. marshals by name, what race is next, what should be in inspection, who should be thinking about getting going." Then: "also plan an AI commentary segment that goes through where you are in the night and the call ups. make same options configurable in the voices tab."
 
-**Status:** steps 1 to 4 and 7 (the menu on both buttons, its words, the automatic lines and their settings, the docs) were built on 28 Nov 2026 on `claude/call-up-menu`. Step 5 (the "Where we are" segment) and step 6 (the phone remote) aren't built yet. See section 6 for the look back against this plan.
+**Status:** steps 1 to 4 and 7 (the menu on both buttons, its words, the automatic lines and their settings, the docs) were built on 28 Nov 2026 and merged as #371. Step 5 (the "Where we are" segment) was built the same day on `claude/where-we-are`. Step 6 (the phone remote) isn't built yet. Sections 6 and 7 look back against this plan.
 
 ## 0. Where things stand now
 
@@ -182,3 +182,44 @@ Each part of sections 1 and 3 against what was built on `claude/call-up-menu`.
 **Left as it was**
 
 - **Call-up: two races out** stays off by default. Decision 5 covered the new lines, not this one.
+
+## 7. Look back (28 Nov 2026, after building step 5, "Where we are")
+
+Section 2 and the Where we are parts of section 3, checked against what was built on `claude/where-we-are`.
+
+**Built as planned**
+
+- **A new segment.** `SegmentKind.WhereWeAre`, appended, in the Core tier and said once for each next race, with "Where We Are" as its spoken title.
+- **Its facts.** These are where the night is, how late it's running, the running order and the calls, with the calls given last (`WhereWeAreFacts.Block`). A part that is unticked is never handed to the model.
+- **Its brief.** Use every race, name, post and time exactly as given; add nothing; and say nothing about who might win.
+- **It stands in for the call-ups.** When it's heard, every call it covered is booked as said (`GapState.SaidWhereWeAre`), so the written lines don't say them again.
+- **The written call-up waits for it.** It waits a few seconds to see whether Where we are is being written (`WhereWeAreGrace`, 6 s), and up to 30 s while it is (`WhereWeAreWait`). It goes at once if the write gives up or is dropped (`WriteStarted`, `WriteGaveUp`, `WhereWeAreLetGo`). It doesn't wait at all with commentary off, with the announcer muted, or while On Air has the gap.
+- **The check before it plays** (`WhereWeAreFacts.WhyStale`). It's dropped if the next race changed, someone it names checked in or passed tech, the marshals changed, or a time it gives moved or passed.
+- **Decision 3, "with the option to run again":**
+  - a **Say the call-up again after it** tick box, off by default;
+  - **Say Where We Are again** on the right-click, which replays the kept audio and is greyed out with the reason once it's no longer true;
+  - a **Call Up** press straight after it, which says the written call-up as a repeat rather than "Already called up".
+- **Settings.** It's on in every preset but Just the call-ups (decision 5). The tick boxes on the card cover its seven parts and **Say the call-up again after it**.
+- **The rest.** Hear the Gap plays it first when the commentary is on. NightPace still records when the race was called (`RaceCalledUp`). The search words, the docs and the release notes are done. The relay needed no change.
+
+**Built differently, and why**
+
+- **Where the night is.** It's worked out from tonight's program and run sheet in Race Control (`NightWhereOf`), not from `NightPlan` or `NightPace`. Race Control already holds the program and the run sheet, and the figures go out with the gap's own facts, so the check before it plays compares like with like.
+- **Its facts builder.** It is `WhereWeAreFacts.Block(facts, rules, now)`, not `From(nightPlan, paceReport, gapFacts, parts)`. The parts are on the rules.
+- **No `BrainFallback.Templates`.** If it can't be written, the written call-ups are the fallback, through the wait being let go. A template version of Where we are would have said the same as those lines, only longer.
+- **It's allowed at Light but not at Quiet.** It's talk written by the commentary, like What's next.
+- **No sentence count in the brief.** The card's **Longest a line can run:** is already added to every line in the gap, and a number in the brief would contradict it.
+
+**Checked by test** (`WhereWeAreTests`, 26 tests)
+
+- The facts and what each tick box leaves out, and where the night is, worked out from the program.
+- The check before it plays.
+- How the call-up waits and lets go, what Where we are books, and Say the call-up again after it.
+- Say Where We Are again, and the Call Up press straight after it.
+- Hear the Gap, with the commentary on and off.
+- The director's and the Announcer screen's wiring.
+
+**Found in this look back, and still to do**
+
+- **Coming up next** stands down once Where we are has given the running order, so the gap doesn't say what's next twice. Found in this look back and fixed.
+- Step 6, the phone remote, isn't built.

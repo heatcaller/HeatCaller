@@ -62,6 +62,17 @@ internal sealed class BetweenRacesCard
     private readonly CheckBox _chkTech = new ThemedCheckBox();
     private readonly NumericUpDown _numTech = new() { Minimum = 1, Maximum = GapRules.MostRacesAhead };
 
+    // Where we are and what it covers (28 Nov 2026).
+    private readonly CheckBox _chkWhereWeAre = new ThemedCheckBox();
+    private readonly CheckBox _chkWwaNight = new ThemedCheckBox();
+    private readonly CheckBox _chkWwaLate = new ThemedCheckBox();
+    private readonly CheckBox _chkWwaWhatsNext = new ThemedCheckBox();
+    private readonly CheckBox _chkWwaCallUps = new ThemedCheckBox();
+    private readonly CheckBox _chkWwaMarshals = new ThemedCheckBox();
+    private readonly CheckBox _chkWwaNotCheckedIn = new ThemedCheckBox();
+    private readonly CheckBox _chkWwaTech = new ThemedCheckBox();
+    private readonly CheckBox _chkWwaCallUpAgain = new ThemedCheckBox();
+
     private readonly CheckBox _chkAutoCountdown = new ThemedCheckBox();
     private readonly Dictionary<int, CheckBox> _chkMarks = new();
     private readonly CheckBox _chkTimesUp = new ThemedCheckBox();
@@ -237,6 +248,24 @@ internal sealed class BetweenRacesCard
         what.AddField(FieldGrid.Inline(_chkTech, _numTech, Suffix("races")));
         what.AddField(FieldGrid.Inline(_chkWhatsNext, _cmbWhatsNext));
 
+        // Where we are (28 Nov 2026): the commentary's own piece, and what it covers.
+        Tick(_chkWhereWeAre, "Where we are (written by the commentary): how far through the night it is, then the call-ups");
+        Tick(_chkWwaNight, "where the night is");
+        Tick(_chkWwaLate, "running late or early");
+        Tick(_chkWwaWhatsNext, "what's next");
+        Tick(_chkWwaCallUps, "call-ups");
+        Tick(_chkWwaMarshals, "marshals");
+        Tick(_chkWwaNotCheckedIn, "not checked in");
+        Tick(_chkWwaTech, "to tech");
+        Tick(_chkWwaCallUpAgain, "Say the call-up again after it");
+        _chkWhereWeAre.CheckedChanged += (_, _) => ShowWhereWeAreParts();
+        what.AddField(_chkWhereWeAre);
+        what.AddField(FieldGrid.Inline(Suffix("It covers:"), _chkWwaNight, _chkWwaLate, _chkWwaWhatsNext, _chkWwaCallUps));
+        what.AddField(FieldGrid.Inline(_chkWwaMarshals, _chkWwaNotCheckedIn, _chkWwaTech));
+        what.AddField(_chkWwaCallUpAgain);
+        what.AddHint("Said in place of the call-ups it covers. With the commentary off, or when it can't be written in time, "
+                     + "or when something it says has changed before it plays, the call-ups go out as usual.");
+
         foreach (var box in new[] { _chkHandOver, _chkComingUp, _chkSegments, _chkClubNotes, _chkCountdown })
         {
             what.AddField(box);
@@ -387,6 +416,16 @@ internal sealed class BetweenRacesCard
             _chkMarshalsByName.Checked = rules.MarshalsByName;
             _chkTech.Checked = rules.Tech;
             _numTech.Value = Math.Clamp(rules.TechRaces, 1, GapRules.MostRacesAhead);
+            _chkWhereWeAre.Checked = rules.WhereWeAre;
+            _chkWwaNight.Checked = rules.WhereWeAreNight;
+            _chkWwaLate.Checked = rules.WhereWeAreLate;
+            _chkWwaWhatsNext.Checked = rules.WhereWeAreWhatsNext;
+            _chkWwaCallUps.Checked = rules.WhereWeAreCallUps;
+            _chkWwaMarshals.Checked = rules.WhereWeAreMarshals;
+            _chkWwaNotCheckedIn.Checked = rules.WhereWeAreNotCheckedIn;
+            _chkWwaTech.Checked = rules.WhereWeAreTech;
+            _chkWwaCallUpAgain.Checked = rules.WhereWeAreCallUpAgain;
+            ShowWhereWeAreParts();
             _chkAutoCountdown.Checked = rules.AutoCountdown;
 
             foreach (var (mark, box) in _chkMarks)
@@ -443,7 +482,16 @@ internal sealed class BetweenRacesCard
         MarshalsByName = _chkMarshalsByName.Checked,
         Tech = _chkTech.Checked,
         TechRaces = (int)_numTech.Value,
-        CustomLines =GapRules.LinesFrom(_txtCustom.Text.Replace("\r", string.Empty, StringComparison.Ordinal)),
+        WhereWeAre = _chkWhereWeAre.Checked,
+        WhereWeAreNight = _chkWwaNight.Checked,
+        WhereWeAreLate = _chkWwaLate.Checked,
+        WhereWeAreWhatsNext = _chkWwaWhatsNext.Checked,
+        WhereWeAreCallUps = _chkWwaCallUps.Checked,
+        WhereWeAreMarshals = _chkWwaMarshals.Checked,
+        WhereWeAreNotCheckedIn = _chkWwaNotCheckedIn.Checked,
+        WhereWeAreTech = _chkWwaTech.Checked,
+        WhereWeAreCallUpAgain = _chkWwaCallUpAgain.Checked,
+        CustomLines = GapRules.LinesFrom(_txtCustom.Text.Replace("\r", string.Empty, StringComparison.Ordinal)),
     };
 
     /// <summary>Any setting changed: saved straight away, as the rest of the page saves, and the preset shown again.</summary>
@@ -513,12 +561,24 @@ internal sealed class BetweenRacesCard
             : matching.What + " A race day can use a different preset on Race Day → Setup.";
     }
 
+    /// <summary>What Where we are covers can only be picked while it is on.</summary>
+    private void ShowWhereWeAreParts()
+    {
+        foreach (var part in new[] { _chkWwaNight, _chkWwaLate, _chkWwaWhatsNext, _chkWwaCallUps, _chkWwaMarshals, _chkWwaNotCheckedIn, _chkWwaTech, _chkWwaCallUpAgain })
+        {
+            if (part.Enabled != _chkWhereWeAre.Checked)
+            {
+                part.Enabled = _chkWhereWeAre.Checked;
+            }
+        }
+    }
+
     private void DescribeLevel()
     {
         _lblLevel.Text = (GapLevel)Math.Max(0, _cmbLevel.SelectedIndex) switch
         {
             GapLevel.Quiet => "Call-ups, marshals, get ready, to tech and the countdown only.",
-            GapLevel.Light => "Quiet, plus the hand-over, what's next and your own notices.",
+            GapLevel.Light => "Quiet, plus the hand-over, what's next, Where we are and your own notices.",
             GapLevel.Busy => "Everything ticked below, two more lines a gap, and sponsor reads twice as often.",
             _ => "Everything ticked below. How chatty, above, still governs the races themselves.",
         };
