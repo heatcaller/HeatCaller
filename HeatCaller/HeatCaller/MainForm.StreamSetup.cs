@@ -902,7 +902,11 @@ public sealed partial class MainForm
     {
         if (_ytAuth is not { } auth)
         {
+            // WHY (28 Nov 2026, Asher: "SIGN IN to youtube button doesn't do
+            // anything"): it only wrote the same line the card already
+            // showed. Said in a box, so a press always answers.
             _ytSays.Text = _ytProblem ?? YouTubeWords.NoClientConfig;
+            AppDialog.Show(this, _ytSays.Text, "Sign in with YouTube");
             return;
         }
 
@@ -1141,10 +1145,23 @@ public sealed partial class MainForm
 
     private void PrintStreamedNotice()
     {
+        // WHY (28 Nov 2026, Asher: "the this event is streamed print out say
+        // horizon test. it should say heatcaller"): the name came from the
+        // relay's club id made readable ("horizon-test"). The stream goes out
+        // on the club's YouTube channel, so that channel's name is the one
+        // that streams; and the name is asked, filled in, so it can be put right.
+        var guess = StreamWiring.NoticeName(_ytSignedIn?.ChannelTitle, _settings.SmtpFromName, PinMailer.ClubName(_settings));
+        using var ask = new TextPromptForm("Print the notice", "Name on the notice:", guess);
+
+        if (ask.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(ask.Answer))
+        {
+            return;
+        }
+
         try
         {
             var path = Path.Combine(AppPaths.Root, "This event is streamed.html");
-            SafeFile.WriteAllText(path, StreamWiring.StreamedNoticeHtml(PinMailer.ClubName(_settings)));
+            SafeFile.WriteAllText(path, StreamWiring.StreamedNoticeHtml(ask.Answer));
             AppSupport.Open(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1188,6 +1205,17 @@ public sealed partial class MainForm
         public void SayLive(string words) => form.ShowLiveWords(words);
 
         public void SayObs(string words) => form._obsSays.Text = words;
+
+        public void Tell(string words, string title)
+        {
+            if (form.InvokeRequired)
+            {
+                form.BeginInvoke(() => AppDialog.Show(form, words, title));
+                return;
+            }
+
+            AppDialog.Show(form, words, title);
+        }
 
         public void SayYouTube(string words) => SetText(form._ytSays, words);
 
