@@ -179,7 +179,7 @@ Some settings are secrets: anyone who has them could act as your club. HeatCalle
 - Each racer's personal check-in PIN.
 - The email password used to send racer PINs.
 - The backup password.
-- The **Standby PIN** (on the **Standby PC** card of **Backup & Restore**) and the **OBS password:** for race video (on the **Race video (YouTube)** card of the **Stream** page).
+- The **Standby PIN** (on the **Standby PC** card of **Backup & Restore**) and the **Server Password:** for OBS (under **Advanced** in the **Camera and OBS** row of the **Stream** page).
 - The YouTube sign-in from **Sign in with YouTube** on the **Stream** page, and a club's own **Client secret:** under the YouTube card's **Advanced**.
 - The ElevenLabs API key (in `voice-settings.json`).
 - The invite codes for online driver sign-up (in `signups.json`).

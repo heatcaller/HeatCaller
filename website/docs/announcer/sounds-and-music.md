@@ -194,13 +194,13 @@ The status line under the page counts your ticks, for example "9 of 15 tracks in
 
 ### Safe to stream
 
-When you stream the night on YouTube with **Stream sound** on (see [Stream your race night](../online/race-video.md#the-sound-card)), only music marked safe to stream goes on the stream. The room still hears every track.
+When you stream the night on YouTube with **Stream sound** on (see [Stream your race night](../online/race-video.md#the-sound-row)), only music marked safe to stream goes on the stream. The room still hears every track.
 
 - HeatCaller's own tracks are **Yes**.
 - A track you've added is **No** until you mark it. Select it and press **Safe to Stream Yes / No**. The status line says "Marked safe to stream - it goes on the stream's sound."
 - Mark your own track **Yes** only if you have the right to stream it. Recorded music on a live stream sets off YouTube's copyright checks: the stream can be muted or stopped, and repeated strikes can take live streaming away from the club's channel.
 
-The line under the library says the same: "Safe to stream: a song marked Yes goes on the stream's sound for YouTube; one marked No plays in the room only." The **Sound** card on the **Stream** page counts the songs left off, for example "2 songs won't go on the stream (not marked safe to stream)".
+The line under the library says the same: "Safe to stream: a song marked Yes goes on the stream's sound for YouTube; one marked No plays in the room only." The **Sound** row on the **Stream** page counts the songs left off, for example "2 songs won't go on the stream (not marked safe to stream)".
 
 ### Behavior settings
 
