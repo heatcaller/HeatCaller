@@ -5,7 +5,7 @@ Stream overlays are graphics for a race stream: positions, the closest battle, f
 ## Before you start
 
 - Turn on the web server on the **Local Screens** page. The overlays come from it.
-- Set up streaming on the **Stream** page first. See [Stream your race night](../online/race-video.md).
+- To stream the night, set up the **Stream** page first: its **Set up OBS** adds the overlay for you. See [Stream your race night](../online/race-video.md). For an overlay on its own, add it by hand as in [Use a different layout](#use-a-different-layout).
 
 ## The overlay Set up OBS adds
 

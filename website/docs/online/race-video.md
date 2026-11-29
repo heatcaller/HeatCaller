@@ -22,7 +22,7 @@ The video stays on your club's own YouTube channel. The online relay never store
 2. On the **Race video (YouTube)** card at the bottom, tick **Race video: put each race's moment in the club's YouTube stream on the drivers' pages**.
 3. Open OBS. In OBS, open **Tools → WebSocket Server Settings** and tick **Enable WebSocket server**.
 4. Tell HeatCaller where OBS is, on the **OBS** card (see [The OBS card](#the-obs-card)).
-5. Press **Set up OBS**.
+5. On the **OBS** card, pick the camera in **Camera:** (press **Find cameras** first), type the venue's upload into **Upload speed (Mbps):**, and press **Set up OBS**.
 6. Choose how you'll go live: sign in to YouTube once, or paste one link a night (see [The YouTube card](#the-youtube-card)).
 7. Before doors open, press **Test the stream**.
 
@@ -76,6 +76,7 @@ Press **Test the stream** before doors open. It runs the whole chain for up to t
 4. The stream sound answers (when **Stream sound** is on).
 5. YouTube Studio shows the picture. Look in YouTube Studio, then tick **YouTube Studio shows the picture**.
 6. YouTube lets the video play on drivers' phones. This needs tonight's link in the piece (see [Paste the link](#paste-the-link)).
+    <!-- TODO: confirm how the test's piece gets its video when signed in to YouTube without pressing Go live -->
 7. The club's pages are showing it. **Your phone:** gives a link with **Copy**: open it on your phone to watch it play.
 
 The first check that fails says why, and the test stops there. A pass says "Stream tested at 6:40 PM", and the **Ready to race** line ticks itself.
@@ -141,7 +142,7 @@ If the card says "Sign in with YouTube isn't set up on this laptop yet", paste t
 If you'd rather not sign in, go live in YouTube Studio and paste one link a night. In YouTube Studio, on the stream's settings:
 
 1. Turn on **Auto-start** and **Auto-stop**. The video's start is when YouTube goes live, so with Auto-start it matches when OBS starts sending. Without it, every race opens early.
-2. Set **Stream latency** to **Ultra-low latency**, and keep **We stream with YouTube's Ultra-low latency (Live tells phones the video is a few seconds behind, not about 20)** ticked on the **Race video (YouTube)** card.
+2. Set **Stream latency** to **Ultra-low latency**, and tick **We stream with YouTube's Ultra-low latency (Live tells phones the video is a few seconds behind, not about 20)** on the **Race video (YouTube)** card.
 3. Keep **Allow embedding** on. Without it the video won't play on the club's pages.
 4. Pick **Unlisted** or **Public**. HeatCaller only decides where it *shows* the link: anyone with a Public or Unlisted video's link can watch it. If you show video on drivers' own nights only, use Unlisted.
 5. Copy the **Stream key** into OBS (**Settings → Stream**). If OBS is signed in to YouTube with its own account, see [Use the club's stream key instead](#obs-signed-in-to-youtube).
@@ -178,7 +179,6 @@ Press **Set up OBS**, and say yes to "Set up OBS for HeatCaller? This adds a Hea
 - the scenes **Starting soon**, **Grid**, **Racing**, **Result**, **Between races**, **Be right back** and **That's it for tonight**;
 - the camera you picked in **Camera:**, in the four race scenes (press **Find cameras** to fill the list from what OBS can see);
 - HeatCaller's graphics (the **Race night (auto)** overlay) over the camera, at 1920 × 1080, from this laptop's address. They follow the laptop if its network address changes;
-- an opening and closing card in **Starting soon**, **Be right back** and **That's it for tonight**;
 - HeatCaller's sound, when **Stream sound** is on, with OBS's **Desktop Audio** and **Mic/Aux** muted in the HeatCaller scenes;
 - the picture size and bitrate from **Quality:**, when one is known;
 - OBS's **Automatically reconnect**.
@@ -198,7 +198,7 @@ Type the venue's upload speed into **Upload speed (Mbps):**, and leave **Quality
 | 720p30 | 3,000 Kbps | about 5.5 Mbps |
 | 720p30 1500 | 1,500 Kbps | for a slow upload; expect it to stall |
 
-**From the upload speed** goes up to 1080p30; pick 1080p60 yourself only when the streaming PC encodes on its graphics card. The stream uses about 55% of the upload, so the club's pages and Listen Live still get through. Spectators watching on the same Wi-Fi use some of it too. **Set up OBS** puts the quality into OBS. **Lower the quality** (beside a light that says the upload can't keep up) picks the next one down; while streaming, it goes in when the stream next stops.
+**From the upload speed** goes up to 1080p30; pick 1080p60 yourself only when the streaming PC encodes on its graphics card. The stream uses about 55% of the upload, so the club's pages and Listen Live still get through. Spectators watching on the same Wi-Fi use some of it too. **Set up OBS** puts the quality into OBS. **Lower the quality** (beside a light that says the upload can't keep up) picks the next one down and puts it into OBS. While OBS is streaming it's only saved: press **Set up OBS** after the stream stops.
 
 ### Recording and the camera
 
@@ -233,7 +233,7 @@ When the stream starts, a piece appears in the list with the time it started, fo
 
 When you're not signed in, paste each piece's link into its **YouTube link** box. Any YouTube link works: watch, youtu.be, live or the video id. It saves as you paste. A link HeatCaller can't read says "That isn't a YouTube link HeatCaller can read. Paste the link from YouTube Studio or the watch page."
 
-**Paste the link**, beside the YouTube light, puts the cursor in the box. Two minutes into the stream with no link, the light turns amber: "Paste tonight's YouTube link so drivers can watch live."
+**Paste the link**, beside the YouTube light, puts the cursor in the box. Until the link is in, the light is amber with "Waiting for tonight's YouTube link.", and after two minutes it says "Paste tonight's YouTube link so drivers can watch live."
 
 HeatCaller asks YouTube about the link at once. If YouTube won't let it play on other sites, the YouTube light says so; fix it in YouTube Studio, then press **Check again**. Phones show the video within about a minute. Drivers with alerts on get **Videos from tonight are up** once.
 
@@ -318,7 +318,7 @@ What each light says when it isn't green, and what to do.
 | It says | Do this |
 |---|---|
 | "Online publishing is off ..." | Press **Open Club Website** and turn publishing on. |
-| "Phones will see it within a minute ..." | Wait. If it stays amber, the relay may need updating. |
+| "Phones will see it within a minute ..." | Wait a minute: HeatCaller asks the club's pages again by itself. |
 
 **Other things**
 
