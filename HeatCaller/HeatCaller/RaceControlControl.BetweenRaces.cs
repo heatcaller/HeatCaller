@@ -14,6 +14,28 @@ internal enum CallUpChoice
 
     /// <summary>Who in the next race has not checked in.</summary>
     NotCheckedIn,
+
+    // The rest (28 Nov 2026, Asher: "marshals by name, what race is next,
+    // what should be in inspection, who should be thinking about getting
+    // going"). Appended: the phone remote's "callup" is Next.
+
+    /// <summary>One marshal of the next race, by name - CallUpNow's <c>who</c>.</summary>
+    MarshalOne,
+
+    /// <summary>"Next up, Heat 3 for Box Stock." - the next race only.</summary>
+    WhatsNextOne,
+
+    /// <summary>The next three races, with their times.</summary>
+    WhatsNextThree,
+
+    /// <summary>The race three out: "you're three races away".</summary>
+    GetReadyThreeOut,
+
+    /// <summary>Every race due in Get ready's window (the card's minutes).</summary>
+    GetReadyWindow,
+
+    /// <summary>Everybody in the next three races still to pass tech - or one of them, by CallUpNow's <c>who</c>.</summary>
+    ToTech,
 }
 
 /// <summary>
@@ -172,15 +194,7 @@ public sealed partial class RaceControlControl
     private void SayCall(GapLine kind, GapRules rules, GapFacts facts, DateTime now)
     {
         var text = GapPreview.TextFor(kind, rules, facts, now, Gap);
-
-        if (kind == GapLine.TwoOut && facts.TwoOutId is { } twoOut)
-        {
-            Gap.SaidTwoOut(twoOut, now);
-        }
-        else
-        {
-            Gap.Said(kind, now);
-        }
+        GapPreview.Book(kind, rules, facts, now, Gap);
 
         if (text.Length > 0)
         {
@@ -299,7 +313,9 @@ public sealed partial class RaceControlControl
             _activeRound?.Invoke()?.Id,
             _gapFiled is { } filed && filed.Generation == _race.SessionGeneration ? filed : null,
             HasUnfiledRaces);
-        var upcoming = UpcomingRaces(4)
+        // Eight, not four (28 Nov 2026): Get ready looks past two out, as far
+        // as its window reaches.
+        var upcoming = UpcomingRaces(8)
             .Where(r => !r.OnTrack && !string.Equals(r.RoundId, justRun, StringComparison.Ordinal))
             .ToList();
         var phoneNext = upcoming.Count > 0 ? upcoming[0].RoundId : null;
@@ -360,8 +376,102 @@ public sealed partial class RaceControlControl
             DueUtc = DueFor(next, now),
         };
 
+        facts = facts with
+        {
+            Upcoming = GapRacesOf(upcoming, next, facts.DueUtc),
+            NeedsTech = TechDueOf(upcoming),
+        };
+
         _gapFacts = (next.Id, now, facts);
         return facts;
+    }
+
+    /// <summary>
+    /// The races still to run as the gap says them (28 Nov 2026), the next
+    /// first: the phones' list (<paramref name="upcoming"/>), each with its
+    /// round, spoken class, drivers by their spoken names, and expected start.
+    /// The next race's start is the call-ups' own (DueFor); the rest are the
+    /// phones' estimate, moved by the minutes the director pushed back, as
+    /// pushing the next race back pushes every race after it.
+    /// </summary>
+    /// <summary>The program's rounds by id - the first, should an id ever be there twice.</summary>
+    private Dictionary<string, RoundDefinition> ProgramById() =>
+        OrderedProgram()
+            .GroupBy(r => r.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+    private IReadOnlyList<GapRace> GapRacesOf(IReadOnlyList<UpcomingRace> upcoming, RoundDefinition next, DateTime? nextDue)
+    {
+        var program = ProgramById();
+        var races = new List<GapRace>();
+        var pushed = Gap.PushedBackMinutes;
+
+        foreach (var race in upcoming)
+        {
+            if (race.RoundId is not { } id || !program.TryGetValue(id, out var round))
+            {
+                continue;
+            }
+
+            var isNext = string.Equals(id, next.Id, StringComparison.Ordinal);
+            var drivers = race.Grid
+                .Where(t => !string.IsNullOrWhiteSpace(t) && !GhostService.IsGhost(t))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(SpokenNameOf)
+                .ToList();
+
+            races.Add(new GapRace(id, round.RoundLabel, GapWords.SpokenClassOf(round), drivers,
+                isNext ? nextDue : race.EtaUtc?.AddMinutes(pushed)));
+        }
+
+        return races;
+    }
+
+    /// <summary>
+    /// Who in the next few races is not through tech at the desk (28 Nov
+    /// 2026), by the same rule as the Next Up bar's "not through tech"
+    /// (UninspectedOf). Only from the shared Tech Log, as that bar reads it:
+    /// this runs every few seconds, and TechStoreForCheck's fallback reads
+    /// the file from disk.
+    /// </summary>
+    private IReadOnlyList<TechDue> TechDueOf(IReadOnlyList<UpcomingRace> upcoming)
+    {
+        if (_techInspections is null)
+        {
+            return Array.Empty<TechDue>();
+        }
+
+        var program = ProgramById();
+        var due = new List<TechDue>();
+        var told = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (race, away) in upcoming.Take(GapRules.MostRacesAhead).Select((r, i) => (r, i)))
+        {
+            if (race.RoundId is not { } id || !program.TryGetValue(id, out var round))
+            {
+                continue;
+            }
+
+            try
+            {
+                foreach (var driver in UninspectedOf(round, _raceClasses.All, _techInspections,
+                             t => MixedHeats.ClassOfDriver(round, t, _profiles), t => _profiles.Get(t)?.DriverName))
+                {
+                    // A driver in two of the races is sent once, for the first.
+                    if (told.Add(driver.Transponder))
+                    {
+                        due.Add(new TechDue(SpokenNameOf(driver.Transponder), round.RoundLabel, away, driver.Failed));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // A call-up without the tech line beats no call-up.
+                StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [gap] Couldn't work out who still needs tech for {round.RoundLabel}: {ex.Message}");
+            }
+        }
+
+        return due;
     }
 
     /// <summary>When the round is due by the run sheet and how late the day is running, plus any push-back - null when the sheet gives no time, or it passed more than a countdown mark's window ago (DueStill).</summary>
@@ -483,7 +593,8 @@ public sealed partial class RaceControlControl
     /// not over a race on track, and not as a second call-up while the last
     /// is still waiting or under GapState.CallUpAgainAfterSeconds old.
     /// </summary>
-    internal string CallUpNow(CallUpChoice choice = CallUpChoice.Next)
+    /// <param name="who">For MarshalOne and ToTech, the one name picked; null for ToTech is everybody.</param>
+    internal string CallUpNow(CallUpChoice choice = CallUpChoice.Next, string? who = null)
     {
         if (_race.State is RaceState.Staging or RaceState.Countdown or RaceState.Racing && !_race.IsPracticeMode)
         {
@@ -531,6 +642,28 @@ public sealed partial class RaceControlControl
                 Gap.Said(GapLine.NotCheckedIn, now);
                 SayGapLine(GapWords.NotCheckedIn(facts), "Not checked in");
                 return $"Called who is not checked in for {facts.Round}.";
+
+            case CallUpChoice.MarshalOne or CallUpChoice.WhatsNextOne or CallUpChoice.WhatsNextThree
+                or CallUpChoice.GetReadyThreeOut or CallUpChoice.GetReadyWindow or CallUpChoice.ToTech:
+            {
+                var line = MenuCall(choice, who, facts, rules, now);
+
+                if (line.Refusal is { } no)
+                {
+                    return Refuse(no);
+                }
+
+                if (Gap.WhyNotSayAgain(line.Key, line.What, now) is { } sameAgain)
+                {
+                    return Refuse(sameAgain);
+                }
+
+                Gap.SaidByHand(line.Key, now);
+                BookMenuCall(choice, who, facts, rules, now);
+                StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [gap] Call Up's menu: {line.What}{(_runningRemoteCommand ? " (on the phone)" : string.Empty)}.");
+                SayGapLine(line.Text, line.OnAir);
+                return line.Answer;
+            }
         }
 
         if (!facts.HasNext)
@@ -749,30 +882,303 @@ public sealed partial class RaceControlControl
         StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [gap] The next call-up for {facts.Round} was skipped from the Broadcast window.");
     }
 
-    /// <summary>The right-click menu on Call Up.</summary>
-    private ContextMenuStrip BuildCallUpMenu()
+    /// <summary>What one of Call Up's right-click items would say, or why it can't - see <see cref="MenuCall"/>.</summary>
+    /// <param name="Text">The words said.</param>
+    /// <param name="OnAir">What the On Air bar calls it.</param>
+    /// <param name="What">The call as the console and a refusal name it: "Sam's marshal call".</param>
+    /// <param name="Answer">What the button that was pressed shows back: "Called Sam to Turn 1."</param>
+    /// <param name="Key">The item and the name, for WhyNotSayAgain.</param>
+    /// <param name="Refusal">Why it can't go, in the words the button shows back - null when it can.</param>
+    internal sealed record MenuLine(string Text, string OnAir, string What, string Answer, string Key, string? Refusal);
+
+    /// <summary>The races To tech looks at from the menu: the next three, whatever the card says for the gap.</summary>
+    internal const int MenuTechRaces = 3;
+
+    /// <summary>
+    /// What one of the new right-click items says (28 Nov 2026), worked out
+    /// from the facts alone - so the menu's tips show the very words the
+    /// press says, and the rules are tested without a window. Pure.
+    /// </summary>
+    internal static MenuLine MenuCall(CallUpChoice choice, string? who, GapFacts facts, GapRules rules, DateTime nowUtc)
     {
-        var menu = new ContextMenuStrip { Font = AppTheme.BodyFont, ShowImageMargin = false };
-        var pushBack = new ToolStripMenuItem("Push the next race back 1 minute", null, (_, _) => PushNextRaceBack());
-        var twoOut = new ToolStripMenuItem("Call up two races out", null, (_, _) => CallUpNow(CallUpChoice.TwoOut));
-        var marshals = new ToolStripMenuItem("Marshals only", null, (_, _) => CallUpNow(CallUpChoice.MarshalsOnly));
-        var notIn = new ToolStripMenuItem("Not checked in", null, (_, _) => CallUpNow(CallUpChoice.NotCheckedIn));
+        MenuLine No(string why) => new(string.Empty, string.Empty, string.Empty, why, string.Empty, why);
 
-        menu.Items.AddRange(new ToolStripItem[] { pushBack, twoOut, marshals, notIn });
+        switch (choice)
+        {
+            case CallUpChoice.MarshalOne:
+            {
+                if (!facts.HasNext)
+                {
+                    return No("The program has nothing next.");
+                }
 
-        // What each can do, read as the menu opens rather than kept up to
-        // date every second for a menu almost never opened.
+                var marshal = facts.Marshals.FirstOrDefault(m => string.Equals(m.Name, who, StringComparison.OrdinalIgnoreCase));
+
+                if (marshal.Name is null)
+                {
+                    return No($"{who} isn't posted to marshal {facts.Round.Trim()}.");
+                }
+
+                var where = marshal.Post.Trim().Length > 0 ? $" to {marshal.Post.Trim()}" : string.Empty;
+                return new MenuLine(GapWords.MarshalOne(marshal.Name, marshal.Post, facts.Round), "Marshals", $"{marshal.Name}'s marshal call",
+                    $"Called {marshal.Name}{where}.", "marshal:" + marshal.Name, null);
+            }
+
+            case CallUpChoice.WhatsNextOne or CallUpChoice.WhatsNextThree:
+            {
+                if (facts.Upcoming.Count == 0)
+                {
+                    return No("The program has nothing next.");
+                }
+
+                var races = choice == CallUpChoice.WhatsNextOne ? 1 : GapRules.MostRacesAhead;
+                return new MenuLine(GapWords.WhatsNext(facts, races, nowUtc), "What's next", "what's next",
+                    races == 1 ? "Said what's next." : $"Said the next {Plural.Of(Math.Min(races, facts.Upcoming.Count), "race")}.",
+                    $"whatsnext:{races}", null);
+            }
+
+            case CallUpChoice.GetReadyThreeOut:
+            {
+                if (facts.Upcoming.Count < 3)
+                {
+                    return No("Nothing is three races out in the program.");
+                }
+
+                var race = facts.Upcoming[2];
+                return new MenuLine(GapWords.GetReady(new[] { race }, byTime: false, rules.GetReadyMinutes), "Get ready", "get ready",
+                    $"Called {GapWords.Race(race.Round, race.ClassName)} to get ready.", "getready:three", null);
+            }
+
+            case CallUpChoice.GetReadyWindow:
+            {
+                if (facts.Upcoming.Count < 3)
+                {
+                    return No("Nothing is three races out in the program.");
+                }
+
+                var (races, byTime) = GapWords.GetReadyRaces(facts, rules, nowUtc);
+
+                if (!byTime)
+                {
+                    return No("The run sheet has no times for the races further out. Use Three races out instead.");
+                }
+
+                if (races.Count == 0)
+                {
+                    return No($"Nothing past two races out is due in the next {Plural.Of(rules.GetReadyMinutes, "minute")}.");
+                }
+
+                return new MenuLine(GapWords.GetReady(races, byTime: true, rules.GetReadyMinutes), "Get ready", "get ready",
+                    $"Called {Plural.Of(races.Count, "race")} to get ready.", "getready:window", null);
+            }
+
+            case CallUpChoice.ToTech:
+            {
+                var due = GapWords.TechDueFor(facts, MenuTechRaces);
+
+                if (who is not null)
+                {
+                    due = due.Where(t => string.Equals(t.Name, who, StringComparison.OrdinalIgnoreCase)).ToList();
+
+                    if (due.Count == 0)
+                    {
+                        return No($"{who} isn't waiting on tech.");
+                    }
+
+                    return new MenuLine(GapWords.ToTech(due), "To tech", $"{due[0].Name}'s call to tech",
+                        $"Sent {due[0].Name} to tech.", "tech:" + due[0].Name, null);
+                }
+
+                if (due.Count == 0)
+                {
+                    return No("Everyone in the next three races is through tech.");
+                }
+
+                return new MenuLine(GapWords.ToTech(due), "To tech", "the call to tech",
+                    $"Sent {Plural.Of(due.Count, "driver")} to tech.", "tech:everyone", null);
+            }
+
+            default:
+                return No("That isn't one of Call Up's menu items.");
+        }
+    }
+
+    /// <summary>
+    /// Books a right-click call with the gap, so the automatic lines don't say
+    /// it again this gap: What's next, Get ready by the races it told, and To
+    /// tech when it sent everybody. One marshal or one driver picked by name
+    /// is not the whole call - the rest of them still need it.
+    /// </summary>
+    internal static void BookMenuCall(CallUpChoice choice, string? who, GapFacts facts, GapRules rules, DateTime nowUtc, GapState gap)
+    {
+        switch (choice)
+        {
+            case CallUpChoice.WhatsNextOne or CallUpChoice.WhatsNextThree:
+                gap.Said(GapLine.WhatsNext, nowUtc);
+                break;
+            case CallUpChoice.GetReadyThreeOut when facts.Upcoming.Count >= 3:
+                gap.SaidGetReady(new[] { facts.Upcoming[2].Id }, nowUtc);
+                break;
+            case CallUpChoice.GetReadyWindow:
+                gap.SaidGetReady(GapWords.GetReadyRaces(facts, rules, nowUtc).Races.Select(r => r.Id), nowUtc);
+                break;
+            case CallUpChoice.ToTech when who is null:
+                gap.Said(GapLine.Tech, nowUtc);
+                break;
+        }
+    }
+
+    private void BookMenuCall(CallUpChoice choice, string? who, GapFacts facts, GapRules rules, DateTime nowUtc) =>
+        BookMenuCall(choice, who, facts, rules, nowUtc, Gap);
+
+    /// <summary>
+    /// The right-click menu on Call Up and on the run sheet's Call to the
+    /// Stand - one each, as a menu can only belong to one button, built here
+    /// so the two are always the same menu (28 Nov 2026, Asher: "its the call
+    /// to the stand button on run sheet"). <paramref name="answered"/> is
+    /// given what a pick said back, for a button that shows it (the run
+    /// sheet's card); Race Control's own answers go to the console.
+    /// </summary>
+    internal ContextMenuStrip CallUpMenu(Action<string>? answered = null)
+    {
+        void Answer(string said) => answered?.Invoke(said);
+
+        var menu = new ContextMenuStrip { Font = AppTheme.BodyFont, ShowImageMargin = false, ShowItemToolTips = true };
+        var pushBack = new ToolStripMenuItem("Push the next race back 1 minute", null, (_, _) =>
+        {
+            PushNextRaceBack();
+            Answer($"Pushed the next race back a minute ({Plural.Of(Gap.PushedBackMinutes, "minute")} in all).");
+        });
+
+        var whatsNext = new ToolStripMenuItem("What's next");
+        var nextOne = new ToolStripMenuItem("Next race only", null, (_, _) => Answer(CallUpNow(CallUpChoice.WhatsNextOne)));
+        var nextThree = new ToolStripMenuItem("Next three races", null, (_, _) => Answer(CallUpNow(CallUpChoice.WhatsNextThree)));
+        whatsNext.DropDownItems.AddRange(new ToolStripItem[] { nextOne, nextThree });
+
+        var twoOut = new ToolStripMenuItem("Call up two races out", null, (_, _) => Answer(CallUpNow(CallUpChoice.TwoOut)));
+
+        var getReady = new ToolStripMenuItem("Get ready");
+        var threeOut = new ToolStripMenuItem("Three races out", null, (_, _) => Answer(CallUpNow(CallUpChoice.GetReadyThreeOut)));
+        var window = new ToolStripMenuItem("Everyone in the next 15 minutes", null, (_, _) => Answer(CallUpNow(CallUpChoice.GetReadyWindow)));
+        getReady.DropDownItems.AddRange(new ToolStripItem[] { threeOut, window });
+
+        var marshals = new ToolStripMenuItem("Marshals");
+        var allMarshals = new ToolStripMenuItem("All marshals", null, (_, _) => Answer(CallUpNow(CallUpChoice.MarshalsOnly)));
+        marshals.DropDownItems.Add(allMarshals);
+
+        var tech = new ToolStripMenuItem("To tech");
+        var allTech = new ToolStripMenuItem("Everyone still to inspect (next 3 races)", null, (_, _) => Answer(CallUpNow(CallUpChoice.ToTech)));
+        tech.DropDownItems.Add(allTech);
+
+        var notIn = new ToolStripMenuItem("Not checked in", null, (_, _) => Answer(CallUpNow(CallUpChoice.NotCheckedIn)));
+
+        menu.Items.AddRange(new ToolStripItem[]
+        {
+            pushBack, new ToolStripSeparator(), whatsNext, twoOut, getReady, new ToolStripSeparator(), marshals, tech, notIn,
+        });
+
+        // Each submenu asks for its items' tips, which MenuTips themes below.
+        foreach (var sub in new[] { whatsNext, getReady, marshals, tech })
+        {
+            sub.DropDown.ShowItemToolTips = true;
+        }
+
+        // What each can do and say, read as the menu opens rather than kept
+        // up to date every second for a menu almost never opened. The names
+        // in Marshals and To tech are filled then too, so none is ever a name
+        // from an earlier race.
         menu.Opening += (_, _) =>
         {
-            var facts = GapFactsNow(DateTime.UtcNow);
+            var now = DateTime.UtcNow;
+            var facts = GapFactsNow(now);
+            var rules = GapRulesNow();
+
+            void Show(ToolStripMenuItem item, MenuLine line)
+            {
+                item.Enabled = line.Refusal is null;
+                item.ToolTipText = line.Refusal ?? line.Text;
+            }
+
             pushBack.Enabled = facts.HasNext;
+
+            Show(nextOne, MenuCall(CallUpChoice.WhatsNextOne, null, facts, rules, now));
+            Show(nextThree, MenuCall(CallUpChoice.WhatsNextThree, null, facts, rules, now));
+            whatsNext.Enabled = nextOne.Enabled;
+
             twoOut.Enabled = facts.TwoOutId is not null;
-            marshals.Enabled = facts.HasNext && facts.Marshals.Count > 0;
+            twoOut.ToolTipText = facts.TwoOutId is null
+                ? "Nothing is two races out in the program."
+                : GapWords.TwoOut(facts.TwoOutRound, facts.TwoOutClassName);
+
+            window.Text = $"Everyone in the next {Plural.Of(rules.GetReadyMinutes, "minute")}";
+            Show(threeOut, MenuCall(CallUpChoice.GetReadyThreeOut, null, facts, rules, now));
+            Show(window, MenuCall(CallUpChoice.GetReadyWindow, null, facts, rules, now));
+            getReady.Enabled = threeOut.Enabled || window.Enabled;
+
+            var posted = facts.HasNext ? facts.Marshals : Array.Empty<(string Name, string Post)>();
+            FillNames(marshals, allMarshals,
+                posted.Select(m => (m.Name, m.Post.Trim().Length > 0 ? $"{m.Name} - {m.Post.Trim()}" : m.Name, GapWords.MarshalOne(m.Name, m.Post, facts.Round))),
+                name => Answer(CallUpNow(CallUpChoice.MarshalOne, name)));
+            allMarshals.Text = facts.HasNext ? $"All marshals for {facts.Round.Trim()}" : "All marshals";
+            allMarshals.Enabled = posted.Count > 0;
+            allMarshals.ToolTipText = posted.Count > 0 ? GapWords.Marshals(facts, rules, now) : "Nobody is posted to marshal the next race.";
+            marshals.Enabled = posted.Count > 0;
+
+            var needsTech = GapWords.TechDueFor(facts, MenuTechRaces);
+            FillNames(tech, allTech,
+                needsTech.Select(t => (t.Name, t.Failed ? $"{t.Name} ({t.Round.Trim()}, failed)" : $"{t.Name} ({t.Round.Trim()})",
+                    MenuCall(CallUpChoice.ToTech, t.Name, facts, rules, now).Text)),
+                name => Answer(CallUpNow(CallUpChoice.ToTech, name)));
+            Show(allTech, MenuCall(CallUpChoice.ToTech, null, facts, rules, now));
+
+            // Only while somebody in the next races still needs tech - a club
+            // that never inspects has no use for it.
+            tech.Visible = needsTech.Count > 0;
+
             notIn.Visible = facts.HasNext && facts.NotCheckedIn.Count > 0;
+            notIn.ToolTipText = notIn.Visible ? GapWords.NotCheckedIn(facts) : string.Empty;
         };
 
         AppTheme.StyleContextMenu(menu);
+
+        foreach (var sub in new[] { whatsNext, getReady, marshals, tech })
+        {
+            MenuTips.Attach(sub.DropDown);
+        }
+
         return menu;
+    }
+
+    /// <summary>
+    /// A submenu's names, after its fixed first item and a line. The last
+    /// opening's names are disposed, so a menu opened all night keeps none
+    /// of them. Just the fixed item when there are no names. Each name's
+    /// tip is the words it will say, as every other item's is.
+    /// </summary>
+    internal static void FillNames(ToolStripMenuItem sub, ToolStripMenuItem first, IEnumerable<(string Name, string Label, string Words)> names,
+        Action<string> picked)
+    {
+        foreach (var old in sub.DropDownItems.Cast<ToolStripItem>().Where(i => !ReferenceEquals(i, first)).ToList())
+        {
+            sub.DropDownItems.Remove(old);
+            old.Dispose();
+        }
+
+        var list = names.ToList();
+
+        if (list.Count == 0)
+        {
+            return;
+        }
+
+        sub.DropDownItems.Add(new ToolStripSeparator());
+
+        foreach (var (name, label, words) in list)
+        {
+            var item = new ToolStripMenuItem(label, null, (_, _) => picked(name)) { Font = AppTheme.BodyFont, ToolTipText = words };
+            sub.DropDownItems.Add(item);
+            MenuTips.AttachItem(sub.DropDown, item);
+        }
     }
 
     /// <summary>
@@ -806,6 +1212,6 @@ public sealed partial class RaceControlControl
         _btnBarHoldTalk.Click += (_, _) => ToggleTalkHold();
 
         _btnBarCallUp.Click += (_, _) => CallUpNow();
-        _btnBarCallUp.ContextMenuStrip = BuildCallUpMenu();
+        _btnBarCallUp.ContextMenuStrip = CallUpMenu();
     }
 }

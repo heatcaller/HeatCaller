@@ -145,9 +145,21 @@ public sealed partial class RaceControlControl
     /// nothing changes there.
     /// </summary>
     internal static List<string> UninspectedDriversOf(RoundDefinition round, IEnumerable<RaceClass> classes, TechInspectionStore tech,
-        Func<string, string> classOfDriver, Func<string, string?> nameOf)
+        Func<string, string> classOfDriver, Func<string, string?> nameOf) =>
+        UninspectedOf(round, classes, tech, classOfDriver, nameOf)
+            .Select(d => $"{d.Name} - {d.State}")
+            .ToList();
+
+    /// <summary>
+    /// The drivers behind <see cref="UninspectedDriversOf"/>, each with the
+    /// state their line says and whether they were inspected and did not pass
+    /// - for To tech between races (28 Nov 2026), which says a failed car
+    /// differently from one not looked at yet. Same rule, same order.
+    /// </summary>
+    internal static List<(string Transponder, string Name, string State, bool Failed)> UninspectedOf(RoundDefinition round,
+        IEnumerable<RaceClass> classes, TechInspectionStore tech, Func<string, string> classOfDriver, Func<string, string?> nameOf)
     {
-        var lines = new List<string>();
+        var lines = new List<(string Transponder, string Name, string State, bool Failed)>();
         var all = classes.ToList();
 
         // Per class name, the class to judge in, or null when its cars are not checked. Cached because the bar asks every second.
@@ -187,9 +199,10 @@ public sealed partial class RaceControlControl
 
             var profileName = nameOf(transponder);
             var name = string.IsNullOrWhiteSpace(profileName) ? transponder : profileName;
-            var state = tech.Latest(transponder, raceClass.Name) is { } latest ? latest.ResultText : "not inspected";
+            var latest = tech.Latest(transponder, raceClass.Name);
+            var state = latest is not null ? latest.ResultText : "not inspected";
 
-            lines.Add($"{name} - {state}");
+            lines.Add((transponder, name, state, latest is not null));
         }
 
         return lines;
