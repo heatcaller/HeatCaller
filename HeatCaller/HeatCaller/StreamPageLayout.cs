@@ -282,6 +282,13 @@ internal static class StreamPageLayout
             return new MainButton("Turn it on", MainAction.TurnOn);
         }
 
+        // YouTube ended the broadcast while OBS sends: nobody sees the stream
+        // until a new one is made, and Be right back wouldn't reach them.
+        if (live && steps.FirstOrDefault(s => s.Fix == StreamChain.Fix.GoLiveAgain) is { } again)
+        {
+            return new MainButton(StreamPageControl.FixWords(again.Fix), MainAction.Fix, again.Fix);
+        }
+
         if (live)
         {
             return viewersSeeIt && !beRightBackOn
@@ -305,10 +312,16 @@ internal static class StreamPageLayout
             : new MainButton(StreamPageControl.FixWords(first.Fix), MainAction.Fix, first.Fix);
     }
 
-    /// <summary>F5: a problem viewers are looking at right now (the picture, or the stream to YouTube).</summary>
+    /// <summary>
+    /// F5: a problem viewers are looking at right now - the picture black or
+    /// frozen, or the stream to YouTube in trouble. WHY (29 Nov 2026, Asher's
+    /// screen): any Camera and OBS problem counted, so "OBS skipped 10% of
+    /// frames" made Be right back the main button with "Viewers see it now",
+    /// while viewers were watching the race.
+    /// </summary>
     public static bool ViewersSeeIt(IReadOnlyList<FixStep> steps, StreamChain.Picture picture) =>
         picture is StreamChain.Picture.Black or StreamChain.Picture.Frozen
-        || steps.Any(s => s.Row is Row.CameraAndObs or Row.Upload);
+        || steps.Any(s => s.Row is Row.Upload);
 
     /// <summary>F5's first line while live: what viewers see, and for how long.</summary>
     public static string LiveProblemWords(StreamChain.Picture picture, TimeSpan forHowLong, string words)

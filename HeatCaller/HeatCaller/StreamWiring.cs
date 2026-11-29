@@ -337,6 +337,14 @@ internal static class StreamWiring
 
     // ---- S3.3: the overlay's address follows the laptop ----
 
+    /// <summary>
+    /// When YouTube ended tonight's broadcast while OBS keeps sending, for the
+    /// YouTube light; null once OBS stops, or once the open piece has a video
+    /// other than the ended one (Go live made a new broadcast).
+    /// </summary>
+    internal static DateTime? EndedWhileStreaming((string Video, DateTime EndedUtc)? ended, bool obsStreaming, string? openPieceVideo) =>
+        ended is { } e && obsStreaming && (string.IsNullOrEmpty(openPieceVideo) || openPieceVideo == e.Video) ? e.EndedUtc : null;
+
     /// <summary>The address of a look (an overlay layout) on the laptop's server; blank is Race night (auto).</summary>
     internal static string LookUrl(string laptopBaseUrl, string? layoutId) =>
         laptopBaseUrl.Trim().TrimEnd('/') + "/overlay/" + (string.IsNullOrWhiteSpace(layoutId) ? OverlayLayouts.AutoId : layoutId.Trim());

@@ -52,7 +52,7 @@ Under the main button, a strip says what **Go live** and **Test the stream** are
 
 **The guide** is **Set up streaming** until each step has worked once on this laptop. After that it's one line, unless something stops working: then it's the fix guide (see [When something stops working](#when-something-stops-working)).
 
-**The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live and everything works, the rows fold into a line of six lights.
+**The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live, a line of six lights sits above the rows, and when everything works the rows fold into it. **Show each part** under the lights shows the rows again, and **Hide each part** folds them; a row you open and close again folds back by itself.
 
 Under the rows, a line reminds you: "This event is streamed: put the notice on the door (Print the notice, under Sound), and keep the camera off the pits."
 
@@ -377,6 +377,7 @@ What each light says when it isn't green, and what to do.
 | "YouTube isn't getting anything from OBS." | OBS is sending to another stream key or broadcast. Check OBS's **Settings → Stream**, or look under **Content → Live** in YouTube Studio. |
 | "YouTube is getting a poor picture." | Press **Lower the quality**. |
 | "YouTube says HeatCaller has made too many requests today." | Paste tonight's link by hand. |
+| "YouTube ended tonight's broadcast at ..., though OBS is still sending ..." | YouTube stopped the broadcast by itself (it does when it gets nothing for a while). Viewers and phones get the ended video, from its start. Press **Go live**: it makes a new broadcast while OBS keeps sending, and phones get the new one. HeatCaller asks YouTube about this once a minute while you're signed in. |
 | "Live streaming isn't turned on for this channel yet." | Turn it on in YouTube Studio; it can take a day. |
 | "Sign in to YouTube again." | Press **Sign in with YouTube**. |
 | "HeatCaller couldn't ask YouTube about this video just now." | It tries again by itself, or press **Check again**. |

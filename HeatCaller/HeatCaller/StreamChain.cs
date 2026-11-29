@@ -44,6 +44,7 @@ public static class StreamChain
         StartObs,
         GetObs,
         FindCameras,
+        GoLiveAgain,
     }
 
     /// <summary>One link's light, what it says, and the button beside it.</summary>
@@ -103,6 +104,9 @@ public static class StreamChain
         /// <summary>Tier 2's stream health ("good", "ok", "bad", "noData"), empty when not known.</summary>
         public string StreamHealth { get; init; } = string.Empty;
         public bool QuotaGone { get; init; }
+
+        /// <summary>When YouTube ended tonight's broadcast while OBS kept sending, or null (29 Nov 2026).</summary>
+        public DateTime? YouTubeEndedUtc { get; init; }
         public VideoCheck LinkCheck { get; init; }
         /// <summary>Signed in, YouTube says the open piece's video plays on YouTube's own site but not on others (S4.3).</summary>
         public bool OpenPieceWatchOnYouTube { get; init; }
@@ -342,6 +346,10 @@ public static class StreamChain
         return new(LinkId.ObsToYouTube, name, Light.Green, rate + " to YouTube");
     }
 
+    /// <summary>What the YouTube light says when YouTube ended the broadcast but OBS still sends.</summary>
+    internal static string EndedWhileStreamingWords(DateTime endedUtc) =>
+        $"YouTube ended tonight's broadcast at {AppTime.TimeOfDay(endedUtc.ToLocalTime())}, though OBS is still sending, so viewers and phones see the ended video. Press Go live to start a new one.";
+
     internal static Status YouTube(Input i)
     {
         const string name = "YouTube";
@@ -355,6 +363,16 @@ public static class StreamChain
         {
             return new(LinkId.YouTube, name, Light.Amber,
                 "YouTube says HeatCaller has made too many requests today. Paste tonight's link by hand.", Fix.PasteLink);
+        }
+
+        // WHY (29 Nov 2026, Asher: "it still says starting soon on the app and
+        // links"): YouTube ended tonight's broadcast by itself at 4:58 PM while
+        // OBS kept streaming, and nothing said so - the light stayed green, the
+        // page said LIVE, and phones got the ended video from its start (the
+        // Starting soon card). Red, with Go live, which makes a new one.
+        if (i.YouTubeEndedUtc is { } ended)
+        {
+            return new(LinkId.YouTube, name, Light.Red, EndedWhileStreamingWords(ended), Fix.GoLiveAgain);
         }
 
         // Tier 2 knows best when it has something to say (YouTubeWords).

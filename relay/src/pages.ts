@@ -1580,6 +1580,8 @@ html.framed .hcvideo .sheet { padding-bottom: calc(18px + 58px + var(--sa-b)); }
              display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
 .hcvplayer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .hcvplayer .note { color: #FFFFFF; margin: 0; }
+.hcvplayer .hcvsound { position: absolute; z-index: 2; right: 10px; bottom: 10px; margin: 0; }
+.hcvplayer .hcvsound[hidden] { display: none; }
 .hcvlaps { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
 .hcvlaps .best { border-color: var(--primary); color: var(--primary); font-weight: 700; }
 .hcvideo .hcvyt { display: block; margin: 12px 0 6px; text-align: center; }
@@ -2443,7 +2445,7 @@ function hcVideoOk(v) {
 // The player's address, opening at "from" (the race's start unless a lap was asked for).
 function hcVideoSrc(v, from) {
   return HC_YT + '/embed/' + encodeURIComponent(v.id) + '?start=' + Math.max(0, Math.floor(from)) + '&end=' + Math.ceil(v.end)
-    + '&playsinline=1&rel=0&enablejsapi=1&autoplay=1&origin=' + encodeURIComponent(location.origin);
+    + '&playsinline=1&rel=0&enablejsapi=1&autoplay=1&controls=0&origin=' + encodeURIComponent(location.origin);
 }
 function hcVideoYouTube(v, t) {
   return 'https://www.youtube.com/watch?v=' + encodeURIComponent(v.id) + '&t=' + Math.max(0, Math.floor(t)) + 's';
@@ -2476,6 +2478,49 @@ function hcVideoSeek(frame, t) {
   try {
     frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [t, true] }), HC_YT);
   } catch (e) { /* the player isn't there yet */ }
+}
+// PLAYS ON THE TAP (29 Nov 2026, Asher: "I don't want click play on the
+// video or see the youtube controls. can we make it auto play after
+// clicking the watch button?"). WHY: the player opened with YouTube's own
+// controls and, on most phones, waiting for a second tap on its play
+// button - a phone won't let a video start with sound inside another site's
+// frame. Now it's asked to play as it loads; if it hasn't started a moment
+// later it plays muted (which every phone allows) and a "Tap for sound"
+// button turns the sound on. Spoken to by postMessage, as the lap list is,
+// so still no YouTube script runs in our page.
+function hcVideoAutoplay(frame, box) {
+  const say = (func, args) => {
+    try { frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: args || [] }), HC_YT); } catch (e) { /* not there yet */ }
+  };
+  let playing = false, muted = false;
+  const sound = hcVel('button', 'go quiet hcvsound', 'Tap for sound');
+  sound.type = 'button';
+  sound.hidden = true;
+  sound.setAttribute('aria-label', 'Turn the video\u2019s sound on');
+  sound.addEventListener('click', () => { say('unMute'); say('setVolume', [100]); say('playVideo'); });
+  box.appendChild(sound);
+  const heard = (e) => {
+    if (!frame.isConnected) { try { removeEventListener('message', heard); } catch (x) { /* gone */ } return; }
+    if (e.origin !== HC_YT || e.source !== frame.contentWindow) return;
+    let d = null;
+    try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch (x) { return; }
+    const info = d && d.info;
+    if (!info || typeof info !== 'object') return;
+    if (info.playerState === 1) playing = true;
+    if (typeof info.muted === 'boolean') muted = info.muted;
+    sound.hidden = !(playing && muted);
+  };
+  try { addEventListener('message', heard); } catch (e) { /* no messages: YouTube's own player is all there is */ }
+  frame.addEventListener('load', () => {
+    try { frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'hc', channel: 'widget' }), HC_YT); } catch (e) { /* not there */ }
+    say('playVideo');
+    setTimeout(() => {
+      if (playing || !frame.isConnected) return;
+      say('mute');
+      say('playVideo');
+      sound.hidden = false;
+    }, 1500);
+  });
 }
 function hcVel(tag, cls, text) {
   const e = document.createElement(tag);
@@ -2537,6 +2582,7 @@ function hcVideoSheet(v, o) {
     frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
     frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     box.appendChild(frame);
+    hcVideoAutoplay(frame, box);
   };
   // Saving data (V8): say what it costs, and wait for a second tap.
   const saving = typeof navigator === 'object' && navigator.connection && navigator.connection.saveData === true;
@@ -9923,10 +9969,14 @@ const LIVE_VIDEO_JS = `
     dock.textContent = '';
     const box = hcVel('div', 'hcvplayer');
     const f = document.createElement('iframe');
-    f.src = HC_YT + '/embed/' + encodeURIComponent(id) + '?autoplay=' + (byTap ? 1 : 0) + '&playsinline=1&rel=0&origin=' + encodeURIComponent(location.origin);
+    f.src = HC_YT + '/embed/' + encodeURIComponent(id) + '?autoplay=' + (byTap ? 1 : 0) + '&playsinline=1&controls=0&enablejsapi=1&rel=0&origin=' + encodeURIComponent(location.origin);
     f.title = 'Live stream, ' + CLUB_NAME;
     f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+    // YouTube refuses to play an embed it can't see the page of (its error 153).
+    f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     box.appendChild(f);
+    // Docked again by itself (not a tap), it waits, as before: nobody asked to hear it.
+    if (byTap) hcVideoAutoplay(f, box);
     dock.appendChild(box);
     dock.appendChild(controls());
     const notes = [lowLatency ? 'The video runs a few seconds behind the timing.' : 'The video runs about 20 s behind the timing.'];

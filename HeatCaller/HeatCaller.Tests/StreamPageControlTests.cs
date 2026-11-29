@@ -271,4 +271,31 @@ public class StreamPageControlTests
             Assert.Equal(0, flips);
         }, input, facts);
     }
+
+    [Fact]
+    public void Live_and_all_green_shows_the_lights_and_folds_back_after_a_row_is_closed()
+    {
+        // WHY (29 Nov 2026, Asher: "where did the green flow of dots go"): one row
+        // opened and closed kept every row showing for the rest of the night.
+        OnPage((page, tick) =>
+        {
+            tick(TimeSpan.Zero);
+            Assert.Equal((true, true), page.LightsLook);
+
+            // Pressed through Click itself: PerformClick does nothing on a button that isn't on screen.
+            void Press(string name) => typeof(Control).GetMethod("OnClick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(All(page).OfType<Button>().First(b => b.AccessibleName == name || b.Text == name), [EventArgs.Empty]);
+
+            Press("Open Camera and OBS");
+            Assert.Equal((true, false), page.LightsLook);
+            Press("Open Camera and OBS");
+            Assert.Equal((true, true), page.LightsLook);
+
+            // Show each part shows them all until Hide each part.
+            Press("Show each part");
+            Assert.Equal((true, false), page.LightsLook);
+            Press("Hide each part");
+            Assert.Equal((true, true), page.LightsLook);
+        }, now => Ready(now) with { Obs = StreamChain.ObsState.Streaming, OpenPieceSinceUtc = Since, BitrateKbps = 3000, RelayAskedUtc = now.AddSeconds(-20), RelayLiveVideo = "abc", OpenPieceVideoId = "abc", PublishingOn = true, LinkCheck = StreamChain.VideoCheck.Playable, BroadcastState = "live", StreamHealth = "good" });
+    }
 }
