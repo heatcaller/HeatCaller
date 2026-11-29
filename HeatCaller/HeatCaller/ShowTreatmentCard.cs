@@ -569,6 +569,10 @@ internal sealed class ShowTreatmentCard
             return;
         }
 
+        // The piece being replaced, whose Safe to stream mark must not pass
+        // to the new one copied in under the same name (StreamFiles.Without).
+        var replaced = _showMusic.IsTheirOwn(part) ? _showMusic.PathOf(part) : null;
+
         if (!_showMusic.Install(dialog.FileName, part, out var problem))
         {
             AppDialog.Show(
@@ -581,6 +585,7 @@ internal sealed class ShowTreatmentCard
             return;
         }
 
+        StreamFiles.Forget([replaced, _showMusic.PathOf(part)]);
         _lblShowResult.Text = string.Empty;
 
         ShowMusicChanged?.Invoke();
@@ -613,6 +618,8 @@ internal sealed class ShowTreatmentCard
             return;
         }
 
+        // Its Safe to stream mark goes with it, so the next file under the same name starts at No.
+        StreamFiles.Forget([_showMusic.PathOf(part)]);
         _showMusic.Remove(part);
         _lblShowResult.Text = string.Empty;
 

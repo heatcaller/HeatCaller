@@ -1097,6 +1097,9 @@ public sealed class BroadcastImagingControl : UserControl
 
         StopPreview();
         BroadcastImaging.Remove(theme, piece.Element, piece.Path);
+
+        // Its Safe to stream mark goes with it, so a file added later under the same name starts at No.
+        StreamFiles.Forget([piece.Path]);
         RefreshPieces();
     }
 

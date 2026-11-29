@@ -118,6 +118,18 @@ public class StreamSetupFinishTests
     }
 
     [Fact]
+    public void Safe_to_stream_mark_goes_with_a_replaced_or_removed_file()
+    {
+        // The opener is copied in as opener.mp3 each time: a Yes for the old song mustn't pass to the new one.
+        var opener = Path.Combine(Path.GetTempPath(), "Club", "ShowMusic", "opener.mp3");
+        var marks = StreamFiles.Without([opener.ToUpperInvariant(), Crowd], [opener, null]);
+
+        Assert.Equal([Crowd], marks);
+        Assert.False(StreamFiles.IsSafe(opener, Root, marks));
+        Assert.Equal(2, StreamFiles.Without([opener, Crowd], [Jingle]).Count);
+    }
+
+    [Fact]
     public void Safe_to_stream_words_say_what_the_press_did()
     {
         Assert.Equal("Marked safe to stream - it goes on the stream's sound.", StreamFiles.ToggledWords(1, true));

@@ -253,6 +253,45 @@ internal static class StreamFiles
         return (now, to);
     }
 
+    /// <summary>
+    /// The marks without these files. WHY: the show music's opener, bed and
+    /// sting are copied in under the same names each time, so a Yes given to
+    /// one song would pass to the next one chosen - the very Content ID case
+    /// the mark is there to stop. A file replaced or removed loses its mark.
+    /// </summary>
+    internal static List<string> Without(IEnumerable<string>? marks, IEnumerable<string?> paths)
+    {
+        var gone = paths.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()).ToList();
+
+        static string Full(string path)
+        {
+            try
+            {
+                return Path.GetFullPath(path);
+            }
+            catch
+            {
+                return path;
+            }
+        }
+
+        return (marks ?? Array.Empty<string>())
+            .Where(m => !string.IsNullOrWhiteSpace(m) && !gone.Any(p => string.Equals(Full(m), Full(p), StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+    }
+
+    /// <summary>Drops these files' marks and saves, when any of them had one.</summary>
+    internal static void Forget(IEnumerable<string?> paths)
+    {
+        var before = Marked()?.ToList() ?? new List<string>();
+        var after = Without(before, paths);
+
+        if (after.Count != before.Count)
+        {
+            SaveMarked?.Invoke(after);
+        }
+    }
+
     /// <summary>The page's status line after the press.</summary>
     internal static string ToggledWords(int count, bool? safe) =>
         safe switch

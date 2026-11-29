@@ -131,8 +131,11 @@ internal sealed class StreamViewersPlayer : Panel
             Close();
             return false;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException or UnauthorizedAccessException)
+        catch (Exception)
         {
+            // Anything else from the engine (a missing loader, a cancelled
+            // start) is the same answer: no player here, the browser instead.
+            // Never an unhandled error on the window in the middle of a night.
             Close();
             return false;
         }
