@@ -161,6 +161,8 @@ The card's first line says where HeatCaller looks for OBS, for example "OBS on: 
 
 Leave **Find OBS on this laptop by itself (the port and password from OBS's own settings)** ticked (the default). HeatCaller reads OBS's port and password from OBS's own settings, so there's nothing to type. If the password changes in OBS, HeatCaller reads it again.
 
+If OBS isn't open, the **Camera and OBS** light says "OBS isn't open on this laptop." Press **Start OBS**: HeatCaller starts it and connects as soon as it opens, usually within ten seconds. Tick **Start OBS with HeatCaller (when OBS is on this laptop)** to have OBS open whenever HeatCaller does, with race video on. It's off until you tick it. If OBS isn't installed, the light says so and **Get OBS** opens obsproject.com.
+
 ### OBS on a second PC
 
 1. In OBS on the streaming PC, open **Tools → WebSocket Server Settings** and press **Show Connect Info**.
@@ -274,6 +276,8 @@ What each light says when it isn't green, and what to do.
 |---|---|
 | "HeatCaller isn't watching OBS." | Say where OBS is on the **OBS** card. |
 | "OBS refused the password." | In OBS, **Tools → WebSocket Server Settings → Show Connect Info**, copy the **Server Password**, and paste it into **Server Password:** on the **OBS** card, then press **Use this OBS**. On this laptop, tick **Find OBS on this laptop by itself**. |
+| "OBS isn't open on this laptop." | Press **Start OBS**. |
+| "OBS isn't installed on this laptop." | Press **Get OBS**, install it, then press **Start OBS**. |
 | "Nothing is answering at ... OBS normally uses 4455." | Press **Use 4455**, or check the port in OBS. |
 | "Nothing is answering at ... Is OBS open ...?" | Open OBS, and tick **Enable WebSocket server** in **Tools → WebSocket Server Settings**. |
 | "The PC at ... is there, but OBS's WebSocket server is off." | Tick **Enable WebSocket server** in OBS. |

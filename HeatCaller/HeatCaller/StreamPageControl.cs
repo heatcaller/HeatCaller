@@ -158,6 +158,8 @@ internal sealed class StreamPageControl : UserControl
         StreamChain.Fix.CopyObsPasswordAgain => "Paste the password",
         StreamChain.Fix.TryPort4455 => "Use 4455",
         StreamChain.Fix.SetUpObs => "Set up OBS",
+        StreamChain.Fix.StartObs => "Start OBS",
+        StreamChain.Fix.GetObs => "Get OBS",
         StreamChain.Fix.StartWebServer => "Start it",
         StreamChain.Fix.RestartCamera => "Restart camera",
         StreamChain.Fix.UseClubStreamKey => "Use the club's stream key instead",

@@ -2673,6 +2673,15 @@ public sealed class AppSettings
     public bool VideoObsAutoConnect { get; set; } = true;
 
     /// <summary>
+    /// Start OBS when HeatCaller opens, when race video is on and OBS is on
+    /// this laptop. WHY (29 Nov 2026, Asher: "can we automatically launch
+    /// obs?"): starting OBS by hand, then waiting for HeatCaller to notice,
+    /// was one more thing before every night. Off unless the club turns it on:
+    /// a laptop that only times shouldn't have OBS open on it.
+    /// </summary>
+    public bool StartObsWithHeatCaller { get; set; }
+
+    /// <summary>
     /// Show race video on the club's public results too (Asher, 14 Nov 2026:
     /// "public"), not only on each driver's own night. Juniors' races stay on
     /// their own night whatever this says.

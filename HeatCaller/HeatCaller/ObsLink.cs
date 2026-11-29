@@ -192,6 +192,8 @@ internal sealed record ObsLinkOptions
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(5);
     public TimeSpan SettingsCheck { get; init; } = TimeSpan.FromSeconds(2);
     public Func<int, TimeSpan> RetryWait { get; init; } = failures => ObsLink.RetryWait(failures, Random.Shared.NextDouble());
+    /// <summary>The wait between tries just after TryNow (Start OBS), in place of the back-off.</summary>
+    public TimeSpan KeenWait { get; init; } = TimeSpan.FromSeconds(1);
     /// <summary>The port OBS uses out of the box, tried when the saved one gets no answer (S2.4). Null tries none.</summary>
     public int? UsualPort { get; init; } = ObsLink.UsualPort;
 }
@@ -642,7 +644,19 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                     // It was up, then OBS went: back in 5 s, then backing off.
                     // An OBS too old to use isn't going to change in seconds.
                     failures = kind == ObsProblem.TooOld ? 4 : _identified ? 1 : failures + 1;
-                    await DelayUnlessChanged(_options.RetryWait(failures), saved, token);
+
+                    // WHY (29 Nov 2026, Asher, Start OBS): just after HeatCaller
+                    // started OBS, OBS takes a few seconds to open its WebSocket
+                    // server; the back-off had grown to 30 s while it was closed,
+                    // so the director waited up to half a minute. While keen, it
+                    // tries every second, and the back-off starts again after.
+                    var keen = Keen;
+                    if (keen)
+                    {
+                        failures = 0;
+                    }
+
+                    await DelayUnlessChanged(keen ? _options.KeenWait : _options.RetryWait(failures), saved, token);
                 }
             }
         }
@@ -664,17 +678,35 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     private async Task DelayUnlessChanged(TimeSpan wait, Target saved, CancellationToken token)
     {
         var until = DateTime.UtcNow + wait;
+        var kicks = Volatile.Read(ref _kicks);
 
         while (!token.IsCancellationRequested && DateTime.UtcNow < until)
         {
             var left = until - DateTime.UtcNow;
             await Delay(left < _options.SettingsCheck ? left : _options.SettingsCheck, token);
 
-            if (TargetOf(_settings()) != saved)
+            if (TargetOf(_settings()) != saved || Volatile.Read(ref _kicks) != kicks)
             {
                 return;
             }
         }
+    }
+
+    // TryNow: how many times it was asked, and until when it tries every second (UTC ticks).
+    private int _kicks;
+    private long _keenUntilTicks;
+
+    private bool Keen => DateTime.UtcNow.Ticks < Interlocked.Read(ref _keenUntilTicks);
+
+    /// <summary>
+    /// Try OBS again now, then every second for <paramref name="keenFor"/>
+    /// (a minute when not given), instead of waiting out the back-off: for
+    /// just after HeatCaller started OBS (Start OBS, 29 Nov 2026).
+    /// </summary>
+    public void TryNow(TimeSpan? keenFor = null)
+    {
+        Interlocked.Exchange(ref _keenUntilTicks, (DateTime.UtcNow + (keenFor ?? TimeSpan.FromMinutes(1))).Ticks);
+        Interlocked.Increment(ref _kicks);
     }
 
     // Set by each connection: whether it got as far as Identified.

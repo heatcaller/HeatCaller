@@ -402,7 +402,7 @@ public sealed class CoachReportTests
             var index = server.BuildIndexPage();
             Assert.DoesNotContain("/coach", index);
             Assert.Contains("href=\"/checkin\"", index);
-            Assert.Contains("href=\"/overlay\"", index);
+            Assert.DoesNotContain("href=\"/overlay\"", index);
         }
         finally
         {

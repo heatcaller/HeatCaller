@@ -83,10 +83,9 @@ The **Streaming in OBS** card under it has the pages to paste into OBS as a **Br
 |---|---|---|
 | **Stream overlay:** and **Its address:** | The layout you pick, and its address. See [Stream overlays](#stream-overlays). | **Edit**; **Copy**, **Preview**, **Phone view** |
 | **Junior drivers:** | How an under-18's name shows on the stream. | |
-| **OBS overlay:** | `http://<laptop address>:<port>/overlay` | **Copy** |
 | **Broadcast graphics:** | `http://localhost:<port>/broadcast` | **Copy** |
 
-**Stream overlay:** is the one to use for a new OBS source. The **OBS overlay:** and **Broadcast graphics:** addresses still work, for sources already set up.
+**Stream overlay:** is the one to use for a new OBS source. The **Broadcast graphics:** address still works, for sources already set up.
 
 HeatCaller works out the laptop's address on the local network for you (usually something like `192.168.1.20`). If an address says `localhost`, the laptop isn't connected to a network phones can reach.
 
@@ -134,19 +133,19 @@ A clean lap is a flying lap no slower than 7% over their best on that layout ton
 
 **Stream overlay:** picks one of seven ready-made layouts, or one of your own, and **Its address:** is the one to paste into OBS. **Preview** shows it with a made-up race, **Phone view** shows it as most viewers see it, and **Edit** opens the **Stream overlays** window to make your own. **Junior drivers:** sets how an under-18's name shows on them. See [Stream overlays](stream-overlays.md).
 
-### OBS overlay
+### The results table overlay
 
-The overlay address (`/overlay`) is the results table with a transparent background and no sponsor slides, so it sits cleanly over video. In OBS, add a **Browser** source and paste the **OBS overlay:** address. An OBS source still set to the old address, `/?overlay=1`, keeps working.
+The results table on a see-through background, with no sponsor slides, is the **Results table** layout under **Stream overlay:** (see [Stream overlays](#stream-overlays)). There used to be an **OBS overlay:** address on this card for it. An OBS source still set to that address, `/overlay`, or to the older `/?overlay=1`, keeps working.
 
 Choose its columns with **Choose Web Columns** on the **Local Screens** page.
 
 ### Captions
 
-The OBS overlay and the broadcast graphics can show what the announcer says as text, for viewers watching with the sound off or anyone who can't hear the PA. Add `captions=1` to the address:
+The results table overlay and the broadcast graphics can show what the announcer says as text, for viewers watching with the sound off or anyone who can't hear the PA. Add `captions=1` to the address:
 
 | Page | Address with captions |
 |---|---|
-| OBS overlay | `http://<laptop address>:<port>/overlay?captions=1` |
+| Results table overlay | `http://<laptop address>:<port>/overlay/results?captions=1` |
 | Broadcast graphics | `http://localhost:<port>/broadcast?captions=1` (with `&hide=...` after it if you use that) |
 
 The line the announcer has just said appears near the bottom of the page and fades after eight seconds. A long line, such as the race recap, is shown a sentence or two at a time as the announcer reaches each part. On the broadcast graphics, the battle bar and the fastest-lap box move up to make room.
@@ -274,7 +273,7 @@ At the foot of the page are two smaller cards, side by side when there's room: *
 
 | Setting | What it does |
 |---|---|
-| **Choose Web Columns** | Picks the columns on the OBS overlay and the remote's table. The live board on the club's website uses them too, until you choose its own with **Choose Live Board Columns** on the **Club Website** page (see [Choose the leaderboard columns](big-screen.md#choose-the-leaderboard-columns)). A transponder column never goes online. |
+| **Choose Web Columns** | Picks the columns on the results table overlay and the remote's table. The live board on the club's website uses them too, until you choose its own with **Choose Live Board Columns** on the **Club Website** page (see [Choose the leaderboard columns](big-screen.md#choose-the-leaderboard-columns)). A transponder column never goes online. |
 | **Choose Big Screen Columns** | Picks the columns on the Big Screen window. |
 | **Open Big Screen** | Opens the Big Screen window. |
 | **Club Website Settings** | Opens the **Club Website** page. On the **Off this Wi-Fi** card. |
@@ -299,7 +298,7 @@ The pages are built for a club's own Wi-Fi. HeatCaller protects them as follows:
 - **Stopping and starting the server** clears all lockouts.
 - **Commands only from the app's own pages.** Flags, check-ins and manager changes can only be sent by the app's own pages, not by a link or an image on some other website.
 - **PINs never go in the address,** so they don't end up in a browser's history. Each page remembers its own PIN on the phone, and the check-in page can't read the remote's.
-- **The OBS overlay is always open to view** by anyone on the Wi-Fi. Don't put anything on a driver profile's name that you wouldn't want spectators to see.
+- **The stream overlays are always open to view** by anyone on the Wi-Fi. Don't put anything on a driver profile's name that you wouldn't want spectators to see.
 
 For the wider picture, see [Security and privacy](../admin/security-and-privacy.md).
 
