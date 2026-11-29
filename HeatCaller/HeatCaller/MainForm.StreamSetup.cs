@@ -44,6 +44,7 @@ public sealed partial class MainForm
     // OBS (S2, S3, S4.1, S11).
     private readonly Label _obsWhere = StreamLine(string.Empty);
     private readonly CheckBox _chkObsAutoConnect = new ThemedCheckBox { Text = "Find OBS on this laptop by itself (the port and password from OBS's own settings)", AutoSize = true };
+    private readonly CheckBox _chkStartObs = new ThemedCheckBox { Text = "Start OBS with HeatCaller (when OBS is on this laptop)", AutoSize = true };
     private readonly TextBox _txtObsPaste = new() { Multiline = true, AcceptsReturn = true, PlaceholderText = "obsws://... or OBS's three lines" };
     private readonly TextBox _txtObsIp = new();
     private readonly TextBox _txtObsPortBox = new();
@@ -296,6 +297,10 @@ public sealed partial class MainForm
         _chkObsAutoConnect.CheckedChanged += (_, _) => { if (!_streamCardsLoading) { _settings.VideoObsAutoConnect = _chkObsAutoConnect.Checked; _settings.Save(); } };
         card.Add(_chkObsAutoConnect, stretch: false);
 
+        // Start OBS (29 Nov 2026, Asher): OBS opens with HeatCaller.
+        _chkStartObs.CheckedChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StartObsWithHeatCaller = _chkStartObs.Checked; _settings.Save(); } };
+        card.Add(_chkStartObs, stretch: false);
+
         // S2.2: a second PC, without typing.
         _txtObsPaste.Height = UiLayout.AtTextSize(54);
         _txtObsPaste.TextChanged += (_, _) =>
@@ -396,6 +401,7 @@ public sealed partial class MainForm
         try
         {
             _chkObsAutoConnect.Checked = _settings.VideoObsAutoConnect;
+            _chkStartObs.Checked = _settings.StartObsWithHeatCaller;
             _txtObsIp.Text = _settings.VideoObsHost;
             _txtObsPortBox.Text = _settings.VideoObsPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
             _numUpload.Value = (decimal)Math.Clamp(_settings.StreamUploadMbps, 0, 1000);
@@ -1095,9 +1101,44 @@ public sealed partial class MainForm
             case StreamChain.Fix.LowerQuality:
                 StreamRun(null, LowerQualityAsync);
                 return true;
+            case StreamChain.Fix.StartObs:
+                StartObsHere();
+                return true;
+            case StreamChain.Fix.GetObs:
+                AppSupport.Open(ObsLauncher.DownloadUrl);
+                return true;
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Start OBS (29 Nov 2026, Asher): OBS on this laptop is started from its
+    /// own folder, and the OBS link tries every second until it answers.
+    /// </summary>
+    private void StartObsHere()
+    {
+        if (ObsLauncher.IsRunning())
+        {
+            _obsLink?.TryNow();
+            _obsSays.Text = "OBS is open. Connecting...";
+            return;
+        }
+
+        if (ObsLauncher.FindOnThisPc() is not { } exe)
+        {
+            AppDialog.Show(this, "HeatCaller can't find OBS on this laptop. It's free from obsproject.com: install it, then press Start OBS again.", "Start OBS");
+            return;
+        }
+
+        if (ObsLauncher.Start(exe) is { } problem)
+        {
+            AppDialog.Show(this, problem, "Start OBS");
+            return;
+        }
+
+        _obsLink?.TryNow();
+        _obsSays.Text = "Starting OBS... HeatCaller connects as soon as it opens, usually within ten seconds.";
     }
 
     private async Task RestartCameraAsync(CancellationToken token)
