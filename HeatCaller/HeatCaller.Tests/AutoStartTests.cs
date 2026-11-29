@@ -295,7 +295,7 @@ public sealed class AutoStartTests
         var control = Source("RaceControlControl.cs");
         var web = Source("WebServerService.cs");
 
-        Assert.Contains("or \"autonow\" or \"marshalsin\"))", control);
+        Assert.Contains("or \"autonow\" or \"marshalsin\")", control);
         Assert.Contains("case \"autonow\":", control);
         Assert.Contains("case \"marshalsin\":", control);
         Assert.Contains("\"autoplus\", \"autonow\", \"marshalsin\" };", web);

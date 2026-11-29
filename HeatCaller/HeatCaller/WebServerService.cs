@@ -83,6 +83,14 @@ public sealed partial class WebServerService
     public Func<string, bool, int?, RemoteCommandOutcome>? RunCommand { get; set; }
 
     /// <summary>
+    /// Call Up's right-click choices for the phone remote's MORE CALLS (see
+    /// RemoteCalls), or null when the laptop couldn't answer in time. Called
+    /// on the request's own thread; the host asks Race Control on the UI
+    /// thread and waits for it, as for RunCommand.
+    /// </summary>
+    internal Func<IReadOnlyList<RemoteCall>?>? CallMenu { get; set; }
+
+    /// <summary>
     /// The race Race Control has in hand - "Q2 Heat 1 (Stock Buggy)" - for
     /// the phone remote to say what its buttons are about to act on (27 Sep
     /// 2026). Asked on the UI thread as the LAN copy of the live state is
@@ -2008,6 +2016,9 @@ public sealed partial class WebServerService
             case "/api/command":
                 HandleCommand(context);
                 break;
+            case "/api/callmenu":
+                HandleCallMenu(context);
+                break;
             case "/logo.png":
                 HandleLogo(context);
                 break;
@@ -2070,6 +2081,49 @@ public sealed partial class WebServerService
         }
     }
 
+    /// <summary>
+    /// The phone remote's MORE CALLS list (29 Nov 2026, call-up menu plan
+    /// step 6): Call Up's right-click choices as the laptop has them now.
+    /// Behind the remote's PIN, like the commands, as it names marshals and
+    /// the drivers still to go through tech. Asked again each time MORE CALLS
+    /// is opened, so a list is never one from an earlier race.
+    /// </summary>
+    private void HandleCallMenu(HttpListenerContext context)
+    {
+        if (!IsAppWrite(context) || !PinAccepted(context, Pin, required: true, scope: "remote")
+            || !HostAccepting(context))
+        {
+            return;
+        }
+
+        IReadOnlyList<RemoteCall>? calls;
+
+        try
+        {
+            calls = CallMenu?.Invoke();
+        }
+        catch
+        {
+            calls = null;
+        }
+
+        if (calls is null)
+        {
+            context.Response.StatusCode = 503;
+            WriteJson(context, "{\"ok\":false,\"error\":\"The laptop couldn't list the calls just now. Try again.\"}");
+            return;
+        }
+
+        WriteJson(context, CallMenuJson(calls));
+    }
+
+    /// <summary>MORE CALLS' list as the page reads it.</summary>
+    internal static string CallMenuJson(IReadOnlyList<RemoteCall> calls) => JsonSerializer.Serialize(new
+    {
+        ok = true,
+        calls = calls.Select(c => new { action = c.Action, group = c.Group, label = c.Label, on = c.Enabled, words = c.Words }),
+    });
+
     private void HandleCommand(HttpListenerContext context)
     {
         if (!IsAppWrite(context) || !PinAccepted(context, Pin, required: true, scope: "remote")
@@ -2082,7 +2136,8 @@ public sealed partial class WebServerService
         var action = query["action"];
 
         var allowed = new[] { "stage", "countdown", "green", "yellow", "red", "checkered", "reset", "sayagain", "skip", "holdtalk", "callup", "autohold", "autoplus", "autonow", "marshalsin" };
-        if (action is null || !allowed.Contains(action))
+        // MORE CALLS' picks ("callup:marshal:Sam") are checked whole by RemoteCalls.Parse.
+        if (action is null || (!allowed.Contains(action) && RemoteCalls.Parse(action) is null))
         {
             context.Response.StatusCode = 400;
             WriteJson(context, "{\"ok\":false,\"error\":\"Unknown action\"}");
@@ -4912,6 +4967,22 @@ public sealed partial class WebServerService
         .race .lbl { flex:0 0 auto; font-size:11px; font-weight:700; letter-spacing:.09em; color:var(--muted); }
         .race .name { flex:1 1 auto; min-width:0; font-size:18px; font-weight:700;
                       overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        /* MORE CALLS (29 Nov 2026): Call Up's right-click choices from the
+           laptop, as a sheet over the page. A phone has no pointer to hover,
+           so each choice shows the words it will say under its name, or why
+           it can't go, greyed. */
+        .calls { position:fixed; inset:0; z-index:10; background:rgba(0,0,0,.55); overflow-y:auto; }
+        .calls[hidden] { display:none; }
+        .calls .sheet { max-width:520px; margin:0 auto; min-height:100%; background:var(--surface); padding:12px 16px 30px; }
+        .calls .top { display:flex; align-items:center; justify-content:space-between; gap:10px;
+                      font-size:13px; font-weight:700; letter-spacing:.09em; color:var(--muted); }
+        .calls .top button { width:auto; margin:0; padding:10px 16px; font-size:15px; }
+        .calls h2 { font-size:11px; font-weight:700; letter-spacing:.09em; color:var(--muted); margin:16px 2px 4px; text-transform:uppercase; }
+        .calls .pick { text-align:left; padding:13px 14px; margin:6px 0; font-size:17px; }
+        .calls .pick .say { display:block; font-size:13px; font-weight:400; color:var(--muted); margin-top:4px; }
+        .calls .pick:disabled { opacity:.5; cursor:default; }
+        .calls .gap { height:14px; border-top:1px solid var(--border); margin-top:16px; }
+        .callmsg { min-height:1.3em; padding:8px 2px 0; font-weight:700; }
         </style></head><body data-look="{{look.Fingerprint}}">
         <div class="bar"><h1>{{look.Logo}}RACE REMOTE</h1><span class="state" id="state">-</span></div>
         <div class="wrap">
@@ -4941,9 +5012,17 @@ public sealed partial class WebServerService
           <div class="grid3">
             <button onclick="go('marshalsin')">MARSHALS IN</button>
             <button onclick="go('sayagain')">SAY AGAIN</button>
+            <button onclick="openCalls()" aria-haspopup="dialog">MORE CALLS</button>
           </div>
           <table style="margin-top:18px"><thead><tr id="head"></tr></thead>
           <tbody id="rows"></tbody></table>
+        </div>
+        <div class="calls" id="calls" role="dialog" aria-modal="true" aria-labelledby="callsTitle" hidden>
+          <div class="sheet">
+            <div class="top"><span id="callsTitle">MORE CALLS</span><button class="shut" onclick="closeCalls()">CLOSE</button></div>
+            <div class="callmsg" id="callMsg"></div>
+            <div id="callList"></div>
+          </div>
         </div>
         {{HeatCallerMark.PageFooterHtml}}
         <script>
@@ -5001,8 +5080,9 @@ public sealed partial class WebServerService
         // The yes carries the race the question was about (raceGeneration),
         // so it can only abandon that race - if another has gone green since,
         // the laptop asks again.
-        async function go(a, force, race){
-          const name = ({ holdtalk: 'HOLD TALK', callup: 'CALL UP', autohold: 'HOLD START', autoplus: '+1 MIN', autonow: 'START NOW', marshalsin: 'MARSHALS IN', sayagain: 'SAY AGAIN' })[a] || a.toUpperCase();
+        // label: what a MORE CALLS pick is called, for its answer line.
+        async function go(a, force, race, label){
+          const name = label || ({ holdtalk: 'HOLD TALK', callup: 'CALL UP', autohold: 'HOLD START', autoplus: '+1 MIN', autonow: 'START NOW', marshalsin: 'MARSHALS IN', sayagain: 'SAY AGAIN' })[a] || a.toUpperCase();
           const press = ++lastPress;
           show(press, 'Sending ' + name + '…', '', 'busy');
           let r, d = null;
@@ -5012,7 +5092,8 @@ public sealed partial class WebServerService
           // comes back and then going late.
           const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 12000);
           try{
-            r = await fetch('/api/command?action=' + a + (force ? '&force=1' : '')
+            // Encoded: a MORE CALLS pick can carry a name ("callup:marshal:Sam O'Neil").
+            r = await fetch('/api/command?action=' + encodeURIComponent(a) + (force ? '&force=1' : '')
                             + (force && typeof race === 'number' ? '&raceGeneration=' + race : ''),
                             { method: 'POST', headers: { 'X-HeatCaller': '1', 'X-Pin': pinBox.value }, signal: stop.signal });
           }catch(e){
@@ -5036,7 +5117,7 @@ public sealed partial class WebServerService
           // is on track without anyone being asked about it.
           const askedAgain = force && typeof d.raceGeneration === 'number' && d.raceGeneration !== race;
           if (!d.ok && d.confirm && (!force || askedAgain)) {
-            if (confirm((d.error || 'A race is running.') + ' Carry on?')) { go(a, true, d.raceGeneration); }
+            if (confirm((d.error || 'A race is running.') + ' Carry on?')) { go(a, true, d.raceGeneration, label); }
             else { show(press, name + ' canceled.', 'Nothing was changed.', 'busy'); }
             return;
           }
@@ -5044,6 +5125,55 @@ public sealed partial class WebServerService
           else if (d.ok) { show(press, d.message || (name + ' done.'), '', 'good'); }
           else if (d.refused) { show(press, name + ' not done:', d.error || '', 'bad'); }
           else { show(press, name + ':', d.error || 'Failed', 'bad'); }
+        }
+        // MORE CALLS (29 Nov 2026, call-up menu plan step 6): Call Up's
+        // right-click choices, asked of the laptop each time it opens so no
+        // name is from an earlier race. Built with textContent: the names
+        // are whatever was typed. A pick closes the sheet and goes like any
+        // other button, its answer on the line above the buttons.
+        const callsBox = document.getElementById('calls');
+        function callNote(text, bad){
+          const m = document.getElementById('callMsg');
+          m.textContent = text || '';
+          m.style.color = bad ? 'var(--bad)' : 'var(--muted)';
+        }
+        function closeCalls(){ callsBox.hidden = true; }
+        callsBox.addEventListener('click', e => { if (e.target === callsBox) { closeCalls(); } });
+        async function openCalls(){
+          const list = document.getElementById('callList');
+          list.textContent = '';
+          callNote('Asking the laptop…');
+          callsBox.hidden = false;
+          let d = null;
+          const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
+          try{
+            const r = await fetch('/api/callmenu', { method: 'POST', headers: { 'X-HeatCaller': '1', 'X-Pin': pinBox.value }, signal: stop.signal });
+            try { d = await r.json(); } catch(e) {}
+          }catch(e){}
+          clearTimeout(timer);
+          if (!d || !d.ok) { callNote((d && d.error) || 'The laptop didn\'t answer. Try again.', true); return; }
+          callNote('');
+          let group = null;
+          (d.calls || []).forEach(c => {
+            // A heading for each of the menu's submenus; its own items have
+            // none, only a gap after a submenu, so they don't read as its last.
+            if (c.group !== group) {
+              group = c.group;
+              const h = document.createElement(group ? 'h2' : 'div');
+              if (group) { h.textContent = group; } else if (list.children.length) { h.className = 'gap'; }
+              list.appendChild(h);
+            }
+            const b = document.createElement('button');
+            b.className = 'pick';
+            b.disabled = !c.on;
+            b.textContent = c.label;
+            const say = document.createElement('span');
+            say.className = 'say';
+            say.textContent = c.words;
+            b.appendChild(say);
+            b.addEventListener('click', () => { closeCalls(); go(c.action, false, undefined, c.label); });
+            list.appendChild(b);
+          });
         }
         // One poll at a time, and none left hanging, as on the live results
         // page: a new one every second and a half whether or not the last

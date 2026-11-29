@@ -2,7 +2,7 @@
 
 28 Nov 2026, asked for by Asher: "add more options to a right click on the call up button on next steps. marshals by name, what race is next, what should be in inspection, who should be thinking about getting going." Then: "also plan an AI commentary segment that goes through where you are in the night and the call ups. make same options configurable in the voices tab."
 
-**Status:** steps 1 to 4 and 7 (the menu on both buttons, its words, the automatic lines and their settings, the docs) were built on 28 Nov 2026 and merged as #371. Step 5 (the "Where we are" segment) was built the same day on `claude/where-we-are`. Step 6 (the phone remote) isn't built yet. Sections 6 and 7 look back against this plan.
+**Status:** steps 1 to 4 and 7 (the menu on both buttons, its words, the automatic lines and their settings, the docs) were built on 28 Nov 2026 and merged as #371. Step 5 (the "Where we are" segment) was built the same day and merged as #375. Step 6 (the phone remote's MORE CALLS) was built on 29 Nov 2026 on `claude/remote-call-menu`. Sections 6, 7 and 8 look back against this plan.
 
 ## 0. Where things stand now
 
@@ -223,3 +223,34 @@ Section 2 and the Where we are parts of section 3, checked against what was buil
 
 - **Coming up next** stands down once Where we are has given the running order, so the gap doesn't say what's next twice. Found in this look back and fixed.
 - Step 6, the phone remote, isn't built.
+- Step 6, the phone remote, was built on 29 Nov 2026: see section 8.
+
+## 8. Look back (29 Nov 2026, after building step 6, the phone remote)
+
+Step 6, checked against what was built on `claude/remote-call-menu`.
+
+**Built as planned**
+
+- **The same choices.** Every item on Call Up's right-click is on the phone: **Push the next race back 1 minute**, **What's next** (one or three), **Call up two races out**, **Get ready** (three out or the card's minutes), **Marshals** (all, or each by name with their post), **To tech** (everybody, or one driver), **Not checked in** and **Say Where We Are again**. They come in the menu's order, under its submenu names, and the menu's hidden items are hidden on the phone too (`RemoteCalls.Of`).
+- **Commands such as `callup:marshal:<name>`.** `callup:<pick>` and `callup:<pick>:<name>` go through `RunRemoteCommand` into the same `CallUpNow`, `PushNextRaceBack` and `SayWhereWeAreAgain` the menu uses (`RunRemoteCall`). A refusal comes back to the phone as "... not done:" with the laptop's reason, as for the other buttons.
+
+**Built differently, and why**
+
+- **No relay page, and no relay deploy.** The phone remote is served by the laptop on the track's Wi-Fi and never goes through the relay (by design: flags are never thrown over the internet). So the list and the commands are on the laptop's own web server: `/api/callmenu` for the list and `/api/command` for the pick. Both need the remote PIN.
+- **MORE CALLS rather than a press-and-hold on CALL UP.** A long press on a phone is hard to find and easy to set off by accident, and a tap on **CALL UP** must stay the plain call-up. **MORE CALLS** fills the empty third place next to **SAY AGAIN**, so no button moves.
+- **The words show under each choice.** A phone can't hover over an item, so the words the laptop shows as a tooltip are printed under each choice's name.
+- **The list is asked for each time MORE CALLS opens.** The menu reads its names as it opens, so the phone does the same, rather than adding names to `/api/state`, which needs no PIN and is what the relay publishes.
+
+**Checked by test** (`RemoteCallMenuTests`, 42 tests)
+
+- Which commands are taken and which are turned away: unknown picks, a name on a pick that takes none, a blank, over-long or control-character name.
+- The list's order, headings, words, greyed items and hidden items, compared with the menu's own source, and every listed choice being one the laptop will take back.
+- Over a real socket: a named pick reaching Race Control whole, a bad one never reaching it, and the list needing the PIN, coming back with it, or saying "Try again".
+- Race Control taking every pick, and the page building the list from text, never markup.
+
+**Found in this look back**
+
+- The first build listed the menu's own items under a "Call up" heading in a different order from the laptop's. Fixed: the order is now the menu's, and only its submenus have headings.
+- **Say Where We Are again could play over a race on track.** It waited only for mute and for being out of date, and **Call to the Stand**'s menu on the run sheet opens mid-race, so the laptop had this too. It now waits for the race, as Call Up does ("Call Up waits until the race on track is finished."), and the phone greys every choice but **Push the next race back 1 minute** while a race is on track.
+- **No limit on `/api/callmenu`.** Unlike `/api/command` it has no `RemoteCommandGate`. It only reads, it needs the remote PIN (wrong guesses count toward the PIN lockout), and it's asked once each time MORE CALLS opens, so it was left without one.
+- After a pick, the answer shows on the line above the flag buttons, which may be scrolled off a phone's screen, as it is for **CALL UP** and the other between-races buttons today.

@@ -647,6 +647,12 @@ public sealed partial class RaceControlControl
 
     // ==================== The flag row's buttons ====================
 
+    /// <summary>Why Call Up and its menu's calls wait while a race is on track.</summary>
+    internal const string WaitsForTheRace = "Call Up waits until the race on track is finished.";
+
+    /// <summary>A race (not practice) is staging, counting down or running: nothing is called over it.</summary>
+    private bool RaceOnTrack => _race.State is RaceState.Staging or RaceState.Countdown or RaceState.Racing && !_race.IsPracticeMode;
+
     /// <summary>
     /// Call Up, F12 and the phone: the next race's call-up now, in the card's
     /// wording, with the marshals straight after when they are ticked.
@@ -659,9 +665,9 @@ public sealed partial class RaceControlControl
     /// <param name="who">For MarshalOne and ToTech, the one name picked; null for ToTech is everybody.</param>
     internal string CallUpNow(CallUpChoice choice = CallUpChoice.Next, string? who = null)
     {
-        if (_race.State is RaceState.Staging or RaceState.Countdown or RaceState.Racing && !_race.IsPracticeMode)
+        if (RaceOnTrack)
         {
-            return Refuse("Call Up waits until the race on track is finished.");
+            return Refuse(WaitsForTheRace);
         }
 
         if (_announcer.Muted)
@@ -956,6 +962,16 @@ public sealed partial class RaceControlControl
         var now = DateTime.UtcNow;
         var facts = GapFactsNow(now);
 
+        // WHY (29 Nov 2026, Asher: phone remote look back): it waited only for
+        // mute and for being out of date, so from the run sheet's Call to the
+        // Stand (there mid-race) or the phone's MORE CALLS it played over a
+        // race on track. It waits for the race, as Call Up does.
+        if (RaceOnTrack)
+        {
+            StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [gap] Say Where We Are again: {WaitsForTheRace}");
+            return WaitsForTheRace;
+        }
+
         if (_announcer.Muted)
         {
             return "The announcer is muted on the Mixer.";
@@ -1247,8 +1263,9 @@ public sealed partial class RaceControlControl
             notIn.Visible = facts.HasNext && facts.NotCheckedIn.Count > 0;
             notIn.ToolTipText = notIn.Visible ? GapWords.NotCheckedIn(facts) : string.Empty;
 
-            // Only once Where we are has been said for the next race; greyed with why once it isn't true any more.
-            var whyNotAgain = Gap.WhyNotSayWhereWeAreAgain(facts, now);
+            // Only once Where we are has been said for the next race; greyed with why once it isn't true any more,
+            // and while a race is on track (Call to the Stand's menu opens mid-race).
+            var whyNotAgain = RaceOnTrack ? WaitsForTheRace : Gap.WhyNotSayWhereWeAreAgain(facts, now);
             sayAgain.Visible = Gap.WhereWeAreSaid;
             sayAgainLine.Visible = sayAgain.Visible;
             sayAgain.Enabled = whyNotAgain is null && !_announcer.Muted;
@@ -1263,6 +1280,71 @@ public sealed partial class RaceControlControl
         }
 
         return menu;
+    }
+
+    /// <summary>
+    /// Call Up's choices for the phone remote's MORE CALLS, read now as the
+    /// menu reads them when it opens (see RemoteCalls). UI thread.
+    /// </summary>
+    internal IReadOnlyList<RemoteCall> RemoteCallMenu()
+    {
+        var now = DateTime.UtcNow;
+        var facts = GapFactsNow(now);
+        Gap.NextRace(facts.NextId);
+
+        return RemoteCalls.Of(facts, GapRulesNow(), now, Gap.WhereWeAreSaid, Gap.WhyNotSayWhereWeAreAgain(facts, now), _announcer.Muted,
+            RaceOnTrack ? WaitsForTheRace : null);
+    }
+
+    /// <summary>
+    /// One of MORE CALLS' picks from the phone, run as the menu item runs it
+    /// (29 Nov 2026, call-up menu plan step 6). A refusal is noted for the
+    /// phone's answer, as every other between-races button's is.
+    /// </summary>
+    internal string RunRemoteCall(string pick, string? who)
+    {
+        switch (pick)
+        {
+            case "pushback":
+            {
+                if (!GapFactsNow(DateTime.UtcNow).HasNext)
+                {
+                    const string nothing = "The program has nothing next.";
+                    NoteRemoteRefusal(nothing);
+                    return nothing;
+                }
+
+                PushNextRaceBack();
+                return $"Pushed the next race back a minute ({Plural.Of(Gap.PushedBackMinutes, "minute")} in all).";
+            }
+
+            case "wherewe":
+            {
+                var said = SayWhereWeAreAgain();
+
+                if (!said.StartsWith("Say Where We Are again:", StringComparison.Ordinal))
+                {
+                    NoteRemoteRefusal(said);
+                }
+
+                return said;
+            }
+        }
+
+        // CallUpNow notes its own refusals for the phone (see its Refuse).
+        return CallUpNow(pick switch
+        {
+            "next1" => CallUpChoice.WhatsNextOne,
+            "next3" => CallUpChoice.WhatsNextThree,
+            "twoout" => CallUpChoice.TwoOut,
+            "ready3" => CallUpChoice.GetReadyThreeOut,
+            "readywindow" => CallUpChoice.GetReadyWindow,
+            "marshals" => CallUpChoice.MarshalsOnly,
+            "marshal" => CallUpChoice.MarshalOne,
+            "tech" or "techone" => CallUpChoice.ToTech,
+            "notin" => CallUpChoice.NotCheckedIn,
+            _ => throw new ArgumentOutOfRangeException(nameof(pick), pick, "Not one of Call Up's choices."),
+        }, pick is "marshal" or "techone" ? who : null);
     }
 
     /// <summary>

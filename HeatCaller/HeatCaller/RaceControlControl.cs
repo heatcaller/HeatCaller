@@ -955,7 +955,8 @@ public sealed partial class RaceControlControl : UserControl
         }
 
         if (action is not ("stage" or "countdown" or "green" or "yellow" or "red" or "checkered" or "reset" or "sayagain"
-                or "skip" or "holdtalk" or "callup" or "autohold" or "autoplus" or "autonow" or "marshalsin"))
+                or "skip" or "holdtalk" or "callup" or "autohold" or "autoplus" or "autonow" or "marshalsin")
+            && RemoteCalls.Parse(action) is null)
         {
             return RemoteCommandOutcome.Refused("Unknown command.");
         }
@@ -1048,6 +1049,12 @@ public sealed partial class RaceControlControl : UserControl
 
                 case "callup": talkAnswer = CallUpNow(); break;
 
+                // MORE CALLS (29 Nov 2026, call-up menu plan step 6): one of
+                // Call Up's right-click choices, picked on the phone.
+                case var _ when RemoteCalls.Parse(action) is { } call:
+                    talkAnswer = RunRemoteCall(call.Pick, call.Who);
+                    break;
+
                 // Play Again (25 Nov 2026): the On Air bar's main press, as S
                 // presses it - see RaceControlControl.PlayAgain.
                 case "sayagain":
@@ -1125,6 +1132,7 @@ public sealed partial class RaceControlControl : UserControl
                 "reset" => "Race reset.",
                 "sayagain" => talkAnswer,
                 "skip" or "holdtalk" or "callup" or "autohold" or "autoplus" or "autonow" or "marshalsin" => talkAnswer,
+                _ when action.StartsWith(RemoteCalls.Prefix, StringComparison.Ordinal) => talkAnswer,
                 _ => "Done.",
             });
         }
