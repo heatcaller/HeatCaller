@@ -223,6 +223,21 @@ public class StreamPageLayoutTests
     }
 
     [Fact]
+    public void A_problem_before_going_live_is_not_one_of_tonights_problems_but_still_waits_its_grace()
+    {
+        var log = new StreamProblemLog();
+        IReadOnlyList<StreamPageLayout.RowLook> Rows(L camera) => [Look(R.CameraAndObs, camera, StreamChain.Fix.StartObs)];
+
+        log.Update(Rows(L.Red), Now, live: false);
+        log.Update(Rows(L.Red), Now.AddSeconds(30), live: false);
+        Assert.Equal(Now, log.BadSince(R.CameraAndObs));
+        log.Update(Rows(L.Green), Now.AddSeconds(40), live: false);
+
+        Assert.Empty(log.Problems);
+        Assert.Equal(string.Empty, log.NightWords());
+    }
+
+    [Fact]
     public void Three_drops_in_ten_minutes_say_the_upload_keeps_dropping()
     {
         var log = new StreamProblemLog();

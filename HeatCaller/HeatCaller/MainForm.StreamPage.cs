@@ -56,7 +56,7 @@ public sealed partial class MainForm
 
         var edit = new Button { Text = "Edit the graphics", AutoSize = true };
         edit.Click += (_, _) => OpenStudio(copyFirst: false);
-        AppTheme.StyleButton(edit, AppTheme.ButtonKind.Primary);
+        AppTheme.StyleButton(edit, AppTheme.ButtonKind.Secondary);
         var copy = new Button { Text = "Make a copy", AutoSize = true };
         copy.Click += (_, _) => OpenStudio(copyFirst: true);
         AppTheme.StyleButton(copy, AppTheme.ButtonKind.Secondary);
@@ -75,9 +75,15 @@ public sealed partial class MainForm
         return panel;
     }
 
-    /// <summary>The look picker from the store, the saved look picked.</summary>
-    private void FillLooks()
+    /// <summary>
+    /// The look picker from the store, the saved look picked. True when the
+    /// saved look has gone (deleted in the Studio): it's Race night (auto)
+    /// again, saved, so OBS isn't left on a page that says the overlay isn't
+    /// in HeatCaller any more.
+    /// </summary>
+    private bool FillLooks()
     {
+        var gone = false;
         _looksFilling = true;
 
         try
@@ -98,6 +104,13 @@ public sealed partial class MainForm
             if (_cmbLook.SelectedIndex < 0 && _cmbLook.Items.Count > 0)
             {
                 _cmbLook.SelectedIndex = 0;
+                gone = _settings.StreamOverlayId.Length > 0 && _settings.StreamOverlayId != OverlayLayouts.AutoId;
+
+                if (gone)
+                {
+                    _settings.StreamOverlayId = string.Empty;
+                    _settings.Save();
+                }
             }
         }
         finally
@@ -106,6 +119,7 @@ public sealed partial class MainForm
         }
 
         ShowLookWords();
+        return gone;
     }
 
     private OverlayLayout? PickedLook() => (_cmbLook.SelectedItem as LookItem)?.Layout;
@@ -156,7 +170,7 @@ public sealed partial class MainForm
             look = store.AddCopy(look, look.Name + " (our copy)");
             _settings.StreamOverlayId = look.Id;
             _settings.Save();
-            FillLooks();
+            _ = FillLooks();
             PutLookOnTheStream();
         }
 
@@ -181,9 +195,17 @@ public sealed partial class MainForm
         }
 
         _streamPage?.HideStudio();
+
+        // Its page was moved out of the window into the Stream page, so it's
+        // disposed on its own (its live picture holds a WebView2).
+        _studio.Body.Dispose();
         _studio.Dispose();
         _studio = null;
-        FillLooks();
+
+        if (FillLooks())
+        {
+            PutLookOnTheStream();
+        }
     }
 
     /// <summary>The page's own events, and what it reads once a second.</summary>
@@ -224,7 +246,7 @@ public sealed partial class MainForm
 
         if (_overlays is { } store)
         {
-            store.Changed += () => StreamPost(FillLooks);
+            store.Changed += () => StreamPost(() => FillLooks());
         }
     }
 
@@ -286,6 +308,11 @@ public sealed partial class MainForm
                 OnStreamFix(main.Fix);
                 break;
             case StreamPageLayout.MainAction.FixAll:
+                foreach (var row in _streamPage?.RowsShown.Where(r => r.Light is StreamChain.Light.Red or StreamChain.Light.Amber) ?? [])
+                {
+                    _streamPage!.Problems.Fixing(row.Row, main.Text);
+                }
+
                 // F3: what Go live does before YouTube, in order, stopping only at a person's step.
                 StreamRun(null, async ct => await Flow.FixWhatItCanAsync(ct));
                 break;
@@ -377,13 +404,18 @@ public sealed partial class MainForm
         // L1, L19: what people see - the program scene, 420 px wide, every 5 s, only while the page shows.
         var showing = obs is not null && connected && pageStream.Visible;
 
+        if (!connected)
+        {
+            // WHY (29 Nov 2026, look-back 1): a picture kept after OBS went
+            // looked like a live one - the camera's used to hide itself.
+            _onAirScene = string.Empty;
+            ClearPicture(_streamPage?.OnAirPicture);
+            ClearPicture(_cameraPreview);
+            _cameraStill = null;
+        }
+
         if (!showing)
         {
-            if (!connected)
-            {
-                _onAirScene = string.Empty;
-            }
-
             return;
         }
 
@@ -391,6 +423,15 @@ public sealed partial class MainForm
         {
             _programNextUtc = now.AddSeconds(5);
             _ = UpdateProgramPictureAsync(obs!);
+        }
+    }
+
+    private static void ClearPicture(PictureBox? box)
+    {
+        if (box?.Image is { } old)
+        {
+            box.Image = null;
+            old.Dispose();
         }
     }
 

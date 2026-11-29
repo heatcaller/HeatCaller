@@ -193,6 +193,7 @@ internal sealed class StreamPageControl : UserControl
         foreach (var b in _scenes)
         {
             var scene = b.Text;
+            b.Tag = scene;
             AppTheme.StyleButton(b, AppTheme.ButtonKind.Secondary);
             b.Click += (_, _) => SceneRequested?.Invoke(scene);
         }
@@ -231,7 +232,7 @@ internal sealed class StreamPageControl : UserControl
             _changing = true;
             Redraw(force: true);
         };
-        AppTheme.StyleButton(_guideDo, AppTheme.ButtonKind.Primary);
+        AppTheme.StyleButton(_guideDo, AppTheme.ButtonKind.Secondary);
 
         foreach (var b in new[] { _guideBack, _guideSkip, _guidePaste, _guideChange })
         {
@@ -527,9 +528,8 @@ internal sealed class StreamPageControl : UserControl
         // Rule 2 (one status, said once): race video and the server come from the chain's input, never a second source.
         var rows = StreamPageLayout.Rows(chain, facts.Graphics with { VideoOn = input.VideoOn, ServerRunning = input.WebServerRunning });
         RowsShown = rows;
-        Problems.Update(rows, now);
-
         var live = input.VideoOn && (input.OpenPieceSinceUtc is not null || input.Obs == StreamChain.ObsState.Streaming);
+        Problems.Update(rows, now, live);
         var startingUp = now - _startedUtc < TimeSpan.FromMinutes(1);
         var steps = StreamPageLayout.FixSteps(rows, row => StreamPageLayout.ShouldOpen(Problems.BadSince(row), now, startingUp));
 
@@ -616,7 +616,9 @@ internal sealed class StreamPageControl : UserControl
         foreach (var b in _scenes)
         {
             b.Enabled = input.VideoOn && input.Obs is StreamChain.ObsState.Connected or StreamChain.ObsState.Streaming && input.ObsSetUp;
-            AppTheme.StyleButton(b, b.Text == facts.OnAirScene ? AppTheme.ButtonKind.Primary : AppTheme.ButtonKind.Secondary);
+            // The scene on air is ticked, not a second main button (rule 4).
+            var name = (string)b.Tag!;
+            b.Text = (name == facts.OnAirScene ? "✓ " : string.Empty) + name;
         }
 
         DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture);
@@ -970,8 +972,6 @@ internal sealed class StreamRow
 
     public event Action<StreamChain.Fix>? FixPressed;
 
-    public bool IsOpen => _body is { Visible: true };
-
     public StreamRow(StreamPageLayout.Row row, TextSize textSize)
     {
         Row = row;
@@ -986,7 +986,8 @@ internal sealed class StreamRow
         _dot.Margin = new Padding(0, 0, 8, 0);
         _name.Text = StreamPageLayout.RowName(row);
         _words.MaximumSize = new Size(UiLayout.AtTextSize(520), 0);
-        AppTheme.StyleButton(_fix, AppTheme.ButtonKind.Primary);
+        // Rule 4 (look-back 1): the page's one main button is the header's; a row's fix is a second one.
+        AppTheme.StyleButton(_fix, AppTheme.ButtonKind.Secondary);
         AppTheme.StyleButton(_openIt, AppTheme.ButtonKind.Secondary);
         _openIt.Text = "Open";
         _openIt.AccessibleName = $"Open {StreamPageLayout.RowName(row)}";

@@ -387,8 +387,13 @@ internal sealed class StreamProblemLog
     /// <summary>What the next fix of a row was (said in the night's list).</summary>
     public void Fixing(StreamPageLayout.Row row, string how) => _lastFix[row] = how;
 
-    /// <summary>The rows as they are now.</summary>
-    public void Update(IReadOnlyList<StreamPageLayout.RowLook> rows, DateTime nowUtc)
+    /// <summary>
+    /// The rows as they are now. WHY (29 Nov 2026, the build's second look):
+    /// OBS closed before going live counted as one of "tonight's problems";
+    /// the night's list is what went wrong while live, so it's only kept then.
+    /// When each row went wrong is kept either way (the fix guide's grace).
+    /// </summary>
+    public void Update(IReadOnlyList<StreamPageLayout.RowLook> rows, DateTime nowUtc, bool live = true)
     {
         foreach (var r in rows)
         {
@@ -398,7 +403,7 @@ internal sealed class StreamProblemLog
             {
                 _badSince[r.Row] = nowUtc;
             }
-            else if (bad && _badSince.TryGetValue(r.Row, out var since) && nowUtc - since >= StreamPageLayout.Grace
+            else if (bad && live && _badSince.TryGetValue(r.Row, out var since) && nowUtc - since >= StreamPageLayout.Grace
                      && !_problems.Any(p => p.Row == r.Row && p.EndUtc is null))
             {
                 _problems.Add(new Problem(r.Row, r.Words, since, null, string.Empty));
