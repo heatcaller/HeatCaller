@@ -655,7 +655,7 @@ Tier 2 brings it down to:
 | S5.17 Viewers | 🧪 | Tonight's peak is kept per race night and said in the sponsor report and the closing line, signed in and above 0 only |
 | S5.18 Chat | ✅ | No API option; one line on the page |
 | S6 Test the stream | 🧪 | YouTube's picture is a tick, not a test broadcast (⛔: kept simple). The QR code is a link with Copy |
-| S7.1 STREAM block on Race Control | 🧪 | Read-only; Asher was asked whether he wants it there (⏳) |
+| S7.1 STREAM block on Race Control | 🧪 | Read-only. Asher: "keep it" (28 Nov 2026), so it stays despite the 18 Nov hands-off rule for Race Control |
 | S7.2 Go live on Race Control | ⛔ | Not added, under Asher's 18 Nov rule for Race Control |
 | S8 Docs | ✅ | "Stream your race night" and the overlay and Music pages, with a release note |
 | S9 Stream sound | 🧪 | A copy off the room's mix; the room is unchanged (the Listen and Music suites pass). OBS playing `/stream-audio` isn't checked (⏳) |
@@ -696,4 +696,4 @@ Tier 2 brings it down to:
    - run **Test the stream**;
    - stream one heat with a clock in the shot (S0.4 and S0.6e).
 4. **Decision 5:** "Open in YouTube" when a channel can't embed.
-5. **Whether to keep** the STREAM block on Race Control.
+5. ~~Whether to keep the STREAM block on Race Control.~~ Kept (28 Nov 2026).
