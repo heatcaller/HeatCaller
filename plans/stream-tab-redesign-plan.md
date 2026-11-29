@@ -294,9 +294,81 @@ Built on `claude/stream-page-h` from 29 Nov 2026, Asher: "Build it", then "compl
 
 | Item | Status | Where / test |
 |---|---|---|
-| Phase 0 pure rules | ✅ | `StreamPageLayout`, `StreamProblemLog`; `StreamPageLayoutTests` |
-| Rules 1-8 | ⏳ | |
-| L1-L20 | ⏳ | |
-| G1-G7 | ⏳ | |
-| F1-F9 | ⏳ | |
-| H rules | ⏳ | |
+| Phase 0 pure rules | ✅ | `StreamPageLayout`, `StreamProblemLog`; `StreamPageLayoutTests` (13) |
+| Phase 1 duplicates gone | ✅ | Race video's OBS address / port / password and Ultra-low tick removed; scene names moved to Camera and OBS's **Advanced** (`RelaySettingsControl.SceneGrid`); **Every link** and the intro gone |
+| Phase 2 top | ✅ 🧪 | **What people see** (`ObsSetup.ProgramShotAsync`, drawn over black), **Graphics**, **Camera** in `TopRow` (three across, camera under at 1366 px / big text); `What_people_see_*` flow tests; layout sweep at every size and text size; pictures on test data |
+| Phase 3 rows | ✅ | `StreamRow` (light, name, words, fix, **Open**/**Close**); each card is its row's settings; `StreamPageControlTests` |
+| Phase 4 live and ended | ✅ 🧪 | rows fold into the line of lights; header "LIVE 1:24:05 · 37 watching"; **Stream ended** with `StreamWiring.EndedWords` and the night's problems |
+| Phase 5 docs | ✅ | `online/race-video.md` rewritten in the page's order, `screens/stream-overlays.md`, three admin/sound pages' card names, release notes; `mkdocs build --strict` clean. Tutorial video notes ➖ (the videos show the old page; a re-shoot is its own job) |
+| Phase 6 look-backs | ✅ | two, below |
+| Rule 1 two jobs apart | ✅ | the guide and the top for the night; setup in the rows |
+| Rule 2 one status, said once | ✅ | rows and fix steps say `StreamChain`'s own words; the server's state read from the chain only (look-back fix) |
+| Rule 3 each setting once | ✅ | as phase 1; Upload's speed and quality only in the Upload row |
+| Rule 4 one main button | ✅ 🧪 | `StreamPageLayout.Main`; rows' fixes, **Edit the graphics**, the guide's own button and the scene buttons are second buttons (look-back 1); the on-air scene is ticked |
+| Rule 5 what viewers see | ✅ | phase 2 |
+| Rule 6 plain words, names kept | ✅ | **Go live**, **Set up OBS**, **Measure**, **Find cameras**, **Start OBS**, **Sign in with YouTube** unchanged; words naming the old cards now name the rows (StreamChain, OneClick, StreamNightFlow, StreamWiring) |
+| Rule 7 nothing mid-night off the page | ✅ | |
+| Rule 8 logic in pure rules | ✅ | phase 0 |
+| L1 program vs camera | ✅ | phase 2 |
+| L2 not signed in | ✅ | **Paste a link each night instead** on the guide's YouTube step (`StreamPasteLinks`); **Stream went live now** / **Stream stopped** only when not signed in (`ManualPieceButtonsShown(state, signedIn)`, tested) |
+| L3 second PC | ✅ | Camera and OBS's **Advanced** opens by itself when OBS isn't on this laptop |
+| L4 Race Control's STREAM block | ✅ | `Shown` still the six `StreamChain.For` statuses, worked out every tick shown or not; Race Control untouched |
+| L5 Desk View | ➖ | Desk View refuses every page but **Who's Racing** (`DeskViewRefusesPage`), so a locked desk never sees the Stream page |
+| L6 text size | ✅ | layout sweep at 150%, 200% and changed while running |
+| L7 stream key behind Show | ✅ | unchanged, in the strip under the main button (not the YouTube row as first planned: the strip is where Go live speaks) |
+| L8 Test the stream progress | ✅ | the same strip |
+| L9 video off | ✅ | **Turn it on** as the main button; `Video_off_the_main_button_turns_it_on` |
+| L10 tests and docs | ✅ | |
+| L11 warm-up | ✅ | the program picture only while the page shows |
+| L12 the door notice | ✅ | one line under the rows while not live |
+| L13 the mockups' own duplicate | ✅ | |
+| L14 what Go live is doing | ✅ | the strip |
+| L15 after the stream | ✅ | **Stream ended** |
+| L16 scene buttons | ✅ 🧪 | **Be right back** through the flow's toggle; **Racing** takes it off; other scenes ask first while live |
+| L17 YouTube's rare settings | ✅ | **Made for kids** under YouTube's **Advanced**; **Schedule tonight's stream** stays by **Switch channel** |
+| L18 keyboard and readers | ✅ 🧪 | each row's card named in words with its light ("Camera and OBS, needs you: ..."); **Open** named per row; the progress bar has a name |
+| L19 two pictures' load | ✅ | camera 220 px every 5 s, program 420 px every 5 s, only while the page shows |
+| L20 HeatCaller folded into phones | ✅ | `StreamPageLayout.Rows`, tested |
+| G1 Graphics panel | ✅ 🧪 | `BuildGraphicsPanel`: **Look:**, **Edit the graphics**, **Make a copy**, the live line |
+| G2 the pick reaches OBS | ✅ 🧪 | Set up OBS uses `StreamOverlayId` (`Set_up_obs_puts_the_look_picked_*`); the picker points the overlay source at it (`ObsSetup.FollowOverlayAsync`, only in HeatCaller's collection, never on load) - the picker's own path isn't in a test, as it lives in the window |
+| G3 the Studio in the page | ✅ | `StreamPageControl.ShowStudio`/`HideStudio`; `The_studio_takes_the_page_body_*`; the header stays above it |
+| G4 the Studio as a control | ✅ (changed) | Not a new `OverlayStudioControl`: the window gains an in-page mode (`Body`, pop-ups owned by the main window, no Close of its own) and its page is hosted. Same result, 1,100 lines left where they are; the window keeps working for anything else that opens it; `In_the_stream_page_the_studio_*` |
+| G5 live warning | ✅ 🧪 | the red line in Graphics while live; the Studio's own Undo |
+| G6 preview over the camera | ✅ 🧪 | `/stream/camera.png` on the laptop's server, `&behind=camera` on the overlay page; `The_overlay_page_can_draw_*`. Not yet seen with a real camera |
+| G7 Local Screens | ✅ | its **Edit** opens the Studio on the Stream page with its layout (`EditOnStreamPage`) |
+| G look-back: auto vs own | ✅ | the row and panel say "follows the race by itself" or "N of M graphics showing" |
+| G look-back: second PC | ✅ | the look's address from `OverlayBase(obs.ObsIsThisPc)` |
+| G look-back: Desk View | ➖ | as L5 |
+| G look-back: no WebView2 | 🧪 | the Studio's own message, unchanged |
+| F1 the fix guide's steps | ✅ | `FixSteps`, in row order, waiting for OBS |
+| F2 still fine | ✅ | `StillFine` |
+| F3 Fix both | ✅ | `Main`; `StreamNightFlow.FixWhatItCanAsync`; `Fix_both_starts_obs_*_never_goes_live`; page test |
+| F4 ticks off, Fixed | ✅ 🧪 | "Fixed: everything's working again." for ten seconds |
+| F5 viewers first | ✅ | **Be right back** as the main button (page test); back to the race by itself only after HeatCaller's own (`BackToTheRaceByItself`, wired in the tick) |
+| F6 grace | ✅ | `ShouldOpen`; page test |
+| F7 keeps dropping | ✅ | `StreamProblemLog.FlakyWords` |
+| F8 the night's list | ✅ | `NightWords`; only while live (look-back 2); **Fix both** and each fix button recorded |
+| F9 never back to set-up | ✅ | saved steps; `Set_up_is_each_step_green_once_*` |
+| H: guide and row one value | ✅ | the step opens its row; opening a row moves the guide; tested both ways |
+| H: set up = green once | ✅ | `StreamSetupSteps`, seeded from what's green now |
+| H: Graphics before the camera | ✅ | the step says the demo race shows it until the camera's in |
+| H: Upload, phones not steps | ✅ | |
+| H: width | ✅ | `TopRow` |
+| H: two alike pictures while live | ➖ | the camera stays 220 px; a thumbnail while live was optional |
+| Real night | ⏳ | not yet tried in HeatCaller with Asher's OBS and YouTube: G2's picker, the scene buttons and Fix both are proved on the fake OBS only |
+
+### Look-back 1 (walking this table against the code)
+
+- Rule 4 was broken: the rows' fix buttons, **Edit the graphics** and the scene on air were all drawn as main buttons. Fixed.
+- A picture kept after OBS closed looked live (the camera's used to hide itself). Both go black when OBS isn't connected.
+- **Fix both** wasn't in the night's list. Recorded now.
+- G4 was done differently from the plan; written up above.
+
+### Look-back 2 (fresh, for loose ends)
+
+- OBS closed before going live counted as one of "tonight's problems". Only what happens while live is kept now; tested.
+- A look deleted in the Studio stayed picked, so OBS would show "This overlay isn't in HeatCaller any more". It goes back to **Race night (auto)**, on the stream too.
+- The Studio's page, moved out of its window, wasn't disposed with it, leaving its WebView2 running. Disposed now.
+- A row's fix and **Close** shared one button bar, which dropped **Close**; and a control's `Visible` reads false inside a hidden parent, so a bar hidden once never came back. Both fixed (each button its own bar; wanted visibility kept, not read back).
+- "Pick it in Camera: on the OBS card" and five other messages named cards that no longer exist. They name the rows now.
+- One time format lost its backslashes on the way in (`Stream ended` threw). Fixed, tested.
