@@ -758,6 +758,7 @@ internal sealed class Section : TableLayoutPanel
         Margin = Padding.Empty;
         Padding = Inset;
         BackColor = AppTheme.Surface;
+        _madeWith = BackColor;
         Tag = AppTheme.KeepBackColor;
         DoubleBuffered = true;
         ResizeRedraw = true;
@@ -782,6 +783,33 @@ internal sealed class Section : TableLayoutPanel
 
             Pieces.PlaceInColumn(this, _caption, stretch: true, gapBelow: UiLayout.HeadingGap);
         }
+    }
+
+    /// <summary>The surface colour the card was made with - see OnHandleCreated.</summary>
+    private Color _madeWith;
+
+    /// <summary>
+    /// WHY (29 Nov 2026, Asher: "fix the white"): a card made in a window's
+    /// field list (the Stream page's OBS Advanced) is made before the window
+    /// loads the club's look, so it kept the light look's white surface -
+    /// and the fields in it, which take the card's colour, showed white
+    /// boxes with the dark look's pale words on them, hard to read. The card
+    /// takes the look in use when it first goes on screen, unless something
+    /// gave it a colour of its own since.
+    /// </summary>
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        if (BackColor == _madeWith && _madeWith != AppTheme.Surface)
+        {
+            BackColor = AppTheme.Surface;
+
+            if (_caption is not null)
+            {
+                _caption.ForeColor = AppTheme.TextMuted;
+            }
+        }
+
+        base.OnHandleCreated(e);
     }
 
     /// <summary>Adds a part under the last. See PageStack.Add.</summary>
