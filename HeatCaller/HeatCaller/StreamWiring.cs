@@ -349,7 +349,7 @@ internal static class StreamWiring
         if (startedUtc is { } start && endedUtc > start)
         {
             var ran = endedUtc - start;
-            parts.Add("Ran " + (ran.TotalHours >= 1 ? ran.ToString(@"h:mm:ss") : ran.ToString(@"m:ss")));
+            parts.Add("Ran " + (ran.TotalHours >= 1 ? ran.ToString(@"h\:mm\:ss") : ran.ToString(@"m\:ss")));
         }
 
         if (peakViewers is { } peak)

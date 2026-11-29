@@ -1228,4 +1228,67 @@ public sealed class StreamSetupFlowTests
         Assert.Equal(Facecam, CameraSet(rig));
         Assert.Equal("The camera is Elgato Facecam 4K.", rig.Screen.LastObs);
     }
+
+    // ---------------------------------------------------------------- The Stream page overhaul (29 Nov 2026, option H)
+
+    [Fact]
+    public async Task Set_up_obs_puts_the_look_picked_on_the_stream_page_into_obs()
+    {
+        // G2: a club's own look used to never reach OBS - Set up OBS always put Race night (auto) in.
+        using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));
+        rig.Settings.StreamOverlayId = "upstate";
+        await rig.ConnectedAsync();
+
+        await rig.Flow.SetUpObsAsync(askFirst: false, CancellationToken.None);
+
+        var overlay = rig.Sent("CreateInput").Select(Data).Single(d => d.GetProperty("inputName").GetString() == ObsSetupPlan.OverlayInput);
+        Assert.Equal("http://localhost:8080/overlay/upstate", overlay.GetProperty("inputSettings").GetProperty("url").GetString());
+    }
+
+    [Fact]
+    public async Task Fix_both_starts_obs_and_sets_it_up_but_never_goes_live()
+    {
+        // F3: the fix guide's one button does what Go live does before YouTube, and stops there.
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        using var rig = new Rig(fake, samePc: true, signedIn: true);
+        rig.CollectionCurrent = false;
+        CamerasInObs(rig, ("Elgato Facecam 4K", Facecam));
+
+        Assert.True(await rig.Flow.FixWhatItCanAsync(CancellationToken.None));
+
+        Assert.Equal(1, rig.ObsStarts);
+        Assert.Single(rig.Sent("CreateSceneCollection"));
+        Assert.Equal(0, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts"));
+        Assert.Empty(rig.Sent("StartStream"));
+        Assert.Empty(rig.Sent("SetStreamServiceSettings"));
+    }
+
+    [Fact]
+    public async Task What_people_see_asks_obs_for_its_program_scene_and_a_picture_of_it_with_gets_only()
+    {
+        using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));
+        rig.Fake.Answers["GetCurrentProgramScene"] = (true, 100, "", new { currentProgramSceneName = "Starting soon" });
+        rig.Fake.Answers["GetSourceScreenshot"] = (true, 100, "", new { imageData = "data:image/png;base64,iVBORw0KGgo=" });
+        await rig.ConnectedAsync();
+
+        var (scene, image) = await ObsSetup.ProgramShotAsync(rig.Link, CancellationToken.None, 420);
+
+        Assert.Equal("Starting soon", scene);
+        Assert.StartsWith("data:image/png", image);
+        var asked = Data(rig.Sent("GetSourceScreenshot").Single());
+        Assert.Equal("Starting soon", asked.GetProperty("sourceName").GetString());
+        Assert.Equal(420, asked.GetProperty("imageWidth").GetInt32());
+        Assert.All(rig.Fake.Requests, r => Assert.StartsWith("Get", r.Type));
+    }
+
+    [Fact]
+    public async Task What_people_see_says_nothing_when_obs_gives_no_scene()
+    {
+        using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));
+        rig.Fake.Answers["GetCurrentProgramScene"] = (false, 600, "nope", null);
+        await rig.ConnectedAsync();
+
+        Assert.Equal((null, null), await ObsSetup.ProgramShotAsync(rig.Link, CancellationToken.None, 420));
+        Assert.Empty(rig.Sent("GetSourceScreenshot"));
+    }
 }

@@ -524,7 +524,8 @@ internal sealed class StreamPageControl : UserControl
         var now = input.NowUtc == default ? DateTime.UtcNow : input.NowUtc;
         var chain = StreamChain.For(input);
         Shown = chain;
-        var rows = StreamPageLayout.Rows(chain, facts.Graphics);
+        // Rule 2 (one status, said once): race video and the server come from the chain's input, never a second source.
+        var rows = StreamPageLayout.Rows(chain, facts.Graphics with { VideoOn = input.VideoOn, ServerRunning = input.WebServerRunning });
         RowsShown = rows;
         Problems.Update(rows, now);
 
