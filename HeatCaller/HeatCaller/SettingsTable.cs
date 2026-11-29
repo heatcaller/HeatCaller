@@ -295,6 +295,13 @@ internal static class SettingsTable
             nameof(AppSettings.BetweenRacesSegments),
             nameof(AppSettings.BetweenRacesClubNotes),
             nameof(AppSettings.BetweenRacesCountdown),
+            nameof(AppSettings.BetweenRacesWhatsNext),
+            nameof(AppSettings.BetweenRacesWhatsNextRaces),
+            nameof(AppSettings.BetweenRacesGetReady),
+            nameof(AppSettings.BetweenRacesGetReadyMinutes),
+            nameof(AppSettings.BetweenRacesMarshalsByName),
+            nameof(AppSettings.BetweenRacesTech),
+            nameof(AppSettings.BetweenRacesTechRaces),
             nameof(AppSettings.BetweenRacesFlagButtons),
             nameof(AppSettings.AnnouncerDensity),
             nameof(AppSettings.SayFullNamesWithOnlineVoices),
@@ -367,7 +374,23 @@ internal static class SettingsTable
             nameof(AppSettings.VideoObsPort),
             nameof(AppSettings.VideoLeadInSeconds),
             nameof(AppSettings.VideoUltraLowLatency),
+            // Stream setup plan - OBS layer (28 Nov 2026)
+            nameof(AppSettings.VideoObsAutoConnect),
             nameof(AppSettings.VideoOnPublicResults),
+
+            // Stream setup plan - sound (28 Nov 2026): the stream mix switch.
+            nameof(AppSettings.StreamMixEnabled),
+
+            // Stream setup plan - YouTube layer (28 Nov 2026): tuning, as
+            // VideoUltraLowLatency is.
+            nameof(AppSettings.YouTubeLatency),
+            nameof(AppSettings.ObsStartStopWithGoLive),
+
+            // Stream setup plan - the Stream page's own choices (28 Nov 2026).
+            nameof(AppSettings.StreamAutoBeRightBack),
+            nameof(AppSettings.StreamRecordLocally),
+            nameof(AppSettings.StreamUploadMbps),
+            nameof(AppSettings.StreamQualityName),
             nameof(AppSettings.RelayCheckInPhotos),
             nameof(AppSettings.RelayEmailSignInLink),
             nameof(AppSettings.RelayRacerPinsEnabled),
@@ -392,6 +415,11 @@ internal static class SettingsTable
             // back online and junior lines went to the online voice again.
             nameof(AppSettings.RelayUnpublishAfterYears),
             nameof(AppSettings.OfflineVoicesForJuniors),
+
+            // Stream setup plan - sound (28 Nov 2026): the club's own files
+            // it checked and marked Safe to stream. Its own judgement about
+            // its own files, not tuning, so a restore of defaults keeps it.
+            nameof(AppSettings.StreamSafeFiles),
 
             // WHY (23 Nov 2026, bug hunt 24): words the club wrote itself -
             // the first-night guide, club updates, the New here? card, its
@@ -466,6 +494,16 @@ internal static class SettingsTable
             nameof(AppSettings.SmtpFromName),
             nameof(AppSettings.SmtpPassword),
             nameof(AppSettings.VideoObsPassword),
+
+            // Stream setup plan - YouTube layer (28 Nov 2026): the club's own
+            // Google client, its one stream, and its privacy and made-for-kids
+            // choices (L15: never reset, never guessed).
+            nameof(AppSettings.YouTubeClientId),
+            nameof(AppSettings.YouTubeClientSecretProtected),
+            nameof(AppSettings.YouTubeClientFile),
+            nameof(AppSettings.YouTubeReusableStreamId),
+            nameof(AppSettings.YouTubePrivacy),
+            nameof(AppSettings.YouTubeMadeForKids),
             nameof(AppSettings.UsageEmailsOn),
             nameof(AppSettings.UsageEmailTo),
             nameof(AppSettings.SecretsLocked),

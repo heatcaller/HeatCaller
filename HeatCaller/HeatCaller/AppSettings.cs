@@ -968,6 +968,34 @@ public sealed class AppSettings
     public bool BetweenRacesClubNotes { get; set; } = true;
     public bool BetweenRacesCountdown { get; set; } = true;
 
+    // WHY (28 Nov 2026, Asher: "add more options to a right click on the call
+    // up button ... marshals by name, what race is next, what should be in
+    // inspection, who should be thinking about getting going", and "make same
+    // options configurable", every one on). Before, the gap only ever called
+    // the next race, two races out and the marshals as one list - nobody was
+    // told to get ready further out, or sent to tech before their race.
+
+    /// <summary>What's next: the running order, with run-sheet times - see GapWords.WhatsNext.</summary>
+    public bool BetweenRacesWhatsNext { get; set; } = true;
+
+    /// <summary>How many races What's next names: 1 or 3.</summary>
+    public int BetweenRacesWhatsNextRaces { get; set; } = 3;
+
+    /// <summary>Get ready: the races due in the next few minutes (or three races out with no run-sheet times).</summary>
+    public bool BetweenRacesGetReady { get; set; } = true;
+
+    /// <summary>Get ready's window, in minutes.</summary>
+    public int BetweenRacesGetReadyMinutes { get; set; } = 15;
+
+    /// <summary>The marshal call speaks to each marshal by name ("Sam, you're on Turn 1"), not as one list.</summary>
+    public bool BetweenRacesMarshalsByName { get; set; } = true;
+
+    /// <summary>To tech: drivers in the next few races the check-in desk still has waiting at, or failed by, tech.</summary>
+    public bool BetweenRacesTech { get; set; } = true;
+
+    /// <summary>How many races ahead To tech looks: 1 to 3.</summary>
+    public int BetweenRacesTechRaces { get; set; } = 3;
+
     /// <summary>The club's own lines for the gap, one per line - see GapWords.Sort for which becomes what.</summary>
     public string BetweenRacesCustomLines { get; set; } = string.Empty;
 
@@ -2604,8 +2632,26 @@ public sealed class AppSettings
     /// The club streams with YouTube's Ultra-low latency (V4): Live's docked
     /// player then says the video runs "a few seconds" behind the timing,
     /// not about 20. Off: YouTube's normal latency.
+    /// WHY (28 Nov 2026, stream setup plan decision 9, found by the docs
+    /// review): this was off out of the box while YouTubeLatency (the same
+    /// choice, StreamWiring.SetLatency) was Ultra-low, so a fresh install's
+    /// Stream page and Race video card disagreed. Both are Ultra-low now. A
+    /// club's saved choice is untouched: the saved file's value is read over
+    /// this default.
     /// </summary>
-    public bool VideoUltraLowLatency { get; set; }
+    public bool VideoUltraLowLatency { get; set; } = true;
+
+    // Stream setup plan - OBS layer (28 Nov 2026)
+
+    /// <summary>
+    /// When OBS is on this laptop, the OBS link takes the port and password
+    /// from OBS's own settings file, and reads it again when OBS refuses the
+    /// password. WHY (28 Nov 2026, stream setup plan S2.1): OBS's password
+    /// changed at 3:33 PM and HeatCaller kept knocking with the old one all
+    /// evening, though the new one was in a file on the same PC. Off: only
+    /// the port and password typed on the Race video card are used.
+    /// </summary>
+    public bool VideoObsAutoConnect { get; set; } = true;
 
     /// <summary>
     /// Show race video on the club's public results too (Asher, 14 Nov 2026:
@@ -2613,6 +2659,33 @@ public sealed class AppSettings
     /// their own night whatever this says.
     /// </summary>
     public bool VideoOnPublicResults { get; set; } = true;
+
+    // Stream setup plan - sound (28 Nov 2026)
+    //
+    // WHY (28 Nov 2026, stream setup plan S9.2): OBS took the whole laptop's
+    // sound and the laptop's mic, so the stream had Windows dings, an echo
+    // of the PA and every song the club plays. HeatCaller makes the stream's
+    // sound itself now (StreamMix), from a copy of what the room hears.
+    // Which songs may go on it is each track's Safe to stream tick, kept
+    // with the music library (MusicTrack.SafeToStream), not here.
+
+    /// <summary>
+    /// The stream mix on: while race video is on too, HeatCaller makes the
+    /// stream's sound - the announcer, the effects, the crowd and only the
+    /// music that's safe to stream, at about −14 LUFS - and serves it at
+    /// StreamMix.Path for OBS. Off by default; off, nothing of it runs.
+    /// </summary>
+    public bool StreamMixEnabled { get; set; }
+
+    /// <summary>
+    /// The club's own sound files it has marked Safe to stream - show music,
+    /// imaging pieces, effect files and crowd layers - by full path (28 Nov
+    /// 2026, stream setup plan S9.4). HeatCaller's own files need no mark;
+    /// any other file not listed here plays in the room and is left off the
+    /// stream mix. See StreamFiles. Music library songs keep their tick in
+    /// music.json (MusicTrack.SafeToStream) instead.
+    /// </summary>
+    public List<string> StreamSafeFiles { get; set; } = new();
 
     /// <summary>
     /// The "New here?" card on the club's home page (30 Oct 2026, relay
@@ -3258,6 +3331,74 @@ public sealed class AppSettings
     /// older settings file, which checks nothing.
     /// </summary>
     public RcpStock TrackStock { get; set; } = new();
+
+    // Stream setup plan - YouTube layer (28 Nov 2026)
+    //
+    // WHY (28 Nov 2026, stream setup plan S5.1 and decision 2): Sign in with
+    // YouTube uses HeatCaller's own Google project, with a club's own client
+    // id under Advanced as an escape hatch. The client secret is never in the
+    // repo or the built app: it comes from the club's Advanced box (sealed
+    // here with DPAPI, never plain) or from a client file at run time - see
+    // YouTubeClientConfig.Resolve. These are the club's own, so Restore
+    // Default Settings keeps them (SettingsTable).
+
+    /// <summary>A club's own Google OAuth client id (Advanced). Blank: use the client file.</summary>
+    public string YouTubeClientId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// A club's own client secret, sealed with SecretBox (DPAPI, this Windows
+    /// user only). Never plain text: a value that won't open here counts as
+    /// no club client at all. Kept out of the sealed Secrets on purpose so the
+    /// YouTube settings stay in this one block; a backup restored on another
+    /// PC simply asks for it again.
+    /// </summary>
+    public string YouTubeClientSecretProtected { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Where Google's client file (the "installed" JSON) is. Blank:
+    /// %APPDATA%\HeatCaller\youtube-client.json, if it is there.
+    /// </summary>
+    public string YouTubeClientFile { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The latency HeatCaller-made broadcasts ask for: "ultraLow" (decision 9,
+    /// the default, which keeps the video beside the timing) or "low" (for a
+    /// club with a poor upload).
+    /// </summary>
+    public string YouTubeLatency { get; set; } = YouTubeLive.LatencyUltraLow;
+
+    /// <summary>"unlisted" (the default), "public" or "private" - the club's choice, never guessed (L15).</summary>
+    public string YouTubePrivacy { get; set; } = "unlisted";
+
+    /// <summary>The club says its broadcasts are made for kids (L15). Off unless the club says so.</summary>
+    public bool YouTubeMadeForKids { get; set; }
+
+    /// <summary>Go live and Stop also start and stop OBS's stream (decision 3). On by default.</summary>
+    public bool ObsStartStopWithGoLive { get; set; } = true;
+
+    /// <summary>The club's one reusable YouTube stream (S5.2), so OBS keeps the same key from night to night.</summary>
+    public string YouTubeReusableStreamId { get; set; } = string.Empty;
+
+    // Stream setup plan - the Stream page's own choices (28 Nov 2026)
+
+    /// <summary>
+    /// Switch OBS to Be right back by itself when the camera picture freezes
+    /// or goes black while racing (S11.1). Off by default: a club with
+    /// somebody watching OBS may rather see the problem than hide it.
+    /// </summary>
+    public bool StreamAutoBeRightBack { get; set; }
+
+    /// <summary>
+    /// OBS keeps a recording on its own PC while it streams (S11.2), so a
+    /// night whose live video failed can still be uploaded. On by default.
+    /// </summary>
+    public bool StreamRecordLocally { get; set; } = true;
+
+    /// <summary>The venue's upload speed in Mbps, as typed on the OBS card (S3.4); 0 when not known.</summary>
+    public double StreamUploadMbps { get; set; }
+
+    /// <summary>The stream quality picked on the OBS card ("1080p30"...), or blank to work it out from the upload speed (S3.4).</summary>
+    public string StreamQualityName { get; set; } = string.Empty;
 
     private static string SettingsDirectory =>
         AppPaths.Root;

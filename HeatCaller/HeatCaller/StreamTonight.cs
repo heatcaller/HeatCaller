@@ -29,12 +29,51 @@ public sealed class StreamTonight
         [JsonPropertyName("videoId")] public string VideoId { get; set; } = string.Empty;
         [JsonPropertyName("nudge")] public double NudgeSeconds { get; set; }
         [JsonPropertyName("hidden")] public bool Hidden { get; set; }
+
+        /// <summary>
+        /// WHY (28 Nov 2026, stream setup plan S6 and look-back L23): the
+        /// director's "Test the stream" piece reached the relay like any
+        /// other, so drivers saw Watch live on a test and could get the
+        /// "Videos from tonight are up" alert for it. A test piece is shown
+        /// only on the director's own link (TestToken), never to drivers.
+        /// </summary>
+        [JsonPropertyName("test")] public bool Test { get; set; }
+
+        /// <summary>
+        /// WHY (28 Nov 2026, stream setup plan S4.3, decision 5; Asher: "show
+        /// it"): when YouTube wouldn't let the video play on other sites,
+        /// drivers' phones got nothing at all. Signed in to YouTube, the laptop
+        /// asks YouTube itself (videos.list): true when this piece's video is
+        /// Unlisted or Public with embedding off, so it plays on YouTube's own
+        /// site and phones can get "Open in YouTube at this race". Never set
+        /// from oEmbed alone, whose refusal can't tell a Private video (a dead
+        /// link) from embedding off. Cleared when the link changes.
+        /// </summary>
+        [JsonPropertyName("watchOnYouTube")] public bool WatchOnYouTube { get; set; }
     }
 
     private sealed class Saved
     {
         [JsonPropertyName("pieces")] public List<Piece> Pieces { get; set; } = new();
         [JsonPropertyName("hidden")] public List<string> HiddenRaces { get; set; } = new();
+
+        /// <summary>Tonight's test token (L23): made with the night's first test piece, let go with the night.</summary>
+        [JsonPropertyName("testToken")] public string TestToken { get; set; } = string.Empty;
+    }
+
+    private long _version;
+
+    /// <summary>
+    /// Goes up by one on every change (28 Nov 2026, stream setup plan S4.8):
+    /// the 2-second relay tick sends the stream document as soon as this
+    /// moves, instead of waiting for the 30-second pass. Read from any thread.
+    /// </summary>
+    public long Version => Interlocked.Read(ref _version);
+
+    private void Raise()
+    {
+        Interlocked.Increment(ref _version);
+        Changed?.Invoke();
     }
 
     private static readonly Regex YouTubeId = new("^[A-Za-z0-9_-]{11}$", RegexOptions.Compiled);
@@ -107,7 +146,7 @@ public sealed class StreamTonight
 
         if (letGo)
         {
-            Changed?.Invoke();
+            Raise();
         }
     }
 
@@ -181,7 +220,7 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
     }
 
     /// <summary>The stream stopped: the open piece ends.</summary>
@@ -198,7 +237,7 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
     }
 
     /// <summary>
@@ -271,11 +310,100 @@ public sealed class StreamTonight
             }
 
             _saved.Pieces[index].VideoId = id ?? string.Empty;
+
+            // S4.3: what YouTube said was about the old video, not this one.
+            _saved.Pieces[index].WatchOnYouTube = false;
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
         return true;
+    }
+
+    /// <summary>
+    /// What YouTube itself says about <paramref name="videoId"/> (S4.3): whether
+    /// it plays on YouTube's own site but not on others. Marks every piece with
+    /// that video, as one video can span pieces. False when nothing changed.
+    /// </summary>
+    public bool SetWatchOnYouTube(string videoId, bool watchOnYouTube)
+    {
+        lock (_gate)
+        {
+            var changed = false;
+
+            foreach (var p in _saved.Pieces)
+            {
+                if (p.VideoId.Length > 0 && p.VideoId == videoId && p.WatchOnYouTube != watchOnYouTube)
+                {
+                    p.WatchOnYouTube = watchOnYouTube;
+                    changed = true;
+                }
+            }
+
+            if (!changed)
+            {
+                return false;
+            }
+
+            Save();
+        }
+
+        Raise();
+        return true;
+    }
+
+    /// <summary>
+    /// Tier 2's word on the open piece (28 Nov 2026, stream setup plan S5.4):
+    /// the video YouTube made for tonight's broadcast, and the moment YouTube
+    /// says it went live, already on this laptop's clock. Opens a piece if
+    /// none is open (OBS's link may be away).
+    /// WHY: the piece started when OBS started sending, and on 16 Nov that was
+    /// 8 minutes before YouTube was live, so every race would have opened
+    /// early. YouTube's own start is what 0:00 of the video is, and the link
+    /// no longer has to be pasted.
+    /// A later start than the piece's never moves it back before an earlier
+    /// piece's end, and a start in the future is ignored.
+    /// </summary>
+    public void FromYouTube(string videoId, DateTime liveSinceUtc, DateTime nowUtc)
+    {
+        if (VideoIdFrom(videoId) is not { } id || liveSinceUtc > nowUtc.AddSeconds(5))
+        {
+            return;
+        }
+
+        if (!Live)
+        {
+            Started(liveSinceUtc);
+        }
+
+        lock (_gate)
+        {
+            if (_saved.Pieces.Count == 0)
+            {
+                return;
+            }
+
+            var open = _saved.Pieces[^1];
+            var floor = _saved.Pieces.Count > 1 && _saved.Pieces[^2].EndedUtc is { } before ? before : DateTime.MinValue;
+            var start = liveSinceUtc < floor ? floor : liveSinceUtc;
+
+            if (open.VideoId == id && open.StartedUtc == start)
+            {
+                return;
+            }
+
+            // S4.3: a different video starts with nothing known about it.
+            if (open.VideoId != id)
+            {
+                open.WatchOnYouTube = false;
+            }
+
+            open.VideoId = id;
+            open.StartedUtc = start;
+            Save();
+        }
+
+        Raise();
     }
 
     /// <summary>Moves every race in piece <paramref name="index"/> by <paramref name="seconds"/> (V5).</summary>
@@ -292,7 +420,7 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
     }
 
     /// <summary>Hides every race in piece <paramref name="index"/> - a whole night when it is the only piece - or shows them again (V6).</summary>
@@ -309,7 +437,66 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
+    }
+
+    /// <summary>
+    /// Marks piece <paramref name="index"/> as the director's test, or a real
+    /// piece again (S6, L23). The night's test token is made with the first
+    /// test piece, so the director's link works from then on.
+    /// </summary>
+    public void SetPieceTest(int index, bool test)
+    {
+        lock (_gate)
+        {
+            if (index < 0 || index >= _saved.Pieces.Count || _saved.Pieces[index].Test == test)
+            {
+                return;
+            }
+
+            _saved.Pieces[index].Test = test;
+
+            if (test && _saved.TestToken.Length == 0)
+            {
+                _saved.TestToken = NewTestToken();
+            }
+
+            Save();
+        }
+
+        Raise();
+    }
+
+    /// <summary>Tonight's test token (L23), or empty before any piece was a test. Let go with the night.</summary>
+    public string TestToken
+    {
+        get { lock (_gate) { return _saved.TestToken ?? string.Empty; } }
+    }
+
+    /// <summary>
+    /// The director's link to Live that shows the test piece (S6, L23):
+    /// Live's own address with ?testvideo=&lt;token&gt;. Null before any
+    /// piece was a test. Nobody without this link sees the test stream.
+    /// </summary>
+    public static string? TestVideoLink(string liveUrl, string token) =>
+        token.Length == 0 || string.IsNullOrWhiteSpace(liveUrl)
+            ? null
+            : liveUrl + (liveUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?") + "testvideo=" + Uri.EscapeDataString(token);
+
+    /// <summary>24 random letters and digits: the relay takes 16 to 64 of [A-Za-z0-9_-].</summary>
+    internal static string NewTestToken()
+    {
+        const string letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        return System.Security.Cryptography.RandomNumberGenerator.GetString(letters, 24);
+    }
+
+    /// <summary>
+    /// When the open piece began, or null when none is open: what the
+    /// stream heartbeat names (28 Nov 2026, stream setup plan S4.7).
+    /// </summary>
+    public DateTime? OpenPieceStartedUtc
+    {
+        get { lock (_gate) { return _saved.Pieces.Count > 0 && _saved.Pieces[^1].EndedUtc is null ? _saved.Pieces[^1].StartedUtc : null; } }
     }
 
     /// <summary>Hides one race's video everywhere, or shows it again (V6).</summary>
@@ -327,7 +514,7 @@ public sealed class StreamTonight
             Save();
         }
 
-        Changed?.Invoke();
+        Raise();
     }
 
     /// <summary>The 11-character id out of any YouTube link - watch?v=, youtu.be/, /live/, /shorts/, /embed/ - or a bare id; null for anything else.</summary>
@@ -393,9 +580,18 @@ public sealed class StreamTonight
                     endedUtc = p.EndedUtc?.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
                     nudge = p.NudgeSeconds,
                     hidden = p.Hidden,
+
+                    // S6, L23 (28 Nov 2026): a relay from before this field
+                    // takes a test piece as a real one, so the relay goes out first.
+                    test = p.Test,
+
+                    // S4.3 (28 Nov 2026): YouTube plays it on its own site but
+                    // not on others. A relay from before ignores it.
+                    watchOnYouTube = p.WatchOnYouTube,
                 }).ToList(),
                 hidden = _saved.HiddenRaces.ToList(),
                 juniors = juniorRaces.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                testToken = _saved.TestToken ?? string.Empty,
             });
         }
     }
@@ -418,6 +614,8 @@ public sealed class StreamTonight
         VideoId = p.VideoId,
         NudgeSeconds = p.NudgeSeconds,
         Hidden = p.Hidden,
+        Test = p.Test,
+        WatchOnYouTube = p.WatchOnYouTube,
     };
 
     private void Save()

@@ -641,13 +641,13 @@ The **Between races** card, under **Recap show**, decides what the announcer say
 | **Club night** | Light, call-ups every 2 minutes, no segments in the gap. |
 | **Race day** | Normal, every default on the card. |
 | **Big event** | Busy, segments and sponsor reads on, two-races-out call-up on. |
-| **Just the call-ups** | Quiet, call-ups and marshals only. |
+| **Just the call-ups** | Quiet: call-ups, marshals, get ready and to tech only. |
 
 A race day can use a different preset for that day only: **Between-race talk:** on **Race Day → Setup** (see [Building the program](../race-day/events-and-entries.md#building-the-program)).
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Between races:** | **Quiet** is call-ups, marshals and the countdown only. **Light** adds the hand-over and your own notices. **Normal** is everything ticked under **What it says**. **Busy** is Normal with two more lines a gap and sponsor reads twice as often. **How chatty** still sets the races themselves. | Normal |
+| **Between races:** | **Quiet** is call-ups, marshals, get ready, to tech and the countdown only. **Light** adds the hand-over, what's next and your own notices. **Normal** is everything ticked under **What it says**. **Busy** is Normal with two more lines a gap and sponsor reads twice as often. **How chatty** still sets the races themselves. | Normal |
 | **Longest a line can run:** | How long a line the commentary writes in the gap may be. **Short** is one sentence; **Long** lets a form guide run three or four. Call-ups are always short. It only applies once the recap show is over: the show's own parts keep their length. | Medium |
 | **Most lines in one gap:** | The most lines between one race and the next. Call-ups always get through, and count toward it. | 4 |
 | **Space between lines:** | The least time between two lines in the gap. | 30 seconds |
@@ -659,7 +659,27 @@ A race day can use a different preset for that day only: **Between-race talk:** 
 | **Play call-ups after the recap when On Air opens the next race** | With the **On Air** pill lit on **Race Control**, call-ups still play after the recap. The hand-over and **Coming up next** stay off then, because On Air's opening says the same thing. | On |
 | **In a long break, say when racing resumes, once** | In a break longer than the minutes you set, the announcer says once when racing starts again, and the call-ups wait until racing is near. | On, 10 minutes |
 
-**What it says** has a tick box for each kind of line: **Call-up: next race to the drivers stand**, **Call-up: two races out**, **Marshals to their posts**, **Not checked in** (names only drivers the check-in list shows as missing), **Hand-over** ("That was Heat 2. Still to come, Heat 3."), **Coming up next** (written by the commentary), **Segments from Through the night**, **Club notes** and **Timetable countdown**. All are on except two races out and not checked in.
+**What it says** has a tick box for each kind of line. All are on except two races out and not checked in.
+
+| Tick box | What it says |
+|---|---|
+| **Call-up: next race to the drivers stand** | "Heat 3 for Box Stock, you're up next. Head to the drivers stand." |
+| **Call-up: two races out** | "Mod, Heat 4 drivers, you're two races away. Get your cars ready." |
+| **Get ready: races further out due in the next** _15_ **minutes** | The races past two out that the run sheet has starting inside that many minutes, three at most: "Heat 5 for Buggy and Heat 6 for Truck, you're on in the next 15 minutes. Start getting your cars ready." A single race with four drivers or fewer is called by name too. With no run-sheet times for those races, it calls the race three out instead: "you're three races away. Batteries in, cars ready." Each race is told once, so a race still inside the window in the next gap isn't told again. |
+| **Marshals to their posts** | "Marshals for Heat 3: Sam on Turn 1, Bill on Turn 2." |
+| **Marshals by name ("Sam, you're on Turn 1")** | Speaks to each marshal instead of reading a list: "Heat 3 marshals. Sam, you're on Turn 1. Bill, you're on Turn 2. Out to your posts please." With more than four marshals it reads the list. |
+| **Not checked in** | Names only drivers the check-in list shows as missing. |
+| **To tech: drivers the check-in desk still has waiting at tech, in the next** _3_ **races** | A car that failed first, then cars not looked at yet: "Frank, your car still needs to pass tech before Heat 3. Joe, please bring your car to tech before Heat 4." It uses the same rule as the Next Up bar's "not through tech", so it only speaks for classes that run tech. More than four drivers is a count. |
+| **What's next: the running order, with times, for** _the next three races_ | "Next up, Heat 3 for Box Stock at about 7:40. Then Heat 4 for Mod at about 7:46 and Heat 5 for Buggy." A time is only said while it's still ahead. Pick **the next race** to name just one. It's talk, not a call, so **Quiet** leaves it out and it counts toward **Most lines in one gap:**. |
+| **Hand-over** | "That was Heat 2. Still to come, Heat 3." |
+| **Coming up next** | Written by the commentary. |
+| **Segments from Through the night** | |
+| **Club notes** | |
+| **Timetable countdown** | |
+
+In a gap they go in this order: the call-up, the marshals, not checked in, to tech, what's next, two out, get ready, then your notices. To tech, what's next and get ready wait for the call-up, as two out does.
+
+To say any of them now, right-click **Call Up** on **Race Control** or **Call to the Stand** on **Race Day → Next Steps** (see [The flag row after the flag](../race-control/running-a-race.md#the-flag-row-after-the-flag)).
 
 **The call-up goes first.** Once the program has a next race, nothing the commentary writes is said in the gap until that race has been called up once. So a form guide never plays over a grid that hasn't been told to come to the stand.
 

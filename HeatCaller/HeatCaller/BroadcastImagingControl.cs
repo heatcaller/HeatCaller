@@ -296,7 +296,11 @@ public sealed class BroadcastImagingControl : UserControl
             new DataGridViewTextBoxColumn { Name = "file", HeaderText = "File", FillWeight = 120 },
             new DataGridViewTextBoxColumn { Name = "post", HeaderText = "Post", FillWeight = 40 },
             new DataGridViewTextBoxColumn { Name = "out", HeaderText = "Out", FillWeight = 40 },
-            new DataGridViewTextBoxColumn { Name = "from", HeaderText = "From", FillWeight = 40 });
+            new DataGridViewTextBoxColumn { Name = "from", HeaderText = "From", FillWeight = 40 },
+
+            // Whether the piece goes on the stream's sound (28 Nov 2026,
+            // stream setup plan S9.4) - see StreamFiles.
+            new DataGridViewTextBoxColumn { Name = "stream", HeaderText = "Stream", FillWeight = 36 });
         _grid.SelectionChanged += (_, _) => ShowPost();
         _grid.CellDoubleClick += (_, args) =>
         {
@@ -389,6 +393,12 @@ public sealed class BroadcastImagingControl : UserControl
         var btnRemove = new Button { Text = "Remove" };
         btnRemove.Click += (_, _) => RemoveSelected();
 
+        // WHY (28 Nov 2026, stream setup plan S9.4, look-back): a piece the
+        // club added stayed off the stream with no way to say it was theirs
+        // to stream. Works like the Music page's button.
+        var btnStream = new Button { Text = "Safe to Stream Yes / No" };
+        btnStream.Click += (_, _) => ToggleSafeToStream();
+
         var btnRestoreElement = new Button { Text = "Restore Element Defaults" };
         btnRestoreElement.Click += (_, _) => RestoreElement();
 
@@ -412,9 +422,10 @@ public sealed class BroadcastImagingControl : UserControl
 
         pieces.Add(SoundsPagePieces.Hint(_textSize, "Every jingle, sweeper, bumper, stinger and bed the soundscape has. Play one to hear it; the marks set where its voice comes in."));
         pieces.AddFill(_grid, () => _grid.ColumnHeadersHeight + GridLeastRows * _grid.RowTemplate.Height + 2);
-        pieces.Add(new ButtonBar().With(_cmbElement, btnAdd, btnPlay, btnStop, btnRemove, btnRestoreElement, btnRestoreSoundscape));
+        pieces.Add(new ButtonBar().With(_cmbElement, btnAdd, btnPlay, btnStop, btnRemove, btnStream, btnRestoreElement, btnRestoreSoundscape));
         pieces.Add(postGrid);
         pieces.Add(lblAddHint);
+        pieces.Add(SoundsPagePieces.Hint(_textSize, StreamFiles.Hint));
         pieces.Add(_lblStatus, gapBelow: 0);
 
         // --- The run of show ---------------------------------------------
@@ -690,7 +701,8 @@ public sealed class BroadcastImagingControl : UserControl
                     Path.GetFileName(path),
                     talkUp is { } post ? $"{post:0.00}s" : "top",
                     marked is { } at ? $"{at:0.00}s" : "auto",
-                    !there ? "missing" : isShipped ? "ships with it" : "added");
+                    !there ? "missing" : isShipped ? "ships with it" : "added",
+                    StreamFiles.Column(path));
 
                 _grid.Rows[row].Tag = new PieceRow(element, path);
 
@@ -1062,6 +1074,19 @@ public sealed class BroadcastImagingControl : UserControl
         _previewAt = null;
     }
 
+    /// <summary>Safe to Stream Yes / No for the selected piece (stream setup plan S9.4) - see StreamFiles.</summary>
+    private void ToggleSafeToStream()
+    {
+        if (SelectedPiece is not { } piece)
+        {
+            return;
+        }
+
+        var words = StreamFiles.ToggleAndSave([piece.Path]);
+        RefreshPieces();
+        _lblStatus.Text = words;
+    }
+
     private void RemoveSelected()
     {
         if (SelectedSoundscape is not { } theme || SelectedPiece is not { } piece)
@@ -1072,6 +1097,9 @@ public sealed class BroadcastImagingControl : UserControl
 
         StopPreview();
         BroadcastImaging.Remove(theme, piece.Element, piece.Path);
+
+        // Its Safe to stream mark goes with it, so a file added later under the same name starts at No.
+        StreamFiles.Forget([piece.Path]);
         RefreshPieces();
     }
 

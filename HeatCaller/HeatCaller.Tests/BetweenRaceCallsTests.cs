@@ -609,11 +609,12 @@ public sealed class BetweenRaceCallsTests
     [Fact]
     public void The_marshals_are_called_by_post_or_by_name()
     {
+        // As one list - Marshals by name (28 Nov 2026, on by default) is CallUpMenuTests'.
         Assert.Equal("Marshals for Heat 3: Marshal 1 on Turn 1, Marshal 2 on Turn 2.",
-            GapWords.Marshals(Next(), GapRules.Default, T0));
+            GapWords.Marshals(Next(), GapRules.Default with { MarshalsByName = false }, T0));
 
         var noPosts = Next() with { Marshals = new[] { ("Jo", ""), ("Pat", "") } };
-        Assert.StartsWith("Marshals for Heat 3: Jo", GapWords.Marshals(noPosts, GapRules.Default, T0), StringComparison.Ordinal);
+        Assert.StartsWith("Marshals for Heat 3: Jo", GapWords.Marshals(noPosts, GapRules.Default with { MarshalsByName = false }, T0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -786,7 +787,7 @@ public sealed class BetweenRaceCallsTests
     public void The_call_up_follows_the_race_the_phones_call_up_next()
     {
         var source = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "RaceControlControl.BetweenRaces.cs"));
-        Assert.Contains("UpcomingRaces(4)", source, StringComparison.Ordinal);
+        Assert.Contains("UpcomingRaces(8)", source, StringComparison.Ordinal);
         Assert.Contains("GapWords.PhoneAndPaDisagree(", source, StringComparison.Ordinal);
     }
 

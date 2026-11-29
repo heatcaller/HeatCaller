@@ -64,7 +64,36 @@ internal enum GapLine
 
     /// <summary>"Racing resumes at 7:45, in about 20 minutes." - once, at the top of a long break.</summary>
     LongBreak,
+
+    // Appended (28 Nov 2026, Call Up's new right-click), so nothing that
+    // counts by position moves.
+
+    /// <summary>"Next up, Heat 3 for Box Stock at about 7:40. Then Heat 4 for Mod, and Heat 1 for Buggy."</summary>
+    WhatsNext,
+
+    /// <summary>"Heat 5 and Heat 6, you're on in the next 15 minutes. Start getting your cars ready."</summary>
+    GetReady,
+
+    /// <summary>"Frank and Joe, please bring your cars to tech before Heat 4."</summary>
+    Tech,
 }
+
+/// <summary>
+/// One race still to run, as the gap says it (28 Nov 2026): the first is the
+/// next race, the second the race after it (two out), and so on - the same
+/// list, in the same order, as the drivers' phones (UpcomingRaces).
+/// </summary>
+/// <param name="ClassName">As the announcer says it - "Stock and Mod" for a shared heat.</param>
+/// <param name="DueUtc">When it is expected to start, or null when nobody can say.</param>
+internal sealed record GapRace(string Id, string Round, string ClassName, IReadOnlyList<string> Drivers, DateTime? DueUtc);
+
+/// <summary>
+/// A driver the check-in desk has not cleared through tech, in one of the
+/// next few races (28 Nov 2026): Failed when they were inspected and did not
+/// pass, otherwise not looked at yet.
+/// </summary>
+/// <param name="Away">Races before theirs: 0 is the next race.</param>
+internal sealed record TechDue(string Name, string Round, int Away, bool Failed);
 
 /// <summary>
 /// THE GAP BETWEEN RACES, AS A CLUB SETS IT (31 Oct 2026, asked for by
@@ -147,6 +176,33 @@ internal sealed record GapRules
     public bool ClubNotes { get; init; } = true;
     public bool Countdown { get; init; } = true;
 
+    /// <summary>The running order, the next one or three races - see <see cref="GapLine.WhatsNext"/>.</summary>
+    public bool WhatsNext { get; init; } = true;
+
+    /// <summary>How many races What's next names: 1 or 3.</summary>
+    public int WhatsNextRaces { get; init; } = 3;
+
+    /// <summary>Get ready - see <see cref="GapLine.GetReady"/>.</summary>
+    public bool GetReady { get; init; } = true;
+
+    /// <summary>Get ready's window in minutes; with no run-sheet times it is three races out instead.</summary>
+    public int GetReadyMinutes { get; init; } = 15;
+
+    /// <summary>The marshal call speaks to each marshal by name - see <see cref="GapWords.Marshals"/>.</summary>
+    public bool MarshalsByName { get; init; } = true;
+
+    /// <summary>To tech - see <see cref="GapLine.Tech"/>.</summary>
+    public bool Tech { get; init; } = true;
+
+    /// <summary>How many races ahead To tech looks, the next race included.</summary>
+    public int TechRaces { get; init; } = 3;
+
+    /// <summary>The most races What's next and To tech can be set to look at.</summary>
+    public const int MostRacesAhead = 3;
+
+    /// <summary>Get ready's window, at the least and the most.</summary>
+    public const int ShortestGetReady = 5, LongestGetReady = 30;
+
     /// <summary>The club's own lines - see <see cref="GapWords.Sort"/> for which become what.</summary>
     public IReadOnlyList<string> CustomLines { get; init; } = Array.Empty<string>();
 
@@ -183,6 +239,9 @@ internal sealed record GapRules
             GapLine.Countdown => Countdown,
             GapLine.Notice => CustomLines.Count > 0,
             GapLine.LongBreak => LongBreakNotice,
+            GapLine.WhatsNext => WhatsNext,
+            GapLine.GetReady => GetReady,
+            GapLine.Tech => Tech,
             _ => false,
         };
 
@@ -194,19 +253,21 @@ internal sealed record GapRules
         return Level switch
         {
             GapLevel.Quiet => IsACall(kind),
-            GapLevel.Light => IsACall(kind) || kind is GapLine.HandOver or GapLine.Notice,
+            // What's next is a running order, like the hand-over: told, not sent anywhere.
+            GapLevel.Light => IsACall(kind) || kind is GapLine.HandOver or GapLine.Notice or GapLine.WhatsNext,
             _ => true,
         };
     }
 
     /// <summary>
     /// The lines that are instructions rather than talk - call-ups, marshals,
-    /// the countdown and the long-break notice. Kept at every level, the same
-    /// rule How chatty follows for the race's own instructions.
+    /// the countdown and the long-break notice, and (28 Nov 2026) get ready
+    /// and to tech, which send somebody somewhere too. Kept at every level,
+    /// the same rule How chatty follows for the race's own instructions.
     /// </summary>
     public static bool IsACall(GapLine kind) =>
         kind is GapLine.CallUp or GapLine.TwoOut or GapLine.Marshals or GapLine.NotCheckedIn
-            or GapLine.Countdown or GapLine.LongBreak;
+            or GapLine.Countdown or GapLine.LongBreak or GapLine.GetReady or GapLine.Tech;
 
     /// <summary>Lines the director writes or picks (not Race Control's calls) - they stand down when On Air has the gap.</summary>
     public static bool IsTheDirectors(GapLine kind) =>
@@ -243,6 +304,13 @@ internal sealed record GapRules
             Segments = settings.BetweenRacesSegments,
             ClubNotes = settings.BetweenRacesClubNotes,
             Countdown = settings.BetweenRacesCountdown,
+            WhatsNext = settings.BetweenRacesWhatsNext,
+            WhatsNextRaces = WhatsNextRacesFrom(settings.BetweenRacesWhatsNextRaces),
+            GetReady = settings.BetweenRacesGetReady,
+            GetReadyMinutes = Math.Clamp(settings.BetweenRacesGetReadyMinutes, ShortestGetReady, LongestGetReady),
+            MarshalsByName = settings.BetweenRacesMarshalsByName,
+            Tech = settings.BetweenRacesTech,
+            TechRaces = Math.Clamp(settings.BetweenRacesTechRaces, 1, MostRacesAhead),
             CustomLines = LinesFrom(settings.BetweenRacesCustomLines),
         };
 
@@ -276,8 +344,18 @@ internal sealed record GapRules
         settings.BetweenRacesSegments = Segments;
         settings.BetweenRacesClubNotes = ClubNotes;
         settings.BetweenRacesCountdown = Countdown;
+        settings.BetweenRacesWhatsNext = WhatsNext;
+        settings.BetweenRacesWhatsNextRaces = WhatsNextRaces;
+        settings.BetweenRacesGetReady = GetReady;
+        settings.BetweenRacesGetReadyMinutes = GetReadyMinutes;
+        settings.BetweenRacesMarshalsByName = MarshalsByName;
+        settings.BetweenRacesTech = Tech;
+        settings.BetweenRacesTechRaces = TechRaces;
         settings.BetweenRacesCustomLines = string.Join("\n", CustomLines);
     }
+
+    /// <summary>What's next names the next race or the next three - anything else saved is read as three.</summary>
+    internal static int WhatsNextRacesFrom(int saved) => saved == 1 ? 1 : MostRacesAhead;
 
     internal static GapLevel LevelFrom(string? key) =>
         Enum.TryParse<GapLevel>(key, ignoreCase: true, out var level) ? level : GapLevel.Normal;
@@ -323,6 +401,11 @@ internal sealed record GapRules
 /// One of the card's four presets - a whole set of answers in one pick
 /// (31 Oct 2026). Custom lines and the flag row's buttons are the club's own
 /// and no preset touches them.
+///
+/// What's next, get ready, marshals by name and to tech are on in every
+/// preset (28 Nov 2026, Asher: every one on). How many races they look at
+/// is left as the club set it. At Quiet (Just the call-ups) What's next
+/// still says nothing - it is a running order, not a call.
 /// </summary>
 internal sealed record GapPreset(string Key, string Name, string What, Func<GapRules, GapRules> Over)
 {
@@ -333,6 +416,7 @@ internal sealed record GapPreset(string Key, string Name, string What, Func<GapR
             CallUpRepeatSeconds = 120, CallUpsPerRace = 3, QuietAfterRecapSeconds = 10, QuietBeforeCallSeconds = 20,
             CallUps = true, TwoOut = false, Marshals = true, NotCheckedIn = false, HandOver = true,
             ComingUpNext = false, Segments = false, ClubNotes = true, Countdown = true,
+            WhatsNext = true, GetReady = true, MarshalsByName = true, Tech = true,
         });
 
     public static GapPreset RaceDay { get; } = new("raceday", "Race day", "Normal, every default on the card.",
@@ -352,14 +436,16 @@ internal sealed record GapPreset(string Key, string Name, string What, Func<GapR
             CallUpRepeatSeconds = 120, CallUpsPerRace = 3, SponsorEveryMinutes = 2,
             CallUps = true, TwoOut = true, Marshals = true, NotCheckedIn = true, HandOver = true,
             ComingUpNext = true, Segments = true, ClubNotes = true, Countdown = true,
+            WhatsNext = true, GetReady = true, MarshalsByName = true, Tech = true,
         });
 
-    public static GapPreset JustCallUps { get; } = new("calls", "Just the call-ups", "Quiet, call-ups and marshals only.",
+    public static GapPreset JustCallUps { get; } = new("calls", "Just the call-ups", "Quiet: call-ups, marshals, get ready and to tech only.",
         r => r with
         {
             Level = GapLevel.Quiet, MostLines = 4, SpaceSeconds = 20, CallUpRepeatSeconds = 90, CallUpsPerRace = 3,
             CallUps = true, TwoOut = false, Marshals = true, NotCheckedIn = false, HandOver = false,
             ComingUpNext = false, Segments = false, ClubNotes = false, Countdown = true,
+            WhatsNext = true, GetReady = true, MarshalsByName = true, Tech = true,
         });
 
     public static IReadOnlyList<GapPreset> All { get; } = new[] { ClubNight, RaceDay, BigEvent, JustCallUps };
@@ -418,6 +504,16 @@ internal sealed record GapFacts
     /// <summary>When the next race is due by the run sheet (in UTC), pushed back by the race director - null when nobody can say.</summary>
     public DateTime? DueUtc { get; init; }
 
+    /// <summary>
+    /// The races still to run, the next first, then two out, three out and
+    /// on (28 Nov 2026) - for What's next and Get ready. Empty when the
+    /// caller does not fill it in (the older tests, a made-up preview).
+    /// </summary>
+    public IReadOnlyList<GapRace> Upcoming { get; init; } = Array.Empty<GapRace>();
+
+    /// <summary>Drivers in the next few races not yet through tech at the desk (28 Nov 2026), for To tech. Empty when the desk runs no tech.</summary>
+    public IReadOnlyList<TechDue> NeedsTech { get; init; } = Array.Empty<TechDue>();
+
     public bool HasNext => NextId is not null;
 }
 
@@ -466,7 +562,16 @@ internal sealed class GapState
     private DateTime? _callUpsNotBeforeUtc;
     private bool _marshalsSaid;
     private bool _notCheckedInSaid;
+    private bool _whatsNextSaid;
+    private bool _techSaid;
     private readonly HashSet<string> _twoOutSaidFor = new(StringComparer.Ordinal);
+
+    // Get ready, once per race whichever gap it falls in, as two out is: the
+    // same race 15 minutes out is in two gaps running, and told once is enough.
+    private readonly HashSet<string> _getReadySaidFor = new(StringComparer.Ordinal);
+
+    // When each call picked on Call Up's right-click last went, by item and name - see WhyNotSayAgain.
+    private readonly Dictionary<string, DateTime> _saidByHand = new(StringComparer.OrdinalIgnoreCase);
     // WHY (23 Nov 2026, bug hunt 24): each mark said, with the due time it
     // was said for (null when not known). It was a plain set, so a mark said
     // stayed said after the race was pushed back: the room heard "1 minute to
@@ -599,6 +704,9 @@ internal sealed class GapState
             _callUpWaitingSinceUtc = null;
             _marshalsSaid = false;
             _notCheckedInSaid = false;
+            _whatsNextSaid = false;
+            _techSaid = false;
+            _saidByHand.Clear();
             _marksSaid.Clear();
             _pushedBackMinutes = 0;
         }
@@ -755,7 +863,64 @@ internal sealed class GapState
                 case GapLine.HandOver:
                     _handOverSaid = true;
                     break;
+                case GapLine.WhatsNext:
+                    _whatsNextSaid = true;
+                    break;
+                case GapLine.Tech:
+                    _techSaid = true;
+                    break;
             }
+        }
+    }
+
+    /// <summary>Get ready went out for these races - each told once, whichever gap it falls in.</summary>
+    public void SaidGetReady(IEnumerable<string> raceIds, DateTime nowUtc)
+    {
+        Said(GapLine.GetReady, nowUtc);
+
+        lock (_gate)
+        {
+            foreach (var id in raceIds)
+            {
+                _getReadySaidFor.Add(id);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Why a call picked on Call Up's right-click should not go again now, or
+    /// null when it may (28 Nov 2026) - the same few seconds' guard as
+    /// WhyNotCallUpAgain, kept per item and per name, so picking "Sam - Turn 1"
+    /// twice by accident says it once while Bill's still goes.
+    /// </summary>
+    /// <param name="key">The item and the name picked, "marshal:Sam".</param>
+    /// <param name="what">The call as the answer names it, "Sam's call".</param>
+    public string? WhyNotSayAgain(string key, string what, DateTime nowUtc)
+    {
+        lock (_gate)
+        {
+            return _saidByHand.TryGetValue(key, out var last) && nowUtc >= last
+                                                             && nowUtc - last < TimeSpan.FromSeconds(CallUpAgainAfterSeconds)
+                ? $"Already said {what} {(nowUtc - last).TotalSeconds:0}s ago."
+                : null;
+        }
+    }
+
+    /// <summary>A call picked on Call Up's right-click went out - see <see cref="WhyNotSayAgain"/>.</summary>
+    public void SaidByHand(string key, DateTime nowUtc)
+    {
+        lock (_gate)
+        {
+            _saidByHand[key] = nowUtc;
+        }
+    }
+
+    /// <summary>Whether Get ready has already told this race.</summary>
+    public bool GetReadySaidFor(string raceId)
+    {
+        lock (_gate)
+        {
+            return _getReadySaidFor.Contains(raceId);
         }
     }
 
@@ -984,6 +1149,19 @@ internal sealed class GapState
                     : _twoOutSaidFor.Contains(twoOut) ? "already said for that race"
                     : _callUps == 0 && facts.HasNext && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
                     : null,
+                // The three new calls (28 Nov 2026) wait for the call-up as two out does.
+                GapLine.WhatsNext => facts.Upcoming.Count == 0 ? "the program has nothing next"
+                    : _whatsNextSaid ? "already said this gap"
+                    : _callUps == 0 && facts.HasNext && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
+                    : null,
+                GapLine.GetReady => GapWords.GetReadyRaces(facts, rules, nowUtc).Races.Count == 0 ? "nobody further out to tell yet"
+                    : GapWords.GetReadyRaces(facts, rules, nowUtc, _getReadySaidFor.Contains).Races.Count == 0 ? "already told those races"
+                    : _callUps == 0 && facts.HasNext && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
+                    : null,
+                GapLine.Tech => GapWords.TechDueFor(facts, rules.TechRaces).Count == 0 ? "everyone in the next races is through tech"
+                    : _techSaid ? "already said this gap"
+                    : _callUps == 0 && facts.HasNext && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
+                    : null,
                 GapLine.HandOver => _handOverSaid ? "already handed over this gap" : null,
                 GapLine.Sponsor => _lastSponsorUtc is { } read && nowUtc - read < rules.SponsorSpacing
                     ? $"a sponsor read went out {(nowUtc - read).TotalSeconds:0}s ago"
@@ -1129,10 +1307,19 @@ internal sealed class GapState
         return null;
     }
 
-    /// <summary>Race Control's lines, in the order they are tried.</summary>
+    /// <summary>
+    /// Race Control's lines, in the order they are tried. To tech straight
+    /// after not checked in - both are the desk's, and a car still to pass
+    /// has the least time to spare. Then What's next, BEFORE two out and get
+    /// ready: it is talk, so it counts against Most lines in one gap, while
+    /// those two are calls and get through it. Last, it was nearly always
+    /// crowded out; here the room hears the running order and then the races
+    /// in it are told to get ready.
+    /// </summary>
     public static IReadOnlyList<GapLine> CallOrder { get; } = new[]
     {
-        GapLine.LongBreak, GapLine.CallUp, GapLine.Marshals, GapLine.NotCheckedIn, GapLine.TwoOut, GapLine.Notice,
+        GapLine.LongBreak, GapLine.CallUp, GapLine.Marshals, GapLine.NotCheckedIn, GapLine.Tech, GapLine.WhatsNext,
+        GapLine.TwoOut, GapLine.GetReady, GapLine.Notice,
     };
 
     /// <summary>
@@ -1294,6 +1481,18 @@ internal static class GapWords
 
         var named = facts.Marshals.Where(m => m.Post.Trim().Length > 0).ToList();
 
+        // By name (28 Nov 2026): each marshal spoken to, so the one still in
+        // the pits hears their own name with "you're". Up to four - past
+        // that it is a roll call, and the list below is quicker to hear.
+        if (rules.MarshalsByName && facts.Marshals.Count is > 0 and <= MostNamed)
+        {
+            var told = facts.Marshals.Select(m => m.Post.Trim().Length > 0
+                ? $"{m.Name}, you're on {m.Post.Trim()}."
+                : $"{m.Name}, you're marshalling.");
+            return $"{facts.Round.Trim()} marshals. " + string.Join(" ", told)
+                   + (facts.Marshals.Count == 1 ? " Out to your post please." : " Out to your posts please.");
+        }
+
         if (named.Count == facts.Marshals.Count && named.Count > 0)
         {
             return $"Marshals for {facts.Round.Trim()}: " + string.Join(", ", named.Select(m => $"{m.Name} on {m.Post.Trim()}")) + ".";
@@ -1316,6 +1515,154 @@ internal static class GapWords
             <= 4 => $"Still waiting on {AnnouncementText.SpokenList(names)} for {facts.Round.Trim()}. Please check in at the desk.",
             _ => $"Still waiting on {names.Count} drivers for {facts.Round.Trim()}. Check in at the desk please.",
         };
+    }
+
+    /// <summary>The most names one line says before it says a count or a list instead.</summary>
+    public const int MostNamed = 4;
+
+    /// <summary>
+    /// One marshal, picked by name on Call Up's right-click (28 Nov 2026):
+    /// "Sam, you're marshalling Turn 1 for Heat 3. Out to your post please."
+    /// </summary>
+    public static string MarshalOne(string name, string post, string round) =>
+        post.Trim().Length > 0
+            ? $"{name.Trim()}, you're marshalling {post.Trim()} for {round.Trim()}. Out to your post please."
+            : $"{name.Trim()}, you're marshalling {round.Trim()}. Out to the track please.";
+
+    /// <summary>
+    /// What's next (28 Nov 2026): "Next up, Heat 3 for Box Stock at about
+    /// 7:40. Then Heat 4 for Mod at about 7:46, and Heat 1 for Buggy." Each
+    /// race with its run-sheet time while that time is still ahead - a time
+    /// already gone would be the wrong number said out loud. Empty with
+    /// nothing to run.
+    /// </summary>
+    /// <param name="races">How many to name: 1, or up to three.</param>
+    public static string WhatsNext(GapFacts facts, int races, DateTime nowUtc)
+    {
+        var named = facts.Upcoming.Take(Math.Clamp(races, 1, GapRules.MostRacesAhead)).Select(r => Race(r.Round, r.ClassName) + At(r.DueUtc, nowUtc)).ToList();
+
+        return named.Count switch
+        {
+            0 => string.Empty,
+            1 => $"Next up, {named[0]}.",
+            _ => $"Next up, {named[0]}. Then {AnnouncementText.SpokenList(named.Skip(1).ToList())}.",
+        };
+    }
+
+    /// <summary>" at about 7:40", or nothing when the time is unknown or has passed.</summary>
+    private static string At(DateTime? dueUtc, DateTime nowUtc) =>
+        dueUtc is { } due && due > nowUtc
+            ? " at about " + due.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)
+            : string.Empty;
+
+    /// <summary>
+    /// Who Get ready tells (28 Nov 2026): the races past two out - the call-up
+    /// and two out already have the next two - that are due inside the window
+    /// by the run sheet, three at most. When those races have no run-sheet
+    /// time, the race three out alone, and <c>ByTime</c> is false.
+    /// <paramref name="told"/> leaves out the races already told.
+    /// </summary>
+    public static (IReadOnlyList<GapRace> Races, bool ByTime) GetReadyRaces(GapFacts facts, GapRules rules, DateTime nowUtc,
+        Func<string, bool>? told = null)
+    {
+        var further = facts.Upcoming.Skip(2).ToList();
+
+        if (further.Count == 0)
+        {
+            return (Array.Empty<GapRace>(), false);
+        }
+
+        if (further[0].DueUtc is null)
+        {
+            var three = further.Take(1).Where(r => told is null || !told(r.Id)).ToList();
+            return (three, false);
+        }
+
+        var until = nowUtc.AddMinutes(rules.GetReadyMinutes);
+        var inside = further
+            .TakeWhile(r => r.DueUtc is { } due && due <= until)
+            .Take(3)
+            .Where(r => told is null || !told(r.Id))
+            .ToList();
+        return (inside, true);
+    }
+
+    /// <summary>
+    /// "Heat 5 and Heat 6, you're on in the next 15 minutes. Start getting your
+    /// cars ready." By time, or "Heat 5 for Mod drivers, you're three races
+    /// away. Batteries in, cars ready." without run-sheet times. One race with
+    /// four drivers or fewer is called by name too. Empty with no races.
+    /// </summary>
+    public static string GetReady(IReadOnlyList<GapRace> races, bool byTime, int minutes)
+    {
+        if (races.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var who = races.Count == 1
+            ? Race(races[0].Round, races[0].ClassName)
+              + (races[0].Drivers.Count is > 0 and <= MostNamed ? $", that's {AnnouncementText.SpokenList(races[0].Drivers.ToList())}" : string.Empty)
+            : AnnouncementText.SpokenList(races.Select(r => Race(r.Round, r.ClassName)).ToList());
+
+        return byTime
+            ? $"{who}, you're on in the next {Plural.Of(minutes, "minute")}. Start getting your cars ready."
+            : $"{who}, you're three races away. Batteries in, cars ready.";
+    }
+
+    /// <summary>The drivers To tech names: in the next <paramref name="races"/> races, failed first.</summary>
+    public static IReadOnlyList<TechDue> TechDueFor(GapFacts facts, int races) =>
+        facts.NeedsTech
+            .Where(t => t.Away < Math.Clamp(races, 1, GapRules.MostRacesAhead))
+            .OrderByDescending(t => t.Failed)
+            .ThenBy(t => t.Away)
+            .ToList();
+
+    /// <summary>
+    /// To tech (28 Nov 2026). A failed car first, as it is the one that can
+    /// keep a driver off the grid: "Frank, your car still needs to pass tech
+    /// before Heat 3." Then the cars not looked at yet: "Joe and Ann, please
+    /// bring your cars to tech before Heat 4." - "before your race" when they
+    /// are in different races. More than four is a count. Empty with nobody.
+    /// </summary>
+    public static string ToTech(IReadOnlyList<TechDue> due)
+    {
+        if (due.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        if (due.Count > MostNamed)
+        {
+            return $"{due.Count} drivers in the next few races still need tech. Please bring your cars to the tech table.";
+        }
+
+        var parts = new List<string>();
+        var failed = due.Where(t => t.Failed).ToList();
+        var waiting = due.Where(t => !t.Failed).ToList();
+
+        string Before(IReadOnlyList<TechDue> who) =>
+            who.Select(t => t.Round.Trim()).Distinct(StringComparer.Ordinal).Count() == 1
+                ? $"before {who[0].Round.Trim()}"
+                : "before your race";
+
+        if (failed.Count > 0)
+        {
+            var names = AnnouncementText.SpokenList(failed.Select(t => t.Name).ToList());
+            parts.Add(failed.Count == 1
+                ? $"{names}, your car still needs to pass tech {Before(failed)}."
+                : $"{names}, your cars still need to pass tech {Before(failed)}.");
+        }
+
+        if (waiting.Count > 0)
+        {
+            var names = AnnouncementText.SpokenList(waiting.Select(t => t.Name).ToList());
+            parts.Add(waiting.Count == 1
+                ? $"{names}, please bring your car to tech {Before(waiting)}."
+                : $"{names}, please bring your cars to tech {Before(waiting)}.");
+        }
+
+        return string.Join(" ", parts);
     }
 
     /// <summary>"Racing resumes at 7:45 PM, in about 20 minutes, with Heat 3."</summary>
@@ -1528,6 +1875,13 @@ internal static class GapPreview
         TwoOutId = "sample-two-out",
         Track = "the club track",
         DueUtc = startUtc + untilDue,
+        Upcoming = new[]
+        {
+            new GapRace("sample-next", "Heat 3", "Box Stock", new[] { "Sam", "Bill", "Frank", "Alex" }, startUtc + untilDue),
+            new GapRace("sample-two-out", "Heat 4", "Box Stock", new[] { "Jo", "Chris" }, startUtc + untilDue + TimeSpan.FromMinutes(6)),
+            new GapRace("sample-three-out", "Heat 1", "Mod", new[] { "Pat", "Lee", "Ann" }, startUtc + untilDue + TimeSpan.FromMinutes(12)),
+        },
+        NeedsTech = new[] { new TechDue("Lee", "Heat 1", 2, Failed: false) },
     };
 
     /// <summary>
@@ -1594,15 +1948,7 @@ internal static class GapPreview
             if (state.NextCall(rules, now, facts, held: false, onAirOpensTheNextRace, out _) is { } call)
             {
                 var text = TextFor(call, rules, facts, now, state);
-
-                if (call == GapLine.TwoOut && facts.TwoOutId is { } twoOut)
-                {
-                    state.SaidTwoOut(twoOut, now);
-                }
-                else
-                {
-                    state.Said(call, now);
-                }
+                Book(call, rules, facts, now, state);
 
                 if (text.Length > 0)
                 {
@@ -1650,8 +1996,34 @@ internal static class GapPreview
         GapLine.TwoOut => GapWords.TwoOut(facts.TwoOutRound, facts.TwoOutClassName),
         GapLine.Notice => GapWords.Notice(facts, rules, nowUtc),
         GapLine.LongBreak => GapWords.LongBreak(facts, nowUtc),
+        GapLine.WhatsNext => GapWords.WhatsNext(facts, rules.WhatsNextRaces, nowUtc),
+        GapLine.GetReady => GapWords.GetReadyRaces(facts, rules, nowUtc, state.GetReadySaidFor) is var (races, byTime)
+            ? GapWords.GetReady(races, byTime, rules.GetReadyMinutes)
+            : string.Empty,
+        GapLine.Tech => GapWords.ToTech(GapWords.TechDueFor(facts, rules.TechRaces)),
         _ => string.Empty,
     };
+
+    /// <summary>
+    /// Books one of Race Control's lines with the gap once it is said - two
+    /// out and get ready by the races they told, everything else by kind.
+    /// Read the words (TextFor) first: get ready leaves out the races told.
+    /// </summary>
+    internal static void Book(GapLine kind, GapRules rules, GapFacts facts, DateTime nowUtc, GapState state)
+    {
+        if (kind == GapLine.TwoOut && facts.TwoOutId is { } twoOut)
+        {
+            state.SaidTwoOut(twoOut, nowUtc);
+        }
+        else if (kind == GapLine.GetReady)
+        {
+            state.SaidGetReady(GapWords.GetReadyRaces(facts, rules, nowUtc, state.GetReadySaidFor).Races.Select(r => r.Id), nowUtc);
+        }
+        else
+        {
+            state.Said(kind, nowUtc);
+        }
+    }
 
     /// <summary>What stands in, in the preview, for a line the director would write or pick on the night.</summary>
     private static string DirectorStandIn(GapLine kind, GapFacts facts) => kind switch
@@ -1679,6 +2051,9 @@ internal static class GapPreview
         GapLine.Countdown => "countdown",
         GapLine.Notice => "club notice",
         GapLine.LongBreak => "long break",
+        GapLine.WhatsNext => "what's next",
+        GapLine.GetReady => "get ready",
+        GapLine.Tech => "to tech",
         _ => kind.ToString(),
     };
 

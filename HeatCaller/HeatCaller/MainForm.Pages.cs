@@ -75,6 +75,8 @@ public partial class MainForm
 
         BuildClubWebsitePage();
 
+        BuildStreamPage();
+
         BuildVenuesPage(raceControl);
 
         BuildBackupPage();
@@ -246,6 +248,13 @@ public partial class MainForm
         // The TIMING line on the Next Up bar, worked out every race tick in
         // UpdateTimingWatch whichever page is showing.
         raceControl.TimingProblem = () => _timingProblemText;
+
+        // The STREAM block (stream setup plan S7.1): what the Stream page last
+        // drew, so the bar never works the chain out itself four times a second.
+        raceControl.StreamStatus = () => _settings.VideoEnabled && _streamPage is { Shown.Count: > 0 } page
+            ? StreamBarWords(StreamChain.Worst(page.Shown))
+            : null;
+        raceControl.StreamPageRequested += () => GoToPage("Stream");
 
         // Which problem it is, so Score by Hand is offered for the ones that
         // mean no laps are being counted (11 Nov 2026, see HandScoring).
@@ -1016,6 +1025,7 @@ public partial class MainForm
             OnClientRawMessage($"{AppTime.LogStampNow()}  [program] Announced: \"{text}\"");
         };
         raceProgram.ClosingFacts = NightClosingFacts;
+        raceProgram.PeakViewersTonight = () => _streamFlow?.PeakViewersTonight(DateTime.Now);
         raceProgram.CloseNightRequested += OpenCloseNight;
         raceProgram.ClosingChecklistChanged += () => _todayControl?.RefreshAll();
         raceControl.RunProgramStepRequested += step => raceProgram.RunStep(step);
@@ -1071,6 +1081,7 @@ public partial class MainForm
         // The footer's Undo, and the card's Call to the Stand (17 Nov 2026).
         today.UndoRequested += () => UndoSteps(1, " (Next Steps)");
         today.CallUp = () => _raceControlControl?.CallUpNow();
+        today.CallMenu = answered => _raceControlControl?.CallUpMenu(answered);
 
         // The Ready to Race bar's one button: the Set Up Tonight wizard, at
         // the first step still to do.
@@ -2392,6 +2403,24 @@ public partial class MainForm
         _announcer.StreamingToListeners = () => _listenStream.Streaming;
         _announcer.CaptionToListeners = _listenStream.Caption;
 
+        // WHY (28 Nov 2026, stream setup plan S9.2): the stream's own sound
+        // for OBS - a copy of the room's on-air mix with only the music
+        // that's safe to stream, levelled to about -14 LUFS. Its thread asks
+        // once a second and nothing else of it runs unless race video and
+        // the stream mix are both on. See StreamMix.
+        _streamMix ??= new StreamMix(
+            () => _settings.VideoEnabled && _settings.StreamMixEnabled,
+            OnClientRawMessage);
+
+        // And the club's own files it marked Safe to stream, for the show
+        // music, imaging, effects and crowd (stream setup plan S9.4).
+        StreamFiles.MarkedSafe = () => _settings.StreamSafeFiles;
+        StreamFiles.SaveMarked = marks =>
+        {
+            _settings.StreamSafeFiles = marks;
+            _settings.Save();
+        };
+
         // And a club who has never been asked is put onto the show music
         // that ships with the app - once, here, where the app is known to
         // be starting rather than a page being previewed. See
@@ -2683,6 +2712,9 @@ public partial class MainForm
         sponsors.WebViewsTonight = () => _relayPublisher.SponsorViews is { } views
             ? RelaySponsors.ForTheNight(views, TonightAtTheTrack.NightOf(DateTime.Now))
             : null;
+
+        // And tonight's peak viewers on YouTube (28 Nov 2026, stream setup plan S5.17).
+        sponsors.PeakViewersTonight = () => _streamFlow?.PeakViewersTonight(DateTime.Now);
     }
 
     /// <summary>
@@ -2818,6 +2850,11 @@ public partial class MainForm
         // the Wi-Fi and relay manager pages alike, so the Club Website page's
         // "Set Manager PIN..." goes there rather than keeping a second box.
         online.OpenPhoneWebRequested += () => GoToPage("Local Screens");
+
+        // The Race video card is hosted on the Stream page (stream setup plan S1.1).
+        _raceVideoCard = online.VideoCard;
+        _clubWebsite = online;
+        online.OpenStreamPageRequested += () => GoToPage("Stream");
 
         // The HeatCaller voice speaks through this same relay unless Voice
         // Settings points it elsewhere: a new address, club or token here is
@@ -3100,6 +3137,7 @@ public partial class MainForm
             new("Themes", pageThemes),
             new("Sponsors", pageSponsors),
             new("Local Screens", pageWebServer),
+            new("Stream", pageStream),
             new("Club Website", pageOnline),
             new("Voice", pageVoice),
             new("Sounds", pageSound),

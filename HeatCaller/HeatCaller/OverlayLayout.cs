@@ -145,6 +145,9 @@ public static class OverlayLayouts
     public const string ResultsId = "results";
     public const string AutoId = "auto";
 
+    /// <summary>The intermission layout: what Set up OBS shows in Starting soon, Be right back and That's it for tonight.</summary>
+    public const string BetweenId = "between";
+
     private static OverlayElement E(OverlayElementKind kind, OverlayAnchor anchor = OverlayAnchor.Default,
         double x = 2, double y = 2, double scale = 1, OverlayDuring during = OverlayDuring.Always, int rows = 0, bool on = true) =>
         new() { Kind = kind, Anchor = anchor, X = x, Y = y, Scale = scale, During = during, Rows = rows, On = on };
@@ -244,7 +247,7 @@ public static class OverlayLayouts
         },
         new()
         {
-            Id = "between", BuiltIn = true, Name = "Between races",
+            Id = BetweenId, BuiltIn = true, Name = "Between races",
             About = "The stream's intermission scene: what's next, who's marshalling, the basics for newcomers, and the sponsors.",
             Elements = new()
             {

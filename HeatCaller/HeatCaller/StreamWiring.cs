@@ -1,0 +1,809 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+
+namespace HeatCaller;
+
+/// <summary>
+/// THE STREAM PAGE'S RULES (28 Nov 2026, stream setup plan S2-S11). The
+/// Stream page's cards (MainForm.StreamSetup) only press buttons and draw;
+/// what OBS's connect info says, how fast OBS is really sending, what goes
+/// into the chapters, whether Test the stream passed and the like are
+/// decided here, pure, so each is tested without a form, an OBS or YouTube.
+/// </summary>
+internal static class StreamWiring
+{
+    // ---- S2.2: OBS's connect info, pasted ----
+
+    /// <summary>Where OBS's WebSocket server is, as OBS's Show Connect Info gives it.</summary>
+    internal sealed record ConnectInfo(string Host, int Port, string Password);
+
+    /// <summary>
+    /// What a director pasted from OBS's Tools > WebSocket Server Settings >
+    /// Show Connect Info: an obsws://host:port/password address, OBS's three
+    /// lines ("Server IP: ...", "Server Port: ...", "Server Password: ..."),
+    /// the three values on their own one after the other, or host:port.
+    /// Null when no host can be found in it.
+    /// WHY (28 Nov 2026, stream setup plan S2.2): with OBS on a second PC,
+    /// HeatCaller can't read OBS's settings file, and typing an address, a
+    /// port and a 16-letter password into three boxes went wrong on 16 Nov.
+    /// </summary>
+    internal static ConnectInfo? ParseConnectInfo(string? pasted)
+    {
+        var text = (pasted ?? string.Empty).Trim();
+
+        if (text.Length == 0)
+        {
+            return null;
+        }
+
+        if (text.StartsWith("obsws://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
+        {
+            var rest = text[(text.IndexOf("//", StringComparison.Ordinal) + 2)..].Trim();
+            var slash = rest.IndexOf('/');
+            var hostPort = slash >= 0 ? rest[..slash] : rest;
+            var password = slash >= 0 ? Uri.UnescapeDataString(rest[(slash + 1)..]) : string.Empty;
+            return HostAndPort(hostPort) is { } hp ? new ConnectInfo(hp.Host, hp.Port, password) : null;
+        }
+
+        var lines = text.Replace("\r\n", "\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        string? host = null, port = null, pass = null;
+        var loose = new List<string>();
+
+        foreach (var line in lines)
+        {
+            var colon = line.IndexOf(':');
+            // Only OBS's own labels ("Server IP", "Server Port", "Server
+            // Password"): "obs-pc:4455" is a host and port, not a label.
+            var label = colon > 0 && line[..colon].All(c => char.IsLetter(c) || c == ' ') ? line[..colon].Trim().ToLowerInvariant() : string.Empty;
+            var value = label.Length > 0 ? line[(colon + 1)..].Trim() : line;
+
+            if (label.Contains("ip") || label.Contains("host") || label.Contains("address"))
+            {
+                host = value;
+            }
+            else if (label.Contains("port"))
+            {
+                port = value;
+            }
+            else if (label.Contains("password"))
+            {
+                pass = value;
+            }
+            else
+            {
+                loose.Add(line);
+            }
+        }
+
+        // The three values pasted on their own, in OBS's order: IP, port, password.
+        if (host is null && loose.Count > 0)
+        {
+            if (HostAndPort(loose[0]) is { } first && loose[0].Contains(':'))
+            {
+                return new ConnectInfo(first.Host, first.Port, pass ?? (loose.Count > 1 ? loose[1] : string.Empty));
+            }
+
+            host = loose[0];
+            port ??= loose.Count > 1 ? loose[1] : null;
+            pass ??= loose.Count > 2 ? loose[2] : null;
+        }
+
+        return FromFields(host, port, pass);
+    }
+
+    /// <summary>The three fields Show Connect Info lists, in OBS's order. Null without a usable host or with a port that isn't one.</summary>
+    internal static ConnectInfo? FromFields(string? serverIp, string? serverPort, string? serverPassword)
+    {
+        var host = (serverIp ?? string.Empty).Trim();
+
+        if (host.Length == 0 || host.Any(char.IsWhiteSpace) || host.Contains('/'))
+        {
+            return null;
+        }
+
+        var port = ObsLink.UsualPort;
+
+        if (!string.IsNullOrWhiteSpace(serverPort))
+        {
+            if (!int.TryParse(serverPort.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out port) || port is < 1 or > 65535)
+            {
+                return null;
+            }
+        }
+
+        return new ConnectInfo(host, port, (serverPassword ?? string.Empty).Trim());
+    }
+
+    private static (string Host, int Port)? HostAndPort(string text)
+    {
+        text = text.Trim();
+
+        if (text.Length == 0)
+        {
+            return null;
+        }
+
+        // [::1]:4455 or a bare IPv6 address.
+        if (text.StartsWith('['))
+        {
+            var close = text.IndexOf(']');
+
+            if (close < 0)
+            {
+                return null;
+            }
+
+            var inside = text[1..close];
+            var after = text[(close + 1)..].TrimStart(':');
+            return FromFields(inside, after.Length > 0 ? after : null, null) is { } v6 ? (v6.Host, v6.Port) : null;
+        }
+
+        if (text.Count(c => c == ':') == 1)
+        {
+            var at = text.IndexOf(':');
+            return FromFields(text[..at], text[(at + 1)..], null) is { } hp ? (hp.Host, hp.Port) : null;
+        }
+
+        return IPAddress.TryParse(text, out _) || !text.Contains(':')
+            ? FromFields(text, null, null) is { } h ? (h.Host, h.Port) : null
+            : null;
+    }
+
+    // ---- S3.6, S11: what OBS is doing, between two of its snapshots ----
+
+    /// <summary>
+    /// The upload, in kbps, between two of OBS's GetStreamStatus answers:
+    /// bytes sent over OBS's own stream time between them (outputBytes and
+    /// outputDuration come in the same answer, so they always agree). Null
+    /// when no stream time passed, the count went backwards (OBS restarted
+    /// the stream), or nothing is known.
+    /// WHY (28 Nov 2026, stream setup plan S1): OBS's outputBytes is a
+    /// running total, and its answers come every 15 s, so the page's Upload
+    /// tile is worked out between two distinct answers and the last value
+    /// held, rather than flickering to "-" between them. Not the laptop's
+    /// clock: the 30 s GetStats answer moves "last heard" too, which made the
+    /// figure drop to 0 and then double.
+    /// </summary>
+    internal static int? KbpsBetween(long bytesBefore, TimeSpan? durationBefore, long bytesNow, TimeSpan durationNow)
+    {
+        if (durationBefore is not { } before || durationNow <= before || bytesNow < bytesBefore)
+        {
+            return null;
+        }
+
+        var seconds = (durationNow - before).TotalSeconds;
+        return (int)Math.Round((bytesNow - bytesBefore) * 8 / 1000.0 / seconds);
+    }
+
+    // ---- S5.2, decision 3: what Go live does with OBS ----
+
+    /// <summary>What Go live does about the stream key and OBS's Start.</summary>
+    internal enum GoLiveObsStep
+    {
+        /// <summary>OBS has the key (or is already streaming): carry on.</summary>
+        Go,
+        /// <summary>OBS is on this laptop: give it the key over loopback, then carry on.</summary>
+        PushKey,
+        /// <summary>OBS is on another PC: show the key and stop there, so OBS isn't started before it has it.</summary>
+        ShowKeyAndWait,
+    }
+
+    /// <summary>
+    /// WHY (28 Nov 2026, stream setup plan S5.2 / N4): the key goes to OBS
+    /// only over loopback; on a second PC it's shown for the director to
+    /// paste. Starting OBS in the same press would send the picture wherever
+    /// OBS pointed before - the 16 Nov "No data" again - so that press stops
+    /// once the key is shown, and the next Go live (key shown already for
+    /// this stream) carries on.
+    /// </summary>
+    internal static GoLiveObsStep GoLiveObsStepFor(bool obsStreaming, bool obsConnectedHere, bool keyAlreadyInObs, bool keyShownForThisStream)
+    {
+        if (obsStreaming || keyAlreadyInObs)
+        {
+            return GoLiveObsStep.Go;
+        }
+
+        if (obsConnectedHere)
+        {
+            return GoLiveObsStep.PushKey;
+        }
+
+        return keyShownForThisStream ? GoLiveObsStep.Go : GoLiveObsStep.ShowKeyAndWait;
+    }
+
+    /// <summary>
+    /// OBS already streams to the club's stream: the same server and a key
+    /// ending in the same four characters (all OBS ever tells HeatCaller of
+    /// it, N4). Then it isn't sent again.
+    /// </summary>
+    internal static bool KeyAlreadyInObs(ObsServiceSummary? obsHas, string server, string key) =>
+        obsHas is { HasKey: true, KeyLast4.Length: 4 }
+        && string.Equals(obsHas.Server.Trim().TrimEnd('/'), server.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
+        && key.EndsWith(obsHas.KeyLast4, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Frames OBS skipped between two GetStats answers, as a percentage, so
+    /// one bad patch early in the night doesn't keep the light amber all
+    /// night (OBS's counts run from when it started). The whole count when
+    /// there's no earlier answer, or the counts went backwards.
+    /// </summary>
+    internal static double SkippedPercentBetween(ObsStats? before, ObsStats now)
+    {
+        if (before is null || now.OutputTotalFrames < before.OutputTotalFrames || now.RenderTotalFrames < before.RenderTotalFrames)
+        {
+            return now.SkippedPercent;
+        }
+
+        var outputTotal = now.OutputTotalFrames - before.OutputTotalFrames;
+        var renderTotal = now.RenderTotalFrames - before.RenderTotalFrames;
+        return Math.Max(
+            outputTotal > 0 ? 100.0 * Math.Max(0, now.OutputSkippedFrames - before.OutputSkippedFrames) / outputTotal : 0,
+            renderTotal > 0 ? 100.0 * Math.Max(0, now.RenderSkippedFrames - before.RenderSkippedFrames) / renderTotal : 0);
+    }
+
+    /// <summary>
+    /// The OBS link's state and problem as StreamChain's kinds: the problem
+    /// kind when there is one (each said in its own words, S2.9), else what
+    /// the state string says.
+    /// </summary>
+    internal static StreamChain.ObsState ObsStateFor(string? state, ObsProblem problem) => problem switch
+    {
+        ObsProblem.PasswordRefused => StreamChain.ObsState.PasswordRefused,
+        ObsProblem.NothingAnswering => StreamChain.ObsState.NotAnswering,
+        ObsProblem.ConnectionRefused => StreamChain.ObsState.Refused,
+        ObsProblem.NoRoute => StreamChain.ObsState.NoRoute,
+        ObsProblem.TooOld => StreamChain.ObsState.TooOld,
+        ObsProblem.StoppedAnswering or ObsProblem.ClosedByObs when state is not ("connected" or "streaming" or "connecting") => StreamChain.ObsState.NotAnswering,
+        _ => MainForm.ObsStateOf(state),
+    };
+
+    /// <summary>What the camera check found, as StreamChain's kinds.</summary>
+    internal static StreamChain.Picture PictureFor(CameraPicture picture) => picture switch
+    {
+        CameraPicture.Moving => StreamChain.Picture.Moving,
+        CameraPicture.Frozen => StreamChain.Picture.Frozen,
+        CameraPicture.Black => StreamChain.Picture.Black,
+        _ => StreamChain.Picture.Unknown,
+    };
+
+    // ---- S3.4: quality ----
+
+    /// <summary>The qualities the picker offers, best first. The last is the floor.</summary>
+    internal static readonly IReadOnlyList<StreamQualityChoice> Ladder =
+    [
+        new(1920, 1080, 60, 9000, 2, false),
+        new(1920, 1080, 30, 6000, 2, false),
+        new(1280, 720, 30, 3000, 2, false),
+        new(1280, 720, 30, 1500, 2, true),
+    ];
+
+    /// <summary>
+    /// The quality to set: the one picked by name, or from the upload speed
+    /// when none is picked (or the name isn't one HeatCaller knows). Null when
+    /// neither is known, so OBS's own video settings are left alone.
+    /// </summary>
+    internal static StreamQualityChoice? QualityFor(string? pickedName, double uploadMbps, bool gpuEncoder)
+    {
+        var name = (pickedName ?? string.Empty).Trim();
+
+        if (name.Length > 0 && Ladder.FirstOrDefault(q => QualityKey(q) == name) is { } picked)
+        {
+            return picked;
+        }
+
+        return uploadMbps > 0 ? StreamQuality.For(uploadMbps, gpuEncoder) : null;
+    }
+
+    /// <summary>A quality's saved name: "1080p60", or "720p30 1500" for the floor.</summary>
+    internal static string QualityKey(StreamQualityChoice q) => q.TooSlow ? $"{q.Name} {q.VideoKbps}" : q.Name;
+
+    /// <summary>
+    /// The next quality down from <paramref name="current"/> (Lower the
+    /// quality), or null when it's already at the floor. With nothing known,
+    /// 720p30 - the step that most often steadies a struggling upload.
+    /// </summary>
+    internal static StreamQualityChoice? LowerThan(StreamQualityChoice? current)
+    {
+        if (current is null)
+        {
+            return Ladder[2];
+        }
+
+        return Ladder.FirstOrDefault(q => q.VideoKbps < current.VideoKbps);
+    }
+
+    /// <summary>"OBS's disk has 120 GB free: about 30 hours of recording at 1080p30." Empty when not known.</summary>
+    internal static string FreeDiskWords(double? availableMb, StreamQualityChoice? quality)
+    {
+        if (availableMb is not { } mb || mb <= 0)
+        {
+            return string.Empty;
+        }
+
+        var gb = mb / 1024;
+        var free = gb >= 10 ? $"{gb:0} GB" : $"{gb:0.#} GB";
+
+        if (quality is null || quality.GigabytesPerHour <= 0)
+        {
+            return $"OBS's disk has {free} free.";
+        }
+
+        var hours = gb / quality.GigabytesPerHour;
+        var words = hours < 1 ? "under an hour" : hours < 2 ? "about an hour" : $"about {Math.Floor(hours):0} hours";
+        return $"OBS's disk has {free} free: {words} of recording at {quality.Name}."
+               + (hours < 4 ? " That may not last the night." : string.Empty);
+    }
+
+    // ---- S3.3: the overlay's address follows the laptop ----
+
+    /// <summary>
+    /// The address OBS's overlay source should have now: the same overlay
+    /// page (its path, so a layout picked on Local Screens stays picked) on
+    /// the laptop's address of the moment. Null when nothing needs changing,
+    /// or the source holds something that isn't one of HeatCaller's overlay
+    /// pages (the club's own page is left alone).
+    /// </summary>
+    internal static string? FollowedOverlayUrl(string? obsHas, string? laptopBaseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(laptopBaseUrl)
+            || !Uri.TryCreate((obsHas ?? string.Empty).Trim(), UriKind.Absolute, out var has)
+            || has.Scheme is not ("http" or "https")
+            || !has.AbsolutePath.StartsWith("/overlay/", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var wanted = laptopBaseUrl.Trim().TrimEnd('/') + has.PathAndQuery;
+        return ObsSetup.OverlayNeedsUpdate(obsHas, wanted) ? wanted : null;
+    }
+
+    /// <summary>
+    /// Every HeatCaller browser source whose laptop address is out of date,
+    /// with the address it should have: the overlay, and the opening and
+    /// closing card (/overlay/between). Empty outside HeatCaller's own
+    /// collection or with nothing to change.
+    /// WHY (28 Nov 2026, stream setup plan S3.3, look-back): only the
+    /// overlay followed the laptop; the card Set up OBS adds to Starting
+    /// soon, Be right back and That's it for tonight kept the old address.
+    /// </summary>
+    internal static IReadOnlyList<(string Input, string Url)> FollowedSources(ObsLookResult look, string? laptopBaseUrl)
+    {
+        var moves = new List<(string Input, string Url)>();
+
+        if (!look.CollectionCurrent)
+        {
+            return moves;
+        }
+
+        if (FollowedOverlayUrl(look.OverlayUrl, laptopBaseUrl) is { } overlay)
+        {
+            moves.Add((ObsSetupPlan.OverlayInput, overlay));
+        }
+
+        if (FollowedOverlayUrl(look.CardUrl, laptopBaseUrl) is { } card)
+        {
+            moves.Add((ObsSetupPlan.CardInput, card));
+        }
+
+        return moves;
+    }
+
+    // ---- S4.7 and S6: the relay's video/live ----
+
+    /// <summary>
+    /// The relay's public video/live address for the club, with tonight's
+    /// test token when the open piece is a test (S6, L23): without it the
+    /// relay never shows a test piece, so Test the stream could never see
+    /// its own picture reach the phones. Null without a relay set up.
+    /// </summary>
+    internal static string? RelayLiveAddress(string? relayBaseUrl, string? club, string? testToken)
+    {
+        var root = (relayBaseUrl ?? string.Empty).Trim().TrimEnd('/');
+        var name = (club ?? string.Empty).Trim();
+
+        if (root.Length == 0 || name.Length == 0)
+        {
+            return null;
+        }
+
+        var address = $"{root}/api/v1/c/{Uri.EscapeDataString(name)}/video/live";
+        return string.IsNullOrEmpty(testToken) ? address : address + "?test=" + Uri.EscapeDataString(testToken);
+    }
+
+    /// <summary>The club's Live page on the relay, which the director's test link opens. Empty without a relay.</summary>
+    internal static string LivePageAddress(string? relayBaseUrl, string? club)
+    {
+        var root = (relayBaseUrl ?? string.Empty).Trim().TrimEnd('/');
+        var name = (club ?? string.Empty).Trim();
+        return root.Length == 0 || name.Length == 0 ? string.Empty : $"{root}/c/{Uri.EscapeDataString(name)}/live";
+    }
+
+    // ---- S5.15: chapters ----
+
+    /// <summary>One race for the chapters, on the laptop's clock.</summary>
+    internal readonly record struct RaceOnLaptop(string Title, DateTime GreenFlagLaptopUtc);
+
+    /// <summary>
+    /// Tonight's races as YouTubeChapters wants them: on Google's clock
+    /// (laptop time plus the measured offset, N1 - GoogleHttp.ToLaptopUtc
+    /// takes it off again), only the races inside the piece.
+    /// </summary>
+    internal static IReadOnlyList<ChapterRace> ChapterRaces(
+        IEnumerable<RaceOnLaptop> races, DateTime pieceStartLaptopUtc, DateTime? pieceEndLaptopUtc, TimeSpan? googleClockOffset)
+    {
+        var offset = googleClockOffset ?? TimeSpan.Zero;
+        return races
+            .Where(r => r.GreenFlagLaptopUtc >= pieceStartLaptopUtc.AddMinutes(-5)
+                        && (pieceEndLaptopUtc is null || r.GreenFlagLaptopUtc <= pieceEndLaptopUtc))
+            .Select(r => new ChapterRace(r.Title, r.GreenFlagLaptopUtc + offset))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The chapter block for a piece, the same moments the race links use:
+    /// green flag - piece start - lead-in + the club's nudge. Tier 2 passes
+    /// YouTube's own start (Google's clock) and the offset; Tier 1 the
+    /// piece's start on the laptop's clock and no offset.
+    /// </summary>
+    internal static string ChaptersBlock(
+        IEnumerable<RaceOnLaptop> races, DateTime pieceStartLaptopUtc, DateTime? pieceEndLaptopUtc, DateTime videoStartUtc,
+        TimeSpan? googleClockOffset, double nudgeSeconds, int leadInSeconds, string? resultsLink)
+    {
+        var chapterRaces = ChapterRaces(races, pieceStartLaptopUtc, pieceEndLaptopUtc, googleClockOffset);
+
+        // A nudge of +5 s moves every race 5 s later in the video: the same
+        // as the video having started 5 s earlier.
+        var start = videoStartUtc - TimeSpan.FromSeconds(nudgeSeconds);
+        return YouTubeChapters.Block(chapterRaces, start, TimeSpan.FromSeconds(Math.Clamp(leadInSeconds, 0, 30)), resultsLink);
+    }
+
+    // ---- S5.16: Schedule tonight's stream ----
+
+    /// <summary>
+    /// When Schedule tonight's stream says the broadcast starts: the first
+    /// race of the night when that's still ahead (at least ten minutes off),
+    /// else an hour from now.
+    /// </summary>
+    internal static DateTime ScheduleStartUtc(DateTime? firstRaceUtc, DateTime nowUtc) =>
+        firstRaceUtc is { } first && first >= nowUtc.AddMinutes(10) && first <= nowUtc.AddHours(20) ? first : nowUtc.AddHours(1);
+
+    // ---- S6: Test the stream ----
+
+    /// <summary>One check of Test the stream.</summary>
+    internal enum TestCheck
+    {
+        ObsConnected,
+        ObsSending,
+        OverlayAnswering,
+        SoundAnswering,
+        YouTubeShowsPicture,
+        LinkPlayable,
+        PhonesSeeIt,
+    }
+
+    /// <summary>What Test the stream has found so far. Null is "not known yet".</summary>
+    internal sealed record TestFacts
+    {
+        public bool ObsConnected { get; init; }
+        public bool ObsStreaming { get; init; }
+        /// <summary>OBS's byte count grew while streaming.</summary>
+        public bool ObsBytesGrowing { get; init; }
+        public bool? OverlayAnswered { get; init; }
+        /// <summary>Null when the stream sound is off (nothing to check).</summary>
+        public bool? SoundAnswered { get; init; }
+        /// <summary>The director ticked "YouTube Studio shows the picture".</summary>
+        public bool YouTubeConfirmed { get; init; }
+        public string VideoId { get; init; } = string.Empty;
+        public StreamChain.VideoCheck LinkCheck { get; init; }
+        /// <summary>The video the relay's video/live answered (with the test token), null when not asked.</summary>
+        public string? RelayLiveVideo { get; init; }
+        public bool PublishingOn { get; init; }
+    }
+
+    /// <summary>One line of Test the stream's results.</summary>
+    internal sealed record TestLine(TestCheck Check, bool? Passed, string Words);
+
+    /// <summary>
+    /// Every check of Test the stream in order, each passed, failed or still
+    /// waiting, with the words for it.
+    /// WHY (28 Nov 2026, stream setup plan S6): on 16 and 28 Nov the first a
+    /// director knew of a broken link was a race night with no video. One
+    /// button before doors open runs the whole chain and says where it breaks.
+    /// </summary>
+    internal static IReadOnlyList<TestLine> TestLines(TestFacts f)
+    {
+        var lines = new List<TestLine>
+        {
+            f.ObsConnected
+                ? new(TestCheck.ObsConnected, true, "OBS is connected.")
+                : new(TestCheck.ObsConnected, false, "OBS isn't connected. Open OBS and check the OBS card below."),
+            !f.ObsStreaming
+                ? new(TestCheck.ObsSending, null, "Waiting for OBS to start streaming...")
+                : f.ObsBytesGrowing
+                    ? new(TestCheck.ObsSending, true, "OBS is sending a picture.")
+                    : new(TestCheck.ObsSending, null, "OBS is streaming; checking it's sending..."),
+            f.OverlayAnswered switch
+            {
+                true => new(TestCheck.OverlayAnswering, true, "The graphics page answers."),
+                false => new(TestCheck.OverlayAnswering, false, "The graphics page didn't answer. Start the phone pages server on Local Screens."),
+                _ => new(TestCheck.OverlayAnswering, null, "Checking the graphics page..."),
+            },
+        };
+
+        if (f.SoundAnswered is { } sound)
+        {
+            lines.Add(sound
+                ? new(TestCheck.SoundAnswering, true, "The stream sound answers.")
+                : new(TestCheck.SoundAnswering, false, "The stream sound didn't answer. Check Stream sound is on and the phone pages server is running."));
+        }
+
+        lines.Add(f.YouTubeConfirmed
+            ? new(TestCheck.YouTubeShowsPicture, true, "YouTube Studio shows the picture.")
+            : new(TestCheck.YouTubeShowsPicture, null, "Check YouTube Studio shows the picture, then tick the box below."));
+
+        lines.Add(f.VideoId.Length == 0
+            ? new(TestCheck.LinkPlayable, null, "Waiting for tonight's YouTube link...")
+            : f.LinkCheck switch
+            {
+                StreamChain.VideoCheck.Playable => new(TestCheck.LinkPlayable, true, "YouTube lets the video play on drivers' phones."),
+                StreamChain.VideoCheck.Refused => new(TestCheck.LinkPlayable, false, YouTubeWords.EmbeddingRefused),
+                _ => new(TestCheck.LinkPlayable, null, "Asking YouTube whether the video plays on other sites..."),
+            });
+
+        lines.Add(!f.PublishingOn
+            ? new(TestCheck.PhonesSeeIt, false, "Online publishing is off, so no phone sees the video. Turn it on on the Club Website page.")
+            : f.VideoId.Length > 0 && f.RelayLiveVideo == f.VideoId
+                ? new(TestCheck.PhonesSeeIt, true, "The club's pages are showing it: open the link below on your phone to watch it play.")
+                : new(TestCheck.PhonesSeeIt, null, "Waiting for the club's pages to show it..."));
+
+        return lines;
+    }
+
+    /// <summary>
+    /// The verdict: passed when every check passed; failed at the first red
+    /// one, or when time ran out with checks still waiting; else still going.
+    /// </summary>
+    internal static (bool? Passed, string Words) TestVerdict(IReadOnlyList<TestLine> lines, bool timeUp)
+    {
+        if (lines.FirstOrDefault(l => l.Passed == false) is { } red)
+        {
+            return (false, red.Words);
+        }
+
+        if (lines.All(l => l.Passed == true))
+        {
+            return (true, "Everything works, from the camera to drivers' phones.");
+        }
+
+        var waiting = lines.First(l => l.Passed is null);
+        return timeUp ? (false, "Not finished in time: " + waiting.Words) : (null, waiting.Words);
+    }
+
+    // ---- S11: watch the output ----
+
+    /// <summary>
+    /// Whether to switch OBS to Be right back by itself (S11.1): only when the
+    /// club ticked it, while racing, once per freeze or blackout - never again
+    /// and again while it stays frozen, and never between races.
+    /// </summary>
+    internal static bool ShouldGoBeRightBack(bool settingOn, bool racing, StreamChain.Picture picture, bool alreadyDidForThisOne) =>
+        settingOn && racing && !alreadyDidForThisOne && picture is StreamChain.Picture.Frozen or StreamChain.Picture.Black;
+
+    /// <summary>What to do about OBS's recording as the stream starts and stops (S11.2).</summary>
+    internal enum RecordStep { Nothing, Start, Stop }
+
+    /// <summary>
+    /// Start recording when the stream starts (setting on, OBS not already
+    /// recording); stop it when the stream stops - only a recording
+    /// HeatCaller started, never the club's own.
+    /// </summary>
+    internal static RecordStep RecordStepFor(bool settingOn, bool wasStreaming, bool streamingNow, bool obsRecording, bool weStartedIt)
+    {
+        if (!wasStreaming && streamingNow && settingOn && !obsRecording)
+        {
+            return RecordStep.Start;
+        }
+
+        if (wasStreaming && !streamingNow && weStartedIt && obsRecording)
+        {
+            return RecordStep.Stop;
+        }
+
+        return RecordStep.Nothing;
+    }
+
+    // ---- S10.3: This event is streamed ----
+
+    /// <summary>
+    /// The name the notice is filled in with: the YouTube channel that streams
+    /// it when signed in, else the club's mail name, else the club's name from
+    /// its relay id (28 Nov 2026, Asher: it "should say heatcaller", the channel).
+    /// </summary>
+    internal static string NoticeName(string? channelTitle, string? mailFromName, string? clubFromRelay)
+    {
+        foreach (var name in new[] { channelTitle, mailFromName, clubFromRelay })
+        {
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                return name.Trim();
+            }
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>The door notice, as a one-page web page to print.</summary>
+    internal static string StreamedNoticeHtml(string? clubName)
+    {
+        var club = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(clubName) ? "This club" : clubName.Trim());
+        var text = new StringBuilder();
+        text.Append("<!doctype html><html><head><meta charset=\"utf-8\"><title>This event is streamed</title>");
+        text.Append("<style>body{font-family:Segoe UI,Arial,sans-serif;margin:12mm;text-align:center}h1{font-size:54pt;margin:30mm 0 10mm}");
+        text.Append("p{font-size:20pt;line-height:1.4;margin:6mm auto;max-width:170mm}@page{size:A4 portrait;margin:10mm}</style></head><body>");
+        text.Append("<h1>This event is streamed</h1>");
+        text.Append("<p>").Append(club).Append(" streams tonight's racing live on YouTube, and each race's video goes on the drivers' pages.</p>");
+        text.Append("<p>The camera looks at the track, not the pits. If you or your child would rather not be on the stream, tell the race director.</p>");
+        text.Append("<script>window.onload=function(){window.print();};</script></body></html>");
+        return text.ToString();
+    }
+
+    // ---- S5: the settings both cards keep in step ----
+
+    /// <summary>
+    /// The YouTube card's latency and the Race video card's Ultra-low tick
+    /// are one choice: set both (the tick tells phones how far behind the
+    /// video runs).
+    /// </summary>
+    internal static void SetLatency(AppSettings settings, bool ultraLow)
+    {
+        settings.YouTubeLatency = ultraLow ? YouTubeLive.LatencyUltraLow : YouTubeLive.LatencyLow;
+        settings.VideoUltraLowLatency = ultraLow;
+    }
+
+    /// <summary>
+    /// After Set up OBS, scene switching names HeatCaller's own scenes
+    /// (S3.2), so nothing is typed. Only fills blanks: a club's own names stay.
+    /// </summary>
+    internal static void FillSceneNames(AppSettings settings)
+    {
+        settings.ObsSwitchScenes = true;
+
+        if (string.IsNullOrWhiteSpace(settings.ObsSceneStaging)) settings.ObsSceneStaging = ObsSetupPlan.Grid;
+        if (string.IsNullOrWhiteSpace(settings.ObsSceneRacing)) settings.ObsSceneRacing = ObsSetupPlan.Racing;
+        if (string.IsNullOrWhiteSpace(settings.ObsSceneFinished)) settings.ObsSceneFinished = ObsSetupPlan.Result;
+        if (string.IsNullOrWhiteSpace(settings.ObsSceneBetween)) settings.ObsSceneBetween = ObsSetupPlan.BetweenRaces;
+    }
+
+    /// <summary>The YouTube card's sign-in line.</summary>
+    internal static string SignInWords(YouTubeSignedIn? who, string? cannotSignIn, string thisLaptop)
+    {
+        if (who is null)
+        {
+            return cannotSignIn ?? "Not signed in. Sign in with YouTube and HeatCaller makes tonight's broadcast, gives OBS the key and knows when it's live; or paste tonight's link by hand.";
+        }
+
+        var title = who.ChannelTitle.Length > 0 ? who.ChannelTitle : "the club's channel";
+        var laptop = who.Laptop.Length > 0 ? who.Laptop : thisLaptop;
+
+        // WHY (28 Nov 2026, stream setup plan S5.13, look-back): the sentence
+        // existed but the card never said it, so a sign-in carried over from
+        // another laptop (a copied data folder, a restored backup) looked
+        // just like this laptop's own - and signing in again here could
+        // quietly sign that laptop out (N9).
+        return who.FromOtherLaptop(thisLaptop)
+            ? $"Signed in as {title} on {laptop}. {YouTubeWords.OtherLaptopMaySignOut}"
+            : $"Signed in as {title} on {laptop}.";
+    }
+
+    /// <summary>
+    /// What Sign in with YouTube says before the browser opens (S5.13,
+    /// S10.4): the club's channel on a first sign-in, and that it may sign
+    /// the other laptop out when it would replace a sign-in made there.
+    /// Empty, or ending in a space.
+    /// </summary>
+    internal static string SignInNote(YouTubeSignedIn? who, string thisLaptop)
+    {
+        var note = who is null ? YouTubeWords.UseClubChannel + " " : string.Empty;
+
+        if (who?.FromOtherLaptop(thisLaptop) == true)
+        {
+            note += YouTubeWords.OtherLaptopMaySignOut + " ";
+        }
+
+        return note;
+    }
+
+    // ---- S11.4: what viewers see ----
+
+    /// <summary>The laptop's page that holds the small player (WebServerService answers it).</summary>
+    internal const string ViewersPath = "/stream/viewers";
+
+    /// <summary>
+    /// What the viewers page may load: its own inline style, and YouTube's
+    /// privacy-enhanced player in a frame - nothing else.
+    /// </summary>
+    internal const string ViewersPagePolicy =
+        "default-src 'none'; style-src 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'";
+
+    /// <summary>
+    /// The video to show: the open stream piece's, else the one YouTube went
+    /// live with tonight, else the latest piece that has one. Null: nothing
+    /// to show yet.
+    /// </summary>
+    internal static string? TonightsVideoId(IReadOnlyList<StreamTonight.Piece>? pieces, string? youTubeNightVideo)
+    {
+        var list = pieces ?? Array.Empty<StreamTonight.Piece>();
+
+        if (list.Count > 0 && list[^1].EndedUtc is null && StreamTonight.VideoIdFrom(list[^1].VideoId) is { } open)
+        {
+            return open;
+        }
+
+        return StreamTonight.VideoIdFrom(youTubeNightVideo)
+            ?? list.Reverse().Select(p => StreamTonight.VideoIdFrom(p.VideoId)).FirstOrDefault(id => id is not null);
+    }
+
+    /// <summary>YouTube's privacy-enhanced player for the video, muted, playing at once. Null for anything that isn't a video id.</summary>
+    internal static string? ViewersEmbedUrl(string? videoId) =>
+        StreamTonight.VideoIdFrom(videoId) is { } id && id == videoId?.Trim()
+            ? $"https://www.youtube-nocookie.com/embed/{id}?autoplay=1&mute=1&playsinline=1"
+            : null;
+
+    /// <summary>The video on YouTube itself, for the browser when there's no player in the window.</summary>
+    internal static string WatchUrl(string videoId) => "https://www.youtube.com/watch?v=" + Uri.EscapeDataString(videoId.Trim());
+
+    /// <summary>The viewers page on the laptop's own server, or null with the server off or no video.</summary>
+    internal static string? ViewersPageAddress(string? laptopBaseUrl, string? videoId) =>
+        string.IsNullOrWhiteSpace(laptopBaseUrl) || ViewersEmbedUrl(videoId) is null
+            ? null
+            : laptopBaseUrl.Trim().TrimEnd('/') + ViewersPath + "?v=" + Uri.EscapeDataString(videoId!.Trim());
+
+    /// <summary>
+    /// The page the small player opens: YouTube's player filling it, on
+    /// black. Null for anything that isn't a video id, so nothing else can
+    /// be put in the frame.
+    /// WHY (28 Nov 2026, stream setup plan S11.4): YouTube's player refuses
+    /// to play without a page address to say where it is shown, so it is
+    /// held by a page on the laptop's own server rather than written
+    /// straight into the window.
+    /// </summary>
+    internal static string? ViewersPageHtml(string? videoId)
+    {
+        if (ViewersEmbedUrl(videoId) is not { } embed)
+        {
+            return null;
+        }
+
+        return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"strict-origin-when-cross-origin\">"
+            + "<title>What viewers see</title>"
+            + "<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style>"
+            + "</head><body>"
+            + $"<iframe src=\"{WebUtility.HtmlEncode(embed)}\" title=\"What viewers see\" allow=\"autoplay; encrypted-media; picture-in-picture\" "
+            + "referrerpolicy=\"strict-origin-when-cross-origin\" allowfullscreen></iframe>"
+            + "</body></html>";
+    }
+
+    // ---- S5.17: tonight's peak viewers ----
+
+    /// <summary>
+    /// The peak kept for the race night: the most watching at once, across
+    /// every broadcast object made tonight. A new race night starts again.
+    /// WHY (28 Nov 2026, stream setup plan S5.17, look-back): YouTubeNight
+    /// kept the peak, but a new sign-in or a changed setting makes a new
+    /// one (ForgetNight), which lost it, and nothing read it anyway.
+    /// </summary>
+    internal static (string NightId, int Peak) KeepPeak((string NightId, int Peak) kept, string nightId, int seen)
+    {
+        var start = string.Equals(kept.NightId, nightId, StringComparison.Ordinal) ? kept.Peak : 0;
+        return (nightId, Math.Max(start, Math.Max(0, seen)));
+    }
+
+    /// <summary>
+    /// The peak to put in the sponsor report and the closing checklist, or
+    /// null: only signed in (the number is YouTube's), only for tonight, and
+    /// only once someone watched. A zero isn't something to tell a sponsor.
+    /// </summary>
+    internal static int? PeakToSay(bool signedIn, (string NightId, int Peak) kept, string tonightId) =>
+        signedIn && kept.Peak > 0 && string.Equals(kept.NightId, tonightId, StringComparison.Ordinal) ? kept.Peak : null;
+}

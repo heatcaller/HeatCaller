@@ -66,6 +66,16 @@ internal sealed class ShowClip
 
     public TimeSpan Length => TimeSpan.FromSeconds((double)Frames / SampleRate);
 
+    /// <summary>
+    /// The file it was loaded from, or null. WHY (28 Nov 2026, stream setup
+    /// plan S9.4): so whatever plays it can ask whether it may go on the
+    /// stream (StreamFiles.LeaveOff) - a club's own piece stays in the room.
+    /// </summary>
+    public string? FilePath { get; private init; }
+
+    /// <summary>Whether a piece starting now is left off the stream mix - see <see cref="FilePath"/>.</summary>
+    public bool LeaveOffStream => StreamFiles.LeaveOff(FilePath);
+
     private float? _levelGain;
 
     /// <summary>
@@ -167,7 +177,7 @@ internal sealed class ShowClip
 
             var shape = ShowShape.Find(samplesArray, channels, rate);
 
-            return new ShowClip(samplesArray, reader.WaveFormat, shape);
+            return new ShowClip(samplesArray, reader.WaveFormat, shape) { FilePath = path };
         }
         catch (Exception ex)
         {

@@ -30,6 +30,26 @@ public sealed partial class RelaySettingsControl
     private readonly System.Windows.Forms.Timer _obsTimer = new() { Interval = 1000 };
     private bool _piecesStale;
 
+    /// <summary>"Stream went live now" and "Stream stopped" show only while the OBS link isn't up (S2.7).</summary>
+    internal static bool ManualPieceButtonsShown(string? obsState) => obsState is not ("connected" or "streaming");
+
+    /// <summary>The Race video card, built with this page and hosted on the Stream page (stream setup plan S1.1).</summary>
+    internal Section? VideoCard { get; private set; }
+
+    /// <summary>"Open the Stream page" on the pointer card left here.</summary>
+    public event Action? OpenStreamPageRequested;
+
+    /// <summary>What's left of race video on this page: where it went, and the way there.</summary>
+    private Section BuildStreamPointerCard()
+    {
+        var open = new Button { Text = "Open the Stream page", AutoSize = true };
+        open.Click += (_, _) => OpenStreamPageRequested?.Invoke();
+        var card = new Section("Race video (YouTube)");
+        card.Add(HintLabel("Race video is on the Stream page now: OBS, YouTube, the sound, tonight's stream and who sees video, in one place."));
+        card.Add(new ButtonBar().With(open), gapBelow: 0);
+        return card;
+    }
+
     private Section BuildVideoCard()
     {
         _chkVideo.Text = "Race video: put each race's moment in the club's YouTube stream on the drivers' pages";
@@ -42,7 +62,8 @@ public sealed partial class RelaySettingsControl
 
         _chkVideoLowLatency.Text = "We stream with YouTube's Ultra-low latency (Live tells phones the video is a few seconds behind, not about 20)";
         _chkVideoLowLatency.AutoSize = true;
-        _chkVideoLowLatency.CheckedChanged += (_, _) => { if (!_loading) { _settings.VideoUltraLowLatency = _chkVideoLowLatency.Checked; _settings.Save(); } };
+        // One choice with the Stream page's YouTube latency (28 Nov 2026, stream setup plan S5.3).
+        _chkVideoLowLatency.CheckedChanged += (_, _) => { if (!_loading) { StreamWiring.SetLatency(_settings, _chkVideoLowLatency.Checked); _settings.Save(); } };
 
         _txtObsHost.PlaceholderText = "the streaming PC's address, e.g. 192.168.1.40";
         _txtObsHost.TextChanged += (_, _) => { if (!_loading) _settings.VideoObsHost = _txtObsHost.Text.Trim(); };
@@ -92,10 +113,15 @@ public sealed partial class RelaySettingsControl
         var stopped = new Button { Text = "Stream stopped", AutoSize = true };
         stopped.Click += (_, _) => Stream?.Stopped(DateTime.UtcNow);
 
+        // WHY (28 Nov 2026, stream setup plan decision 4, found by the docs
+        // review): this said "never the timing laptop" and listed the OBS and
+        // YouTube Studio steps by hand - the Stream page now does those, and
+        // OBS on this laptop works (a second PC is only the steadier choice).
         var hint = HintLabel(
-            "Stream from a second PC with OBS (never the timing laptop) to the club's own YouTube channel, with YouTube's "
-            + "Auto-start and Auto-stop on and Ultra-low latency. In OBS turn on Tools > WebSocket Server Settings. "
-            + "HeatCaller notes when the stream starts and stops; paste each piece's YouTube link below, before or after. "
+            "OBS can run on this laptop; for the steadiest timing we recommend a second PC for streaming. "
+            + "The cards above set up OBS and YouTube for you. "
+            + "HeatCaller notes when the stream starts and stops; when HeatCaller isn't signed in to YouTube, paste each piece's YouTube link below, before or after, "
+            + "and turn on Auto-start and Auto-stop in YouTube Studio's stream settings, or races open early. "
             + "If a race opens in the wrong place, nudge that piece - every race in it moves. "
             + "HeatCaller only decides where it shows the link: anyone with a Public or Unlisted video's link can watch it. "
             + "Use Unlisted videos if you show video on drivers' own nights only.");
@@ -118,6 +144,15 @@ public sealed partial class RelaySettingsControl
         _obsTimer.Tick += (_, _) =>
         {
             _lblObsState.Text = ObsWords();
+
+            // WHY (28 Nov 2026, stream setup plan S2.7, look-back L17): on
+            // 28 Nov the hand buttons and the OBS link both made pieces and
+            // fought - a piece said 3:25-3:32 when OBS ran 3:19-3:29 and from
+            // 3:31, and every race would have opened 1 min 53 s out. While the
+            // OBS link is up, OBS's own times are the only ones.
+            var handButtons = ManualPieceButtonsShown(Obs?.State);
+            live.Visible = handButtons;
+            stopped.Visible = handButtons;
 
             // Redrawn when the relay's word on a video changes (V7).
             var dead = string.Join(",", (DeadVideos?.Invoke() ?? Array.Empty<string>()).Order(StringComparer.Ordinal));
@@ -180,6 +215,56 @@ public sealed partial class RelaySettingsControl
         _txtSceneRacing.Text = _settings.ObsSceneRacing;
         _txtSceneFinished.Text = _settings.ObsSceneFinished;
         _txtSceneBetween.Text = _settings.ObsSceneBetween;
+    }
+
+    /// <summary>
+    /// The card's OBS and latency boxes read again from settings, after the
+    /// Stream page changed them (28 Nov 2026, stream setup plan S2.2, S3.2,
+    /// S5): a pasted connect info, scene names Set up OBS filled in, or the
+    /// YouTube card's latency. Without it this card kept showing the old
+    /// values, and the next edit here would have saved them back.
+    /// </summary>
+    internal void ReloadVideoFields()
+    {
+        var was = _loading;
+        _loading = true;
+
+        try
+        {
+            LoadVideoSettings();
+        }
+        finally
+        {
+            _loading = was;
+        }
+    }
+
+    /// <summary>
+    /// The open piece's link box, scrolled into view and focused (the Stream
+    /// page's Paste the link, S4.4). Found when asked: the rows are rebuilt
+    /// whenever the stream changes. False when no piece has a box.
+    /// </summary>
+    internal bool FocusOpenPieceLink()
+    {
+        var box = _pieces.Controls.OfType<FlowLayoutPanel>().SelectMany(r => r.Controls.OfType<TextBox>()).LastOrDefault();
+
+        if (box is null)
+        {
+            return false;
+        }
+
+        for (var parent = box.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent is ScrollableControl { AutoScroll: true } scroller)
+            {
+                scroller.ScrollControlIntoView(box);
+                break;
+            }
+        }
+
+        box.Focus();
+        box.SelectAll();
+        return true;
     }
 
     private string ObsWords()

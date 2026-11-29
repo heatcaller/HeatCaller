@@ -55,15 +55,19 @@ describe("the videos-are-up alert goes once a night (#13)", () => {
       const videoAlerts = () => h.sent.filter(([, m]) => m.tag === "hc-video");
 
       // The stream dropped once; piece 2's link goes in first.
-      await publish(h, "stream", stream([piece("", first, "2026-11-14T23:12:00.000Z"), piece("BBBBBBBBBBB", second, null)]));
+      // 28 Nov 2026 (stream setup plan P11): the alert now waits for piece
+      // 2 to end and YouTube to answer 200 after, so piece 2 has ended here
+      // (the old test had it still open, which no longer sends the alert).
+      const secondEnded = "2026-11-14T23:28:00.000Z";
+      await publish(h, "stream", stream([piece("", first, "2026-11-14T23:12:00.000Z"), piece("BBBBBBBBBBB", second, secondEnded)]));
       await settle();
       assert.equal(videoAlerts().length, 1);
 
-      await publish(h, "stream", stream([piece("AAAAAAAAAAA", first, "2026-11-14T23:12:00.000Z"), piece("BBBBBBBBBBB", second, null)]));
+      await publish(h, "stream", stream([piece("AAAAAAAAAAA", first, "2026-11-14T23:12:00.000Z"), piece("BBBBBBBBBBB", second, secondEnded)]));
       await settle();
       assert.equal(videoAlerts().length, 1, "linking piece 1 later is the same night");
 
-      await publish(h, "stream", stream([piece("AAAAAAAAAAA", first, "2026-11-14T23:12:00.000Z", true), piece("BBBBBBBBBBB", second, null)]));
+      await publish(h, "stream", stream([piece("AAAAAAAAAAA", first, "2026-11-14T23:12:00.000Z", true), piece("BBBBBBBBBBB", second, secondEnded)]));
       await settle();
       assert.equal(videoAlerts().length, 1, "hiding piece 1 is the same night");
     } finally {

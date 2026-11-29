@@ -198,8 +198,17 @@ public partial class MainForm
         ["Sponsors"] = new[] { "logo", "advert", "slide", "rotation" },
         ["Local Screens"] = new[]
         {
-            "remote", "obs", "overlay", "stream", "server", "url", "browser",
+            "remote", "overlay", "server", "url", "browser",
             "phone", "phones", "web", "wifi", "wi-fi", "local", "network", "screen", "screens",
+        },
+        // WHY (28 Nov 2026, stream setup plan S1, look-back L10): "obs" and
+        // "stream" landed on Local Screens, which held only the overlay
+        // address - the OBS settings were on Club Website's 12th card.
+        // Everything for streaming is on the Stream page now.
+        ["Stream"] = new[]
+        {
+            "obs", "stream", "streaming", "youtube", "video", "race video", "live video",
+            "camera", "webcam", "broadcast", "go live", "rtmp", "stream key", "websocket",
         },
         // Absorbs the terms from the former Announcer and Commentary nav
         // items - those are tabs here now, and searching for them must
@@ -306,6 +315,9 @@ public partial class MainForm
                 "ai commentary", "commentary", "commentator", "llm", "ai", "ollama", "narration", "local model",
                 "relay", "recap", "teaser", "sign-off", "show name", "segments", "how chatty", "pacing",
                 "writing style", "how it's written", "tone", "commercial break", "talking points", "intros",
+
+                // The Between races card's calls (28 Nov 2026).
+                "between races", "call-ups", "call ups", "get ready", "what's next", "to tech", "marshals by name",
             }),
             ("Cast", new[]
             {

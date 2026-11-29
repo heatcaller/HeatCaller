@@ -160,7 +160,10 @@ describe("a restart forgets nothing (V2, V7)", () => {
     await call(first, "POST", `${API}/nights/open`, { token: ACME_TOKEN, json: { open: true } });
     await publish(first, `results/${NIGHT1}`, result(NIGHT1, "2026-11-14T23:10:00.000Z"));
     await publish(first, `nights/${SAM}`, { name: "Sam Parker", races: [{ sid: NIGHT1, label: "Q1 Heat 2" }] });
-    await publish(first, "stream", stream("AAAAAAAAAAA", "2026-11-14T23:00:00.000Z"));
+    // 28 Nov 2026 (stream setup plan P11): the alert waits for the piece to
+    // end and YouTube to answer 200 after, so the piece has ended here.
+    const ended = [{ videoId: "AAAAAAAAAAA", startedUtc: "2026-11-14T23:00:00.000Z", endedUtc: "2026-11-14T23:40:00.000Z", nudge: 0 }];
+    await publish(first, "stream", stream("AAAAAAAAAAA", "2026-11-14T23:00:00.000Z", { pieces: ended }));
     await settle();
     // The night's own "result is in" alert goes too; this is about the video one.
     const videoAlerts = (h: H) => h.sent.filter(([, m]) => m.tag === "hc-video");
@@ -171,7 +174,7 @@ describe("a restart forgets nothing (V2, V7)", () => {
 
     const again = await relay({ store });
     try {
-      await publish(again, "stream", stream("AAAAAAAAAAA", "2026-11-14T23:00:00.000Z", { leadIn: 12 }));
+      await publish(again, "stream", stream("AAAAAAAAAAA", "2026-11-14T23:00:00.000Z", { leadIn: 12, pieces: ended }));
       await settle();
       assert.equal(videoAlerts(again).length, 0, "not again after the restart");
     } finally {

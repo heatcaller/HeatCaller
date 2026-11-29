@@ -296,7 +296,7 @@ Tier 1 (steps 1 to 7, with 6a to 6c from section 10) is about 18 days and needs 
 
 ## 5. Decisions for Asher
 
-*Answered by Asher on 28 Nov 2026: "1 yes, 2 I need more info. make a swat analysis, 3 yes but create a option to toggle, 4 support it but let the user know we recommend two, 7 off, 8 yes, 9 in need more info. make a swat analysis". 5 and 6 are still open. The SWOTs for 2 and 9 are in 5a and 5b; Asher picked C and Ultra-low the same day.*
+*Answered by Asher on 28 Nov 2026: "1 yes, 2 I need more info. make a swat analysis, 3 yes but create a option to toggle, 4 support it but let the user know we recommend two, 7 off, 8 yes, 9 in need more info. make a swat analysis". Later the same day, 5: "show it". 6 is still open. The SWOTs for 2 and 9 are in 5a and 5b; Asher picked C and Ultra-low the same day.*
 
 | # | Decision | Answer | What it changes in the plan |
 |---|---|---|---|
@@ -304,7 +304,7 @@ Tier 1 (steps 1 to 7, with 6a to 6c from section 10) is about 18 days and needs 
 | 2 | Whose Google Cloud project? | **C** (28 Nov, after the SWOT in 5a): HeatCaller's own project, with a club's own client id as an escape hatch under **Advanced** | Step 8a can start. Asher names the owning Google account, confirms heatcaller.com in Google Search Console, approves the privacy policy wording for YouTube data, and records or approves the demo video. S5.1 gets the Advanced client id box. |
 | 3 | May HeatCaller press Start and Stop in OBS? | **Yes, with a toggle** (28 Nov) | A setting on the Stream page, **Start and stop OBS's stream with Go live**, on by default. Off: **Go live** makes the broadcast and waits for the director to press Start Streaming in OBS, and **Stop** ends the broadcast but leaves OBS streaming. `StreamChain` says which, and S6 tests both. |
 | 4 | Same PC: warn, or support it? | **Support it, and say two PCs are recommended** (28 Nov) | When OBS is on this PC (`ObsHost.IsThisPc`), the Stream page shows one calm line, not a warning: "OBS is on this laptop. That works; for the steadiest timing we recommend a second PC for streaming." It includes a **Why?** link to the guide. S3.6's load warning and S6's Show mode check still apply, and the guide says the same. |
-| 5 | When embedding is refused, show "Open in YouTube at this race"? | **Open** | S4.3 waits on it; until then the button stays hidden. |
+| 5 | When embedding is refused, show "Open in YouTube at this race"? | **Show it** (28 Nov) | S4.3 is built: only when Tier 2 knows the video is Unlisted or Public with embedding off. Tier 1 keeps the button hidden. |
 | 6 | What stopped the link going in on 28 Nov? | **Open.** On the evening of 28 Nov the stream did reach the phones once the link was pasted into Piece 2 (video z1VDKrXxHw8 answered 200), which suggests the afternoon's problem was finding or pasting the link, not YouTube. | Points at S4.4 (the "no link yet" reminder) and S5 (no link to paste at all) |
 | 7 | Live chat on HeatCaller-made broadcasts? | **Off** (28 Nov) | S5.18 sets chat off if the API allows it (S0.6f). Otherwise the Stream page says to turn it off in YouTube Studio, once. |
 | 8 | Leave music not marked Safe to stream off the stream? | **Yes** (28 Nov) | S9.4 as written, before any club streams with music. HeatCaller's own beds are marked safe. |
@@ -576,3 +576,124 @@ Tier 2 brings it down to:
 - **Set up OBS** once (camera, HeatCaller's sound, scenes, recording);
 - **Test the stream**;
 - **Go live**.
+
+
+---
+
+## 11. Build look-back (28 Nov 2026)
+
+*Built the same day on branch `claude/stream-setup`, on Asher's "time to build the plan ... when done perform a look back and iterate until it matches the plan". Each item below is marked one of four ways:*
+- *✅ **seen working on the real thing** (Asher's own OBS 33.0.3 read-only, or his own YouTube channel through the S0 probe);*
+- *🧪 **tested against a fake only** (the in-process fake OBS, the fake Google, unit tests);*
+- *⛔ **not built**, and why;*
+- *⏳ **waiting on Asher**.*
+
+*Only ✅ counts as matching the plan. The look-back ran twice. The first pass found 6 gaps and the second found 1; all were fixed and are marked 🧪 (L-fixes at the end).*
+
+### S0, what was proved
+
+| Item | State | What was found |
+|---|---|---|
+| 0.1 Quota per call | ⏳ | Read the Cloud console's per-method numbers after the first real night |
+| 0.2 Settings at creation | ✅ | `latencyPreference: ultraLow`, `enableEmbed`, auto-start and auto-stop are all accepted on insert; `scheduledEndTime` isn't needed |
+| 0.3 Embedding on a small channel | ✅ partly | The channel isn't refused embedding at insert (no `invalidEmbedSetting`). A real live video playing embedded on a phone is still to see (⏳) |
+| 0.4 `actualStartTime` against the video's 0:00 | ⏳ | Needs a real stream with a clock in the shot |
+| 0.5 How long a drop can last | ⏳ | Needs a real stream |
+| 0.6 Clock offset | 🧪 | `GoogleClockOffset` comes from Google's `Date` header; chapters and the piece start use it |
+| 0.6a mDNS names | ⛔ | Not tried; the overlay follows the laptop's address instead (S3.3) |
+| 0.6b Bot checks from Fly | 🧪 | Handled (only 401 and 404 count as refused); not measured |
+| 0.6c Captions with Ultra-low | ✅ | YouTube refuses the pair (`invalidLatencyPreferenceOptions`); HeatCaller's own captions overlay covers it |
+| 0.6d HEVC or AV1 | ⛔ | Not tried; quality stays H.264 with the GPU's encoder |
+| 0.6e Overlay against picture | ⏳ | Needs a real stream |
+| 0.6f YouTube's rules | ✅ partly | The API has no chat-off on insert, so the page says to turn chat off in YouTube Studio. The takedown length isn't checked (⏳) |
+| 0.7, 0.7a, 0.7b OBS files | ✅ | `config.json` is current with its port and password. This OBS uses Simple output mode. A connected YouTube account is read from the profile files |
+| 0.8 Connect info format | 🧪 | `obsws://`, OBS's three lines and three fields all parse; OBS's own Copy button isn't checked |
+| 0.9 Default key, new video each time | ⛔ | Not needed: signed in, HeatCaller makes each night's broadcast |
+
+### The steps
+
+| Step | State | Notes |
+|---|---|---|
+| S1.1 Stream page, card moved, pointer on Club Website, nav search | 🧪 | Layout check: 0 found at every size and text size. Not yet seen in the running app (⏳) |
+| S1.2 `StreamChain` | 🧪 | 6 lights, a test for each 16 and 28 Nov failure |
+| S1.3 Advanced folded | 🧪 | In the YouTube and OBS cards |
+| S1.4 Ready to race stream line | 🧪 | The run sheet item is ⛔: the run sheet is on Race Day, which Asher said not to touch (18 Nov), and Ready to race covers it |
+| S1.5 Docs | ✅ | `mkdocs build --strict` passes |
+| S2.1 Same PC, no typing | ✅ read, 🧪 connect | Reads OBS's real file; auto-connect is tested against the fake |
+| S2.2 Paste connect info | 🧪 | |
+| S2.3 Stop retrying a refused password | 🧪 | |
+| S2.4 Say the port, try 4455 | 🧪 | |
+| S2.5 Saved as typed | 🧪 | |
+| S2.6 OBS version, refuse under 28 | ✅ read | 33.0.3 read from the real OBS |
+| S2.7 One source of piece times | 🧪 | **Look-back fix:** Stream went live now and Stream stopped hide while the OBS link is up |
+| S2.8 Loopback means this PC | ✅ | Merged as #367 |
+| S2.9 Kinds of failure, Public network | 🧪 | **Look-back fix:** the Public network is now read from Windows |
+| S2.10 Heartbeat, backoff | 🧪 | |
+| S3.1–S3.2 HeatCaller collection, 7 scenes, camera, overlay, sound, scene names | 🧪 | Never run on the real OBS: it changes the club's OBS, so Asher presses it himself (⏳) |
+| S3.3 Overlay follows the laptop | 🧪 | The opening and closing card follows too, tested against the fake OBS |
+| S3.4 Quality from upload | 🧪 | Measure isn't built (⛔): the speed is typed in. The 55% cap is in |
+| S3.5 Reconnect, keyframe | 🧪 / ⛔ | Reconnect is set. The keyframe interval can't be set by WebSocket in either output mode, so setup says what to type |
+| S3.6 Same-PC load warning | 🧪 | |
+| S4.1 OBS on its own YouTube account | ✅ read, 🧪 | Read from the profile files; same PC only |
+| S4.2 Laptop checks the link | ✅ | YouTube's oEmbed answered from this laptop on 28 Nov (200 for z1VDKrXxHw8) |
+| S4.3 Open in YouTube when refused | 🧪 | Decision 5 answered "show it" (28 Nov). Tested against the pretend Google and the relay's fake pages; never seen on a real refused video or phone (⏳). The "Videos from tonight are up" alert still waits for a 200, so it never goes for an open-only video. Relay not deployed (⏳) |
+| S4.4 No-link reminder | 🧪 | |
+| S4.5 Ask again now | 🧪 | The relay route isn't deployed (⏳) |
+| S4.6 Auto-start reminder | 🧪 | **Look-back fix:** in the Race video card's hint |
+| S4.7–S4.9 Heartbeat, links at once, bot checks | 🧪 | Relay suite 2485/2485. Not deployed (⏳) |
+| S4.10 The video starving the timing | 🧪 | **Look-back fix:** each relay post is now timed |
+| S5.1 Sign in | ✅ via the probe, 🧪 in the app | Google's sign-in worked from this laptop with the real client. The app's own button hasn't been pressed (⏳) |
+| S5.2 Reusable key over loopback only | ✅ shape, 🧪 flow | The real RTMPS address and key come back. Sending the key to OBS is tested against the fake only |
+| S5.3–S5.7 Broadcast, live, health, stop | ✅ insert and bind, 🧪 rest | |
+| S5.6 Drops | ⛔ | Needs S0.5's answer first |
+| S5.8–S5.11 Words, sign out, quota | 🧪 | |
+| S5.12 Retry safety, re-attach | 🧪 | One laptop owning the night is ⛔ (nothing is shared between laptops) |
+| S5.13 Tokens on other laptops | 🧪 | The YouTube card warns when the sign-in names another laptop, and so does Sign in with YouTube before replacing it |
+| S5.14 Loopback sign-in return | ✅ | Worked in the probe |
+| S5.15 Chapters | 🧪 | Falls back to Copy chapters |
+| S5.16 Schedule | 🧪 | Never run |
+| S5.17 Viewers | 🧪 | Tonight's peak is kept per race night and said in the sponsor report and the closing line, signed in and above 0 only |
+| S5.18 Chat | ✅ | No API option; one line on the page |
+| S6 Test the stream | 🧪 | YouTube's picture is a tick, not a test broadcast (⛔: kept simple). The QR code is a link with Copy |
+| S7.1 STREAM block on Race Control | 🧪 | Read-only. Asher: "keep it" (28 Nov 2026), so it stays despite the 18 Nov hands-off rule for Race Control |
+| S7.2 Go live on Race Control | ⛔ | Not added, under Asher's 18 Nov rule for Race Control |
+| S8 Docs | ✅ | "Stream your race night" and the overlay and Music pages, with a release note |
+| S9 Stream sound | 🧪 | A copy off the room's mix; the room is unchanged (the Listen and Music suites pass). OBS playing `/stream-audio` isn't checked (⏳) |
+| S9.4 Safe to stream | 🧪 | Music, imaging and crowd have a Stream column and Safe to Stream Yes / No; show music and effect rows have a Stream: Yes / No button |
+| S10 Channel protection | 🧪 | Chat line, Print the notice, the Brand Account line |
+| S11.1 Frozen or black camera | 🧪 | |
+| S11.2 Local recording | 🧪 | |
+| S11.3 Top and tail scenes | 🧪 | |
+| S11.4 "What viewers see" player | 🧪 | Show what viewers see on the YouTube card: rules tested; YouTube playing in the small player not yet seen (⏳) |
+
+### Look-back fixes (from looking back at the build)
+
+- **Found by the docs review and fixed:**
+  - the opening and closing card was missing from Set up OBS;
+  - "never the timing laptop" in the hint;
+  - "Tier 1" in words a user sees;
+  - the Ultra-low default was off.
+- **Found by the flow tests and fixed:**
+  - the signal path was drawn 0 pixels tall, so it never showed;
+  - a second-PC Go live started OBS before the key was pasted;
+  - the upload figure jumped about;
+  - a stray space before the chapters.
+- **Found in this look-back and fixed:**
+  - the hand piece buttons fought the OBS link (S2.7);
+  - nothing read Windows' Public network (S2.9);
+  - nothing timed the relay posts (S4.10);
+  - no Auto-start reminder without signing in (S4.6);
+  - Set up OBS could show its progress after its summary;
+  - two orange main buttons at once.
+
+### What Asher has to do before a club uses it
+
+1. **Merge `claude/stream-setup` and deploy the relay together.** The relay must go first, or an older relay shows a test piece to drivers.
+2. **Decide how a release build gets the Google client**, since the secret is never in the repo or the binary. Today it's read from `%APPDATA%\HeatCaller\youtube-client.json` or the Advanced box.
+3. **On his own laptop:**
+   - press **Set up OBS**;
+   - sign in from the YouTube card;
+   - run **Test the stream**;
+   - stream one heat with a clock in the shot (S0.4 and S0.6e).
+4. ~~Decision 5: "Open in YouTube" when a channel can't embed.~~ "Show it" (28 Nov 2026), built.
+5. ~~Whether to keep the STREAM block on Race Control.~~ Kept (28 Nov 2026).

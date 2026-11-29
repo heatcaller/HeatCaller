@@ -51,6 +51,7 @@ public static class NavTiers
         "Venues",
         "Sponsors",
         "Local Screens",
+        "Stream",
         "Club Website",
     };
 

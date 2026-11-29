@@ -1,21 +1,24 @@
 # Stream overlays
 
-Stream overlays are graphics for a race stream: positions, the closest battle, fastest laps, the grid, the podium, sponsor logos and, between races, what's next. You add one to OBS as a **Browser** source over your camera. HeatCaller comes with seven ready-made layouts, and you can make your own from any of them.
+Stream overlays are graphics for a race stream: positions, the closest battle, fastest laps, the grid, the podium, sponsor logos and, between races, what's next. They sit in OBS as a **Browser** source over your camera. HeatCaller comes with seven ready-made layouts, and you can make your own from any of them.
 
 ## Before you start
 
 - Turn on the web server on the **Local Screens** page. The overlays come from it.
-- Add the overlay in OBS as a **Browser** source the size of your canvas (1920 × 1080 is usual). Everything except the graphics is see-through.
-- If OBS runs on a second PC (the **Race video** card on the **Club Website** page suggests this), both PCs need to be on the same network.
+- To stream the night, set up the **Stream** page first: its **Set up OBS** adds the overlay for you. See [Stream your race night](../online/race-video.md). For an overlay on its own, add it by hand as in [Use a different layout](#use-a-different-layout).
 
-## Add an overlay to OBS
+## The overlay Set up OBS adds
+
+**Set up OBS** on the **Stream** page puts the **Race night (auto)** layout into OBS for you, as the **HeatCaller overlay** source over the camera in the **Grid**, **Racing**, **Result** and **Between races** scenes, at 1920 × 1080. It uses `localhost` when OBS is on the timing laptop and the laptop's network address when OBS is on a second PC, and it follows the laptop if that address changes. There's nothing to copy.
+
+## Use a different layout
 
 1. On the **Local Screens** page, pick a layout from **Stream overlay:**.
 2. Press **Preview** to see it with a made-up race, or **Phone view** to see it the size most viewers do: on a phone held sideways.
 3. Press **Copy** beside **Its address:**.
-4. In OBS, add a **Browser** source and paste the address.
+4. In OBS, add a **Browser** source the size of your canvas (1920 × 1080 is usual) and paste the address. Everything except the graphics is see-through. Hide the **HeatCaller overlay** source in those scenes so the two don't overlap.
 
-The address uses `localhost` when OBS is on the timing laptop. When an OBS address on another PC is filled in on the **Race video** card, it uses the laptop's network address instead.
+Pressing **Set up OBS** again brings the **HeatCaller overlay** source back to **Race night (auto)**. A source you added yourself is left alone.
 
 <!-- screenshot: Local Screens page, Stream overlay row with Race night (auto) picked -->
 
@@ -101,13 +104,11 @@ New to RC racing? | Races run for a set time. Most laps wins.
 
 ## Switch OBS scenes with the race
 
-With OBS's WebSocket server on (in OBS: **Tools → WebSocket Server Settings**), HeatCaller can put OBS on a different scene for each part of the night.
+HeatCaller puts OBS on a different scene for each part of the night. **Set up OBS** on the **Stream** page turns this on and fills in its own scenes' names, so there's nothing to do.
 
-1. On the **Club Website** page, fill in **OBS on:**, **Port:** and **OBS password:** on the **Race video** card.
-2. Tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)**.
-3. Type each scene's name exactly as OBS has it: **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**.
+To use scenes of your own instead, on the **Race video (YouTube)** card of the **Stream** page tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type each scene's name exactly as OBS has it: **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. See [Switching OBS scenes with the race](../online/race-video.md#switching-obs-scenes-with-the-race).
 
-It's off until you tick it, and it never switches for practice or a demo. If OBS doesn't have a scene of that name, the console says so.
+It never switches for practice or a demo. If OBS doesn't have a scene of that name, the console says so.
 
 ## Tips
 

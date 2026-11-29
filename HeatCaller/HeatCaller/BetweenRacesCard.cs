@@ -53,6 +53,15 @@ internal sealed class BetweenRacesCard
     private readonly CheckBox _chkClubNotes = new ThemedCheckBox();
     private readonly CheckBox _chkCountdown = new ThemedCheckBox();
 
+    // The calls Call Up's right-click gained, as lines the gap says by itself (28 Nov 2026).
+    private readonly CheckBox _chkWhatsNext = new ThemedCheckBox();
+    private readonly ComboBox _cmbWhatsNext = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly CheckBox _chkGetReady = new ThemedCheckBox();
+    private readonly NumericUpDown _numGetReady = new() { Minimum = GapRules.ShortestGetReady, Maximum = GapRules.LongestGetReady, Increment = 5 };
+    private readonly CheckBox _chkMarshalsByName = new ThemedCheckBox();
+    private readonly CheckBox _chkTech = new ThemedCheckBox();
+    private readonly NumericUpDown _numTech = new() { Minimum = 1, Maximum = GapRules.MostRacesAhead };
+
     private readonly CheckBox _chkAutoCountdown = new ThemedCheckBox();
     private readonly Dictionary<int, CheckBox> _chkMarks = new();
     private readonly CheckBox _chkTimesUp = new ThemedCheckBox();
@@ -209,10 +218,32 @@ internal sealed class BetweenRacesCard
         Tick(_chkClubNotes, "Club notes");
         Tick(_chkCountdown, "Timetable countdown");
 
-        foreach (var box in new[] { _chkCallUps, _chkTwoOut, _chkMarshals, _chkNotCheckedIn, _chkHandOver, _chkComingUp, _chkSegments, _chkClubNotes, _chkCountdown })
+        Tick(_chkGetReady, "Get ready: races further out due in the next");
+        Tick(_chkMarshalsByName, "Marshals by name (\"Sam, you're on Turn 1\")");
+        Tick(_chkTech, "To tech: drivers the check-in desk still has waiting at tech, in the next");
+        Tick(_chkWhatsNext, "What's next: the running order, with times, for");
+        _cmbWhatsNext.Items.AddRange(new object[] { "the next race", "the next three races" });
+        _cmbWhatsNext.SelectedIndexChanged += (_, _) => Changed();
+        _numGetReady.ValueChanged += (_, _) => Changed();
+        _numTech.ValueChanged += (_, _) => Changed();
+
+        what.AddField(_chkCallUps);
+        what.AddField(_chkTwoOut);
+        what.AddField(FieldGrid.Inline(_chkGetReady, _numGetReady, Suffix("minutes")));
+        what.AddHint("With no run-sheet times for those races, the race three out instead.");
+        what.AddField(_chkMarshals);
+        what.AddField(_chkMarshalsByName);
+        what.AddField(_chkNotCheckedIn);
+        what.AddField(FieldGrid.Inline(_chkTech, _numTech, Suffix("races")));
+        what.AddField(FieldGrid.Inline(_chkWhatsNext, _cmbWhatsNext));
+
+        foreach (var box in new[] { _chkHandOver, _chkComingUp, _chkSegments, _chkClubNotes, _chkCountdown })
         {
             what.AddField(box);
         }
+
+        what.AddHint("Right-click Call Up on Race Control, or Call to the Stand on Next Steps, to say any of these now, "
+                     + "and to call one marshal or one driver by name.");
 
         what.AddHint("Sponsor reads are switched on or off on the Sponsors page. These boxes only shape the gap - "
                      + "what plays during races is set above.");
@@ -292,7 +323,7 @@ internal sealed class BetweenRacesCard
 
     private void SizeFields()
     {
-        foreach (var picker in new[] { _cmbPreset, _cmbLevel, _cmbLength, _cmbRepeat })
+        foreach (var picker in new[] { _cmbPreset, _cmbLevel, _cmbLength, _cmbRepeat, _cmbWhatsNext })
         {
             var width = UiLayout.AtTextSize(200);
 
@@ -302,7 +333,7 @@ internal sealed class BetweenRacesCard
             }
         }
 
-        foreach (var number in new[] { _numMostLines, _numSpace, _numCallUps, _numSponsor, _numQuietAfter, _numQuietBefore, _numLongBreak })
+        foreach (var number in new[] { _numMostLines, _numSpace, _numCallUps, _numSponsor, _numQuietAfter, _numQuietBefore, _numLongBreak, _numGetReady, _numTech })
         {
             var width = UiLayout.AtTextSize(UiLayout.NumericWidth);
 
@@ -349,6 +380,13 @@ internal sealed class BetweenRacesCard
             _chkSegments.Checked = rules.Segments;
             _chkClubNotes.Checked = rules.ClubNotes;
             _chkCountdown.Checked = rules.Countdown;
+            _chkWhatsNext.Checked = rules.WhatsNext;
+            _cmbWhatsNext.SelectedIndex = rules.WhatsNextRaces == 1 ? 0 : 1;
+            _chkGetReady.Checked = rules.GetReady;
+            _numGetReady.Value = Math.Clamp(rules.GetReadyMinutes, GapRules.ShortestGetReady, GapRules.LongestGetReady);
+            _chkMarshalsByName.Checked = rules.MarshalsByName;
+            _chkTech.Checked = rules.Tech;
+            _numTech.Value = Math.Clamp(rules.TechRaces, 1, GapRules.MostRacesAhead);
             _chkAutoCountdown.Checked = rules.AutoCountdown;
 
             foreach (var (mark, box) in _chkMarks)
@@ -398,7 +436,14 @@ internal sealed class BetweenRacesCard
         Segments = _chkSegments.Checked,
         ClubNotes = _chkClubNotes.Checked,
         Countdown = _chkCountdown.Checked,
-        CustomLines = GapRules.LinesFrom(_txtCustom.Text.Replace("\r", string.Empty, StringComparison.Ordinal)),
+        WhatsNext = _chkWhatsNext.Checked,
+        WhatsNextRaces = _cmbWhatsNext.SelectedIndex == 0 ? 1 : GapRules.MostRacesAhead,
+        GetReady = _chkGetReady.Checked,
+        GetReadyMinutes = (int)_numGetReady.Value,
+        MarshalsByName = _chkMarshalsByName.Checked,
+        Tech = _chkTech.Checked,
+        TechRaces = (int)_numTech.Value,
+        CustomLines =GapRules.LinesFrom(_txtCustom.Text.Replace("\r", string.Empty, StringComparison.Ordinal)),
     };
 
     /// <summary>Any setting changed: saved straight away, as the rest of the page saves, and the preset shown again.</summary>
@@ -472,8 +517,8 @@ internal sealed class BetweenRacesCard
     {
         _lblLevel.Text = (GapLevel)Math.Max(0, _cmbLevel.SelectedIndex) switch
         {
-            GapLevel.Quiet => "Call-ups, marshals and the countdown only.",
-            GapLevel.Light => "Call-ups and the hand-over, plus your own notices.",
+            GapLevel.Quiet => "Call-ups, marshals, get ready, to tech and the countdown only.",
+            GapLevel.Light => "Quiet, plus the hand-over, what's next and your own notices.",
             GapLevel.Busy => "Everything ticked below, two more lines a gap, and sponsor reads twice as often.",
             _ => "Everything ticked below. How chatty, above, still governs the races themselves.",
         };
