@@ -1826,6 +1826,28 @@ public sealed partial class WebServerService
             return;
         }
 
+        // What viewers see (28 Nov 2026, stream setup plan S11.4): the Stream
+        // page's small player holds YouTube's own player in this page,
+        // because YouTube's player won't play without a page address to say
+        // where it is shown. For this laptop only, and only ever a video id
+        // in the frame (StreamWiring.ViewersPageHtml). Its own referrer and
+        // frame rules, since every other page here sends no referrer and
+        // frames nothing.
+        if (path == StreamWiring.ViewersPath)
+        {
+            if (!context.Request.IsLocal || StreamWiring.ViewersPageHtml(context.Request.QueryString["v"]) is not { } viewers)
+            {
+                context.Response.StatusCode = 404;
+                WriteText(context, "Not found.");
+                return;
+            }
+
+            context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+            context.Response.Headers["Content-Security-Policy"] = StreamWiring.ViewersPagePolicy;
+            WriteHtml(context, viewers);
+            return;
+        }
+
         // Every layout as a live thumbnail, for the editor's Pick a look
         // (17 Nov 2026, WebServerService.OverlayEdit). Only looks at layouts.
         if (path == OverlayGalleryPath)
@@ -2022,6 +2044,24 @@ public sealed partial class WebServerService
             case "/api/camera/frame":
                 // The photo-finish camera, on this PC only - see WebServerService.Camera.
                 HandleCamera(context, path);
+                break;
+            case StreamMix.Path:
+                // WHY (28 Nov 2026, stream setup plan S9.3): the stream's
+                // own sound, for an OBS media source on the streaming PC (or
+                // this one) - see StreamMix. Played on a thread of its own,
+                // so this request thread returns at once and the response
+                // stays open until OBS lets it go.
+                if (StreamMix.Current is not { } streamMix || !streamMix.Running)
+                {
+                    context.Response.StatusCode = 404;
+                    WriteText(context, "The stream sound is off. Turn on race video and the stream mix in HeatCaller.");
+                }
+                else if (!streamMix.TryServe(context))
+                {
+                    context.Response.StatusCode = 503;
+                    WriteText(context, $"The stream sound is already playing in {StreamMix.MostListeners} places. Close one and try again.");
+                }
+
                 break;
             default:
                 context.Response.StatusCode = 404;

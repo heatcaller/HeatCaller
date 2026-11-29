@@ -23,7 +23,9 @@ public sealed class NextUpBar : Control
 {
     /// <summary>One refresh's worth of text. Records compare by value, which is what makes the repaint-only-on-change below cheap.</summary>
     /// <param name="Timing">What is wrong with timing (TimingWatch); empty when nothing is. While it is not, the whole bar is an alarm - see PaintAlarm.</param>
-    public sealed record Info(string Now, string Next, string Day, bool Warning, string Timing = "");
+    /// <param name="Stream">The stream's worst light in words (StreamChain, 28 Nov 2026, stream setup plan S7.1); empty with race video off.</param>
+    /// <param name="StreamLight">That light, so its words wear its colour.</param>
+    public sealed record Info(string Now, string Next, string Day, bool Warning, string Timing = "", string Stream = "", StreamChain.Light StreamLight = StreamChain.Light.Off);
 
     private Info _info = new(string.Empty, string.Empty, string.Empty, false);
 
@@ -297,7 +299,42 @@ public sealed class NextUpBar : Control
 
         x = Block(g, x, right, "NOW", _info.Now, AppTheme.TextDark);
         x = Block(g, x, right, "NEXT", _info.Next, _info.Warning ? AppTheme.Warning : AppTheme.TextDark);
-        Block(g, x, right, "DAY", _info.Day, AppTheme.TextMuted);
+        x = Block(g, x, right, "DAY", _info.Day, AppTheme.TextMuted);
+
+        // STREAM (28 Nov 2026, stream setup plan S7.1): the Stream page's
+        // worst light, where the director is looking on race night, in its
+        // colour. Last, so it gives up its room before NOW, NEXT and DAY do.
+        // A click on it opens the Stream page (StreamClicked).
+        var streamEnd = Block(g, x, right, "STREAM", _info.Stream, _info.StreamLight switch
+        {
+            StreamChain.Light.Red => AppTheme.Danger,
+            StreamChain.Light.Amber => AppTheme.Warning,
+            StreamChain.Light.Green => AppTheme.Success,
+            _ => AppTheme.TextMuted,
+        });
+        _streamBlock = streamEnd > x ? new Rectangle(x, 0, streamEnd - x, Height) : Rectangle.Empty;
+    }
+
+    /// <summary>Where the STREAM block was last painted - empty when it wasn't.</summary>
+    private Rectangle _streamBlock = Rectangle.Empty;
+
+    /// <summary>The STREAM block was clicked: open the Stream page.</summary>
+    public event Action? StreamClicked;
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        Cursor = !Alarming && _streamBlock.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
+    }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+
+        if (!Alarming && e.Button == MouseButtons.Left && _streamBlock.Contains(e.Location))
+        {
+            StreamClicked?.Invoke();
+        }
     }
 
     /// <summary>

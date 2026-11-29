@@ -86,7 +86,8 @@ public sealed class RaceVideoDeskTests : IDisposable
         Assert.Contains("paste the YouTube link for 1 stream piece", item.Words);
         Assert.Contains("YouTube won't play 1 race video", item.Words);
         Assert.Contains("paste the YouTube link", NightClose.Note(facts, null));
-        Assert.Equal("Club Website", CloseNightForm.GoCaption(CloseNightKind.Video));
+        // On the Stream page since 28 Nov 2026 (stream setup plan S1.1).
+        Assert.Equal("Stream", CloseNightForm.GoCaption(CloseNightKind.Video));
     }
 
     [Fact]
@@ -101,6 +102,6 @@ public sealed class RaceVideoDeskTests : IDisposable
     {
         var stream = new StreamTonight();
         Assert.Contains("\"lowLatency\":true", stream.Document(new AppSettings { VideoUltraLowLatency = true }, Array.Empty<string>()));
-        Assert.Contains("\"lowLatency\":false", stream.Document(new AppSettings(), Array.Empty<string>()));
+        Assert.Contains("\"lowLatency\":false", stream.Document(new AppSettings { VideoUltraLowLatency = false }, Array.Empty<string>()));
     }
 }

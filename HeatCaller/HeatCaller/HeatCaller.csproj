@@ -509,4 +509,26 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    HEATCALLER'S GOOGLE SIGN-IN CLIENT (28 Nov 2026, stream setup plan S5.1,
+    Asher: "build A, installer is built on this laptop"). Google treats a
+    desktop app's client secret as not truly secret (anyone can pull it out
+    of the app), so the installer carries it - as OBS Studio's official
+    builds carry theirs - but the repo never does: it is read at build time
+    from a file outside the repo, and only into Release builds, which is
+    what publish.cmd makes for the installer. Test and Debug builds never
+    have it. Pass -p:HeatCallerYouTubeClient=<path> to use another file.
+  -->
+  <PropertyGroup>
+    <HeatCallerYouTubeClient Condition="'$(HeatCallerYouTubeClient)' == ''">$(USERPROFILE)\Documents\HeatCaller-secrets\client_secret_heatcaller-desktop.json</HeatCallerYouTubeClient>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(Configuration)' == 'Release' And Exists('$(HeatCallerYouTubeClient)')">
+    <EmbeddedResource Include="$(HeatCallerYouTubeClient)" LogicalName="HeatCaller.YouTubeClient.json" Link="Assets\YouTubeClient.json" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="SayYouTubeClient" BeforeTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <Message Importance="high" Condition="Exists('$(HeatCallerYouTubeClient)')" Text="HeatCaller: the Google sign-in client is built in." />
+    <Message Importance="high" Condition="!Exists('$(HeatCallerYouTubeClient)')" Text="HeatCaller: NO Google sign-in client found at $(HeatCallerYouTubeClient) - Sign in with YouTube will be unavailable in this build." />
+  </Target>
 </Project>

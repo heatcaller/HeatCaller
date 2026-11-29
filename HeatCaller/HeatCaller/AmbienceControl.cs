@@ -383,7 +383,11 @@ public sealed class AmbienceControl : UserControl
             new DataGridViewTextBoxColumn { Name = "anticipation", HeaderText = "Staging", FillWeight = 40 },
             new DataGridViewTextBoxColumn { Name = "racing", HeaderText = "Racing", FillWeight = 38 },
             new DataGridViewTextBoxColumn { Name = "excited", HeaderText = "Excited", FillWeight = 40 },
-            new DataGridViewTextBoxColumn { Name = "peak", HeaderText = "Peak", FillWeight = 34 }
+            new DataGridViewTextBoxColumn { Name = "peak", HeaderText = "Peak", FillWeight = 34 },
+
+            // Whether the layer's file goes on the stream's sound (28 Nov
+            // 2026, stream setup plan S9.4) - see StreamFiles.
+            new DataGridViewTextBoxColumn { Name = "stream", HeaderText = "Stream", FillWeight = 36 }
         );
         _grid.CellDoubleClick += (_, args) => { if (args.RowIndex >= 0) { EditLayer(Selected()); } };
 
@@ -402,6 +406,12 @@ public sealed class AmbienceControl : UserControl
         var btnPreview = new Button { Text = "Preview" };
         btnPreview.Click += (_, _) => TogglePreview(btnPreview);
 
+        // WHY (28 Nov 2026, stream setup plan S9.4, look-back): a club's own
+        // crowd file kept the whole crowd off the stream with no way to say
+        // it was theirs to stream. Works like the Music page's button.
+        var btnStream = new Button { Text = "Safe to Stream Yes / No" };
+        btnStream.Click += (_, _) => ToggleSafeToStream();
+
         // Kept so a preview whose crowd was stopped some other way can put
         // the button back - see ForgetPreviewIfCrowdStopped.
         _btnPreview = btnPreview;
@@ -416,8 +426,9 @@ public sealed class AmbienceControl : UserControl
         layers.Add(lblLayersHint);
         layers.Add(play);
         layers.AddFill(_grid, () => _grid.ColumnHeadersHeight + GridLeastRows * _grid.RowTemplate.Height + 2);
-        layers.Add(new ButtonBar().With(btnAdd, btnEdit, btnDelete, btnPreview));
-        layers.Add(_lblStatus, gapBelow: 0);
+        layers.Add(new ButtonBar().With(btnAdd, btnEdit, btnDelete, btnPreview, btnStream));
+        layers.Add(_lblStatus);
+        layers.Add(SoundsPagePieces.Hint(_textSize, StreamFiles.Hint), gapBelow: 0);
 
         // --- Reactions ----------------------------------------------------
 
@@ -890,6 +901,20 @@ public sealed class AmbienceControl : UserControl
         base.Dispose(disposing);
     }
 
+    /// <summary>Safe to Stream Yes / No for the selected layer's file (stream setup plan S9.4) - see StreamFiles.</summary>
+    private void ToggleSafeToStream()
+    {
+        if (Selected() is not { } layer)
+        {
+            return;
+        }
+
+        var words = StreamFiles.ToggleAndSave([layer.FilePath]);
+        _ambience.StreamMarksChanged();
+        RefreshGrid();
+        _lblStatus.Text = words;
+    }
+
     private AmbienceLayer? Selected() =>
         _grid.CurrentRow?.Tag is string key
             ? _store.Current.Layers.FirstOrDefault(l => l.Key == key)
@@ -1026,7 +1051,8 @@ public sealed class AmbienceControl : UserControl
                 $"{layer.AnticipationVolume * 100:0}%",
                 $"{layer.RacingVolume * 100:0}%",
                 $"{layer.ExcitedVolume * 100:0}%",
-                $"{layer.PeakVolume * 100:0}%");
+                $"{layer.PeakVolume * 100:0}%",
+                StreamFiles.Column(layer.FilePath));
 
             _grid.Rows[rowIndex].Tag = layer.Key;
 

@@ -470,7 +470,14 @@ public sealed partial class RelaySettingsControl : UserControl
         page.Add(BuildPinsCard());
         page.Add(BuildMailCard());
         page.Add(BuildManagerCard());
-        page.Add(BuildVideoCard());
+        // WHY (28 Nov 2026, stream setup plan S1.1, asked for by Asher:
+        // "everything needed should be in one place"): the Race video card was
+        // the 12th card down this page, far from Local Screens' overlay and
+        // with nothing about YouTube or the sound. It is built here still -
+        // its pieces, nudges and Hide work as they did - but hosted on the
+        // Stream page (MainForm.Stream), and this page keeps a pointer to it.
+        VideoCard = BuildVideoCard();
+        page.Add(BuildStreamPointerCard());
 
         // ROOM & WEB (17 Oct 2026): what the room and the people at home can
         // send in or hear through the club's pages - from the Commentary

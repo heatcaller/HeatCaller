@@ -130,7 +130,7 @@ All data files are plain JSON text, except where noted.
 | `photo-finish\` | The finish camera's pictures: a folder for each night, and in it one for each shot, with its frames as JPEG files named by how long before (-) or after (+) the line counted the car, in milliseconds. Not part of backups, so they don't come across to a new laptop. Safe to delete. See [Photo finish](../race-control/running-a-race.md#photo-finish). |
 | `club-logo-*.png` | The club logo (**Themes** page), used in the app, on the Big Screen, the Wi-Fi pages and the online pages. Only a logo file HeatCaller made itself is used. |
 | `overlays.json` | Your own stream overlay layouts: the copies of the presets you've changed in the **Stream overlays** window. The presets aren't stored here. See [Make your own layout](../screens/stream-overlays.md#make-your-own-layout). |
-| `stream-tonight.json` | Tonight's stream: when each piece of it started and stopped (by this laptop's clock), each piece's YouTube link, any nudge to line it up, and the races taken down from video. A piece from an earlier day is let go by itself. See [Race video on YouTube](../online/race-video.md). |
+| `stream-tonight.json` | Tonight's stream: when each piece of it started and stopped (by this laptop's clock), each piece's YouTube link, any nudge to line it up, and the races taken down from video. A piece from an earlier day is let go by itself. See [Stream your race night](../online/race-video.md). |
 
 #### After the Windows voice was retired
 
@@ -179,7 +179,8 @@ Some settings are secrets: anyone who has them could act as your club. HeatCalle
 - Each racer's personal check-in PIN.
 - The email password used to send racer PINs.
 - The backup password.
-- The **Standby PIN** (on the **Standby PC** card of **Backup & Restore**) and the **OBS password:** for race video (on the **Race video (YouTube)** card of **Club Website**).
+- The **Standby PIN** (on the **Standby PC** card of **Backup & Restore**) and the **OBS password:** for race video (on the **Race video (YouTube)** card of the **Stream** page).
+- The YouTube sign-in from **Sign in with YouTube** on the **Stream** page, and a club's own **Client secret:** under the YouTube card's **Advanced**.
 - The ElevenLabs API key (in `voice-settings.json`).
 - The invite codes for online driver sign-up (in `signups.json`).
 

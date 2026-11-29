@@ -183,8 +183,12 @@ public partial class MainForm
 
             case CloseNightKind.Website:
             case CloseNightKind.NightEmails:
-            case CloseNightKind.Video:
                 GoToPage("Club Website");
+                break;
+
+            // The Race video card is on the Stream page (28 Nov 2026, stream setup plan S1.1).
+            case CloseNightKind.Video:
+                GoToPage("Stream");
                 break;
 
             case CloseNightKind.CloseDay:

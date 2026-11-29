@@ -1730,7 +1730,7 @@ internal static class BroadcastImaging
             // "It couldn't play" no longer shows - the console says it instead.
             var name = Path.GetFileName(path);
             var volume = ImagingLevel.Volume(Level, clip.LevelGain, CrowdBoostNow());
-            _ = AudioBus.PlayAsync(new ShowOneShot(clip, from), volume, stop.Token, allowBoost: volume > 1f)
+            _ = AudioBus.PlayAsync(new ShowOneShot(clip, from), volume, stop.Token, allowBoost: volume > 1f, streamOff: clip.LeaveOffStream)
                 .ContinueWith(done =>
                 {
                     if (done.IsFaulted)
@@ -1839,7 +1839,10 @@ internal sealed class ImagingPlay
         {
             // A quiet piece levelled up to the announcer can need more than
             // 1 (see ImagingLevel); the bus rounds its peaks off.
-            play.Played = AudioBus.PlayAsync(heard, level, play._stop.Token, allowBoost: level > 1f);
+            // WHY (28 Nov 2026, stream setup plan S9.4): a club's own piece
+            // not marked Safe to stream plays in the room and is left off
+            // the stream mix (StreamFiles); HeatCaller's own always go on.
+            play.Played = AudioBus.PlayAsync(heard, level, play._stop.Token, allowBoost: level > 1f, streamOff: clip.LeaveOffStream);
         }
         catch (Exception ex)
         {
@@ -1992,7 +1995,9 @@ internal sealed class ImagingBed
 
         try
         {
-            playing = AudioBus.PlayAsync(gain, 1f);
+            // Left off the stream when it is the club's own and not marked
+            // Safe to stream (28 Nov 2026, stream setup plan S9.4).
+            playing = AudioBus.PlayAsync(gain, 1f, streamOff: piece.Clip.LeaveOffStream);
         }
         catch
         {

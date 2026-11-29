@@ -91,6 +91,12 @@ public sealed class SoundEffectsControl : UserControl
         public Button Remove { get; }
         public Button Test { get; }
 
+        /// <summary>
+        /// Safe to stream for the row's own file, its state in its caption
+        /// (28 Nov 2026, stream setup plan S9.4, look-back) - see StreamFiles.
+        /// </summary>
+        public required Button Stream { get; init; }
+
         /// <summary>The hairline under the row. None under the last row - a rule under the final row is a line under nothing.</summary>
         public Panel? Rule { get; set; }
 
@@ -252,6 +258,8 @@ public sealed class SoundEffectsControl : UserControl
         public int BrowseWidth;
         public int Remove;
         public int RemoveWidth;
+        public int Stream;
+        public int StreamWidth;
         public int Test;
         public int TestWidth;
         public int Weight;
@@ -885,7 +893,11 @@ public sealed class SoundEffectsControl : UserControl
         c.BrowseWidth = rows.Select(r => UiLayout.TightButtonSizeFor(r.Browse).Width).DefaultIfEmpty(0).Max();
         c.Remove = c.Browse + c.BrowseWidth + CloseGap;
         c.RemoveWidth = rows.Select(r => UiLayout.TightButtonSizeFor(r.Remove).Width).DefaultIfEmpty(0).Max();
-        c.Test = c.Remove + c.RemoveWidth + ColumnGap;
+
+        // Safe to stream (28 Nov 2026, S9.4) beside them, held at its widest caption so a press never moves the row.
+        c.Stream = c.Remove + c.RemoveWidth + CloseGap;
+        c.StreamWidth = rows.Count == 0 ? 0 : UiLayout.TightButtonWidthFor(StreamFiles.WidestCaption);
+        c.Test = c.Stream + c.StreamWidth + ColumnGap;
         c.TestWidth = rows.Select(r => UiLayout.TightButtonSizeFor(r.Test).Width).DefaultIfEmpty(0).Max();
 
         // The weight box has to show "100" beside its own spin buttons.
@@ -1093,6 +1105,7 @@ public sealed class SoundEffectsControl : UserControl
         PlaceField(row.FileBox, c.File, c.FileWidth);
         PlaceButton(row.Browse, c.Browse, c.BrowseWidth);
         PlaceButton(row.Remove, c.Remove, c.RemoveWidth);
+        PlaceButton(row.Stream, c.Stream, c.StreamWidth);
         PlaceButton(row.Test, c.Test, c.TestWidth);
 
         if (_weights.TryGetValue(kind, out var numWeight))
@@ -1311,6 +1324,11 @@ public sealed class SoundEffectsControl : UserControl
 
         var btnTest = new Button { Text = TestCaption };
 
+        // WHY (28 Nov 2026, stream setup plan S9.4, look-back): the club's
+        // own effect file stayed off the stream with no way to say it was
+        // theirs to stream. Beside Remove, because it is about the file.
+        var btnStream = new Button { Text = StreamFiles.WidestCaption };
+
         var row = new EffectRow(
             chkRace,
             chkPractice,
@@ -1321,9 +1339,20 @@ public sealed class SoundEffectsControl : UserControl
             btnBrowse,
             btnRemove,
             btnTest,
-            config.CustomFilePath?.Trim() ?? string.Empty);
+            config.CustomFilePath?.Trim() ?? string.Empty)
+        {
+            Stream = btnStream,
+        };
 
         ShowFile(row, editing: false);
+
+        btnStream.Click += (_, _) =>
+        {
+            _lblStatus.Text = $"{name}: {StreamFiles.ToggleAndSave([row.FilePath])}";
+            _lblStatus.ForeColor = AppTheme.TextMuted;
+            ShowFile(row, editing: row.FileBox.Focused);
+        };
+        _tips.SetToolTip(btnStream, StreamFiles.Hint);
 
         btnBrowse.Click += (_, _) =>
         {
@@ -1429,6 +1458,7 @@ public sealed class SoundEffectsControl : UserControl
         parent.Controls.Add(fileBox);
         parent.Controls.Add(btnBrowse);
         parent.Controls.Add(btnRemove);
+        parent.Controls.Add(btnStream);
         parent.Controls.Add(btnTest);
 
         // A field that settles on a height of its own after it is placed is
@@ -1512,6 +1542,10 @@ public sealed class SoundEffectsControl : UserControl
 
         row.Remove.Enabled = row.FilePath.Length > 0;
         _tips.SetToolTip(row.FileBox, FileTip(row.FilePath));
+
+        // Only the club's own file can be marked; the pack sound is always on the stream.
+        row.Stream.Enabled = StreamFiles.IsTheClubs(row.FilePath, StreamFiles.BundledRoot);
+        row.Stream.Text = StreamFiles.Caption(row.FilePath);
     }
 
     /// <summary>A path's file name, for a box too narrow to show the path. Blank for no file.</summary>

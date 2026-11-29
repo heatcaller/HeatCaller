@@ -40,6 +40,7 @@ internal static class GuidePages
         ["Themes"] = "screens/looks-and-logo/",
         ["Sponsors"] = "screens/big-screen/",
         ["Local Screens"] = "screens/phone-and-web/",
+        ["Stream"] = "online/race-video/",
         ["Club Website"] = "online/setup/",
         ["Voice"] = "announcer/voice/",
         ["Sounds"] = "announcer/sounds-and-music/",

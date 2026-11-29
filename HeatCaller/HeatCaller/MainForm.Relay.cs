@@ -1471,6 +1471,21 @@ public partial class MainForm
 
         var abbreviate = _settings.RelayAbbreviateNames;
 
+        // WHY (28 Nov 2026, stream setup plan S4.8, N12): a pasted YouTube
+        // link, a piece starting or stopping, waited for the 30-second pass
+        // below, about half of the 2½ minutes a link took to reach a phone.
+        // Now a changed stream goes on the next 2-second tick; the 30-second
+        // send below still catches settings and junior changes, and the
+        // 10-minute resend is unchanged. And the heartbeat (S4.7) reads the
+        // open piece from here, on the publisher's own thread.
+        _relayPublisher.StreamBeatNow ??= RelayStreamBeat;
+
+        if (_streamTonight is { } streamNow && streamNow.Version != _relayStreamVersionSent)
+        {
+            _relayStreamVersionSent = streamNow.Version;
+            SendToRelayIfChanged(RelayChannel.Stream, "tonight's stream", StreamDocument);
+        }
+
         // The look first, so a club that has just picked a theme sees it on
         // the very next page load. Cheap: the logo is cached.
         SendToRelayIfChanged(RelayChannel.Site, "the site look", () => RelayDocuments.Site(_settings));
@@ -1685,6 +1700,20 @@ public partial class MainForm
             OnClientRawMessage($"[relay] Could not re-send recent results: {ex.Message}");
         }
     }
+
+    /// <summary>The stream version last sent at once (S4.8); -1 so the first tick sends.</summary>
+    private long _relayStreamVersionSent = -1;
+
+    /// <summary>
+    /// The stream heartbeat's content (S4.7): the open piece's start, and
+    /// whether OBS says it is streaming - null when HeatCaller can't see OBS.
+    /// Read on the publisher's thread; StreamTonight and ObsLink.State are
+    /// both safe to read from any thread.
+    /// </summary>
+    private RelayPublisher.StreamBeat? RelayStreamBeat() =>
+        _streamTonight?.OpenPieceStartedUtc is { } started
+            ? new RelayPublisher.StreamBeat(started, _obsLink?.State switch { "streaming" => true, "connected" => false, _ => null })
+            : null;
 
     private void SendToRelayIfChanged(RelayChannel channel, string what, Func<string> build)
     {

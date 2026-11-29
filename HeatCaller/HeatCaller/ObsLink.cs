@@ -1,44 +1,263 @@
+using System.Collections.Concurrent;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 
 namespace HeatCaller;
+
+/// <summary>What can ask OBS things: the OBS link, or a stand-in in a test.</summary>
+public interface IObsRequests
+{
+    /// <summary>
+    /// Sends one request and waits for OBS's answer: the whole answer's "d"
+    /// (requestType, requestStatus, responseData), or null when the link is
+    /// down or OBS didn't answer in <paramref name="timeout"/>.
+    /// </summary>
+    Task<JsonElement?> RequestAsync(string type, object? data, TimeSpan timeout, CancellationToken token);
+
+    /// <summary>The next event of <paramref name="eventType"/> (its eventData) that <paramref name="match"/> accepts, or null after <paramref name="timeout"/>.</summary>
+    Task<JsonElement?> WaitForEventAsync(string eventType, Func<JsonElement, bool>? match, TimeSpan timeout, CancellationToken token);
+
+    /// <summary>True when the OBS on the other end is on this laptop, so a stream key may be sent to it (N4).</summary>
+    bool ObsIsThisPc { get; }
+}
+
+/// <summary>Which kind of trouble the OBS link is in (S2.9). Each is said differently.</summary>
+public enum ObsProblem
+{
+    None,
+    /// <summary>OBS closed the link with 4009: the password is wrong. The link stops knocking until it changes.</summary>
+    PasswordRefused,
+    /// <summary>Nothing answered at all before the timeout: the wrong address, client isolation, a firewall, a PC that's off.</summary>
+    NothingAnswering,
+    /// <summary>The PC is there but nothing listens on that port: OBS is closed or its WebSocket server is off.</summary>
+    ConnectionRefused,
+    /// <summary>The name can't be found, or there's no route to that address from this laptop.</summary>
+    NoRoute,
+    /// <summary>OBS older than 28.</summary>
+    TooOld,
+    /// <summary>The link was up but OBS stopped answering the heartbeat (a Wi-Fi drop, N14).</summary>
+    StoppedAnswering,
+    /// <summary>OBS closed the link (it was closed, or its server restarted).</summary>
+    ClosedByObs,
+    Other,
+}
+
+/// <summary>What OBS's last GetStats said (S3.6): its CPU, frames it couldn't draw or send, and the disk left.</summary>
+public sealed record ObsStats(
+    double CpuPercent,
+    long RenderSkippedFrames,
+    long RenderTotalFrames,
+    long OutputSkippedFrames,
+    long OutputTotalFrames,
+    double AvailableDiskMb,
+    DateTime AtUtc)
+{
+    /// <summary>The share of frames OBS couldn't send (encoding) or draw (rendering), whichever is worse, as a percentage.</summary>
+    public double SkippedPercent => Math.Max(
+        OutputTotalFrames > 0 ? 100.0 * OutputSkippedFrames / OutputTotalFrames : 0,
+        RenderTotalFrames > 0 ? 100.0 * RenderSkippedFrames / RenderTotalFrames : 0);
+
+    /// <summary>GetStats' responseData, or null when it isn't that.</summary>
+    public static ObsStats? From(JsonElement responseData, DateTime nowUtc)
+    {
+        if (responseData.ValueKind != JsonValueKind.Object || !responseData.TryGetProperty("cpuUsage", out _))
+        {
+            return null;
+        }
+
+        return new ObsStats(
+            ObsJson.Number(responseData, "cpuUsage"),
+            (long)ObsJson.Number(responseData, "renderSkippedFrames"),
+            (long)ObsJson.Number(responseData, "renderTotalFrames"),
+            (long)ObsJson.Number(responseData, "outputSkippedFrames"),
+            (long)ObsJson.Number(responseData, "outputTotalFrames"),
+            ObsJson.Number(responseData, "availableDiskSpace"),
+            nowUtc);
+    }
+}
+
+/// <summary>
+/// How the OBS link and OBS's stream stand right now, as one snapshot
+/// (S2.10, S3.6, S11.2). Swapped whole, so any thread can read it.
+/// </summary>
+public sealed record ObsStatus
+{
+    public static readonly ObsStatus Off = new();
+
+    public bool Connected { get; init; }
+    public bool Streaming { get; init; }
+    public bool Reconnecting { get; init; }
+    /// <summary>OBS's outputCongestion, 0 to 1.</summary>
+    public double Congestion { get; init; }
+    public long Bytes { get; init; }
+    public long OutputSkippedFrames { get; init; }
+    public long OutputTotalFrames { get; init; }
+    /// <summary>How long OBS has been streaming (outputDuration).</summary>
+    public TimeSpan Duration { get; init; }
+    /// <summary>"33.0.3", or null before GetVersion answered.</summary>
+    public string? ObsVersion { get; init; }
+    /// <summary>The last GetStats, or null before one answered.</summary>
+    public ObsStats? Stats { get; init; }
+    public bool Recording { get; init; }
+    /// <summary>The file OBS's last recording went to, from RecordStateChanged or StopRecord.</summary>
+    public string? LastRecordPath { get; init; }
+    /// <summary>When OBS last answered anything, on this laptop's clock.</summary>
+    public DateTime? HeardUtc { get; init; }
+
+    /// <summary>This snapshot with GetStreamStatus' responseData folded in.</summary>
+    public ObsStatus WithStreamStatus(JsonElement responseData, DateTime nowUtc)
+    {
+        if (responseData.ValueKind != JsonValueKind.Object || !responseData.TryGetProperty("outputActive", out var active)
+            || active.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return this;
+        }
+
+        return this with
+        {
+            Streaming = active.GetBoolean(),
+            Reconnecting = responseData.TryGetProperty("outputReconnecting", out var r) && r.ValueKind == JsonValueKind.True,
+            Congestion = ObsJson.Number(responseData, "outputCongestion"),
+            Bytes = (long)ObsJson.Number(responseData, "outputBytes"),
+            OutputSkippedFrames = (long)ObsJson.Number(responseData, "outputSkippedFrames"),
+            OutputTotalFrames = (long)ObsJson.Number(responseData, "outputTotalFrames"),
+            Duration = TimeSpan.FromMilliseconds(Math.Max(0, ObsJson.Number(responseData, "outputDuration"))),
+            HeardUtc = nowUtc,
+        };
+    }
+}
+
+/// <summary>
+/// Where OBS sends its stream, without the key (S4.1, N4): the service type
+/// and name, the server, whether a key is set, and its last four characters.
+/// </summary>
+public sealed record ObsServiceSummary(string ServiceType, string ServiceName, string Server, bool HasKey, string KeyLast4)
+{
+    /// <summary>GetStreamServiceSettings' responseData reduced; the key itself goes nowhere.</summary>
+    public static ObsServiceSummary From(JsonElement responseData)
+    {
+        var type = ObsJson.Text(responseData, "streamServiceType");
+        var settings = responseData.ValueKind == JsonValueKind.Object && responseData.TryGetProperty("streamServiceSettings", out var s) && s.ValueKind == JsonValueKind.Object ? s : default;
+        var key = settings.ValueKind == JsonValueKind.Object ? ObsJson.Text(settings, "key") : string.Empty;
+
+        return new ObsServiceSummary(
+            type,
+            settings.ValueKind == JsonValueKind.Object ? ObsJson.Text(settings, "service") : string.Empty,
+            settings.ValueKind == JsonValueKind.Object ? ObsJson.Text(settings, "server") : string.Empty,
+            key.Length > 0,
+            // Only from a key long enough that four characters don't give it away.
+            key.Length >= 8 ? key[^4..] : string.Empty);
+    }
+}
+
+/// <summary>Small readers for OBS's JSON answers.</summary>
+public static class ObsJson
+{
+    public static double Number(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var n) ? n : 0;
+
+    public static string Text(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : string.Empty;
+
+    /// <summary>True when an answer's requestStatus.result is true.</summary>
+    public static bool Succeeded(JsonElement? answer) =>
+        answer is { } d && d.ValueKind == JsonValueKind.Object && d.TryGetProperty("requestStatus", out var status)
+        && status.TryGetProperty("result", out var ok) && ok.ValueKind == JsonValueKind.True;
+
+    /// <summary>An answer's requestStatus.code (100 is success), or 0 with none.</summary>
+    public static int Code(JsonElement? answer) =>
+        answer is { } d && d.ValueKind == JsonValueKind.Object && d.TryGetProperty("requestStatus", out var status)
+        && status.TryGetProperty("code", out var code) && code.TryGetInt32(out var n) ? n : 0;
+
+    /// <summary>What OBS said went wrong, or "".</summary>
+    public static string Comment(JsonElement? answer) =>
+        answer is { } d && d.ValueKind == JsonValueKind.Object && d.TryGetProperty("requestStatus", out var status) ? Text(status, "comment") : string.Empty;
+
+    /// <summary>An answer's responseData, or an Undefined element.</summary>
+    public static JsonElement Data(JsonElement? answer) =>
+        answer is { } d && d.ValueKind == JsonValueKind.Object && d.TryGetProperty("responseData", out var data) ? data : default;
+}
+
+/// <summary>What the link can be given in a test instead of the real files, network and clocks.</summary>
+internal sealed record ObsLinkOptions
+{
+    public Func<ObsWebSocketConfig?> ReadConfig { get; init; } = () => ObsConfigFile.TryRead();
+    public Func<string, bool> IsThisPc { get; init; } = ObsHost.IsThisPc;
+    public TimeSpan HeartbeatEvery { get; init; } = TimeSpan.FromSeconds(15);
+    public TimeSpan StatsEvery { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    public TimeSpan SettingsCheck { get; init; } = TimeSpan.FromSeconds(2);
+    public Func<int, TimeSpan> RetryWait { get; init; } = failures => ObsLink.RetryWait(failures, Random.Shared.NextDouble());
+    /// <summary>The port OBS uses out of the box, tried when the saved one gets no answer (S2.4). Null tries none.</summary>
+    public int? UsualPort { get; init; } = ObsLink.UsualPort;
+}
 
 /// <summary>
 /// THE OBS LINK (14 Nov 2026, race video plan Phase 0). OBS 28 and later has
 /// a WebSocket server built in (Tools > WebSocket Server Settings, port 4455).
 /// This connects to it on the club's network, from its own thread - never the
 /// timing thread, and a failure here never touches timing - and listens for
-/// one thing: the stream starting and stopping (StreamStateChanged). Each is
-/// stamped on this laptop's own clock as it arrives and handed to
-/// StreamTonight, which is what lines the races up with the YouTube video.
+/// the stream starting and stopping (StreamStateChanged). Each is stamped on
+/// this laptop's own clock as it arrives and handed to StreamTonight, which
+/// is what lines the races up with the YouTube video.
 ///
 /// Protocol v5: Hello (op 0, with a challenge when OBS has a password),
 /// Identify (op 1, rpcVersion 1, subscribed to Outputs events), Identified
-/// (op 2), then events (op 5). The password's answer is
-/// base64(sha256(base64(sha256(password + salt)) + challenge)).
+/// (op 2), then events (op 5), requests (op 6) and their answers (op 7). The
+/// password's answer is base64(sha256(base64(sha256(password + salt)) + challenge)).
 ///
-/// It reconnects by itself, every ten seconds, and says how it is in State
-/// for the Health page and the Club Website card. OBS's own GetStreamStatus
-/// on connecting catches a stream already live when HeatCaller starts.
+/// The stream setup plan (28 Nov 2026) added: the port and password from
+/// OBS's own settings file when OBS is on this laptop (S2.1); no knocking
+/// after OBS refuses the password (S2.3); each kind of failure said in its
+/// own words, naming the address (S2.4, S2.9); a heartbeat that notices a
+/// dead link (S2.10) with backoff of 5, 10, 20 and 30 s; GetStats every 30 s
+/// (S3.6); and a general request API (RequestAsync) for setting OBS up (S3),
+/// all sent from one send loop.
 /// </summary>
-public sealed class ObsLink : IDisposable
+public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
 {
+    /// <summary>The port OBS's WebSocket server uses out of the box.</summary>
+    public const int UsualPort = 4455;
+
+    /// <summary>The oldest OBS with obs-websocket 5 built in.</summary>
+    public const int OldestObs = 28;
+
     private readonly Func<AppSettings> _settings;
     private readonly StreamTonight _stream;
     private readonly Action<string>? _log;
+    private readonly ObsLinkOptions _options;
     private readonly CancellationTokenSource _stop = new();
     private Task? _run;
 
     /// <summary>"off", "connecting", "connected", "streaming", or a short problem in words.</summary>
     public string State { get; private set; } = "off";
 
+    /// <summary>Which kind of trouble the link is in, or None.</summary>
+    public ObsProblem Problem { get; private set; }
+
+    /// <summary>The port OBS last answered on, which may not be the saved one (S2.4: "offer to switch").</summary>
+    public int? AnsweredOnPort { get; private set; }
+
+    private ObsStatus _status = ObsStatus.Off;
+
+    /// <summary>The latest snapshot of the link and OBS's stream. Safe from any thread.</summary>
+    public ObsStatus Status => Volatile.Read(ref _status);
+
     public ObsLink(Func<AppSettings> settings, StreamTonight stream, Action<string>? log = null)
+        : this(settings, stream, log, null)
+    {
+    }
+
+    internal ObsLink(Func<AppSettings> settings, StreamTonight stream, Action<string>? log, ObsLinkOptions? options)
     {
         _settings = settings;
         _stream = stream;
         _log = log;
+        _options = options ?? new ObsLinkOptions();
     }
 
     public void Start()
@@ -50,6 +269,7 @@ public sealed class ObsLink : IDisposable
     {
         _stop.Cancel();
         try { _run?.Wait(TimeSpan.FromSeconds(2)); } catch (AggregateException) { /* closing */ }
+        _live?.FailAll();
         _stop.Dispose();
     }
 
@@ -84,11 +304,28 @@ public sealed class ObsLink : IDisposable
     /// since when on this laptop's clock (now less outputDuration, when OBS
     /// gives it). Null for any other message.
     /// </summary>
+    /// <remarks>
+    /// WHY (28 Nov 2026, stream setup plan S11.2): GetRecordStatus' answer
+    /// has outputActive and outputDuration too, so once HeatCaller asks about
+    /// the recording, an answer that names another request is not the stream.
+    /// </remarks>
     public static (bool Streaming, DateTime? LiveSinceUtc)? StreamStatus(JsonElement message, DateTime nowUtc)
     {
         if (!message.TryGetProperty("op", out var op) || op.GetInt32() != 7
             || !message.TryGetProperty("d", out var d)
-            || !d.TryGetProperty("responseData", out var data)
+            || (d.TryGetProperty("requestType", out var type) && type.GetString() != "GetStreamStatus")
+            || !d.TryGetProperty("responseData", out var data))
+        {
+            return null;
+        }
+
+        return StreamStatusOf(data, nowUtc);
+    }
+
+    /// <summary>GetStreamStatus' responseData: streaming or not, and since when on this laptop's clock.</summary>
+    public static (bool Streaming, DateTime? LiveSinceUtc)? StreamStatusOf(JsonElement data, DateTime nowUtc)
+    {
+        if (data.ValueKind != JsonValueKind.Object
             || !data.TryGetProperty("outputActive", out var active)
             || active.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {
@@ -102,15 +339,24 @@ public sealed class ObsLink : IDisposable
         return (active.GetBoolean(), since);
     }
 
+    private const string ProblemKey = "ObsProblem";
+
     /// <summary>
     /// What OBS closing the link means. 4009 is obs-websocket's
     /// AuthenticationFailed: a wrong or missing password (bug hunt 19, #23),
     /// said as such rather than "isn't answering".
     /// </summary>
-    public static Exception Closed(WebSocketCloseStatus? status) =>
-        (int?)status == 4009
-            ? new InvalidOperationException("OBS refused the password. Check it matches the one in OBS's WebSocket Server Settings.")
-            : new WebSocketException("OBS closed the link.");
+    public static Exception Closed(WebSocketCloseStatus? status)
+    {
+        if ((int?)status == 4009)
+        {
+            var refused = new InvalidOperationException("OBS refused the password. Check it matches the one in OBS's WebSocket Server Settings.");
+            refused.Data[ProblemKey] = ObsProblem.PasswordRefused;
+            return refused;
+        }
+
+        return new WebSocketException("OBS closed the link.");
+    }
 
     /// <summary>What the link says (State, and the log) after a connection failed with <paramref name="ex"/>.</summary>
     /// <remarks>
@@ -129,8 +375,115 @@ public sealed class ObsLink : IDisposable
             ? "OBS isn't answering - is it open, with its WebSocket server on?"
             : ex.Message;
 
+    /// <summary>The same failure said with the address it was at (S2.4, S2.9).</summary>
+    public static string FailureWords(Exception ex, string host, int port, bool samePc) =>
+        Classify(ex) is var kind && kind == ObsProblem.Other ? ex.Message : ProblemWords(kind, host, port, samePc, null);
+
+    /// <summary>
+    /// Which kind of failure <paramref name="ex"/> is. WHY (28 Nov 2026,
+    /// stream setup plan S2.9 / network review N6): a timeout (client
+    /// isolation, the wrong address, a firewall), a refused connection (the
+    /// PC is there, OBS's server is off) and no route are three different
+    /// fixes, and all of them read "OBS isn't answering".
+    /// </summary>
+    public static ObsProblem Classify(Exception ex)
+    {
+        if (ex.Data[ProblemKey] is ObsProblem marked)
+        {
+            return marked;
+        }
+
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e.Data[ProblemKey] is ObsProblem inner)
+            {
+                return inner;
+            }
+
+            if (e is SocketException socket)
+            {
+                return socket.SocketErrorCode switch
+                {
+                    SocketError.ConnectionRefused => ObsProblem.ConnectionRefused,
+                    SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain
+                        or SocketError.NetworkUnreachable or SocketError.HostUnreachable or SocketError.HostDown or SocketError.NetworkDown => ObsProblem.NoRoute,
+                    SocketError.ConnectionReset or SocketError.ConnectionAborted or SocketError.Shutdown => ObsProblem.ClosedByObs,
+                    _ => ObsProblem.NothingAnswering,
+                };
+            }
+        }
+
+        return ex switch
+        {
+            OperationCanceledException => ObsProblem.NothingAnswering,
+            HttpRequestException => ObsProblem.NothingAnswering,
+            WebSocketException { InnerException: null } => ObsProblem.ClosedByObs,
+            WebSocketException => ObsProblem.NothingAnswering,
+            _ => ObsProblem.Other,
+        };
+    }
+
+    /// <summary>
+    /// The sentence for each kind of trouble, naming the address (S2.4, S2.9).
+    /// <paramref name="samePc"/> says where to turn the server on in this
+    /// laptop's OBS rather than "on that PC".
+    /// </summary>
+    public static string ProblemWords(ObsProblem kind, string host, int port, bool samePc, string? obsVersion)
+    {
+        var at = $"{host}:{port}";
+        var usual = port != UsualPort ? $" OBS normally uses {UsualPort}." : string.Empty;
+        const string turnOn = "In OBS: Tools → WebSocket Server Settings → tick Enable WebSocket server.";
+
+        return kind switch
+        {
+            ObsProblem.None => string.Empty,
+            ObsProblem.PasswordRefused => samePc
+                ? $"OBS at {at} refused the password, even the one in its own settings. Copy it again from Tools → WebSocket Server Settings → Show Connect Info."
+                : $"OBS at {at} refused the password. Copy it again from Tools → WebSocket Server Settings → Show Connect Info.",
+            ObsProblem.NothingAnswering => samePc
+                ? $"Nothing is answering at {at}.{usual} Is OBS open on this laptop? {turnOn}"
+                : $"Nothing is answering at {at}.{usual} Check the address, that OBS is open on that PC, and that both PCs are on the same network.",
+            ObsProblem.ConnectionRefused => samePc
+                ? $"OBS isn't listening at {at}.{usual} Is OBS open? {turnOn}"
+                : $"The PC at {host} is there, but nothing is listening on port {port}.{usual} Is OBS open on it? {turnOn}",
+            ObsProblem.NoRoute => $"This laptop can't reach {at}. Check the address, and that both PCs are on the same network.",
+            ObsProblem.TooOld => $"OBS {(string.IsNullOrEmpty(obsVersion) ? string.Empty : obsVersion + " ")}at {at} is too old. HeatCaller needs OBS {OldestObs} or newer.",
+            ObsProblem.StoppedAnswering => $"OBS at {at} stopped answering. Trying again.",
+            ObsProblem.ClosedByObs => $"OBS at {at} closed the link. Trying again.",
+            _ => $"OBS at {at} isn't answering.",
+        };
+    }
+
+    /// <summary>
+    /// How long to wait after the <paramref name="failures"/>th failure in a
+    /// row: 5, 10, 20, then 30 s. WHY (28 Nov 2026, stream setup plan S2.10):
+    /// a fixed 10 s retry from every laptop at a venue knocks in step; a
+    /// little jitter (<paramref name="jitter01"/>, 0 to 1, takes up to a
+    /// fifth off) spreads them, and the wait never goes over 30 s.
+    /// </summary>
+    public static TimeSpan RetryWait(int failures, double jitter01)
+    {
+        var seconds = Math.Max(1, failures) switch
+        {
+            1 => 5,
+            2 => 10,
+            3 => 20,
+            _ => 30,
+        };
+
+        return TimeSpan.FromSeconds(seconds * (1 - 0.2 * Math.Clamp(jitter01, 0, 1)));
+    }
+
+    /// <summary>OBS's major version from GetVersion's obsVersion ("33.0.3" is 33), or null.</summary>
+    public static int? MajorVersion(string? obsVersion) =>
+        obsVersion is { Length: > 0 } && int.TryParse(obsVersion.Split('.', '-', ' ')[0], out var major) ? major : null;
+
     /// <summary>Which OBS the settings point at: host, port and password - or null with neither race video nor scene switching on.</summary>
-    public readonly record struct Target(string Host, int Port, string Password);
+    public readonly record struct Target(string Host, int Port, string Password)
+    {
+        /// <summary>Never the password.</summary>
+        public override string ToString() => $"{Host}:{Port}";
+    }
 
     /// <summary>The OBS <paramref name="settings"/> say to connect to, or null when neither race video nor scene switching is on, or no host is set.</summary>
     public static Target? TargetOf(AppSettings settings) =>
@@ -138,29 +491,120 @@ public sealed class ObsLink : IDisposable
             ? new Target(settings.VideoObsHost.Trim(), settings.VideoObsPort, settings.VideoObsPassword ?? string.Empty)
             : null;
 
-    /// <summary>How often a live link looks at the settings again.</summary>
-    private static readonly TimeSpan SettingsCheck = TimeSpan.FromSeconds(2);
+    /// <summary>
+    /// What the link really uses: the saved target, with the password from
+    /// OBS's own settings file when OBS is on this laptop and auto-connect is
+    /// on (S2.1). <paramref name="file"/> is null otherwise. The saved port is
+    /// tried first; the file's port comes next (see PortsToTry).
+    /// </summary>
+    public static Target Effective(Target saved, ObsWebSocketConfig? file) =>
+        file is null
+            ? saved
+            : saved with { Password = file.AuthRequired ? file.Password : string.Empty };
+
+    /// <summary>
+    /// The ports to try, in order: the saved one, then the one OBS's settings
+    /// file says (same PC), then OBS's usual 4455 (S2.4: "HeatCaller tries
+    /// 4455 when the saved port gets no answer").
+    /// </summary>
+    public static IReadOnlyList<int> PortsToTry(int saved, int? filePort, int? usualPort)
+    {
+        var ports = new List<int> { saved };
+
+        foreach (var port in new[] { filePort, usualPort })
+        {
+            if (port is { } p && p is > 0 and <= 65535 && !ports.Contains(p))
+            {
+                ports.Add(p);
+            }
+        }
+
+        return ports;
+    }
+
+    private void SetProblem(ObsProblem kind, string words)
+    {
+        Problem = kind;
+
+        if (State != words)
+        {
+            _log?.Invoke($"[video] OBS link: {words}");
+        }
+
+        State = words;
+    }
+
+    private void SetStatus(Func<ObsStatus, ObsStatus> change)
+    {
+        lock (_statusGate)
+        {
+            Volatile.Write(ref _status, change(_status));
+        }
+    }
+
+    private readonly object _statusGate = new();
 
     private async Task RunAsync(CancellationToken token)
     {
+        var failures = 0;
+        Target? refused = null;
+
         while (!token.IsCancellationRequested)
         {
-            if (TargetOf(_settings()) is not { } target)
+            var settings = _settings();
+
+            if (TargetOf(settings) is not { } saved)
             {
                 State = "off";
+                Problem = ObsProblem.None;
+                refused = null;
+                failures = 0;
                 await Delay(TimeSpan.FromSeconds(5), token);
                 continue;
             }
 
+            var samePc = _options.IsThisPc(saved.Host);
+            var file = samePc && settings.VideoObsAutoConnect ? SafeReadConfig() : null;
+            var target = Effective(saved, file);
+
+            // WHY (28 Nov 2026, stream setup plan S2.3): after OBS refused the
+            // password the link knocked again every ten seconds, and OBS put up
+            // a pop-up each time. Now it waits for the host, the port or the
+            // password (typed, or in OBS's own settings file) to change.
+            if (refused == target)
+            {
+                await Delay(_options.SettingsCheck, token);
+                continue;
+            }
+
+            refused = null;
+            var ports = PortsToTry(target.Port, file?.Port, _options.UsualPort);
+            Exception? first = null;
+            var tried = target.Port;
+
             try
             {
-                State = "connecting";
-
-                // Left because the settings changed: straight on to the new
-                // OBS, or to "off", without the ten-second wait.
-                if (await OneConnectionAsync(target, token))
+                // Each port in turn while nothing answers. A connection only
+                // ever ends by throwing, or returning because the settings
+                // changed - then straight on to the new OBS, or to "off",
+                // without a wait.
+                for (var i = 0; ; i++)
                 {
-                    continue;
+                    State = "connecting";
+                    tried = ports[i];
+
+                    try
+                    {
+                        await OneConnectionAsync(saved, target with { Port = ports[i] }, samePc, token);
+                        failures = 0;
+                        break;
+                    }
+                    catch (Exception ex) when (!token.IsCancellationRequested && !_identified
+                        && i + 1 < ports.Count && Classify(ex) is ObsProblem.NothingAnswering or ObsProblem.ConnectionRefused)
+                    {
+                        // Said with the saved port, not the last one tried.
+                        first ??= ex;
+                    }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -169,119 +613,365 @@ public sealed class ObsLink : IDisposable
             }
             catch (Exception ex)
             {
-                var said = FailureWords(ex);
+                // Nothing answering is said with the saved port; but an OBS
+                // that answered on another port and refused the password is
+                // said (and stopped) as that, at the port that refused.
+                var own = Classify(ex);
+                var answered = _identified || own == ObsProblem.PasswordRefused;
+                var kind = answered ? own : Classify(first ?? ex);
 
-                if (State != said)
+                if (kind == ObsProblem.PasswordRefused)
                 {
-                    _log?.Invoke($"[video] OBS link: {said}");
+                    // WHY (28 Nov 2026, stream setup plan S2.1): OBS's
+                    // password changed while HeatCaller was connected. Read
+                    // OBS's settings file again before saying anything.
+                    if (file is not null && SafeReadConfig() is { } again && Effective(saved, again) != target)
+                    {
+                        _log?.Invoke("[video] OBS's password changed in its settings - trying the new one.");
+                        continue;
+                    }
+
+                    refused = target;
                 }
 
-                State = said;
-            }
+                var failedPort = answered ? tried : target.Port;
+                SetProblem(kind, ProblemWords(kind, saved.Host, failedPort, samePc && file is not null, Status.ObsVersion));
 
-            await Delay(TimeSpan.FromSeconds(10), token);
+                if (kind != ObsProblem.PasswordRefused)
+                {
+                    // It was up, then OBS went: back in 5 s, then backing off.
+                    // An OBS too old to use isn't going to change in seconds.
+                    failures = kind == ObsProblem.TooOld ? 4 : _identified ? 1 : failures + 1;
+                    await DelayUnlessChanged(_options.RetryWait(failures), saved, token);
+                }
+            }
         }
     }
 
-    /// <summary>One connection, until OBS drops it or the settings stop pointing at it. True when it was the settings.</summary>
+    private ObsWebSocketConfig? SafeReadConfig()
+    {
+        try
+        {
+            return _options.ReadConfig();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Waits <paramref name="wait"/>, or less if the settings stop pointing at <paramref name="saved"/>.</summary>
+    private async Task DelayUnlessChanged(TimeSpan wait, Target saved, CancellationToken token)
+    {
+        var until = DateTime.UtcNow + wait;
+
+        while (!token.IsCancellationRequested && DateTime.UtcNow < until)
+        {
+            var left = until - DateTime.UtcNow;
+            await Delay(left < _options.SettingsCheck ? left : _options.SettingsCheck, token);
+
+            if (TargetOf(_settings()) != saved)
+            {
+                return;
+            }
+        }
+    }
+
+    // Set by each connection: whether it got as far as Identified.
+    private volatile bool _identified;
+
+    /// <summary>One connection, until OBS drops it (it throws) or the settings stop pointing at it (it returns).</summary>
     /// <remarks>
     /// WHY (15 Nov 2026, bug hunt 20): the settings were read only before
     /// connecting, so a corrected host or password, or video switched off,
     /// did nothing while connected - the link stayed on the first OBS all
     /// night, and its stream pieces were the ones races were lined up with.
     /// </remarks>
-    private async Task<bool> OneConnectionAsync(Target target, CancellationToken token)
+    private async Task OneConnectionAsync(Target saved, Target target, bool samePc, CancellationToken token)
     {
+        _identified = false;
         using var changed = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var watch = WatchSettingsAsync(target, changed);
+        var watch = WatchSettingsAsync(saved, changed);
 
         try
         {
-            await ConnectedAsync(target, changed.Token);
-            return false;
+            await ConnectedAsync(target, samePc, changed.Token);
         }
         catch (Exception) when (changed.IsCancellationRequested && !token.IsCancellationRequested)
         {
             _log?.Invoke("[video] The OBS settings changed - leaving that OBS.");
             State = "connecting";
-            return true;
         }
         finally
         {
             changed.Cancel();
             await watch;
+            SetStatus(s => s with { Connected = false });
         }
     }
 
-    /// <summary>Cancels <paramref name="changed"/> once the settings no longer point at <paramref name="target"/>.</summary>
-    private async Task WatchSettingsAsync(Target target, CancellationTokenSource changed)
+    /// <summary>
+    /// Cancels <paramref name="changed"/> once the settings no longer point at
+    /// <paramref name="saved"/>. (A new password in OBS restarts OBS's
+    /// server, which drops the link; the file is read again then.)
+    /// </summary>
+    private async Task WatchSettingsAsync(Target saved, CancellationTokenSource changed)
     {
         while (!changed.IsCancellationRequested)
         {
-            await Delay(SettingsCheck, changed.Token);
+            await Delay(_options.SettingsCheck, changed.Token);
 
-            if (!changed.IsCancellationRequested && TargetOf(_settings()) != target)
+            if (!changed.IsCancellationRequested && TargetOf(_settings()) != saved)
             {
                 changed.Cancel();
             }
         }
     }
 
-    private async Task ConnectedAsync(Target target, CancellationToken token)
+    /// <summary>One live connection's sending queue and the requests waiting on OBS.</summary>
+    private sealed class Live
+    {
+        public Live(bool samePc)
+        {
+            SamePc = samePc;
+        }
+
+        public bool SamePc { get; }
+
+        /// <summary>Everything sent once the link is up goes through here: one sender, so sends never overlap.</summary>
+        public Channel<byte[]> Outgoing { get; } = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+
+        public ConcurrentDictionary<string, TaskCompletionSource<JsonElement?>> Pending { get; } = new();
+
+        public void FailAll()
+        {
+            Outgoing.Writer.TryComplete();
+
+            foreach (var id in Pending.Keys)
+            {
+                if (Pending.TryRemove(id, out var waiting))
+                {
+                    waiting.TrySetResult(null);
+                }
+            }
+        }
+    }
+
+    private volatile Live? _live;
+    private long _nextRequest;
+
+    /// <inheritdoc />
+    public bool ObsIsThisPc => _live?.SamePc ?? false;
+
+    private async Task ConnectedAsync(Target target, bool samePc, CancellationToken token)
     {
         using var socket = new ClientWebSocket();
         socket.Options.AddSubProtocol("obswebsocket.json");
-        using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        connectTimeout.CancelAfter(TimeSpan.FromSeconds(5));
-        await socket.ConnectAsync(new Uri($"ws://{target.Host}:{target.Port}"), connectTimeout.Token);
-
-        using var hello = await ReceiveAsync(socket, token);
-        var identify = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = 64 };
-
-        if (hello.RootElement.GetProperty("d").TryGetProperty("authentication", out var auth))
+        using (var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
-            identify["authentication"] = AuthAnswer(target.Password, auth.GetProperty("salt").GetString() ?? "", auth.GetProperty("challenge").GetString() ?? "");
+            connectTimeout.CancelAfter(_options.ConnectTimeout);
+            await socket.ConnectAsync(new Uri($"ws://{target.Host}:{target.Port}"), connectTimeout.Token);
         }
 
-        await SendAsync(socket, new { op = 1, d = identify }, token);
-        using var identified = await ReceiveAsync(socket, token);
-
-        if (identified.RootElement.GetProperty("op").GetInt32() != 2)
+        using (var hello = await ReceiveAsync(socket, token))
         {
-            throw Closed((WebSocketCloseStatus)4009);
+            var identify = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = 64 };
+
+            if (hello.RootElement.GetProperty("d").TryGetProperty("authentication", out var auth))
+            {
+                identify["authentication"] = AuthAnswer(target.Password, auth.GetProperty("salt").GetString() ?? "", auth.GetProperty("challenge").GetString() ?? "");
+            }
+
+            await socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(new { op = 1, d = identify }), WebSocketMessageType.Text, true, token);
         }
 
+        using (var identified = await ReceiveAsync(socket, token))
+        {
+            if (identified.RootElement.GetProperty("op").GetInt32() != 2)
+            {
+                throw Closed((WebSocketCloseStatus)4009);
+            }
+        }
+
+        var live = new Live(samePc);
+        _identified = true;
+        _lastStreaming = null;
+        AnsweredOnPort = target.Port;
+        Problem = ObsProblem.None;
         State = "connected";
+        SetStatus(_ => ObsStatus.Off with { Connected = true, HeardUtc = DateTime.UtcNow });
         _log?.Invoke("[video] OBS link connected.");
 
-        // A stream already live when HeatCaller started counts from when OBS went live.
-        await SendAsync(socket, new { op = 6, d = new { requestType = "GetStreamStatus", requestId = "hc-status" } }, token);
-
-        // Scene switches (stream overlay plan 6.1) go out from their own
-        // loop, so a switch never waits on OBS saying something. One send at
-        // a time: only this loop sends once the connection is up.
         using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var sender = Task.Run(() => SendScenesAsync(socket, connection.Token), CancellationToken.None);
+        _live = live;
+
+        // Only the send loop writes to the socket once the link is up; scene
+        // switches (stream overlay plan 6.1), requests and the heartbeat all
+        // queue for it, so a switch never waits on OBS saying something.
+        var send = Task.Run(() => SendLoopAsync(socket, live, connection.Token), CancellationToken.None);
+        var scenes = Task.Run(() => PumpScenesAsync(live, connection.Token), CancellationToken.None);
+        var listen = Task.Run(() => ListenAsync(socket, live, connection.Token), CancellationToken.None);
+        var mind = Task.Run(() => MindAsync(live, connection.Token), CancellationToken.None);
+        var stats = Task.Run(() => StatsLoopAsync(live, connection.Token), CancellationToken.None);
+
+        Task ended;
 
         try
         {
-            await ListenAsync(socket, token);
+            ended = await Task.WhenAny(listen, send, mind);
         }
         finally
         {
+            _live = null;
             connection.Cancel();
-            try { await sender; } catch (OperationCanceledException) { /* closing */ }
+            live.FailAll();
+            FailEventWaiters();
+            socket.Abort();
+
+            foreach (var task in new[] { send, scenes, listen, mind, stats })
+            {
+                try { await task; } catch (Exception) { /* the one that ended says why, below */ }
+            }
         }
+
+        token.ThrowIfCancellationRequested();
+        await ended;
+
+        // The listen loop ending without an error means the socket closed.
+        throw new WebSocketException("OBS closed the link.");
+    }
+
+    private static async Task SendLoopAsync(ClientWebSocket socket, Live live, CancellationToken token)
+    {
+        await foreach (var bytes in live.Outgoing.Reader.ReadAllAsync(token))
+        {
+            await socket.SendAsync(bytes, WebSocketMessageType.Text, true, token);
+        }
+    }
+
+    /// <summary>
+    /// The link's own questions, in turn: the version (S2.6), the stream on
+    /// connecting, then a GetStreamStatus heartbeat every 15 s (S2.10).
+    /// GetStats has its own loop (StatsLoopAsync), so a slow answer to it
+    /// never holds the heartbeat up.
+    /// </summary>
+    private async Task MindAsync(Live live, CancellationToken token)
+    {
+        var shortWait = TimeSpan.FromSeconds(5);
+        var version = await RequestOnAsync(live, "GetVersion", null, shortWait, token);
+
+        if (ObsJson.Succeeded(version))
+        {
+            var obsVersion = ObsJson.Text(ObsJson.Data(version), "obsVersion");
+            SetStatus(s => s with { ObsVersion = obsVersion, HeardUtc = DateTime.UtcNow });
+
+            if (MajorVersion(obsVersion) is { } major && major < OldestObs)
+            {
+                var old = new InvalidOperationException($"OBS {obsVersion} is too old.");
+                old.Data[ProblemKey] = ObsProblem.TooOld;
+                throw old;
+            }
+        }
+
+        // A stream already live when HeatCaller started counts from when OBS went live.
+        if (await RequestOnAsync(live, "GetStreamStatus", null, shortWait, token) is { } first)
+        {
+            Heard(first, always: true);
+        }
+
+        var misses = 0;
+
+        while (!token.IsCancellationRequested)
+        {
+            await Task.Delay(_options.HeartbeatEvery, token);
+
+            // WHY (28 Nov 2026, stream setup plan S2.10 / N14): after a Wi-Fi
+            // drop a WebSocket can look open long after it's dead, until
+            // something is sent on it. Two heartbeats with no answer is gone.
+            var beat = await RequestOnAsync(live, "GetStreamStatus", null, _options.HeartbeatEvery, token);
+
+            if (beat is null)
+            {
+                if (++misses >= 2)
+                {
+                    var dead = new TimeoutException("OBS stopped answering.");
+                    dead.Data[ProblemKey] = ObsProblem.StoppedAnswering;
+                    throw dead;
+                }
+
+                continue;
+            }
+
+            misses = 0;
+            Heard(beat.Value, always: false);
+        }
+    }
+
+    /// <summary>GetStats and GetRecordStatus every 30 s (S3.6, S11.2), from connecting.</summary>
+    private async Task StatsLoopAsync(Live live, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            await AskStatsAsync(live, token);
+            await Task.Delay(_options.StatsEvery, token);
+        }
+    }
+
+    private async Task AskStatsAsync(Live live, CancellationToken token)
+    {
+        var wait = TimeSpan.FromSeconds(5);
+
+        if (await RequestOnAsync(live, "GetStats", null, wait, token) is { } stats
+            && ObsStats.From(ObsJson.Data(stats), DateTime.UtcNow) is { } read)
+        {
+            SetStatus(s => s with { Stats = read, HeardUtc = read.AtUtc });
+        }
+
+        if (await RequestOnAsync(live, "GetRecordStatus", null, wait, token) is { } record
+            && ObsJson.Data(record) is { ValueKind: JsonValueKind.Object } data
+            && data.TryGetProperty("outputActive", out var active) && active.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            SetStatus(s => s with { Recording = active.GetBoolean() });
+        }
+    }
+
+    private bool? _lastStreaming;
+
+    /// <summary>
+    /// A GetStreamStatus answer. On connecting it settles the open piece
+    /// (bug hunt 19, #6: a stop or restart while the link was down sent no
+    /// event). After that only a change is handed on, so the heartbeat never
+    /// nudges a piece every 15 s - it catches an event OBS didn't send.
+    /// </summary>
+    private void Heard(JsonElement answer, bool always)
+    {
+        var now = DateTime.UtcNow;
+        var data = ObsJson.Data(answer);
+
+        if (StreamStatusOf(data, now) is not { } status)
+        {
+            return;
+        }
+
+        SetStatus(s => s.WithStreamStatus(data, now));
+
+        if (always || _lastStreaming != status.Streaming)
+        {
+            _stream.ObsSays(status.Streaming, status.LiveSinceUtc, now);
+        }
+
+        _lastStreaming = status.Streaming;
+        State = status.Streaming ? "streaming" : "connected";
     }
 
     /// <summary>
     /// The scenes asked for, the newest kept when several queue up while OBS
     /// is away - only the last one matters by the time it is back.
     /// </summary>
-    private readonly System.Threading.Channels.Channel<string> _scenes =
-        System.Threading.Channels.Channel.CreateBounded<string>(new System.Threading.Channels.BoundedChannelOptions(1)
+    private readonly Channel<string> _scenes =
+        Channel.CreateBounded<string>(new BoundedChannelOptions(1)
         {
-            FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest,
+            FullMode = BoundedChannelFullMode.DropOldest,
         });
 
     /// <summary>
@@ -297,44 +987,206 @@ public sealed class ObsLink : IDisposable
         }
     }
 
-    private async Task SendScenesAsync(ClientWebSocket socket, CancellationToken token)
-    {
-        var n = 0;
+    private int _sceneCount;
 
+    private async Task PumpScenesAsync(Live live, CancellationToken token)
+    {
         await foreach (var scene in _scenes.Reader.ReadAllAsync(token))
         {
-            if (socket.State != WebSocketState.Open)
+            var id = "hc-scene-" + Interlocked.Increment(ref _sceneCount);
+            live.Outgoing.Writer.TryWrite(Message(id, "SetCurrentProgramScene", new { sceneName = scene }));
+        }
+    }
+
+    private static byte[] Message(string id, string type, object? data)
+    {
+        var d = new Dictionary<string, object?> { ["requestType"] = type, ["requestId"] = id };
+
+        if (data is not null)
+        {
+            d["requestData"] = data;
+        }
+
+        return JsonSerializer.SerializeToUtf8Bytes(new { op = 6, d });
+    }
+
+    /// <summary>The requests that carry the stream key in clear (N4).</summary>
+    private static bool CarriesKey(string type) => type is "GetStreamServiceSettings" or "SetStreamServiceSettings";
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// WHY (28 Nov 2026, stream setup plan S4.1, S5.2 / network review N4):
+    /// obs-websocket isn't encrypted, so the stream key crosses the venue
+    /// Wi-Fi readable to a second PC. Asking for it or sending it is refused
+    /// unless OBS is on this laptop, and GetStreamServiceSettings' answer is
+    /// cut down to the service, the server, whether there's a key, and its
+    /// last four characters before anyone sees it. Nothing here logs what a
+    /// request carried.
+    /// </remarks>
+    public Task<JsonElement?> RequestAsync(string type, object? data, TimeSpan timeout, CancellationToken token)
+    {
+        if (_live is not { } live)
+        {
+            return Task.FromResult<JsonElement?>(null);
+        }
+
+        if (CarriesKey(type) && !live.SamePc)
+        {
+            return Task.FromResult<JsonElement?>(Refusal(type,
+                "HeatCaller only sends or reads a stream key when OBS is on this laptop. OBS's link isn't encrypted, so the key would cross the network readable."));
+        }
+
+        return RequestOnAsync(live, type, data, timeout, token);
+    }
+
+    private async Task<JsonElement?> RequestOnAsync(Live live, string type, object? data, TimeSpan timeout, CancellationToken token)
+    {
+        var id = "hc-req-" + Interlocked.Increment(ref _nextRequest);
+        var answer = new TaskCompletionSource<JsonElement?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        live.Pending[id] = answer;
+
+        try
+        {
+            if (!live.Outgoing.Writer.TryWrite(Message(id, type, data)))
             {
-                return;
+                return null;
             }
 
-            await SendAsync(socket, new
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+            wait.CancelAfter(timeout);
+            using (wait.Token.Register(() => answer.TrySetResult(null)))
             {
-                op = 6,
-                d = new { requestType = "SetCurrentProgramScene", requestId = "hc-scene-" + (++n), requestData = new { sceneName = scene } },
-            }, token);
+                var got = await answer.Task.ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+
+                return got is { } d && type == "GetStreamServiceSettings" ? WithoutKey(d) : got;
+            }
+        }
+        finally
+        {
+            live.Pending.TryRemove(id, out _);
+        }
+    }
+
+    /// <summary>GetStreamServiceSettings' answer with the settings replaced by ObsServiceSummary's fields.</summary>
+    public static JsonElement WithoutKey(JsonElement answer)
+    {
+        var summary = ObsServiceSummary.From(ObsJson.Data(answer));
+        var reduced = new Dictionary<string, object?>
+        {
+            ["requestType"] = ObsJson.Text(answer, "requestType"),
+            ["requestId"] = ObsJson.Text(answer, "requestId"),
+            ["requestStatus"] = answer.TryGetProperty("requestStatus", out var status) ? status : null,
+            ["responseData"] = new
+            {
+                streamServiceType = summary.ServiceType,
+                service = summary.ServiceName,
+                server = summary.Server,
+                hasKey = summary.HasKey,
+                keyLast4 = summary.KeyLast4,
+            },
+        };
+
+        return JsonSerializer.SerializeToElement(reduced);
+    }
+
+    /// <summary>An answer that says HeatCaller didn't send the request, in OBS's own shape.</summary>
+    public static JsonElement Refusal(string type, string words) =>
+        JsonSerializer.SerializeToElement(new
+        {
+            requestType = type,
+            requestStatus = new { result = false, code = -1, comment = words },
+        });
+
+    private readonly object _eventGate = new();
+    private readonly List<(string Type, Func<JsonElement, bool>? Match, TaskCompletionSource<JsonElement?> Got)> _eventWaiters = [];
+
+    /// <inheritdoc />
+    public async Task<JsonElement?> WaitForEventAsync(string eventType, Func<JsonElement, bool>? match, TimeSpan timeout, CancellationToken token)
+    {
+        var got = new TaskCompletionSource<JsonElement?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiter = (eventType, match, got);
+
+        lock (_eventGate)
+        {
+            _eventWaiters.Add(waiter);
+        }
+
+        try
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+            wait.CancelAfter(timeout);
+            using (wait.Token.Register(() => got.TrySetResult(null)))
+            {
+                var answer = await got.Task.ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return answer;
+            }
+        }
+        finally
+        {
+            lock (_eventGate)
+            {
+                _eventWaiters.Remove(waiter);
+            }
+        }
+    }
+
+    private void FailEventWaiters()
+    {
+        lock (_eventGate)
+        {
+            foreach (var waiter in _eventWaiters)
+            {
+                waiter.Got.TrySetResult(null);
+            }
         }
     }
 
     private string _sceneProblem = string.Empty;
 
-    private async Task ListenAsync(ClientWebSocket socket, CancellationToken token)
+    private async Task ListenAsync(ClientWebSocket socket, Live live, CancellationToken token)
     {
         while (!token.IsCancellationRequested && socket.State == WebSocketState.Open)
         {
             using var message = await ReceiveAsync(socket, token);
             var root = message.RootElement;
 
-            // OBS's answer to a scene switch that failed - a scene name it
-            // doesn't have, most often. Said once until it changes.
-            if (SceneProblem(root) is { } problem)
+            if (!root.TryGetProperty("op", out var opElement) || !root.TryGetProperty("d", out var d))
             {
-                if (problem != _sceneProblem)
+                continue;
+            }
+
+            var op = opElement.GetInt32();
+            SetStatus(s => s with { HeardUtc = DateTime.UtcNow });
+
+            if (op == 7)
+            {
+                // OBS's answer to a scene switch that failed - a scene name it
+                // doesn't have, most often. Said once until it changes.
+                if (SceneProblem(root) is { } problem)
                 {
-                    _sceneProblem = problem;
-                    _log?.Invoke("[video] OBS didn't switch scene: " + problem);
+                    if (problem != _sceneProblem)
+                    {
+                        _sceneProblem = problem;
+                        _log?.Invoke("[video] OBS didn't switch scene: " + problem);
+                    }
+
+                    continue;
                 }
 
+                // Each answer goes only to the request that asked: a
+                // GetRecordStatus answer is never taken for the stream's.
+                if (ObsJson.Text(d, "requestId") is { Length: > 0 } id && live.Pending.TryRemove(id, out var waiting))
+                {
+                    waiting.TrySetResult(d.Clone());
+                }
+
+                continue;
+            }
+
+            if (op != 5)
+            {
                 continue;
             }
 
@@ -342,15 +1194,69 @@ public sealed class ObsLink : IDisposable
             {
                 if (started) { _stream.Started(DateTime.UtcNow); State = "streaming"; }
                 else { _stream.Stopped(DateTime.UtcNow); State = "connected"; }
+                _lastStreaming = started;
+                SetStatus(s => s with { Streaming = started, Reconnecting = false });
                 _log?.Invoke(started ? "[video] The stream went live." : "[video] The stream stopped.");
             }
-            else if (StreamStatus(root, DateTime.UtcNow) is { } status)
+
+            var eventType = ObsJson.Text(d, "eventType");
+            var eventData = d.TryGetProperty("eventData", out var ed) ? ed : default;
+
+            if (eventType == "StreamStateChanged")
             {
-                // Bug hunt 19, #6: a stop or restart while the link was down
-                // sent no event, so OBS's answer settles the open piece.
-                _stream.ObsSays(status.Streaming, status.LiveSinceUtc, DateTime.UtcNow);
-                State = status.Streaming ? "streaming" : "connected";
+                var state = ObsJson.Text(eventData, "outputState");
+                if (state is "OBS_WEBSOCKET_OUTPUT_RECONNECTING" or "OBS_WEBSOCKET_OUTPUT_RECONNECTED")
+                {
+                    SetStatus(s => s with { Reconnecting = state == "OBS_WEBSOCKET_OUTPUT_RECONNECTING" });
+                }
             }
+            else if (eventType == "RecordStateChanged")
+            {
+                var state = ObsJson.Text(eventData, "outputState");
+                var path = ObsJson.Text(eventData, "outputPath");
+
+                if (state is "OBS_WEBSOCKET_OUTPUT_STARTED" or "OBS_WEBSOCKET_OUTPUT_STOPPED")
+                {
+                    SetStatus(s => s with
+                    {
+                        Recording = state == "OBS_WEBSOCKET_OUTPUT_STARTED",
+                        LastRecordPath = path.Length > 0 ? path : s.LastRecordPath,
+                    });
+                }
+            }
+
+            if (eventType.Length > 0)
+            {
+                HandEvent(eventType, eventData);
+            }
+        }
+    }
+
+    private void HandEvent(string eventType, JsonElement eventData)
+    {
+        lock (_eventGate)
+        {
+            foreach (var waiter in _eventWaiters)
+            {
+                if (waiter.Type == eventType && !waiter.Got.Task.IsCompleted)
+                {
+                    var copy = eventData.ValueKind == JsonValueKind.Undefined ? default : eventData.Clone();
+
+                    if (waiter.Match is null || waiter.Match(copy))
+                    {
+                        waiter.Got.TrySetResult(copy);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Records the path StopRecord answered with (S11.2), for the status snapshot.</summary>
+    internal void NoteRecordPath(string path)
+    {
+        if (path.Length > 0)
+        {
+            SetStatus(s => s with { LastRecordPath = path, Recording = false });
         }
     }
 
@@ -371,15 +1277,9 @@ public sealed class ObsLink : IDisposable
             : "OBS refused the scene.";
     }
 
-    private static async Task SendAsync(ClientWebSocket socket, object message, CancellationToken token)
-    {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(message);
-        await socket.SendAsync(bytes, WebSocketMessageType.Text, true, token);
-    }
-
     private static async Task<JsonDocument> ReceiveAsync(ClientWebSocket socket, CancellationToken token)
     {
-        var buffer = new byte[16 * 1024];
+        var buffer = new byte[64 * 1024];
         using var stream = new MemoryStream();
 
         while (true)
@@ -398,7 +1298,8 @@ public sealed class ObsLink : IDisposable
                 break;
             }
 
-            if (stream.Length > 1_000_000)
+            // A 320-pixel screenshot (S11.1) is about 170 KB as base64 PNG.
+            if (stream.Length > 8_000_000)
             {
                 throw new InvalidOperationException("OBS sent more than expected.");
             }
@@ -409,6 +1310,11 @@ public sealed class ObsLink : IDisposable
 
     private static async Task Delay(TimeSpan wait, CancellationToken token)
     {
+        if (wait <= TimeSpan.Zero)
+        {
+            return;
+        }
+
         try { await Task.Delay(wait, token); } catch (OperationCanceledException) { /* closing */ }
     }
 }

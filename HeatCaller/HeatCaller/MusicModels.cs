@@ -31,6 +31,19 @@ public sealed class MusicTrack
     /// </summary>
     public bool IsBuiltIn { get; set; }
 
+    /// <summary>
+    /// The Safe to stream tick (28 Nov 2026, stream setup plan S9.4).
+    ///
+    /// WHY: recorded music on a live stream sets off YouTube's Content ID,
+    /// which mutes or stops the stream and can cost the club its live
+    /// streaming. The room hears every track as before; only a track that
+    /// is safe goes into the stream mix (StreamMix). Null until somebody
+    /// ticks or unticks it, which reads as the default - HeatCaller's own
+    /// beds safe, a file the club added not (StreamMusic.IsSafe) - so every
+    /// music.json written before this existed gets the right answer.
+    /// </summary>
+    public bool? SafeToStream { get; set; }
+
     public string DisplayName => string.IsNullOrWhiteSpace(Title) ? Path.GetFileNameWithoutExtension(FilePath) : Title;
 }
 
