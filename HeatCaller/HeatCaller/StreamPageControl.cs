@@ -86,6 +86,15 @@ internal sealed class StreamPageControl : UserControl
     // The rows.
     private readonly Dictionary<StreamPageLayout.Row, StreamRow> _rows = new();
     private readonly SignalPathControl _lights = new() { Visible = false };
+
+    // WHY (29 Nov 2026, Asher: "where did the green flow of dots go"): once a
+    // row had been opened, the page never folded back into the line of
+    // lights while live, and there was no way from the lights to the rows.
+    // Now the lights show whenever you're live, with a button under them for
+    // the rows; closing a row lets the page fold again.
+    private readonly Button _eachPart = new() { Text = "Show each part", AutoSize = true, Visible = false };
+    private readonly ButtonBar _eachPartBar = new();
+    private bool _rowsAsked;
     private readonly Label _notice = new() { AutoSize = true, UseMnemonic = false };
 
     // The Studio, when it's open in the page (plan G3).
@@ -269,6 +278,20 @@ internal sealed class StreamPageControl : UserControl
         _guide.Add(_flaky, gapBelow: UiLayout.HintGap);
         _guide.Add(_guideButtons.With(_guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange), gapBelow: 0);
 
+        AppTheme.StyleButton(_eachPart, AppTheme.ButtonKind.Secondary);
+        _eachPart.Click += (_, _) =>
+        {
+            _rowsAsked = !_rowsAsked;
+
+            if (!_rowsAsked)
+            {
+                _open = null;
+                _openedByPerson = false;
+            }
+
+            Redraw(force: true);
+        };
+
         // The rows.
         foreach (var row in StreamPageLayout.AllRows)
         {
@@ -335,7 +358,8 @@ internal sealed class StreamPageControl : UserControl
         _page.Add(_notice, gapBelow: UiLayout.SectionGap);
         _page.Add(_top, gapBelow: UiLayout.SectionGap);
         _page.Add(_guide, gapBelow: UiLayout.SectionGap);
-        _page.Add(_lights, gapBelow: UiLayout.RowGap);
+        _page.Add(_lights, gapBelow: UiLayout.HintGap);
+        _page.Add(_eachPartBar.With(_eachPart), gapBelow: UiLayout.RowGap);
 
         foreach (var row in StreamPageLayout.AllRows)
         {
@@ -383,11 +407,22 @@ internal sealed class StreamPageControl : UserControl
             Show(r.Card, !on && _rowsVisible);
         }
 
-        Show(_lights, !on && !_rowsVisible);
+        if (on)
+        {
+            Show(_lights, false);
+            Show(_eachPartBar, false);
+        }
+
         Show(_studioBar, on);
         Show(_studioHost, on);
         ApplyShows();
         ResumeLayout();
+
+        // Back from the Studio: the page as the night is now (the lights while live).
+        if (!on)
+        {
+            Redraw(force: true);
+        }
     }
 
     private bool _guideVisible = true;
@@ -498,7 +533,9 @@ internal sealed class StreamPageControl : UserControl
     private void ToggleRow(StreamPageLayout.Row row)
     {
         _open = _open == row ? null : row;
-        _openedByPerson = true;
+
+        // A row closed again hands the page back: the guide may open its step's row, and live folds into the lights.
+        _openedByPerson = _open is not null;
 
         // Opening a row moves the guide to its step (plan section 10).
         if (_open is { } opened && StreamPageLayout.StepFor(opened) is { } step)
@@ -647,7 +684,7 @@ internal sealed class StreamPageControl : UserControl
         Show(_guideButtons, new Control[] { _guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange }.Any(c => _next.TryGetValue(c, out var on) && on));
 
         // While live, the rows fold into the line of lights, unless one is wrong (it opens with its fix).
-        _rowsVisible = !live || steps.Count > 0 || _openedByPerson;
+        _rowsVisible = !live || steps.Count > 0 || _openedByPerson || _rowsAsked;
         _lights.Show(chain);
 
         foreach (var r in rows)
@@ -656,7 +693,10 @@ internal sealed class StreamPageControl : UserControl
             Show(row.Card, !StudioShown && (_rowsVisible || _open == r.Row));
         }
 
-        Show(_lights, !StudioShown && live && !_rowsVisible);
+        Show(_lights, !StudioShown && live);
+        Show(_eachPartBar, !StudioShown && live && steps.Count == 0);
+        Show(_eachPart, !StudioShown && live && steps.Count == 0);
+        SetText(_eachPart, _rowsVisible ? "Hide each part" : "Show each part");
         Show(_notice, !StudioShown && input.VideoOn && !live);
         Show(_guide, !StudioShown && _guideVisible);
         Show(_top, !StudioShown);
@@ -705,6 +745,9 @@ internal sealed class StreamPageControl : UserControl
 
     /// <summary>How many times the whole page has been drawn (the tests: a steady live night draws once).</summary>
     internal int FullDraws { get; private set; }
+
+    /// <summary>Whether the line of lights is showing, and whether the rows are folded into it (the tests).</summary>
+    internal (bool Lights, bool RowsFolded) LightsLook => (_shownNow.TryGetValue(_lights, out var on) && on, !_rowsVisible);
 
     /// <summary>What decided the last drawing (the tests say what changed).</summary>
     internal string DrawnKey => _drawn;

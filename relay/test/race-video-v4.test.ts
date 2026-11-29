@@ -48,6 +48,11 @@ describe("the docked live player (V4)", () => {
     assert.match(frame.src, /^https:\/\/www\.youtube-nocookie\.com\/embed\/AAAAAAAAAAA\?autoplay=1&playsinline=1/);
     assert.match(dock.textContent, /The video runs about 20 s behind the timing\./);
     assert.equal(page.get("hcwatch").hidden, true, "the button goes while it's docked");
+    // 29 Nov 2026, Asher: no YouTube controls, and it plays on the tap - muted, with Tap for sound, if the phone won't start it with sound.
+    assert.match(frame.src, /controls=0/);
+    assert.match(frame.src, /enablejsapi=1/);
+    assert.equal((frame as unknown as { getAttribute(n: string): string | null }).getAttribute("referrerpolicy"), "strict-origin-when-cross-origin");
+    assert.equal(dock.find((n) => n.tagName === "BUTTON" && /Tap for sound/.test(n.textContent)).length, 1, "a Tap for sound button");
   });
 
   it("shrinks to a corner and closes", async () => {

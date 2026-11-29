@@ -73,7 +73,7 @@ describe("Watch my race on the driver's night (V2, V3)", () => {
     const frame = sheet.find((n) => n.tagName === "IFRAME")[0]!;
     const src = String((frame as unknown as { src: string }).src);
     assert.match(src, /^https:\/\/www\.youtube-nocookie\.com\/embed\/AAAAAAAAAAA\?/);
-    for (const flag of ["start=710", "end=970", "playsinline=1", "rel=0", "enablejsapi=1", "autoplay=1"]) assert.ok(src.includes(flag), flag);
+    for (const flag of ["start=710", "end=970", "playsinline=1", "rel=0", "enablejsapi=1", "autoplay=1", "controls=0"]) assert.ok(src.includes(flag), flag);
     assert.equal(frame.getAttribute("allow"), "autoplay; encrypted-media; picture-in-picture; fullscreen");
     assert.match(sheet.textContent, /Q1 Heat 2/);
     assert.match(sheet.textContent, /You finished P3/);
