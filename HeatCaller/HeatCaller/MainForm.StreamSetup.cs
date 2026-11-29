@@ -293,7 +293,6 @@ public sealed partial class MainForm
         grid.AddRow("Latency:", _cmbLatency, stretch: true);
         grid.AddHint("Ultra-low keeps the video a few seconds behind the timing. Low is steadier on a slow upload.");
         grid.AddRow("Who can watch:", _cmbPrivacy, stretch: true);
-        grid.AddField(_chkKids);
         grid.AddField(_chkObsWithGoLive);
         grid.AddHint("Off: Go live makes the broadcast and you press Start Streaming in OBS; Stop ends the broadcast and leaves OBS streaming.");
         card.Add(grid);
@@ -311,6 +310,8 @@ public sealed partial class MainForm
         _txtClientFile.PlaceholderText = "or Google's client file (.json)";
         var save = new Button { Text = "Save the sign-in details", AutoSize = true };
         save.Click += (_, _) => SaveYouTubeAdvanced();
+        // L17 (29 Nov 2026, Stream page overhaul): YouTube's rarely changed settings, here.
+        _ytAdvanced.AddField(_chkKids);
         _ytAdvanced.AddRow("Client id:", _txtClientId, stretch: true);
         _ytAdvanced.AddRow("Client secret:", _txtClientSecret, stretch: true);
         _ytAdvanced.AddRow("Client file:", _txtClientFile, stretch: true);
@@ -849,6 +850,7 @@ public sealed partial class MainForm
 
             if (ObsFrameCheck.ImageBytes(shot) is { } bytes && !IsDisposed)
             {
+                _cameraStill = bytes;
                 using var stream = new MemoryStream(bytes);
                 var image = new Bitmap(stream);
                 var old = _cameraPreview.Image;

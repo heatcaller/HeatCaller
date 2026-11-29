@@ -33,6 +33,16 @@ public sealed partial class RelaySettingsControl
     /// <summary>"Stream went live now" and "Stream stopped" show only while the OBS link isn't up (S2.7).</summary>
     internal static bool ManualPieceButtonsShown(string? obsState) => obsState is not ("connected" or "streaming");
 
+    /// <summary>
+    /// L2 (29 Nov 2026, Stream page overhaul): signed in to YouTube, Go live
+    /// and YouTube itself say when the stream starts and stops, so the hand
+    /// buttons are only for a club that pastes a link each night.
+    /// </summary>
+    internal static bool ManualPieceButtonsShown(string? obsState, bool signedInToYouTube) => !signedInToYouTube && ManualPieceButtonsShown(obsState);
+
+    /// <summary>Whether this laptop is signed in to YouTube (the Stream page says).</summary>
+    public Func<bool>? SignedInToYouTube { get; set; }
+
     /// <summary>The Race video card, built with this page and hosted on the Stream page (stream setup plan S1.1).</summary>
     internal Section? VideoCard { get; private set; }
 
@@ -141,7 +151,7 @@ public sealed partial class RelaySettingsControl
             // fought - a piece said 3:25-3:32 when OBS ran 3:19-3:29 and from
             // 3:31, and every race would have opened 1 min 53 s out. While the
             // OBS link is up, OBS's own times are the only ones.
-            var handButtons = ManualPieceButtonsShown(Obs?.State);
+            var handButtons = ManualPieceButtonsShown(Obs?.State, SignedInToYouTube?.Invoke() == true);
             live.Visible = handButtons;
             stopped.Visible = handButtons;
 

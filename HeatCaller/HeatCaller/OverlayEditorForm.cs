@@ -196,9 +196,13 @@ public sealed class OverlayEditorForm : Form
     /// <summary>What the Studio's pop-ups belong to: this window, or the main window when the Studio is in the Stream page.</summary>
     private readonly IWin32Window _owner;
 
-    public OverlayEditorForm(OverlayStore store, Func<string, string> addressOf, string? pick = null, AppSettings? clubSettings = null, IWin32Window? dialogOwner = null)
+    /// <summary>G6: the preview shows the graphics over the camera's last picture (the Stream page has one).</summary>
+    private readonly bool _cameraBehind;
+
+    public OverlayEditorForm(OverlayStore store, Func<string, string> addressOf, string? pick = null, AppSettings? clubSettings = null, IWin32Window? dialogOwner = null, bool cameraBehind = false)
     {
         _owner = dialogOwner ?? this;
+        _cameraBehind = cameraBehind;
         AppUsageTracker.Note("overlay_editor_opened");
         _store = store;
         _addressOf = addressOf;
@@ -701,7 +705,7 @@ public sealed class OverlayEditorForm : Form
         }
 
         var part = PartsOfTheNight.First(p => p.Part == _part);
-        var demo = _playing ? "demo=1&at=0" : "demo=1&hold=" + part.Name + "&at=" + part.At;
+        var demo = (_playing ? "demo=1&at=0" : "demo=1&hold=" + part.Name + "&at=" + part.At) + (_cameraBehind ? "&behind=camera" : string.Empty);
 
         if (_chkPhone.Checked)
         {

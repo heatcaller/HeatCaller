@@ -22,6 +22,9 @@ public sealed partial class MainForm
     private DateTime _programNextUtc;
     private int _programBusy;
 
+    /// <summary>G6: the camera's last picture (PNG), for the Studio's preview.</summary>
+    private volatile byte[]? _cameraStill;
+
     // F5: Be right back that HeatCaller put on by itself, so it may take it off again.
     private bool _autoBrbOn;
 
@@ -139,7 +142,7 @@ public sealed partial class MainForm
     }
 
     /// <summary>G3, G4: the Studio inside the Stream page, the header (Be right back, Stop) kept above it.</summary>
-    private void OpenStudio(bool copyFirst)
+    private void OpenStudio(bool copyFirst, string? layoutId = null)
     {
         if (_overlays is not { } store || _streamPage is not { } page)
         {
@@ -164,7 +167,7 @@ public sealed partial class MainForm
         // as other dialogs, so window-building tests never pay for WebView2).
         using (LayoutFreeze.HoldWhileBuilding())
         {
-            _studio = new OverlayEditorForm(store, id => root.Length == 0 ? string.Empty : StreamWiring.LookUrl(root, id), look?.Id, _settings, dialogOwner: this);
+            _studio = new OverlayEditorForm(store, id => root.Length == 0 ? string.Empty : StreamWiring.LookUrl(root, id), layoutId ?? look?.Id, _settings, dialogOwner: this, cameraBehind: _cameraStill is not null);
         }
 
         page.ShowStudio(_studio.Body, UiLayout.AtTextSize(760));
@@ -201,6 +204,23 @@ public sealed partial class MainForm
         };
         page.SceneRequested += OnSceneRequested;
         page.StudioClosed += CloseStudio;
+        _webServer.CameraStill = () => _cameraStill;
+
+        // G7: Local Screens' Edit... opens the Studio here, on the layout it had picked.
+        if (_localScreens is { } screens)
+        {
+            screens.EditOnStreamPage = id =>
+            {
+                GoToPage("Stream");
+                OpenStudio(copyFirst: false, layoutId: id);
+            };
+        }
+
+        // L2: the hand buttons only for a club that isn't signed in to YouTube.
+        if (_clubWebsite is { } club)
+        {
+            club.SignedInToYouTube = () => TierTwo;
+        }
 
         if (_overlays is { } store)
         {
