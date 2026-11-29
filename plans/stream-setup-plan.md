@@ -630,7 +630,7 @@ Tier 2 brings it down to:
 | S2.9 Kinds of failure, Public network | 🧪 | **Look-back fix:** the Public network is now read from Windows |
 | S2.10 Heartbeat, backoff | 🧪 | |
 | S3.1–S3.2 HeatCaller collection, 7 scenes, camera, overlay, sound, scene names | 🧪 | Never run on the real OBS: it changes the club's OBS, so Asher presses it himself (⏳) |
-| S3.3 Overlay follows the laptop | 🧪 | The opening and closing card's address doesn't follow yet (⛔) |
+| S3.3 Overlay follows the laptop | 🧪 | The opening and closing card follows too, tested against the fake OBS |
 | S3.4 Quality from upload | 🧪 | Measure isn't built (⛔): the speed is typed in. The 55% cap is in |
 | S3.5 Reconnect, keyframe | 🧪 / ⛔ | Reconnect is set. The keyframe interval can't be set by WebSocket in either output mode, so setup says what to type |
 | S3.6 Same-PC load warning | 🧪 | |
@@ -648,23 +648,23 @@ Tier 2 brings it down to:
 | S5.6 Drops | ⛔ | Needs S0.5's answer first |
 | S5.8–S5.11 Words, sign out, quota | 🧪 | |
 | S5.12 Retry safety, re-attach | 🧪 | One laptop owning the night is ⛔ (nothing is shared between laptops) |
-| S5.13 Tokens on other laptops | 🧪 partly | The words exist; the warning isn't shown yet |
+| S5.13 Tokens on other laptops | 🧪 | The YouTube card warns when the sign-in names another laptop, and so does Sign in with YouTube before replacing it |
 | S5.14 Loopback sign-in return | ✅ | Worked in the probe |
 | S5.15 Chapters | 🧪 | Falls back to Copy chapters |
 | S5.16 Schedule | 🧪 | Never run |
-| S5.17 Viewers | 🧪 | The peak isn't in the sponsor report yet (⛔) |
+| S5.17 Viewers | 🧪 | Tonight's peak is kept per race night and said in the sponsor report and the closing line, signed in and above 0 only |
 | S5.18 Chat | ✅ | No API option; one line on the page |
 | S6 Test the stream | 🧪 | YouTube's picture is a tick, not a test broadcast (⛔: kept simple). The QR code is a link with Copy |
 | S7.1 STREAM block on Race Control | 🧪 | Read-only; Asher was asked whether he wants it there (⏳) |
 | S7.2 Go live on Race Control | ⛔ | Not added, under Asher's 18 Nov rule for Race Control |
 | S8 Docs | ✅ | "Stream your race night" and the overlay and Music pages, with a release note |
 | S9 Stream sound | 🧪 | A copy off the room's mix; the room is unchanged (the Listen and Music suites pass). OBS playing `/stream-audio` isn't checked (⏳) |
-| S9.4 Safe to stream | 🧪 | Music has its column and button. Imaging, effect and crowd files can't be marked yet (⛔), so they stay off the stream |
+| S9.4 Safe to stream | 🧪 | Music, imaging and crowd have a Stream column and Safe to Stream Yes / No; show music and effect rows have a Stream: Yes / No button |
 | S10 Channel protection | 🧪 | Chat line, Print the notice, the Brand Account line |
 | S11.1 Frozen or black camera | 🧪 | |
 | S11.2 Local recording | 🧪 | |
 | S11.3 Top and tail scenes | 🧪 | |
-| S11.4 "What viewers see" player | ⛔ | Not built |
+| S11.4 "What viewers see" player | 🧪 | Show what viewers see on the YouTube card: rules tested; YouTube playing in the small player not yet seen (⏳) |
 
 ### Look-back fixes (from looking back at the build)
 
