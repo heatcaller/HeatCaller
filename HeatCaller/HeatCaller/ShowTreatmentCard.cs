@@ -74,6 +74,14 @@ internal sealed class ShowTreatmentCard
     // the same job, and the line beside the row says so.
     private readonly Button _btnStingPick = new();
     private readonly Button _btnStingClear = new();
+
+    // Safe to stream, one per piece (28 Nov 2026, stream setup plan S9.4,
+    // look-back): the club's own opener, bed or sting stayed off the stream
+    // with no way to say it was theirs to stream. No list here to put a
+    // column in, so the button's caption says the state - see StreamFiles.
+    private readonly Button _btnOpenerStream = new();
+    private readonly Button _btnBedStream = new();
+    private readonly Button _btnStingStream = new();
     private readonly Label _lblStingFile = new();
 
     // --- The running order (10 Oct 2026) ---
@@ -295,6 +303,16 @@ internal sealed class ShowTreatmentCard
         _btnStingClear.Text = "Remove";
         _btnStingClear.Click += (_, _) => ClearShowMusic(ShowPart.Sting);
 
+        foreach (var (button, part) in new[] { (_btnOpenerStream, ShowPart.Opener), (_btnBedStream, ShowPart.Bed), (_btnStingStream, ShowPart.Sting) })
+        {
+            button.Text = StreamFiles.WidestCaption;
+            button.Click += (_, _) =>
+            {
+                _lblShowResult.Text = StreamFiles.ToggleAndSave([_showMusic.PathOf(part)]);
+                UpdateEnabledState();
+            };
+        }
+
         foreach (var label in new[] { _lblOpenerFile, _lblBedFile, _lblStingFile, _lblShowResult })
         {
             label.AutoSize = true;
@@ -368,9 +386,9 @@ internal sealed class ShowTreatmentCard
         // The drop-down FIRST on each row, because it is what most clubs
         // will ever touch: the shipped piece is what they are already on,
         // and Choose... is for the club with a piece of their own.
-        Stepped(showMusicGrid.AddRow("Opener:", Line(_cmbOpenerPiece, _btnOpenerPick, _btnOpenerClear, _lblOpenerFile)));
-        Stepped(showMusicGrid.AddRow("Music bed:", Line(_cmbBedPiece, _btnBedPick, _btnBedClear, _lblBedFile)));
-        Stepped(showMusicGrid.AddRow("Club's sting:", Line(_cmbStingPiece, _btnStingPick, _btnStingClear, _lblStingFile)));
+        Stepped(showMusicGrid.AddRow("Opener:", Line(_cmbOpenerPiece, _btnOpenerPick, _btnOpenerClear, Steady(_btnOpenerStream, StreamFiles.WidestCaption), _lblOpenerFile)));
+        Stepped(showMusicGrid.AddRow("Music bed:", Line(_cmbBedPiece, _btnBedPick, _btnBedClear, Steady(_btnBedStream, StreamFiles.WidestCaption), _lblBedFile)));
+        Stepped(showMusicGrid.AddRow("Club's sting:", Line(_cmbStingPiece, _btnStingPick, _btnStingClear, Steady(_btnStingStream, StreamFiles.WidestCaption), _lblStingFile)));
         showMusicGrid.AddHint(
             "Your own files are copied into the club's data, so a backup carries them. The bed loops (half a minute is "
             + "plenty); the sting is a second or two between parts - with none, the bed swells instead.");
@@ -904,6 +922,15 @@ internal sealed class ShowTreatmentCard
         _btnBedClear.Enabled = musicOn && _showMusic.IsTheirOwn(ShowPart.Bed);
         _btnStingPick.Enabled = musicOn;
         _btnStingClear.Enabled = musicOn && _showMusic.IsTheirOwn(ShowPart.Sting);
+
+        // Safe to stream is only for the club's own file; a shipped piece is
+        // always on the stream, and the caption says so.
+        foreach (var (button, part) in new[] { (_btnOpenerStream, ShowPart.Opener), (_btnBedStream, ShowPart.Bed), (_btnStingStream, ShowPart.Sting) })
+        {
+            var own = _showMusic.IsTheirOwn(part);
+            button.Enabled = musicOn && own;
+            button.Text = own ? StreamFiles.Caption(_showMusic.PathOf(part)) : StreamFiles.WidestCaption;
+        }
 
         // The library lists go dark with the rest of the card, and also
         // while the club is on a file of their OWN for that part: the

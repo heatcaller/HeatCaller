@@ -65,6 +65,67 @@ public class StreamSetupFinishTests
         Assert.Equal(string.Empty, NightClose.ViewersWords(0));
     }
 
+    // ---- S9.4: marking imaging, effect and crowd files Safe to stream ----
+
+    private static readonly string Root = Path.Combine(Path.GetTempPath(), "HeatCallerApp", "Assets");
+    private static readonly string Shipped = Path.Combine(Root, "Imaging", "Broadcast", "station id.mp3");
+    private static readonly string Jingle = Path.Combine(Path.GetTempPath(), "Club", "Imaging", "our jingle.mp3");
+    private static readonly string Crowd = Path.Combine(Path.GetTempPath(), "Club", "crowd.wav");
+
+    [Fact]
+    public void Safe_to_stream_marks_the_clubs_file_and_a_second_press_unmarks_it()
+    {
+        var (marked, safe) = StreamFiles.Toggle(null, [Jingle], Root);
+        Assert.True(safe);
+        Assert.True(StreamFiles.IsSafe(Jingle, Root, marked));
+        Assert.Equal("Yes", StreamFiles.Column(Jingle, Root, marked));
+
+        var (unmarked, safeAgain) = StreamFiles.Toggle(marked, [Jingle.ToUpperInvariant()], Root);
+        Assert.False(safeAgain);
+        Assert.Empty(unmarked);
+        Assert.Equal("No", StreamFiles.Column(Jingle, Root, unmarked));
+    }
+
+    [Fact]
+    public void Safe_to_stream_leaves_HeatCallers_own_files_and_other_marks_alone()
+    {
+        var (marks, safe) = StreamFiles.Toggle([Crowd], [Shipped, null, " "], Root);
+        Assert.Null(safe);
+        Assert.Equal([Crowd], marks);
+
+        var (both, on) = StreamFiles.Toggle([Crowd], [Jingle, Shipped], Root);
+        Assert.True(on);
+        Assert.Equal(2, both.Count);
+        Assert.DoesNotContain(both, m => m.Contains("Assets"));
+
+        // One already marked, one not: the press marks them both rather than flipping each.
+        var (agree, to) = StreamFiles.Toggle([Crowd], [Crowd, Jingle], Root);
+        Assert.True(to);
+        Assert.True(StreamFiles.IsSafe(Crowd, Root, agree) && StreamFiles.IsSafe(Jingle, Root, agree));
+        Assert.Equal(2, agree.Count);
+    }
+
+    [Fact]
+    public void Safe_to_stream_columns_and_captions_say_yes_for_HeatCallers_own_and_no_file()
+    {
+        Assert.Equal("Yes", StreamFiles.Column(Shipped, Root, null));
+        Assert.Equal("Yes", StreamFiles.Column(string.Empty, Root, null));
+        Assert.Equal("No", StreamFiles.Column(Crowd, Root, null));
+        Assert.True(StreamFiles.IsTheClubs(Crowd, Root));
+        Assert.False(StreamFiles.IsTheClubs(Shipped, Root));
+        Assert.False(StreamFiles.IsTheClubs("", Root));
+        Assert.StartsWith("Stream: ", StreamFiles.WidestCaption);
+    }
+
+    [Fact]
+    public void Safe_to_stream_words_say_what_the_press_did()
+    {
+        Assert.Equal("Marked safe to stream - it goes on the stream's sound.", StreamFiles.ToggledWords(1, true));
+        Assert.Equal("Marked not safe to stream - it plays in the room only.", StreamFiles.ToggledWords(1, false));
+        Assert.Equal("2 files marked safe to stream.", StreamFiles.ToggledWords(2, true));
+        Assert.StartsWith("HeatCaller's own sounds always go on the stream", StreamFiles.ToggledWords(0, null));
+    }
+
     // ---- S5.13: a sign-in made on another laptop ----
 
     [Fact]

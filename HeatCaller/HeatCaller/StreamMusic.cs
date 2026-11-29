@@ -172,6 +172,119 @@ internal static class StreamFiles
     /// </summary>
     internal static bool LeaveOff(string? path) => StreamMix.SwitchedOn && !IsSafe(path);
 
+    // ---- Marking them (28 Nov 2026, stream setup plan S9.4, look-back) ----
+    //
+    // WHY: the rule above was in, but only the Music page had a way to mark
+    // anything, so a club's own imaging piece, effect file or crowd layer
+    // could never go on the stream however sure the club was of its rights.
+    // Each page that takes a club file now has Safe to Stream Yes / No, which
+    // works the same way as the Music page's (StreamMusic.ToggleSafeToStream).
+
+    /// <summary>Saves the club's marks - set by MainForm to write its settings. Null: nothing is saved.</summary>
+    internal static Action<List<string>>? SaveMarked { get; set; }
+
+    /// <summary>A file of the club's, not one HeatCaller shipped: the only kind a mark changes.</summary>
+    internal static bool IsTheClubs(string? path, string bundledRoot) =>
+        !string.IsNullOrWhiteSpace(path) && !IsSafe(path, bundledRoot, null);
+
+    /// <summary>A page's Stream column: "Yes" or "No". No file at all is HeatCaller's own sound, so "Yes".</summary>
+    internal static string Column(string? path, string bundledRoot, IEnumerable<string>? marked) =>
+        string.IsNullOrWhiteSpace(path) || IsSafe(path, bundledRoot, marked) ? "Yes" : "No";
+
+    /// <inheritdoc cref="Column(string?, string, IEnumerable{string}?)"/>
+    internal static string Column(string? path) => Column(path, BundledRoot, Marked());
+
+    /// <summary>A button that shows the state in its own caption, where a page has no list: "Stream: Yes".</summary>
+    internal static string Caption(string? path) => "Stream: " + Column(path);
+
+    /// <summary>The longest <see cref="Caption"/> can be, for a button held at one width.</summary>
+    internal const string WidestCaption = "Stream: Yes";
+
+    /// <summary>
+    /// The marks after Safe to Stream Yes / No on these files: all of the
+    /// club's ones marked when any is not, else all unmarked - so one press
+    /// always leaves them agreeing and a second undoes the first, like the
+    /// Music page. HeatCaller's own files are left out: they are always safe.
+    /// Safe is null when none of the files is the club's, and nothing changed.
+    /// </summary>
+    internal static (List<string> Marks, bool? Safe) Toggle(IEnumerable<string>? marks, IEnumerable<string?> paths, string bundledRoot)
+    {
+        var now = (marks ?? Array.Empty<string>()).Where(m => !string.IsNullOrWhiteSpace(m)).ToList();
+        var club = paths.Where(p => IsTheClubs(p, bundledRoot)).Select(p => p!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        if (club.Count == 0)
+        {
+            return (now, null);
+        }
+
+        var to = !club.All(p => IsSafe(p, bundledRoot, now));
+
+        bool Same(string mark, string path)
+        {
+            try
+            {
+                return string.Equals(Path.GetFullPath(mark), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        if (to)
+        {
+            now.AddRange(club.Where(p => !now.Any(m => Same(m, p))).Select(p =>
+            {
+                try
+                {
+                    return Path.GetFullPath(p);
+                }
+                catch
+                {
+                    return p;
+                }
+            }));
+        }
+        else
+        {
+            now.RemoveAll(m => club.Any(p => Same(m, p)));
+        }
+
+        return (now, to);
+    }
+
+    /// <summary>The page's status line after the press.</summary>
+    internal static string ToggledWords(int count, bool? safe) =>
+        safe switch
+        {
+            null => "HeatCaller's own sounds always go on the stream; only the club's own files need marking.",
+            true => count == 1 ? "Marked safe to stream - it goes on the stream's sound." : $"{count} files marked safe to stream.",
+            false => count == 1 ? "Marked not safe to stream - it plays in the room only." : $"{count} files marked not safe to stream - they play in the room only.",
+        };
+
+    /// <summary>The hint beside a page's Safe to Stream Yes / No.</summary>
+    internal const string Hint =
+        "Stream: a club file marked Yes goes on the stream's sound for YouTube; one marked No plays in the room only. "
+        + "HeatCaller's own sounds are Yes. Mark your own Yes only if you have the right to stream it.";
+
+    /// <summary>
+    /// Safe to Stream Yes / No, for a page: toggles these files' marks,
+    /// saves them and says what happened.
+    /// </summary>
+    internal static string ToggleAndSave(IEnumerable<string?> paths)
+    {
+        var list = paths.ToList();
+        var (marks, safe) = Toggle(Marked(), list, BundledRoot);
+        var count = list.Where(p => IsTheClubs(p, BundledRoot)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+        if (safe is not null)
+        {
+            SaveMarked?.Invoke(marks);
+        }
+
+        return ToggledWords(count, safe);
+    }
+
     private static IReadOnlyCollection<string>? Marked()
     {
         try

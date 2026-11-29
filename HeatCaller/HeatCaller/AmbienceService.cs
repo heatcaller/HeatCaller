@@ -100,6 +100,19 @@ public sealed class AmbienceService : IDisposable
     private void SettleCrowdOnStreamLocked() =>
         _crowdOnStream = _layerSources.Values.All(source => StreamFiles.IsSafe(source.FilePath));
 
+    /// <summary>
+    /// The club marked a crowd file Safe to stream, or unmarked one (28 Nov
+    /// 2026, stream setup plan S9.4, look-back): the crowd already playing is
+    /// asked again, rather than staying as it was until a layer next loads.
+    /// </summary>
+    public void StreamMarksChanged()
+    {
+        lock (_lock)
+        {
+            SettleCrowdOnStreamLocked();
+        }
+    }
+
     private bool _running;
     private Intensity _current = Intensity.Idle;
 
