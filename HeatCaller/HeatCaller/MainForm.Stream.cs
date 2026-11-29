@@ -23,17 +23,29 @@ public sealed partial class MainForm
         pageStream.Visible = false;
 
         var page = new StreamPageControl { InputSource = StreamInput };
-        page.FixRequested += OnStreamFix;
+        page.FixRequested += fix =>
+        {
+            page.Problems.Fixing(RowOf(fix), StreamPageControl.FixWords(fix));
+            OnStreamFix(fix);
+        };
         _streamPage = page;
 
-        // YouTube, OBS and Sound (MainForm.StreamSetup), then Race video last.
+        // The rows' settings (MainForm.StreamSetup), then Race video as Drivers' phones.
         BuildStreamCards(page);
 
         if (_raceVideoCard is { } card)
         {
-            page.HostCard(card, last: true);
+            card.Padding = Padding.Empty;
+            page.HostRow(StreamPageLayout.Row.Phones, card);
         }
 
+        // Plan section 12: the scene names by hand, under Camera and OBS's Advanced.
+        if (_clubWebsite?.SceneGrid is { } scenes)
+        {
+            _obsAdvanced.Add(scenes, gapBelow: 0);
+        }
+
+        page.Finish();
         pageStream.Controls.Add(page);
         _streamPage = page;
 

@@ -13,10 +13,10 @@ public sealed partial class RelaySettingsControl
 {
     private readonly CheckBox _chkVideo = new ThemedCheckBox();
     private readonly CheckBox _chkVideoPublic = new ThemedCheckBox();
-    private readonly CheckBox _chkVideoLowLatency = new ThemedCheckBox();
-    private readonly TextBox _txtObsHost = new();
-    private readonly NumericUpDown _numObsPort = new();
-    private readonly TextBox _txtObsPassword = new();
+    // WHY (29 Nov 2026, Stream page overhaul P3): this card had OBS's
+    // address, port and password and an Ultra-low latency tick - the same
+    // settings as the OBS card's Server IP / Port / Password and the YouTube
+    // card's Latency, shown twice on one page. Each is said once now.
     private readonly NumericUpDown _numLeadIn = new();
 
     // Switch OBS scenes with the race (stream overlay plan 6.1).
@@ -35,6 +35,13 @@ public sealed partial class RelaySettingsControl
 
     /// <summary>The Race video card, built with this page and hosted on the Stream page (stream setup plan S1.1).</summary>
     internal Section? VideoCard { get; private set; }
+
+    /// <summary>
+    /// The OBS scene names, by hand (29 Nov 2026, plan section 12): Set up OBS
+    /// fills them, so the Stream page puts them under Camera and OBS's
+    /// Advanced rather than on this card.
+    /// </summary>
+    internal FieldGrid? SceneGrid { get; private set; }
 
     /// <summary>"Open the Stream page" on the pointer card left here.</summary>
     public event Action? OpenStreamPageRequested;
@@ -60,20 +67,6 @@ public sealed partial class RelaySettingsControl
         _chkVideoPublic.AutoSize = true;
         _chkVideoPublic.CheckedChanged += (_, _) => { if (!_loading) { _settings.VideoOnPublicResults = _chkVideoPublic.Checked; _settings.Save(); } };
 
-        _chkVideoLowLatency.Text = "We stream with YouTube's Ultra-low latency (Live tells phones the video is a few seconds behind, not about 20)";
-        _chkVideoLowLatency.AutoSize = true;
-        // One choice with the Stream page's YouTube latency (28 Nov 2026, stream setup plan S5.3).
-        _chkVideoLowLatency.CheckedChanged += (_, _) => { if (!_loading) { StreamWiring.SetLatency(_settings, _chkVideoLowLatency.Checked); _settings.Save(); } };
-
-        _txtObsHost.PlaceholderText = "the streaming PC's address, e.g. 192.168.1.40";
-        _txtObsHost.TextChanged += (_, _) => { if (!_loading) _settings.VideoObsHost = _txtObsHost.Text.Trim(); };
-        _txtObsHost.Leave += (_, _) => _settings.Save();
-        _numObsPort.Minimum = 1;
-        _numObsPort.Maximum = 65535;
-        _numObsPort.ValueChanged += (_, _) => { if (!_loading) { _settings.VideoObsPort = (int)_numObsPort.Value; _settings.Save(); } };
-        _txtObsPassword.UseSystemPasswordChar = true;
-        _txtObsPassword.TextChanged += (_, _) => { if (!_loading) _settings.VideoObsPassword = _txtObsPassword.Text; };
-        _txtObsPassword.Leave += (_, _) => _settings.Save();
         _numLeadIn.Minimum = 0;
         _numLeadIn.Maximum = 30;
         _numLeadIn.ValueChanged += (_, _) => { if (!_loading) { _settings.VideoLeadInSeconds = (int)_numLeadIn.Value; _settings.Save(); } };
@@ -96,17 +89,16 @@ public sealed partial class RelaySettingsControl
         }
 
         var grid = new FieldGrid();
-        grid.AddRow("OBS on:", _txtObsHost);
-        // Stretched with the row, so "4455" fits at any text size, changed while running too (LayoutTests).
-        grid.AddRow("Port:", _numObsPort, stretch: true);
-        grid.AddRow("OBS password:", _txtObsPassword);
-        grid.AddRow("Lead-in (seconds):", _numLeadIn);
-        grid.AddField(_chkObsScenes);
-        grid.AddRow("Scene for the grid:", _txtSceneStaging);
-        grid.AddRow("Scene while racing:", _txtSceneRacing);
-        grid.AddRow("Scene for the result:", _txtSceneFinished);
-        grid.AddRow("Scene between races:", _txtSceneBetween);
+        grid.AddRow("Lead-in (seconds):", _numLeadIn, stretch: true);
         _linedUp.Add(grid);
+
+        var scenes = new FieldGrid();
+        scenes.AddField(_chkObsScenes);
+        scenes.AddRow("Scene for the grid:", _txtSceneStaging);
+        scenes.AddRow("Scene while racing:", _txtSceneRacing);
+        scenes.AddRow("Scene for the result:", _txtSceneFinished);
+        scenes.AddRow("Scene between races:", _txtSceneBetween);
+        SceneGrid = scenes;
 
         var live = new Button { Text = "Stream went live now", AutoSize = true };
         live.Click += (_, _) => Stream?.Started(DateTime.UtcNow);
@@ -119,7 +111,7 @@ public sealed partial class RelaySettingsControl
         // OBS on this laptop works (a second PC is only the steadier choice).
         var hint = HintLabel(
             "OBS can run on this laptop; for the steadiest timing we recommend a second PC for streaming. "
-            + "The cards above set up OBS and YouTube for you. "
+            + "The rows above set up OBS and YouTube for you. "
             + "HeatCaller notes when the stream starts and stops; when HeatCaller isn't signed in to YouTube, paste each piece's YouTube link below, before or after, "
             + "and turn on Auto-start and Auto-stop in YouTube Studio's stream settings, or races open early. "
             + "If a race opens in the wrong place, nudge that piece - every race in it moves. "
@@ -130,10 +122,9 @@ public sealed partial class RelaySettingsControl
         var hide = new Button { Text = "Hide races...", AutoSize = true };
         hide.Click += (_, _) => PickHiddenRaces();
 
-        var card = new Section("Race video (YouTube)");
+        var card = new Section();
         card.Add(_chkVideo, stretch: false);
         card.Add(_chkVideoPublic, stretch: false);
-        card.Add(_chkVideoLowLatency, stretch: false);
         card.Add(grid, gapBelow: UiLayout.HintGap);
         card.Add(hint);
         card.Add(_lblObsState, gapBelow: UiLayout.HintGap);
@@ -205,10 +196,6 @@ public sealed partial class RelaySettingsControl
     {
         _chkVideo.Checked = _settings.VideoEnabled;
         _chkVideoPublic.Checked = _settings.VideoOnPublicResults;
-        _chkVideoLowLatency.Checked = _settings.VideoUltraLowLatency;
-        _txtObsHost.Text = _settings.VideoObsHost;
-        _numObsPort.Value = Math.Clamp(_settings.VideoObsPort, 1, 65535);
-        _txtObsPassword.Text = _settings.VideoObsPassword;
         _numLeadIn.Value = Math.Clamp(_settings.VideoLeadInSeconds, 0, 30);
         _chkObsScenes.Checked = _settings.ObsSwitchScenes;
         _txtSceneStaging.Text = _settings.ObsSceneStaging;

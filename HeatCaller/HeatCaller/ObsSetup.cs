@@ -789,6 +789,24 @@ public static class ObsSetup
     }
 
     /// <summary>A small screenshot of the camera source (S11.1), as OBS's imageData, or null.</summary>
+    /// <summary>
+    /// What people see (29 Nov 2026, Stream page L1): OBS's program scene,
+    /// and a picture of it. Gets only. Nulls when OBS doesn't say.
+    /// </summary>
+    public static async Task<(string? Scene, string? Image)> ProgramShotAsync(IObsRequests obs, CancellationToken token, int width)
+    {
+        var current = await obs.RequestAsync("GetCurrentProgramScene", null, StepWait, token);
+        var scene = ObsJson.Succeeded(current) ? ObsJson.Text(ObsJson.Data(current), "currentProgramSceneName") : null;
+
+        if (scene is not { Length: > 0 })
+        {
+            return (null, null);
+        }
+
+        var answer = await obs.RequestAsync("GetSourceScreenshot", new { sourceName = scene, imageFormat = "png", imageWidth = width }, StepWait, token);
+        return (scene, ObsJson.Succeeded(answer) ? ObsJson.Text(ObsJson.Data(answer), "imageData") : null);
+    }
+
     public static async Task<string?> CameraScreenshotAsync(IObsRequests obs, CancellationToken token, int width = ObsFrameCheck.ShotWidth)
     {
         var answer = await obs.RequestAsync("GetSourceScreenshot", new

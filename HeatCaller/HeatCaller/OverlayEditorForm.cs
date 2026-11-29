@@ -187,8 +187,18 @@ public sealed class OverlayEditorForm : Form
         (OverlayDuring.Between, "between", "2"),
     };
 
-    public OverlayEditorForm(OverlayStore store, Func<string, string> addressOf, string? pick = null, AppSettings? clubSettings = null)
+    /// <summary>
+    /// The Studio's whole page (29 Nov 2026, Stream page overhaul G3/G4): the
+    /// Stream page shows this inside itself, and the window is never opened.
+    /// </summary>
+    internal Control Body { get; }
+
+    /// <summary>What the Studio's pop-ups belong to: this window, or the main window when the Studio is in the Stream page.</summary>
+    private readonly IWin32Window _owner;
+
+    public OverlayEditorForm(OverlayStore store, Func<string, string> addressOf, string? pick = null, AppSettings? clubSettings = null, IWin32Window? dialogOwner = null)
     {
+        _owner = dialogOwner ?? this;
         AppUsageTracker.Note("overlay_editor_opened");
         _store = store;
         _addressOf = addressOf;
@@ -223,7 +233,7 @@ public sealed class OverlayEditorForm : Form
                 AppSupport.Open(_txtAddress.Text + "?demo=1");
             }
         };
-        _btnObsHelp.Click += (_, _) => AppDialog.Show(this,
+        _btnObsHelp.Click += (_, _) => AppDialog.Show(_owner,
             "In OBS: Sources, then +, then Browser. Call it \"HeatCaller\".\n\n"
             + "Paste the address from here into URL" + (_txtAddress.Text.Length > 0 ? " (" + _txtAddress.Text + ")" : string.Empty) + ".\n\n"
             + "Set Width to 1920 and Height to 1080, and leave \"Shutdown source when not visible\" unticked.\n\n"
@@ -397,8 +407,13 @@ public sealed class OverlayEditorForm : Form
         page.Add(FieldGrid.Inline(new Label { Text = "For OBS:" }, _txtAddress, _btnCopyAddress, _btnBrowser, _btnObsHelp), gapBelow: UiLayout.RowGap);
         page.Add(_notice, gapBelow: UiLayout.RowGap);
         page.AddFill(columns, columns.LeastHeight, gapBelow: UiLayout.RowGap);
-        page.Add(new ButtonBar(alignRight: true).With(btnClose), gapBelow: 0);
+        // In the Stream page the page's own Back to the stream closes it.
+        if (dialogOwner is null)
+        {
+            page.Add(new ButtonBar(alignRight: true).With(btnClose), gapBelow: 0);
+        }
 
+        Body = page;
         Controls.Add(page);
         AcceptButton = btnClose;
         CancelButton = btnClose;
@@ -1028,7 +1043,7 @@ public sealed class OverlayEditorForm : Form
         AppTheme.ApplyRecursively(ask);
         DialogFit.Keep(ask, page, width: 720, height: 460);
 
-        if (ask.ShowDialog(this) != DialogResult.OK)
+        if (ask.ShowDialog(_owner) != DialogResult.OK)
         {
             return;
         }
@@ -1067,7 +1082,7 @@ public sealed class OverlayEditorForm : Form
             return;
         }
 
-        if (AppDialog.Show(this,
+        if (AppDialog.Show(_owner,
                 $"Delete \"{layout.Name}\"? An OBS source still using its address will say the overlay has gone.",
                 "Delete layout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
@@ -1105,7 +1120,7 @@ public sealed class OverlayEditorForm : Form
         AppTheme.ApplyRecursively(ask);
         DialogFit.Keep(ask, page, width: 420);
 
-        return ask.ShowDialog(this) == DialogResult.OK && text.Text.Trim().Length > 0 ? text.Text.Trim() : null;
+        return ask.ShowDialog(_owner) == DialogResult.OK && text.Text.Trim().Length > 0 ? text.Text.Trim() : null;
     }
 
     protected override void Dispose(bool disposing)

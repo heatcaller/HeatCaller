@@ -183,11 +183,25 @@ public sealed partial class MainForm
             MeasureUpload = ct => UploadCheck.MeasureAsync((bytes, t) => UploadCheck.SendAsync(UploadHttp, bytes, t), ct),
         }, new StreamScreen(this));
 
+        // WHY (29 Nov 2026, Stream page overhaul, option H): the cards were
+        // stacked one after another under the signal path. Each is now the
+        // settings of its row, the Going live card a strip under the header,
+        // and the camera picture at the top beside What people see.
         _goingLiveCard = BuildGoingLiveCard();
-        page.HostCard(_goingLiveCard);
-        page.HostCard(BuildYouTubeCard());
-        page.HostCard(BuildObsCard());
-        page.HostCard(BuildSoundCard());
+        page.HostStrip(_goingLiveCard);
+        page.HostRow(StreamPageLayout.Row.YouTube, BuildYouTubeCard());
+        page.HostRow(StreamPageLayout.Row.CameraAndObs, BuildObsCard());
+        page.HostRow(StreamPageLayout.Row.Upload, BuildUploadBody());
+        page.HostRow(StreamPageLayout.Row.Sound, BuildSoundCard());
+        page.HostRow(StreamPageLayout.Row.Graphics, StreamHint("Pick and edit the look at the top of this page, beside What people see."));
+        page.HostGraphics(BuildGraphicsPanel());
+        _cameraPreview.Size = new Size(UiLayout.AtTextSize(220), UiLayout.AtTextSize(124));
+        _cameraPreview.BackColor = Color.Black;
+        _cameraPreview.Visible = true;
+        var cameraWords = StreamHint("The camera on its own, whatever scene is on air.");
+        cameraWords.MaximumSize = new Size(_cameraPreview.Width, 0);
+        page.HostCamera(_cameraPreview, cameraWords);
+        WireStreamPage(page);
 
         page.GoLiveButton.Click += (_, _) => StreamRun(page.GoLiveButton, Flow.GoLiveAsync);
         page.StopButton.Click += (_, _) => StreamRun(page.StopButton, Flow.StopStreamAsync);
@@ -241,7 +255,7 @@ public sealed partial class MainForm
 
     private Section BuildYouTubeCard()
     {
-        var card = new Section("YouTube");
+        var card = new Section { Padding = Padding.Empty };
         card.Add(_ytWho);
 
         _btnSignIn.Click += (_, _) => StreamRun(_btnSignIn, ct => SignInToYouTubeAsync(chooseAccount: false, ct));
@@ -310,14 +324,12 @@ public sealed partial class MainForm
 
     private Section BuildObsCard()
     {
-        var card = new Section("OBS");
+        var card = new Section { Padding = Padding.Empty };
         card.Add(_obsWhere);
         _chkObsAutoConnect.CheckedChanged += (_, _) => { if (!_streamCardsLoading) { _settings.VideoObsAutoConnect = _chkObsAutoConnect.Checked; _settings.Save(); } };
-        card.Add(_chkObsAutoConnect, stretch: false);
 
         // Start OBS (29 Nov 2026, Asher): OBS opens with HeatCaller.
         _chkStartObs.CheckedChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StartObsWithHeatCaller = _chkStartObs.Checked; _settings.Save(); } };
-        card.Add(_chkStartObs, stretch: false);
 
         // S2.2: a second PC, without typing.
         _txtObsPaste.Height = UiLayout.AtTextSize(54);
@@ -343,9 +355,8 @@ public sealed partial class MainForm
         pair.AddRow("Server Port:", _txtObsPortBox);
         pair.AddRow("Server Password:", _txtObsPass);
         pair.AddField(new ButtonBar().With(use), stretch: true);
-        card.Add(pair);
 
-        // S3.1, S3.4: the camera from OBS's list, the quality from the upload.
+        // S3.1: the camera from OBS's list.
         var findCameras = new Button { Text = "Find cameras", AutoSize = true };
         findCameras.Click += (_, _) => StreamRun(findCameras, FindCamerasAsync);
         _cmbCamera.SelectedIndexChanged += (_, _) =>
@@ -353,47 +364,17 @@ public sealed partial class MainForm
             _cameraName = (_cmbCamera.SelectedItem as CameraItem)?.Camera.Name ?? string.Empty;
             if (!_streamCardsLoading) StreamRun(null, SetCameraAsync);
         };
-        _numUpload.Width = UiLayout.AtTextSize(80);
-        // A typed speed is the club's: the auto speed check never measures over it.
-        _numUpload.ValueChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamUploadMbps = (double)_numUpload.Value; _settings.StreamUploadMeasuredUtc = null; _settings.Save(); ShowQualityWords(); } };
-        var measure = new Button { Text = "Measure", AutoSize = true };
-        measure.Click += (_, _) => StreamRun(measure, async ct => await Flow.MeasureUploadAsync(words => _obsSays.Text = words, ct));
-        _cmbQuality.Width = UiLayout.AtTextSize(240);
-        _cmbQuality.Items.Add("From the upload speed");
-        foreach (var q in StreamWiring.Ladder)
-        {
-            _cmbQuality.Items.Add(StreamWiring.QualityKey(q));
-        }
-
-        _cmbQuality.SelectedIndexChanged += (_, _) =>
-        {
-            if (_streamCardsLoading) return;
-            _settings.StreamQualityName = _cmbQuality.SelectedIndex <= 0 ? string.Empty : (string)_cmbQuality.SelectedItem!;
-            _settings.Save();
-            ShowQualityWords();
-        };
-
         var setup = new FieldGrid();
         setup.AddRow("Camera:", _cmbCamera, stretch: true);
-
-        // C6 (29 Nov 2026, Asher: "still can't see it"): what OBS's camera
-        // sees, whatever scene OBS is on - Starting soon has no camera in it.
-        _cameraPreview.Size = new Size(UiLayout.AtTextSize(320), UiLayout.AtTextSize(180));
-        _cameraPreview.BackColor = Color.Black;
-        setup.AddRow("What the camera sees:", _cameraPreview);
         setup.AddField(new ButtonBar().With(findCameras), stretch: true);
-        setup.AddRow("Upload speed (Mbps):", _numUpload, stretch: true);
-        setup.AddField(new ButtonBar().With(measure), stretch: true);
-        setup.AddHint("Measure finds it in about ten seconds, and Go live measures it by itself when it's blank; or type the upload from a speed test. The stream uses about half of it, so the club's pages still get through.");
-        setup.AddRow("Quality:", _cmbQuality, stretch: true);
-        setup.AddHint(_qualityWords);
+        setup.AddHint("The camera's picture is at the top of the page. The quality and the upload speed are on the Upload row.");
         card.Add(setup);
+        card.Add(_chkStartObs, stretch: false);
 
         _chkRecord.CheckedChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamRecordLocally = _chkRecord.Checked; _settings.Save(); } };
         _chkAutoBrb.CheckedChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamAutoBeRightBack = _chkAutoBrb.Checked; _settings.Save(); } };
         card.Add(_chkRecord, stretch: false);
         card.Add(_diskWords);
-        card.Add(_chkAutoBrb, stretch: false);
 
         _btnSetUpObs.Click += (_, _) => StreamRun(_btnSetUpObs, SetUpObsStartingItFirstAsync);
         _btnStartObs.Click += (_, _) =>
@@ -410,22 +391,75 @@ public sealed partial class MainForm
         AppTheme.StyleButton(_btnStartObs, AppTheme.ButtonKind.Primary);
         _btnClubKey.Click += (_, _) => StreamRun(_btnClubKey, Flow.UseClubStreamKeyAsync);
         AppTheme.StyleButton(_btnSetUpObs, AppTheme.ButtonKind.Primary);
-        card.Add(new ButtonBar().With(_btnStartObs, _btnSetUpObs, _btnClubKey));
-        card.Add(_obsSays, gapBelow: 0);
+        card.Add(new ButtonBar().With(_btnStartObs, _btnSetUpObs));
+        card.Add(_obsSays);
+
+        // Advanced (plan rule 7, L3): a second PC's pairing, finding OBS by
+        // itself, Be right back by itself, the club's own stream key, and the
+        // scene names by hand (Set up OBS fills them). Open by itself for a
+        // club whose OBS is on another PC - it needs the pairing every night.
+        _obsAdvanced.Add(pair);
+        _obsAdvanced.Add(_chkObsAutoConnect, stretch: false);
+        _obsAdvanced.Add(_chkAutoBrb, stretch: false);
+        _obsAdvanced.Add(new ButtonBar().With(_btnClubKey));
+        var advanced = new Button { Text = "Advanced...", AutoSize = true };
+        advanced.Click += (_, _) => _obsAdvanced.Visible = !_obsAdvanced.Visible;
+        card.Add(new ButtonBar().With(advanced));
+        card.Add(_obsAdvanced, gapBelow: 0);
+        _obsAdvanced.Visible = !ObsHost.IsThisPc((_settings.VideoObsHost ?? string.Empty).Trim());
         return card;
     }
 
+    /// <summary>OBS card's Advanced: shut until asked for (or OBS is on another PC).</summary>
+    private readonly Section _obsAdvanced = new() { Padding = Padding.Empty };
+
+    /// <summary>The Upload row: the speed, Measure, and the quality (S3.4, the auto speed check).</summary>
+    private Section BuildUploadBody()
+    {
+        _numUpload.Width = UiLayout.AtTextSize(80);
+        // A typed speed is the club's: the auto speed check never measures over it.
+        _numUpload.ValueChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamUploadMbps = (double)_numUpload.Value; _settings.StreamUploadMeasuredUtc = null; _settings.Save(); ShowQualityWords(); } };
+        var measure = new Button { Text = "Measure", AutoSize = true };
+        measure.Click += (_, _) => StreamRun(measure, async ct => await Flow.MeasureUploadAsync(words => _uploadSays.Text = words, ct));
+        _cmbQuality.Width = UiLayout.AtTextSize(240);
+        _cmbQuality.Items.Add("From the upload speed");
+        foreach (var q in StreamWiring.Ladder)
+        {
+            _cmbQuality.Items.Add(StreamWiring.QualityKey(q));
+        }
+
+        _cmbQuality.SelectedIndexChanged += (_, _) =>
+        {
+            if (_streamCardsLoading) return;
+            _settings.StreamQualityName = _cmbQuality.SelectedIndex <= 0 ? string.Empty : (string)_cmbQuality.SelectedItem!;
+            _settings.Save();
+            ShowQualityWords();
+        };
+
+        var card = new Section { Padding = Padding.Empty };
+        var grid = new FieldGrid();
+        grid.AddRow("Upload speed (Mbps):", _numUpload, stretch: true);
+        grid.AddField(new ButtonBar().With(measure), stretch: true);
+        grid.AddHint("Measure finds it in about ten seconds, and Go live measures it by itself when it's blank; or type the upload from a speed test. The stream uses about half of it, so the club's pages still get through.");
+        grid.AddRow("Quality:", _cmbQuality, stretch: true);
+        grid.AddHint(_qualityWords);
+        card.Add(grid);
+        card.Add(_uploadSays, gapBelow: 0);
+        return card;
+    }
+
+    private readonly Label _uploadSays = StreamLine(string.Empty);
+
     private Section BuildSoundCard()
     {
-        var card = new Section("Sound");
+        var card = new Section { Padding = Padding.Empty };
         _chkStreamSound.CheckedChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamMixEnabled = _chkStreamSound.Checked; _settings.Save(); } };
         card.Add(_chkStreamSound, stretch: false);
         card.Add(_soundLevel);
         card.Add(_soundLeftOff);
         card.Add(_soundAddress);
 
-        // S10: protect the channel.
-        card.Add(StreamLine("This event is streamed: put the notice on the door, and keep the camera off the pits."));
+        // S10: protect the channel (the page says the door notice once, under the rows).
         var print = new Button { Text = "Print the notice", AutoSize = true };
         print.Click += (_, _) => PrintStreamedNotice();
         card.Add(new ButtonBar().With(print));
@@ -576,9 +610,14 @@ public sealed partial class MainForm
             {
                 _autoBrbDone = true;
                 obs.SwitchTo(ObsSetupPlan.BeRightBack);
-                SayLive("The camera picture stopped, so OBS shows Be right back. Press Back to the race when it's fixed.");
+
+                // F5 (29 Nov 2026, the fix guide): HeatCaller put it on, so it takes it off when the picture's back.
+                _autoBrbOn = true;
+                SayLive("The camera picture stopped, so OBS shows Be right back. HeatCaller puts the race back on when the picture's back.");
                 Flow.SetBeRightBack(true);
             }
+
+            StreamPageTick(obs, status.Connected, picture, now);
 
             // C3, C4 (one-click plan): once a connection, the Camera box is filled
             // from OBS and an empty camera source gets the camera there's no doubt about.
@@ -604,7 +643,7 @@ public sealed partial class MainForm
 
             // C6, NE10: the camera's picture every 5 s, small, only while the Stream page shows.
             var previewing = obs is not null && status.Connected && pageStream.Visible && (_obsCollectionCurrent || Flow.SetUpThisRun);
-            _cameraPreview.Visible = previewing;
+            // The picture stays on the page (black until OBS answers), so the top of the page doesn't jump.
 
             if (previewing && now >= _previewNextUtc && Interlocked.Exchange(ref _previewBusy, 1) == 0)
             {
@@ -646,7 +685,7 @@ public sealed partial class MainForm
         var where = samePc ? "this laptop" : $"{host}:{_settings.VideoObsPort}";
         var version = status.ObsVersion is { Length: > 0 } v ? $"OBS {v}" : "OBS";
         SetText(_obsWhere, !videoOn
-            ? "Race video is off: turn it on in the Race video card at the bottom of this page."
+            ? "Race video is off: press Turn it on at the top of this page."
             : $"OBS on: {where}" + (status.Connected ? $" · {version} connected" + (_obsCollectionKnown ? _obsHasCollection ? " · HeatCaller scenes set up" : " · not set up yet" : string.Empty) : string.Empty));
 
         _btnClubKey.Visible = videoOn && _obsOwnYouTube;

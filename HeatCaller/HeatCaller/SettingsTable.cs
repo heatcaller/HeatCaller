@@ -406,6 +406,11 @@ internal static class SettingsTable
             nameof(AppSettings.StreamUploadMbps),
             nameof(AppSettings.StreamUploadMeasuredUtc),
             nameof(AppSettings.StreamQualityName),
+            // Stream page overhaul (29 Nov 2026).
+            nameof(AppSettings.StreamOverlayId),
+            nameof(AppSettings.StreamSetupSteps),
+            nameof(AppSettings.StreamPasteLinks),
+            nameof(AppSettings.StreamTestPassed),
             nameof(AppSettings.RelayCheckInPhotos),
             nameof(AppSettings.RelayEmailSignInLink),
             nameof(AppSettings.RelayRacerPinsEnabled),
