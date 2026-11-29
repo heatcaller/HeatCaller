@@ -162,6 +162,11 @@ internal static class DriverAsk
     public const int CarClassMaxChars = 40;
     public const int CarBodyMaxChars = 60;
     public const int CarNumberMaxChars = 8;
+
+    // 28 Nov 2026, car livery: the words, and the colours as palette names
+    // joined with commas ("red,light blue,gold").
+    public const int CarLiveryMaxChars = CarLivery.MaxText;
+    public const int CarLiveryColoursMaxChars = 40;
     public const int SheetValueMaxChars = 80;
     public const int SheetValuesMost = 80;
 

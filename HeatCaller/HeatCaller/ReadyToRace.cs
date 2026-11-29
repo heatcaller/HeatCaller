@@ -24,6 +24,8 @@ namespace HeatCaller;
 /// <param name="NotHeard">Cars on tonight's heats the loop hasn't heard tonight.</param>
 /// <param name="PapersNotInOrder">Drivers whose papers aren't in order, or null when the club checks neither.</param>
 /// <param name="LastBackupUtc">The last backup.</param>
+/// <param name="StreamProblem">Race video (28 Nov 2026, stream setup plan S1.4): null with race video off; empty when the Stream page's lights are all right; otherwise its worst light's words.</param>
+/// <param name="StreamTestedUtc">When Test the stream last passed tonight, or null.</param>
 public sealed record ReadyFacts(
     bool? DecoderConnected,
     bool DecoderHeardTonight,
@@ -34,7 +36,9 @@ public sealed record ReadyFacts(
     bool? HeatsPosted,
     IReadOnlyList<string> NotHeard,
     IReadOnlyList<string>? PapersNotInOrder,
-    DateTime? LastBackupUtc);
+    DateTime? LastBackupUtc,
+    string? StreamProblem = null,
+    DateTime? StreamTestedUtc = null);
 
 /// <summary>Ready to race as a list (setup plan B3). Pure, like CloseNightChecklist: the facts and the ticks are handed in.</summary>
 internal static class ReadyChecklist
@@ -71,6 +75,19 @@ internal static class ReadyChecklist
             Add("website", CloseNightKind.Website, online,
                 "The club website is taking tonight's results",
                 "the club website can't be reached - check the internet");
+        }
+
+        // WHY (28 Nov 2026, stream setup plan S1.4, look-back L9): nothing
+        // reminded the director to check the stream before doors opened, and
+        // on 16 and 28 Nov the first anyone knew was a phone with no Watch
+        // live. Done once Test the stream has passed tonight and the Stream
+        // page's lights are all right.
+        if (facts.StreamProblem is { } streamProblem)
+        {
+            var tested = facts.StreamTestedUtc is { } at ? AppTime.TimeOfDay(at.ToLocalTime()) : null;
+            Add("stream", CloseNightKind.Stream, tested is not null && streamProblem.Length == 0,
+                $"The stream was tested at {tested} and every link is working",
+                streamProblem.Length > 0 ? $"stream: {streamProblem}" : "test the stream (Stream page)");
         }
 
         Add("voice", CloseNightKind.Voice, facts.VoiceProblem is null,

@@ -27,13 +27,13 @@ names/paths/commands are what the reader needs.
 Race Control, Race Day (tabs: Next Steps, Who's Racing, Setup), Championship (tabs: Standings, Calendar),
 Driver Hub, Classes, Rentals, Handicaps, Track Layouts, Race History,
 Race Analytics (Overview, Personal Bests, Lap Times, Head to Head, Trends, Pace), Achievements, Garage,
-Practice, Ghost Cars, Demo Mode, Venues, Themes (no tabs: Looks, Crowd screens, Club logo and Appearance cards), Sponsors, Local Screens,
+Practice, Ghost Cars, Demo Mode, Venues, Themes (no tabs: Looks, Crowd screens, Club logo and Appearance cards), Sponsors, Local Screens, Stream,
 Club Website (Website, Recording), Voice (Voice, Cast, Race Calls with Rivalries at its end, AI Commentary),
 Sounds (Mixer, Soundscapes, Imaging, Effects, Ambience, Music, Lap Beeps), Connection, Backup & Restore.
 There's a "Search pages..." box, and at the foot of the sidebar four icon buttons (Manage Navigation, Mute, Undo,
 User Guide; their names show as tooltips). Manage Navigation reorders/hides pages.
 The sidebar shows the pages in groups: ESSENTIALS, then CLUB TOOLS (Race Day, Championship, Rentals, Handicaps, Venues,
-Sponsors, Local Screens, Club Website), each in the order above; while a race day is open, TONIGHT (Race Day, Race Control,
+Sponsors, Local Screens, Stream, Club Website), each in the order above; while a race day is open, TONIGHT (Race Day, Race Control,
 Championship, in that order) sits on top. Every page and tab shows: Simple and Advanced mode were taken out on
 18 Nov 2026 (Desk View, with its PIN, is the only locked view), and the "not yet tested" tick that kept some pages
 out of the sidebar was retired on 14 Nov 2026 (#201). Never mention either on a user page.
@@ -100,7 +100,7 @@ docs/online/check-in.md                        Online check-in: QR check-ins/QR,
 docs/online/email.md                           Emailing racer PINs: Gmail/iCloud app passwords, settings, test, automatic sending, troubleshooting
 docs/online/sign-up.md                         Driver sign-up: invites, the racer's form, approving a sign-up, what it creates
 docs/online/driver-requests.md                 Driver requests: turning it on, what the driver sees, answering requests in the Inbox, troubleshooting
-docs/online/race-video.md                      Race video on YouTube: the stream link, what phones show, troubleshooting
+docs/online/race-video.md                      Stream page: the six lights, Go live / Test the stream / Stop, YouTube (sign in or paste a link), OBS (Set up OBS), Sound (safe to stream), Race video card, who sees video, troubleshooting
 docs/admin/relay-hosting.md                    Hosting the relay on Fly.io end to end (install flyctl, mint, config, volume, deploy, probe, day-to-day, moving/forwarder)
 docs/admin/security-and-privacy.md             Security model: secrets encryption, tokens, PINs, rate limits, what's public, children's data, LAN server hardening
 docs/admin/backups.md                          Backup & Restore page, automatic backups, backup password, restoring on a new PC, unreadable files

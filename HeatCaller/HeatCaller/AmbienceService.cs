@@ -84,6 +84,35 @@ public sealed class AmbienceService : IDisposable
     // since the layer was loaded and swap the new file in.
     private readonly Dictionary<string, (string FilePath, LoopingSampleProvider Loop)> _layerSources = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Whether the crowd may go into the stream mix: every loaded layer is
+    /// HeatCaller's own or marked Safe to stream (StreamFiles). WHY (28 Nov
+    /// 2026, stream setup plan S9.4): a club's own crowd file can be a
+    /// recording that trips Content ID. The layers are mixed before the duck
+    /// and the Tap sees only the sum, so one such layer takes the whole crowd
+    /// off the stream - the room hears it all as before. Worked out when a
+    /// layer is loaded or let go (under _lock), read by the Tap only while a
+    /// stream mix runs.
+    /// </summary>
+    private volatile bool _crowdOnStream = true;
+
+    /// <summary>Works <see cref="_crowdOnStream"/> out again. Call under _lock after _layerSources changes.</summary>
+    private void SettleCrowdOnStreamLocked() =>
+        _crowdOnStream = _layerSources.Values.All(source => StreamFiles.IsSafe(source.FilePath));
+
+    /// <summary>
+    /// The club marked a crowd file Safe to stream, or unmarked one (28 Nov
+    /// 2026, stream setup plan S9.4, look-back): the crowd already playing is
+    /// asked again, rather than staying as it was until a layer next loads.
+    /// </summary>
+    public void StreamMarksChanged()
+    {
+        lock (_lock)
+        {
+            SettleCrowdOnStreamLocked();
+        }
+    }
+
     private bool _running;
     private Intensity _current = Intensity.Idle;
 
@@ -303,6 +332,7 @@ public sealed class AmbienceService : IDisposable
                 _fadeSpans.Remove(layer.Key);
                 _fadeSpanTargets.Remove(layer.Key);
                 _layerSources.Remove(layer.Key);
+                SettleCrowdOnStreamLocked();
                 _loops.Remove(source.Loop);
 
                 // After it is out of the mixer, so nothing is still reading it.
@@ -328,6 +358,7 @@ public sealed class AmbienceService : IDisposable
                 _targets[layer.Key] = 0f;
                 _loops.Add(loop);
                 _layerSources[layer.Key] = (layer.FilePath, loop);
+                SettleCrowdOnStreamLocked();
                 return true;
             }
             catch (Exception ex)
@@ -735,6 +766,8 @@ public sealed class AmbienceService : IDisposable
                     }
                 }
 
+                SettleCrowdOnStreamLocked();
+
                 if (_layers.Count == 0)
                 {
                     _mixer = null;
@@ -750,7 +783,9 @@ public sealed class AmbienceService : IDisposable
                 // gain in front of it is already held at or below 1.
                 // Through the CROWD strip's level on the way (25 Oct 2026) -
                 // a pass-through that only reads what goes by; see AudioLevels.
-                _output.Init(new SampleToWaveProvider16(new AudioLevels.Tap(_duckGain, AudioLevels.Crowd, MusicPlayer.BedLatencyMs, MusicPlayer.BedBuffers)));
+                // With the crowd's Safe to stream rule (28 Nov 2026, stream
+                // setup plan S9.4) - see _crowdOnStream.
+                _output.Init(new SampleToWaveProvider16(new AudioLevels.Tap(_duckGain, AudioLevels.Crowd, MusicPlayer.BedLatencyMs, MusicPlayer.BedBuffers, () => _crowdOnStream)));
 
                 // Watched like AudioBus and MusicPlayer watch theirs. Without
                 // it, a device that went away (a Bluetooth speaker switched
@@ -1396,6 +1431,7 @@ public sealed class AmbienceService : IDisposable
         _fadingOut = false;
         _layers.Clear();
         _layerSources.Clear();
+        SettleCrowdOnStreamLocked();
         _targets.Clear();
 
         // With the fade spans too: one left from a fade the Stop cut short

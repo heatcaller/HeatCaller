@@ -74,7 +74,8 @@ internal static class SponsorReport
         IReadOnlyDictionary<string, IReadOnlyDictionary<SponsoredMoment, int>>? mentionsTonight = null,
         IReadOnlyDictionary<string, (int Seen, int Taps)>? webTonight = null,
         IReadOnlyDictionary<string, int>? streamSecondsTonight = null,
-        IReadOnlyDictionary<string, int>? streamGraphicsTonight = null)
+        IReadOnlyDictionary<string, int>? streamGraphicsTonight = null,
+        int? peakViewers = null)
     {
         var sold = (bookings ?? Array.Empty<SponsorBooking>())
             .Where(one => !string.IsNullOrWhiteSpace(one.Id) && !string.IsNullOrWhiteSpace(one.Name))
@@ -118,6 +119,15 @@ internal static class SponsorReport
             _ =>
                 "Reads go out both in the gaps between races and on the tail of a commercial break.",
         });
+
+        // WHY (28 Nov 2026, stream setup plan S5.17, look-back): YouTube's
+        // own count of the most people watching at once was kept all night
+        // and never reached the one page a club sends a sponsor. Only when
+        // signed in with YouTube and somebody watched (the caller decides).
+        if (ViewersLine(peakViewers) is { Length: > 0 } viewers)
+        {
+            text.AppendLine(viewers);
+        }
 
         text.AppendLine();
 
@@ -181,6 +191,10 @@ internal static class SponsorReport
 
         return text.ToString();
     }
+
+    /// <summary>"Peak viewers on the stream: 37", or nothing without a peak.</summary>
+    internal static string ViewersLine(int? peakViewers) =>
+        peakViewers is > 0 and var peak ? $"Peak viewers on the stream: {peak}" : string.Empty;
 
     /// <summary>"  Their logo was on the stream for about 41 minutes." - or nothing when it never was.</summary>
     internal static string StreamLine(SponsorBooking sponsor, IReadOnlyDictionary<string, int>? seconds, IReadOnlyDictionary<string, int>? graphics = null)

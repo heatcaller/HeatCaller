@@ -97,6 +97,9 @@ public sealed class CommentaryControl : UserControl
     /// <summary>Each driver's name and photo on the Big Screen during the driver introductions - AppSettings.BigScreenIntroCards.</summary>
     private readonly CheckBox _chkIntroCards = new ThemedCheckBox();
 
+    /// <summary>The car's livery on those cards - AppSettings.BigScreenIntroCardLivery.</summary>
+    private readonly CheckBox _chkIntroCardLivery = new ThemedCheckBox();
+
     // AFTER THE FLAG (18 Oct 2026) - the race announcer's segments between
     // the finish call and the break, and the recap show's booth interview.
     // The two interviews are the Cast tab's switches too, shown here with
@@ -659,9 +662,22 @@ public sealed class CommentaryControl : UserControl
         {
             _settings.BigScreenIntroCards = _chkIntroCards.Checked;
             _settings.Save();
+            UpdateEnabledState();
         };
 
         Stepped(driverIntrosGrid.AddRow(string.Empty, _chkIntroCards));
+
+        // The car's paint on the card (28 Nov 2026, asked for by Asher: "yes
+        // as an option"). Under the cards it belongs to, and greys with them.
+        Check(_chkIntroCardLivery, "Show their car's livery on the card");
+        _chkIntroCardLivery.Checked = _settings.BigScreenIntroCardLivery;
+        _chkIntroCardLivery.CheckedChanged += (_, _) =>
+        {
+            _settings.BigScreenIntroCardLivery = _chkIntroCardLivery.Checked;
+            _settings.Save();
+        };
+
+        Stepped(driverIntrosGrid.AddRow(string.Empty, _chkIntroCardLivery));
         driverIntrosGrid.AddHint(
             "Grid spot, number, home club and a line of form for each driver. The automatic start waits for them. "
             + "To keep a young driver's photo off the Big Screen, tick that on their profile - their name still shows.");
@@ -1748,6 +1764,7 @@ public sealed class CommentaryControl : UserControl
         _chkDriverIntrosMains.Enabled = on && _chkDriverIntros.Checked;
         _chkQualifyingRecap.Enabled = on && _chkDriverIntros.Checked;
         _chkIntroCards.Enabled = on && _chkDriverIntros.Checked;
+        _chkIntroCardLivery.Enabled = on && _chkDriverIntros.Checked && _chkIntroCards.Checked;
         _chkPitLane.Enabled = on;
         _chkFlagTechLead.Enabled = on && _chkSummaries.Checked;
         _chkBoothPrincipal.Enabled = on && _chkSummaries.Checked;

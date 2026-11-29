@@ -77,6 +77,10 @@ public sealed class AppTour : Form
             "Screens and phones at the track, over the laptop's own Wi-Fi - no internet needed. Live results on "
             + "any phone, a remote for the race director, self check-in and an OBS overlay."),
 
+        new("Stream", "Stream",
+            "Stream the night to the club's YouTube channel, with each race on drivers' phones at its moment in the "
+            + "video. Six lights, from the camera and OBS to the phones, say what's working and what to do."),
+
         new("Club Website", "Club Website",
             "Your club's pages on the internet: live results, schedule and standings anyone can open, plus online "
             + "check-in and driver sign-up. Set up once with a club name and token. Its Recording "

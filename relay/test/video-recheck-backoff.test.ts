@@ -7,6 +7,9 @@ import { VIDEO_RECHECK_BACKOFF_MS, VideoCheck } from "../src/video.js";
  * was asked about again only a day later, so a stream that was private when
  * it ended and went public that evening stayed hidden all night. Now it is
  * asked again after 2, 5, 15 and 60 minutes, then daily.
+ *
+ * 28 Nov 2026 (stream setup plan S4.9): a 403 is no longer a refusal - from
+ * the relay's datacenter it is YouTube's bot check - so these use 401.
  */
 
 const MIN = 60 * 1000;
@@ -22,7 +25,7 @@ function checker(answer: (id: string) => Promise<number | undefined>, keep?: Con
 describe("a refused video re-checked the same night", () => {
   it("backs off 2, 5, 15, 60 minutes, then daily", async () => {
     assert.deepEqual(VIDEO_RECHECK_BACKOFF_MS, [2 * MIN, 5 * MIN, 15 * MIN, 60 * MIN]);
-    const { check, asked, later } = checker(async () => 403);
+    const { check, asked, later } = checker(async () => 401);
     await check.saw("acme-rc", ["AAAAAAAAAAA"]);
     assert.equal(asked.length, 1);
 
@@ -44,7 +47,7 @@ describe("a refused video re-checked the same night", () => {
   });
 
   it("picks up a private stream that goes public within minutes", async () => {
-    let status = 403;
+    let status = 401;
     const { check, later } = checker(async () => status);
     await check.saw("acme-rc", ["AAAAAAAAAAA"]);
     assert.equal(check.dead("acme-rc").size, 1);
@@ -79,7 +82,7 @@ describe("a refused video re-checked the same night", () => {
     later(10 * MIN);
     await check.saw("acme-rc", ["AAAAAAAAAAA"]);
     assert.equal(asked.length, 1);
-    release(403);
+    release(401);
     await first;
     assert.equal(check.dead("acme-rc").size, 1);
   });

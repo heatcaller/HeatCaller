@@ -109,8 +109,10 @@ public sealed class BugHunt20PlanCloseObsPaceTests
         listener.Prefixes.Add($"http://localhost:{port}/");
         listener.Start();
 
-        var settings = new AppSettings { VideoEnabled = true, VideoObsHost = "localhost", VideoObsPort = port };
-        using var link = new ObsLink(() => settings, new StreamTonight());
+        // Auto-connect off (stream setup plan S2.1, 28 Nov 2026): on this PC it
+        // would read the real OBS's settings file, and its port is the fallback.
+        var settings = new AppSettings { VideoEnabled = true, VideoObsHost = "localhost", VideoObsPort = port, VideoObsAutoConnect = false };
+        using var link = new ObsLink(() => settings, new StreamTonight(), null, new ObsLinkOptions { UsualPort = null });
         link.Start();
 
         var context = await listener.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10));

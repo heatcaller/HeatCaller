@@ -5055,6 +5055,7 @@ public sealed partial class VoiceSettingsControl : UserControl
             .Replace("{driver}", "Sam", StringComparison.OrdinalIgnoreCase)
             .Replace("{rival}", "Bill", StringComparison.OrdinalIgnoreCase)
             .Replace("{car}", "Mini-Z MR03", StringComparison.OrdinalIgnoreCase)
+            .Replace("{livery}", "red and gold", StringComparison.OrdinalIgnoreCase)
             .Replace("{lap}", "7", StringComparison.OrdinalIgnoreCase)
             .Replace("{time}", "6.92 seconds", StringComparison.OrdinalIgnoreCase)
             .Replace("{laptime}", "6.92 seconds", StringComparison.OrdinalIgnoreCase)

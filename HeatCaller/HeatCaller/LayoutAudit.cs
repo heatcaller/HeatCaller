@@ -118,6 +118,9 @@ internal static class LayoutAudit
         // The server, the race-day manager and the addresses to open (WebServerControl).
         "Local Screens",
 
+        // The stream chain's six lights and the Race video card (StreamPageControl, 28 Nov 2026).
+        "Stream",
+
         // Both tabs: Website - the relay and the cards for everything
         // published through it (RelaySettingsControl), with the Room & Web
         // card (RoomAndWebCard) - and Recording (RecordingControl), moved

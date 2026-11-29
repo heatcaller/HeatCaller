@@ -860,6 +860,8 @@ internal sealed class DriverRequestStore
         "name" or "chassisOther" => DriverAsk.CarNameMaxChars,
         "cls" => DriverAsk.CarClassMaxChars,
         "body" => DriverAsk.CarBodyMaxChars,
+        "livery" => DriverAsk.CarLiveryMaxChars,
+        "colours" => DriverAsk.CarLiveryColoursMaxChars,
         "number" => DriverAsk.CarNumberMaxChars,
         _ when IsSheetValue(field) => DriverAsk.SheetValueMaxChars,
         _ => 0,

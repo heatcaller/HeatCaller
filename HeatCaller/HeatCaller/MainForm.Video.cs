@@ -24,7 +24,10 @@ public sealed partial class MainForm
         // scene for each part of the night as the club named it.
         _race.StateChanged += state =>
         {
-            if (_settings.ObsSwitchScenes && !_race.IsPracticeMode && !_race.IsDemoMode
+            // WHY (28 Nov 2026, stream setup plan P8): not while the Stream
+            // page holds OBS on Be right back - the next race state used to
+            // take the stream straight back to a frozen camera.
+            if (_settings.ObsSwitchScenes && !_race.IsPracticeMode && !_race.IsDemoMode && _streamFlow?.BeRightBack != true
                 && ObsScenes.For(_settings, state) is { Length: > 0 } scene)
             {
                 _obsLink?.SwitchTo(scene);

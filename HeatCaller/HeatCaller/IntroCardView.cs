@@ -145,8 +145,19 @@ internal sealed class IntroCardView : Control
         // start, the name (up to two lines), the number and home club.
         var slotHeight = slot.Length > 0 ? faces.Slot.Height * 1.3f : 0f;
         var detailHeight = detail.Length > 0 ? faces.Detail.Height * 1.4f : 0f;
-        var nameHeight = Math.Min(faces.Name.Height * 2.2f, Math.Max(faces.Name.Height * 1.1f, words.Height - slotHeight - detailHeight));
-        var top = words.Top + Math.Max(0, (words.Height - slotHeight - nameHeight - detailHeight) / 2);
+
+        // The car's livery (28 Nov 2026): its colours as swatches, then the
+        // words, on a line of its own under the number and home club.
+        var colours = (driver.LiveryColours ?? Array.Empty<string>())
+            .Select(CarLivery.Colour)
+            .Where(c => c is not null)
+            .Select(c => ColorTranslator.FromHtml(c!.Hex))
+            .ToList();
+        var hasLivery = colours.Count > 0 || !string.IsNullOrWhiteSpace(driver.Livery);
+        var liveryHeight = hasLivery ? faces.Detail.Height * 1.4f : 0f;
+
+        var nameHeight = Math.Min(faces.Name.Height * 2.2f, Math.Max(faces.Name.Height * 1.1f, words.Height - slotHeight - detailHeight - liveryHeight));
+        var top = words.Top + Math.Max(0, (words.Height - slotHeight - nameHeight - detailHeight - liveryHeight) / 2);
         var flags = (wide ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter) | TextFormatFlags.NoPrefix;
 
         if (slot.Length > 0)
@@ -167,6 +178,58 @@ internal sealed class IntroCardView : Control
             TextRenderer.DrawText(g, detail, faces.Detail,
                 Rectangle.Round(new RectangleF(words.Left, top, words.Width, detailHeight)), Muted,
                 flags | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            top += detailHeight;
+        }
+
+        if (hasLivery)
+        {
+            DrawLivery(g, new RectangleF(words.Left, top, words.Width, liveryHeight), colours, driver.Livery, faces.Detail, wide);
+        }
+    }
+
+    /// <summary>
+    /// The livery line: a swatch for each colour, then the words - left
+    /// aligned on a wide card, centred on a tall one, as the lines above it.
+    /// </summary>
+    private void DrawLivery(Graphics g, RectangleF line, IReadOnlyList<Color> colours, string words, Font face, bool wide)
+    {
+        var side = Math.Max(6f, face.Height * 0.8f);
+        var gap = side * 0.35f;
+        var swatchesWidth = colours.Count == 0 ? 0f : colours.Count * side + (colours.Count - 1) * gap + side * 0.6f;
+        var text = (words ?? string.Empty).Trim();
+        var textWidth = text.Length == 0
+            ? 0f
+            : Math.Min(line.Width - swatchesWidth, TextRenderer.MeasureText(g, text, face, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width);
+
+        var left = wide ? line.Left : line.Left + Math.Max(0, (line.Width - swatchesWidth - textWidth) / 2);
+        var y = line.Top + (line.Height - side) / 2;
+
+        using var edge = new Pen(Color.FromArgb(140, Muted));
+
+        foreach (var colour in colours)
+        {
+            var box = new RectangleF(left, y, side, side);
+
+            using (var fill = new SolidBrush(colour))
+            {
+                g.FillRectangle(fill, box);
+            }
+
+            // Outlined, so black on a dark card and white on a light one still show.
+            g.DrawRectangle(edge, box.X, box.Y, box.Width, box.Height);
+            left += side + gap;
+        }
+
+        if (colours.Count > 0)
+        {
+            left += side * 0.6f - gap;
+        }
+
+        if (text.Length > 0 && textWidth > 0)
+        {
+            TextRenderer.DrawText(g, text, face,
+                Rectangle.Round(new RectangleF(left, line.Top, Math.Max(0, line.Right - left), line.Height)), Muted,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 

@@ -40,7 +40,8 @@ This held before the race-day manager could be reached through the relay, and it
 - The email app password
 - The backup password
 - The **Standby PIN** on the **Standby PC** card of **Backup & Restore**
-- The **OBS password:** on the **Race video (YouTube)** card of **Club Website** (the password of OBS's WebSocket server on the streaming PC)
+- The **OBS password:** on the **Race video (YouTube)** card of the **Stream** page (the password of OBS's WebSocket server on the streaming PC)
+- The YouTube sign-in from **Sign in with YouTube** on the **Stream** page. It stays on this laptop and is never sent to the relay. A stream key is never kept, and goes to OBS only when OBS is on the same laptop.
 - The invite codes for online driver sign-up
 
 ### How they're stored
