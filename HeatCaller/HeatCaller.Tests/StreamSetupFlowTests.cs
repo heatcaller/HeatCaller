@@ -103,6 +103,10 @@ public sealed class StreamSetupFlowTests
         public void CheckTheLinkSoon() => LinkChecks++;
 
         public void AskTheRelaySoon() => RelayAsks++;
+
+        public (IReadOnlyList<ObsCamera> Cameras, ObsCamera? Picked)? CamerasShown { get; private set; }
+
+        public void ShowCameras(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked) => CamerasShown = (cameras, picked);
     }
 
     /// <summary>A stand-in OBS, a real link to it, tonight's pieces, a pretend Google, and the flow over them.</summary>
@@ -120,6 +124,7 @@ public sealed class StreamSetupFlowTests
             Api = new YouTubeLive(Clock.Http(Google), new FakeAccess());
             Link = TestLinks.Make(Settings, Tonight, samePc: samePc);
             SignedIn = signedIn;
+            StartObs = StartTheLinkAsync;
             tune?.Invoke(this);
             Flow = new StreamNightFlow(new StreamNightParts
             {
@@ -132,7 +137,11 @@ public sealed class StreamSetupFlowTests
                 NightStore = () => Store,
                 ObsCollectionCurrent = () => CollectionCurrent,
                 RaceScene = () => ObsSetupPlan.Grid,
-                LaptopAddress = _ => "http://localhost:8080/",
+                LaptopAddress = _ => Laptop,
+                ObsOnThisPc = () => samePc,
+                StartServer = () => { ServerStarts++; Laptop = "http://localhost:8080/"; return true; },
+                StartObs = ct => StartObs(ct),
+                Online = _ => Task.FromResult(Net),
                 CameraDeviceId = () => "cam-1",
                 Races = () => Races,
                 LinkCheck = id => id == Video ? StreamChain.VideoCheck.Playable : StreamChain.VideoCheck.NotAsked,
@@ -162,6 +171,23 @@ public sealed class StreamSetupFlowTests
         public List<StreamNightFlow.SavedRace> Races { get; } = new();
         public string? RelayLive { get; set; }
         public Func<string, bool> PageAnswers { get; set; } = _ => true;
+
+        // One click (29 Nov 2026).
+        public string? Laptop { get; set; } = "http://localhost:8080/";
+        public int ServerStarts { get; private set; }
+        public NetCheck.Result Net { get; set; } = NetCheck.Result.Online;
+        public int ObsStarts { get; private set; }
+
+        /// <summary>Start OBS: here, the link is started and waited for, as MainForm's StartObsAndWaitAsync does.</summary>
+        public Func<CancellationToken, Task<string?>> StartObs { get; set; }
+
+        private async Task<string?> StartTheLinkAsync(CancellationToken token)
+        {
+            ObsStarts++;
+            Link.Start();
+            Link.TryNow();
+            return await TestLinks.Within(Wait, () => Link.Status.Connected) ? null : OneClick.ObsDidNotAnswer;
+        }
 
         public string Title => YouTubeNightPlan.For(Settings, Club, Clock.Utc.ToLocalTime()).Title;
 
@@ -381,15 +407,19 @@ public sealed class StreamSetupFlowTests
     }
 
     [Fact]
-    public async Task Go_live_with_race_video_off_does_nothing()
+    public async Task Go_live_with_race_video_off_turns_it_on_and_carries_on()
     {
-        using var rig = new Rig(new FakeObs());
+        // WHY (29 Nov 2026, one-click plan G1): it used to stop at "Turn on Race video first".
+        using var rig = new Rig(new FakeObs { FollowsStartStop = true });
         rig.Settings.VideoEnabled = false;
+        rig.Settings.ObsStartStopWithGoLive = true;
 
         await rig.Flow.GoLiveAsync(CancellationToken.None);
 
-        Assert.StartsWith("Turn on Race video first", rig.Flow.LiveWords);
-        Assert.Empty(rig.Fake.Requests);
+        Assert.True(rig.Settings.VideoEnabled);
+        Assert.Equal(1, rig.Screen.FieldsChanged);
+        Assert.Equal(1, rig.ObsStarts);
+        Assert.Single(rig.Sent("StartStream"));
     }
 
     // ---------------------------------------------------------------- Go live, Tier 2
@@ -770,5 +800,183 @@ public sealed class StreamSetupFlowTests
 
         // Said in a box too (28 Nov 2026: a line out of view looked like nothing happening).
         Assert.Equal(new[] { "OBS isn't connected. Open OBS, and say where it is on the OBS card." }, rig.Screen.Told);
+    }
+
+    // ---------------------------------------------------------------- Go live in one click (29 Nov 2026, plans/one-click-stream-plan.md)
+
+    private const string Facecam = "Elgato Facecam 4K:\\\\?\\usb#vid_0fd9&pid_0092";
+    private const string Laptopcam = "Integrated Camera:\\\\?\\usb#vid_04f2";
+
+    /// <summary>OBS as Asher's was: HeatCaller's camera source there but empty, and these cameras to pick from.</summary>
+    private static void CamerasInObs(Rig rig, params (string Name, string Id)[] cameras)
+    {
+        rig.Fake.Answers["GetInputSettings"] = (true, 100, "", new { inputKind = "dshow_input", inputSettings = new { } });
+        rig.Fake.Answers["GetInputPropertiesListPropertyItems"] = (true, 100, "", new
+        {
+            propertyItems = cameras.Select(c => new { itemEnabled = true, itemName = c.Name, itemValue = c.Id }).ToArray(),
+        });
+    }
+
+    private static string? CameraSet(Rig rig) =>
+        rig.Sent("SetInputSettings").Select(Data)
+            .Where(d => d.GetProperty("inputName").GetString() == ObsSetupPlan.CameraInput && d.GetProperty("inputSettings").TryGetProperty("video_device_id", out _))
+            .Select(d => d.GetProperty("inputSettings").GetProperty("video_device_id").GetString())
+            .LastOrDefault();
+
+    [Fact]
+    public async Task One_click_from_nothing_open_turns_on_video_starts_obs_sets_it_up_picks_the_camera_and_goes_live()
+    {
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        fake.FollowsStartStop = true;
+        using var rig = new Rig(fake, samePc: true, signedIn: true);
+        rig.Settings.VideoEnabled = false;
+        rig.Settings.ObsStartStopWithGoLive = true;
+        rig.CollectionCurrent = false;
+        CamerasInObs(rig, ("OBS Virtual Camera", "obs-virtual"), ("Integrated Camera", Laptopcam), ("Elgato Facecam 4K", Facecam));
+        GoLiveAnswers(rig);
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        // One press: no Set up OBS question, nothing in a box.
+        Assert.Empty(rig.Screen.Asked);
+        Assert.Empty(rig.Screen.Told);
+        Assert.True(rig.Settings.VideoEnabled);
+        Assert.Equal(1, rig.ObsStarts);
+
+        // OBS set up, the camera there's no doubt about picked and remembered.
+        Assert.Single(rig.Sent("CreateSceneCollection"));
+        Assert.Equal(Facecam, CameraSet(rig));
+        Assert.Equal(Facecam, rig.Settings.StreamCameraDeviceId);
+        Assert.Equal("Elgato Facecam 4K", rig.Settings.StreamCameraName);
+        Assert.Equal(Facecam, rig.Screen.CamerasShown?.Picked?.DeviceId);
+
+        // NE3: no upload typed - 720p30, and it says so.
+        Assert.Single(rig.Sent("SetVideoSettings"));
+        Assert.Contains(rig.Screen.Live, w => w.StartsWith("Upload speed not known: streaming at 720p30.", StringComparison.Ordinal));
+
+        // Then YouTube and OBS's stream, in that order (NE13: YouTube first, before OBS sends anything).
+        Assert.Equal(1, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts"));
+        Assert.Single(rig.Sent("StartStream"));
+        var types = rig.Fake.RequestTypes.ToList();
+        Assert.True(types.IndexOf("CreateSceneCollection") < types.IndexOf("SetStreamServiceSettings"));
+        Assert.True(types.IndexOf("SetStreamServiceSettings") < types.IndexOf("StartStream"));
+        Assert.EndsWith("the piece takes the video by itself.", rig.Flow.LiveWords);
+    }
+
+    [Fact]
+    public async Task One_click_with_two_plug_in_cameras_stops_to_ask_and_the_second_press_carries_on_without_making_anything_twice()
+    {
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        fake.FollowsStartStop = true;
+        using var rig = new Rig(fake, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        rig.CollectionCurrent = false;
+        CamerasInObs(rig, ("Elgato Facecam 4K", Facecam), ("Logitech C920", "c920"));
+        GoLiveAnswers(rig);
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { OneClick.PickTheCamera }, rig.Screen.Told);
+        Assert.Equal(OneClick.PickTheCamera, rig.Flow.LiveWords);
+        Assert.Null(CameraSet(rig));
+        Assert.Empty(rig.Sent("StartStream"));
+        Assert.Empty(rig.Sent("SetStreamServiceSettings"));
+        Assert.Empty(rig.Google.Calls);
+
+        // The director picks the C920 on the OBS card; Go live again.
+        rig.Settings.StreamCameraDeviceId = "c920";
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal("c920", CameraSet(rig));
+        Assert.Single(rig.Sent("CreateSceneCollection"));
+        Assert.Equal(1, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts"));
+        Assert.Single(rig.Sent("StartStream"));
+    }
+
+    [Fact]
+    public async Task One_click_offline_stops_before_obs_or_youtube_is_touched()
+    {
+        using var rig = new Rig(new FakeObs(), samePc: true, signedIn: true);
+        rig.Net = NetCheck.Result.SignInPage;
+        GoLiveAnswers(rig);
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { NetCheck.Words(NetCheck.Result.SignInPage) }, rig.Screen.Told);
+        Assert.Equal(0, rig.ObsStarts);
+        Assert.Empty(rig.Google.Calls);
+        Assert.Empty(rig.Fake.Requests);
+    }
+
+    [Fact]
+    public async Task One_click_starts_the_phone_pages_server_when_it_is_off()
+    {
+        using var rig = new Rig(new FakeObs { FollowsStartStop = true });
+        rig.Settings.ObsStartStopWithGoLive = true;
+        rig.Laptop = null;
+        await rig.ConnectedAsync();
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(1, rig.ServerStarts);
+        Assert.Contains(OneClick.Words(OneClick.Step.StartServer), rig.Screen.Live);
+        Assert.Single(rig.Sent("StartStream"));
+    }
+
+    [Fact]
+    public async Task One_click_stops_when_the_server_starts_but_its_pages_dont_answer()
+    {
+        // NE11: another program on the port - running, but OBS would get nothing.
+        using var rig = new Rig(new FakeObs());
+        rig.Laptop = null;
+        rig.PageAnswers = _ => false;
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { StreamNightFlow.ServerDidNotStart }, rig.Screen.Told);
+        Assert.Equal(0, rig.ObsStarts);
+    }
+
+    [Fact]
+    public async Task One_click_stops_with_start_obss_own_words_when_obs_wont_start()
+    {
+        using var rig = new Rig(new FakeObs());
+        rig.StartObs = _ => Task.FromResult<string?>("OBS isn't installed on this laptop. Press Get OBS on the OBS card, install it, then try again.");
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.StartsWith("OBS isn't installed on this laptop.", Assert.Single(rig.Screen.Told));
+        Assert.Empty(rig.Fake.Requests);
+    }
+
+    [Fact]
+    public async Task One_click_leaves_an_obs_that_is_already_streaming_alone()
+    {
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        using var rig = new Rig(fake);
+        rig.CollectionCurrent = false;
+        await rig.ConnectedAsync();
+        await rig.StreamingAsync();
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Empty(rig.Sent("CreateSceneCollection"));
+        Assert.Empty(rig.Screen.Told);
+        Assert.StartsWith("OBS is already streaming.", rig.Flow.LiveWords);
+    }
+
+    [Fact]
+    public async Task Set_up_obs_on_its_own_fills_an_empty_camera_with_the_only_real_camera()
+    {
+        // WHY (29 Nov 2026, Asher: "I'm not seeing the video feed in obs"): a blank Camera box made an empty camera source.
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        using var rig = new Rig(fake);
+        CamerasInObs(rig, ("OBS Virtual Camera", "obs-virtual"), ("Elgato Facecam 4K", Facecam));
+        await rig.ConnectedAsync();
+
+        Assert.True(await rig.Flow.SetUpObsAsync(askFirst: true, CancellationToken.None));
+
+        Assert.Equal(Facecam, CameraSet(rig));
+        Assert.Equal("The camera is Elgato Facecam 4K.", rig.Screen.LastObs);
     }
 }

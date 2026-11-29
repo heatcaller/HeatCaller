@@ -230,6 +230,7 @@ public sealed partial class MainForm
             // Start OBS (29 Nov 2026): only looked at with OBS meant to be on this laptop.
             ObsRunningHere = ObsHost.IsThisPc(host) && _settings.VideoEnabled ? ObsLauncher.IsRunning() : null,
             ObsInstalledHere = ObsHost.IsThisPc(host) && _settings.VideoEnabled && ObsLauncher.FindOnThisPc() is not null,
+            CameraMissing = _cameraSourceEmpty && (_obsLink?.Status.Connected == true),
 
             // S4.10: how long the laptop's last post to the relay took.
             RelayPostSeconds = double.IsNaN(_relayPublisher.LastPostSeconds) ? null : _relayPublisher.LastPostSeconds,

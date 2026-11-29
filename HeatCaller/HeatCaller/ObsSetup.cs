@@ -726,14 +726,35 @@ public static class ObsSetup
         return ObsJson.Succeeded(answer) ? new ObsResult(true, "OBS is stopping the stream.") : new ObsResult(false, Failed("Stopping the stream", answer));
     }
 
+    /// <summary>
+    /// The camera HeatCaller's camera source uses: its video_device_id, empty
+    /// when it has none (the 29 Nov 2026 black picture), or null when the
+    /// source isn't there or OBS didn't answer.
+    /// </summary>
+    public static async Task<string?> CameraSourceDeviceAsync(IObsRequests obs, CancellationToken token)
+    {
+        var answer = await obs.RequestAsync("GetInputSettings", new { inputName = ObsSetupPlan.CameraInput }, StepWait, token);
+
+        if (!ObsJson.Succeeded(answer))
+        {
+            return null;
+        }
+
+        // An answer without settings says nothing either way.
+        var data = ObsJson.Data(answer);
+        return data.ValueKind == JsonValueKind.Object && data.TryGetProperty("inputSettings", out var settings) && settings.ValueKind == JsonValueKind.Object
+            ? ObsJson.Text(settings, "video_device_id")
+            : null;
+    }
+
     /// <summary>A small screenshot of the camera source (S11.1), as OBS's imageData, or null.</summary>
-    public static async Task<string?> CameraScreenshotAsync(IObsRequests obs, CancellationToken token)
+    public static async Task<string?> CameraScreenshotAsync(IObsRequests obs, CancellationToken token, int width = ObsFrameCheck.ShotWidth)
     {
         var answer = await obs.RequestAsync("GetSourceScreenshot", new
         {
             sourceName = ObsSetupPlan.CameraInput,
             imageFormat = "png",
-            imageWidth = ObsFrameCheck.ShotWidth,
+            imageWidth = width,
         }, StepWait, token);
 
         return ObsJson.Succeeded(answer) ? ObsJson.Text(ObsJson.Data(answer), "imageData") : null;
