@@ -28,7 +28,9 @@ public sealed partial class WebServerService
         ("/remote", "Race control remote", "Start, stop and call races from a phone. Asks for the remote PIN."),
         ("/manage", "Manage", "Manager tools. Asks for the manager PIN."),
         ("/broadcast", "Broadcast graphics", "For OBS."),
-        (OverlayPath, "OBS overlay", "The results table, see-through, for OBS."),
+        // WHY (29 Nov 2026, Asher): the OBS overlay (/overlay) is off this
+        // list, as it is off Local Screens: Broadcast graphics is the page
+        // for OBS. /overlay itself still answers, for a source already set up.
     ];
 
     /// <summary>The page at the root address: a link to each LAN page.</summary>
