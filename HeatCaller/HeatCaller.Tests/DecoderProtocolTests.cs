@@ -480,6 +480,9 @@ public sealed class DecoderProtocolTests
         // Each chunk read as it is sent, arriving 4ms later on the app's clock.
         using var simulator = new SimulatedDecoder(decoder, club, bytes => passes.AddRange(reader.Feed(bytes, 100_000 + now + 4)), seed: 7);
 
+        // What the client sends as it connects (a serial EasyLap stays silent without it).
+        simulator.Received(DecoderProtocols.For(decoder).Greeting);
+
         long beat = 0;
 
         for (now = 0; now <= 60_000; now += 50)

@@ -315,6 +315,9 @@ public partial class MainForm
                 "ai commentary", "commentary", "commentator", "llm", "ai", "ollama", "narration", "local model",
                 "relay", "recap", "teaser", "sign-off", "show name", "segments", "how chatty", "pacing",
                 "writing style", "how it's written", "tone", "commercial break", "talking points", "intros",
+
+                // The Between races card's calls (28 Nov 2026).
+                "between races", "call-ups", "call ups", "get ready", "what's next", "to tech", "marshals by name",
             }),
             ("Cast", new[]
             {

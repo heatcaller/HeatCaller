@@ -97,6 +97,15 @@ internal static class DecoderConnection
     /// </summary>
     internal static bool IsStream(int value) => value is MyLapsP3 or ZRound or Cano or OpenStint or EasyLapSerial;
 
+    /// <summary>
+    /// True for a decoder that sends its clock once a second, so TimingWatch
+    /// and Mission Control's Heartbeat tile watch for it to stop.
+    /// WHY (27 Nov 2026): the serial EasyLap sends the same heartbeat as the
+    /// USB one but was never watched, so a serial box going dead mid-heat was
+    /// silent. Matches EasyLapStreamProtocol.SendsHeartbeat.
+    /// </summary>
+    internal static bool SendsHeartbeat(int value) => value is EasyLap or EasyLapSerial;
+
     /// <summary>A short name for the console and the support bundle.</summary>
     internal static string ShortName(int value) => value switch
     {

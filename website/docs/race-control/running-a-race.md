@@ -61,7 +61,7 @@ Once a race is finished, the row is for the gap before the next one: what the an
 |---|---|---|
 | **Skip** | A click stops the line on air and moves the show on to its next part (the On Air bar names it at its right, for example "Skip: Race Recap"): a recap goes on to the honors, the gap to its next line. Press and hold for a second to end the whole recap show, as the **Broadcast** window's **Skip** does. While On Air is opening the next race, holding it skips On Air and stages the race instead, the same as holding <kbd>0</kbd>: the strip under the row says "Keep holding to skip On Air and stage now". Grayed out when nothing is on air. | <kbd>F9</kbd> (a click) |
 | **Hold Talk** | Stops everything between races: the commentary's lines, sponsor reads, the hand-over, call-ups and the automatic countdown. It turns amber and reads **Resume Talk** until you press it again, and the On Air bar says "Between-race talk held - press Resume Talk or F10." Let go, talk picks up after the **Space between lines**, not the instant it comes off. The race itself is never held: flags, the countdown to green and the finish calls still play. With commentary on, it's the same hold as the **Broadcast** window's **Hold**, so either shows on both. | <kbd>F10</kbd> |
-| **Call Up** | Calls up the next race now, and the marshals with it when **Marshals to their posts** is ticked. Grayed out when the program has nothing next. A second press straight after the first says nothing: the console answers, for example, "Already called up A-Main 7s ago." Right-click it for **Push the next race back 1 minute** (its run-sheet time, the countdown and the next call-up move with it), **Call up two races out**, **Marshals only** and **Not checked in**. | <kbd>F12</kbd> |
+| **Call Up** | Calls up the next race now, and the marshals with it when **Marshals to their posts** is ticked. Grayed out when the program has nothing next. A second press straight after the first says nothing: the console answers, for example, "Already called up A-Main 7s ago." Right-click it for more calls (see [Call Up's right-click](#call-ups-right-click)). | <kbd>F12</kbd> |
 | **Edit Result** | Opens the race just run in **Race History** with **Edit Result** open. | |
 | **Reset** | Press and hold, as always. Takes the row back to the set before the green. | <kbd>F7</kbd> |
 
@@ -70,6 +70,27 @@ Once a race is finished, the row is for the gap before the next one: what the an
 **Next Heat** and **Results** used to be on this row. **Next Heat** did what **Start Next** on the Next Up bar does, and **Results** opened the same race as **Edit Result**, so both went on 31 Oct 2026 to make room. What the gap says, and how often, is set on the **Between races** card (see [Between races](../announcer/commentary.md#between-races)). To keep the old row (**Edit Result** and **Reset**, with **Warm-up** and **Stage** when nothing is next in the program), untick **Show Skip, Hold Talk and Call Up on the flag row after the flag** on that card. The keys work either way.
 
 The phone remote has the same three under **BETWEEN RACES**: **SKIP**, **HOLD TALK** and **CALL UP**.
+
+#### Call Up's right-click
+
+Right-click **Call Up**, or **Call to the Stand** on **Race Day → Next Steps**, for the same menu. Each item says its line straight away, even when its box on the **Between races** card is unticked. Point at an item to read the exact words it will say, or why it's grayed out.
+
+| Item | What it says |
+|---|---|
+| **Push the next race back 1 minute** | Nothing. The next race's run-sheet time, the countdown and the next call-up move a minute later. |
+| **What's next** → **Next race only** or **Next three races** | The running order, with each race's run-sheet time while it's still ahead: "Next up, Heat 3 for Box Stock at about 7:40. Then Heat 4 for Mod and Heat 5 for Buggy." |
+| **Call up two races out** | "Mod, Heat 4 drivers, you're two races away. Get your cars ready." |
+| **Get ready** → **Three races out** | The race three out, by name when it has four drivers or fewer: "Heat 5 for Buggy, that's Pat and Lee, you're three races away. Batteries in, cars ready." |
+| **Get ready** → **Everyone in the next 15 minutes** | Every race past two out that the run sheet has starting within the minutes set on the **Between races** card. Grayed out when the run sheet has no times for them. |
+| **Marshals** → **All marshals for Heat 3** | The marshal call for the next race. |
+| **Marshals** → a name, for example **Sam - Turn 1** | That one marshal: "Sam, you're marshalling Turn 1 for Heat 3. Out to your post please." Each of the next race's marshals is listed with their post. |
+| **To tech** → **Everyone still to inspect (next 3 races)** | Drivers in the next three races the check-in desk hasn't cleared through tech, a failed car first. |
+| **To tech** → a name, for example **Joe (Heat 4)** | That one driver: "Joe, please bring your car to tech before Heat 4." A car that failed reads **(Heat 4, failed)**. |
+| **Not checked in** | Who in the next race hasn't checked in. Only there while somebody hasn't. |
+
+**To tech** is only there while somebody in the next three races still needs tech, so a club that doesn't inspect never sees it. The names in **Marshals** and **To tech** are read each time the menu opens, so they're always the next race's.
+
+Picking the same item twice within half a minute says it once; the button answers, for example, "Already said Sam's marshal call 5s ago." Picking one marshal or one driver by name doesn't count as the whole call, so the automatic marshal call or tech call still goes for the rest. **What's next**, **Get ready** and **Everyone still to inspect** do count, so the gap doesn't say them again. On **Next Steps**, what the item says back shows under the buttons for a few seconds.
 
 ### Press and hold
 
@@ -559,7 +580,7 @@ The headline over the tiles sums it up: "All clear. Ready to race.", "Ready to r
 | Tile | Green | Amber | Red |
 |---|---|---|---|
 | **Decoder** | Connected. | Still connecting. | Not connected, or an error: no laps are being counted. |
-| **Heartbeat** | The EasyLap's once-a-second signal is arriving. | | Nothing for 5 seconds or more: check the USB cable. Only the EasyLap sends a heartbeat, so this tile is dimmed for any other decoder. |
+| **Heartbeat** | The EasyLap's once-a-second signal is arriving. | | Nothing for 5 seconds or more: check the USB cable. Only the EasyLap sends a heartbeat, over USB or serial, so this tile is dimmed for any other decoder. |
 | **Split loop** | Connected. | Not connected: laps are still timed, sectors aren't. | |
 | **Cars heard** | How many transponders the decoder has heard in the last 12 minutes, and when the last pass was. | Some of them were only just caught. | |
 | **Next race** | Every car in the next race has been heard ("8 of 8"). | Names the cars not heard yet. | |
