@@ -104,6 +104,32 @@ public static class ObsFrameCheck
     /// "data:image/png;base64," start - OBS 33 sends it with) as brightness.
     /// Null when it can't be read.
     /// </summary>
+    /// <summary>OBS's imageData as the image file's bytes (the "data:...;base64," start taken off), or null.</summary>
+    public static byte[]? ImageBytes(string? imageData)
+    {
+        if (string.IsNullOrWhiteSpace(imageData))
+        {
+            return null;
+        }
+
+        var text = imageData.Trim();
+        var comma = text.IndexOf(',');
+
+        if (text.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma > 0)
+        {
+            text = text[(comma + 1)..];
+        }
+
+        try
+        {
+            return Convert.FromBase64String(text);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
     public static CameraFrame? Decode(string? imageData)
     {
         if (string.IsNullOrWhiteSpace(imageData))

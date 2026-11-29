@@ -2682,6 +2682,18 @@ public sealed class AppSettings
     public bool StartObsWithHeatCaller { get; set; }
 
     /// <summary>
+    /// The camera HeatCaller streams (OBS's video_device_id) and its name,
+    /// picked on the OBS card or by CameraPick. WHY (29 Nov 2026, Asher: "I'm
+    /// not seeing the video feed in obs"): the pick lived only in the Camera
+    /// box, which starts blank, so Set up OBS made a camera source with no
+    /// camera. Kept now, and Find cameras selects it.
+    /// </summary>
+    public string StreamCameraDeviceId { get; set; } = string.Empty;
+
+    /// <inheritdoc cref="StreamCameraDeviceId"/>
+    public string StreamCameraName { get; set; } = string.Empty;
+
+    /// <summary>
     /// Show race video on the club's public results too (Asher, 14 Nov 2026:
     /// "public"), not only on each driver's own night. Juniors' races stay on
     /// their own night whatever this says.
@@ -3424,6 +3436,13 @@ public sealed class AppSettings
 
     /// <summary>The venue's upload speed in Mbps, as typed on the OBS card (S3.4); 0 when not known.</summary>
     public double StreamUploadMbps { get; set; }
+
+    /// <summary>
+    /// When HeatCaller measured StreamUploadMbps itself (29 Nov 2026, the
+    /// auto speed check), or null when a person typed it - a typed speed is
+    /// never measured over; a measured one is measured again after 8 hours.
+    /// </summary>
+    public DateTime? StreamUploadMeasuredUtc { get; set; }
 
     /// <summary>The stream quality picked on the OBS card ("1080p30"...), or blank to work it out from the upload speed (S3.4).</summary>
     public string StreamQualityName { get; set; } = string.Empty;

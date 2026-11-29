@@ -74,6 +74,12 @@ internal interface IStreamNightScreen
 
     /// <summary>The open piece became a test: ask the relay's video/live on the next pass.</summary>
     void AskTheRelaySoon();
+
+    /// <summary>The cameras OBS can see, and the one picked (null: a person has to pick), for the Camera box (one-click plan C2).</summary>
+    void ShowCameras(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked) { }
+
+    /// <summary>The upload speed was measured (UploadCheck): the OBS card's box shows it.</summary>
+    void ShowUpload(double mbps) { }
 }
 
 /// <summary>Everything the Stream page's flows are worked out from, handed in so the tests can give stand-ins.</summary>
@@ -126,6 +132,23 @@ internal sealed class StreamNightParts
 
     /// <summary>Onto the window's thread: YouTube's WentLive and Changed fire on whatever thread asked.</summary>
     public Action<Action> Post { get; init; } = action => action();
+
+    // --- One click (29 Nov 2026, plans/one-click-stream-plan.md) ---
+
+    /// <summary>OBS is meant to be on this laptop (the OBS card's address), connected or not.</summary>
+    public Func<bool> ObsOnThisPc { get; init; } = () => true;
+
+    /// <summary>Starts the phone pages server; true when it's running after.</summary>
+    public Func<bool> StartServer { get; init; } = () => false;
+
+    /// <summary>Starts OBS on this laptop and waits for it to answer: null once connected, else the words saying why not.</summary>
+    public Func<CancellationToken, Task<string?>> StartObs { get; init; } = _ => Task.FromResult<string?>("HeatCaller can't start OBS here.");
+
+    /// <summary>Whether the internet is there (NetCheck): asked before YouTube.</summary>
+    public Func<CancellationToken, Task<NetCheck.Result>> Online { get; init; } = _ => Task.FromResult(NetCheck.Result.Online);
+
+    /// <summary>Measures the upload in Mbps (UploadCheck), or null when it couldn't.</summary>
+    public Func<CancellationToken, Task<double?>> MeasureUpload { get; init; } = _ => Task.FromResult<double?>(null);
 }
 
 /// <summary>
@@ -325,11 +348,11 @@ internal sealed class StreamNightFlow
     /// Refused while streaming (ObsSetupPlan.Build): changing the collection
     /// or the video settings live drops the stream.
     /// </summary>
-    public async Task SetUpObsAsync(bool askFirst, CancellationToken token)
+    public async Task<bool> SetUpObsAsync(bool askFirst, CancellationToken token, StreamQualityChoice? quality = null)
     {
         if (ConnectedObs() is not { } obs)
         {
-            return;
+            return false;
         }
 
         var samePc = obs.ObsIsThisPc;
@@ -337,7 +360,7 @@ internal sealed class StreamNightFlow
         if (_p.LaptopAddress(samePc) is not { } laptop)
         {
             Refuse("Start the phone pages server on Local Screens first, so OBS has HeatCaller's graphics to show.");
-            return;
+            return false;
         }
 
         // Asked before the question, not after the yes: OBS can't be set up mid-stream.
@@ -346,17 +369,30 @@ internal sealed class StreamNightFlow
             Refuse(obs.Status.Streaming
                 ? "OBS is streaming, so HeatCaller can't change its scenes now. Stop the stream in OBS, then press Set up OBS again."
                 : "OBS is recording, so HeatCaller can't change its scenes now. Stop the recording in OBS, then press Set up OBS again.");
-            return;
+            return false;
         }
 
         if (askFirst && !_screen.Confirm(
                 "Set up OBS for HeatCaller? This adds a HeatCaller scene collection; your own scenes stay as they are.",
                 "Set up OBS"))
         {
-            return;
+            return false;
         }
 
-        var choices = SetupChoices(samePc, laptop, _p.CameraDeviceId(), _p.Tonight()?.Live == true, PickedQuality(), S.StreamMixEnabled);
+        // WHY (29 Nov 2026, Asher: "I'm not seeing the video feed in obs"): a
+        // blank Camera box made a camera source with no camera. The box's
+        // pick, else the saved camera; and the camera source is filled after
+        // (FillCameraAsync) if it's still empty.
+        // The auto speed check (29 Nov 2026): measured first when nothing else sets the quality.
+        if (quality is null)
+        {
+            await MeasureUploadIfNeededAsync(_screen.SayObs, token);
+        }
+
+        var camera = _p.CameraDeviceId() is { Length: > 0 } boxed ? boxed
+            : S.StreamCameraDeviceId is { Length: > 0 } saved ? saved
+            : null;
+        var choices = SetupChoices(samePc, laptop, camera, _p.Tonight()?.Live == true, quality ?? PickedQuality(), S.StreamMixEnabled);
 
         var lines = new List<string>();
         _screen.SayObs("Setting up OBS...");
@@ -390,12 +426,88 @@ internal sealed class StreamNightFlow
             _screen.Tell(report.Words, "Set up OBS");
         }
 
+        LastSetUpWords = report.Words;
+
         if (report.Done)
         {
             StreamWiring.FillSceneNames(S);
             S.Save();
+            SetUpThisRun = true;
             _screen.VideoFieldsChanged();
             _screen.LookAtObsSoon();
+
+            if (await FillCameraAsync(obs, token) is { } doubt)
+            {
+                lock (lines)
+                {
+                    lines.Add(doubt);
+                    _screen.SayObs(string.Join(Environment.NewLine, lines.TakeLast(8)));
+                }
+            }
+        }
+
+        return report.Done;
+    }
+
+    /// <summary>Set up OBS finished since HeatCaller opened: the collection is in use, before the once-a-minute look says so.</summary>
+    public bool SetUpThisRun { get; private set; }
+
+    /// <summary>What the last Set up OBS ended on.</summary>
+    public string LastSetUpWords { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// One-click plan C1, C2, C4: HeatCaller's camera source gets a camera
+    /// when it has none - the saved one, or the one CameraPick is sure of -
+    /// and the pick is remembered. Null when the source has a camera (or now
+    /// does); else what the director has to do.
+    /// </summary>
+    public async Task<string?> FillCameraAsync(IStreamObs obs, CancellationToken token)
+    {
+        var device = await Task.Run(() => ObsSetup.CameraSourceDeviceAsync(obs, token), token);
+
+        // Not known (no answer, or no camera source yet): nothing to fill.
+        if (device is null)
+        {
+            return null;
+        }
+
+        var cameras = await Task.Run(() => ObsSetup.CamerasAsync(obs, token), token);
+
+        if (device.Length > 0)
+        {
+            var current = cameras.FirstOrDefault(c => c.DeviceId == device);
+            Remember(current);
+            _screen.ShowCameras(cameras, current);
+            return null;
+        }
+
+        var picked = CameraPick.Choose(cameras, S.StreamCameraDeviceId);
+        _screen.ShowCameras(cameras, picked);
+
+        if (picked is null)
+        {
+            return cameras.Any(c => c.Enabled) ? OneClick.PickTheCamera : OneClick.NoCamera;
+        }
+
+        var set = await Task.Run(() => ObsSetup.SetCameraAsync(obs, picked.DeviceId, token), token);
+
+        if (!set.Done)
+        {
+            return set.Words;
+        }
+
+        Remember(picked);
+        _screen.SayObs($"The camera is {picked.Name}.");
+        return null;
+    }
+
+    private void Remember(ObsCamera? camera)
+    {
+        if (camera is not null && (S.StreamCameraDeviceId != camera.DeviceId || S.StreamCameraName != camera.Name))
+        {
+            S.StreamCameraDeviceId = camera.DeviceId;
+            S.StreamCameraName = camera.Name;
+            S.Save();
         }
     }
 
@@ -463,9 +575,8 @@ internal sealed class StreamNightFlow
 
     public async Task GoLiveAsync(CancellationToken token)
     {
-        if (!S.VideoEnabled)
+        if (!await GetReadyAsync(token))
         {
-            SayLive("Turn on Race video first (the Race video card at the bottom of this page).");
             return;
         }
 
@@ -538,6 +649,189 @@ internal sealed class StreamNightFlow
         }
 
         await StartObsForGoLiveAsync(obs, status, token, "When YouTube Studio shows the stream, paste its link into tonight's piece in the Race video card below.");
+    }
+
+    /// <summary>
+    /// Everything before YouTube, in one click (29 Nov 2026, Asher; plans/one-click-stream-plan.md):
+    /// race video on, the internet there, the phone pages server, OBS open
+    /// and connected, OBS set up, a camera in it. Each is skipped when it's
+    /// already true; the first that needs a person stops Go live, said on the
+    /// Going live card and in a box, and the steps done so far stay done.
+    /// </summary>
+    /// <summary>The stop when the phone pages server didn't start or doesn't answer (one-click plan G2, NE11).</summary>
+    internal const string ServerDidNotStart = "The phone pages server didn't start, so OBS would have no graphics or sound. Open Local Screens to see why (another program may be using its port), then press Go live again.";
+
+    /// <summary>
+    /// THE AUTO SPEED CHECK (29 Nov 2026, Asher: "Add the auto speed check"):
+    /// measures the upload when UploadCheck.Needed says so, and keeps it.
+    /// </summary>
+    public async Task<double?> MeasureUploadIfNeededAsync(Action<string> say, CancellationToken token) =>
+        UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow())
+            ? await MeasureUploadAsync(say, token)
+            : null;
+
+    /// <summary>Measure refused: ten seconds of test data would take the upload from the stream.</summary>
+    internal const string NotWhileStreaming = "OBS is streaming, so measuring now would take the upload from the stream. Measure after the stream stops.";
+
+    /// <summary>Measures the upload now (the OBS card's Measure button), keeps it, and says what it found.</summary>
+    public async Task<double?> MeasureUploadAsync(Action<string> say, CancellationToken token)
+    {
+        if (_p.Obs() is { Status.Streaming: true })
+        {
+            say(NotWhileStreaming);
+            return null;
+        }
+
+        say(UploadCheck.MeasuringWords);
+        var mbps = await _p.MeasureUpload(token) is { } got && got > 0 ? got : (double?)null;
+
+        if (mbps is { } found)
+        {
+            S.StreamUploadMbps = found;
+            S.StreamUploadMeasuredUtc = _p.UtcNow();
+            S.Save();
+            _screen.ShowUpload(found);
+        }
+
+        // WHY (29 Nov 2026, the build's review): a failed measure kept the
+        // last one without saying so. Said, so the quality isn't a mystery.
+        say(mbps is null && S.StreamUploadMbps > 0
+            ? $"{UploadCheck.Words(null, null)} Using the last one, {S.StreamUploadMbps:0.#} Mbps."
+            : UploadCheck.Words(mbps, mbps is null ? null : PickedQuality()));
+        return mbps;
+    }
+
+    private async Task<bool> GetReadyAsync(CancellationToken token)
+    {
+        bool Stop(string words)
+        {
+            SayLive(words);
+            _screen.Tell(words, "Go live");
+            return false;
+        }
+
+        var samePc = _p.ObsOnThisPc();
+        var obs = _p.Obs();
+
+        // What it's about to do, said first (OneClick.StepsFor is the same order as below).
+        var plan = OneClick.Summary(OneClick.StepsFor(new OneClick.Facts
+        {
+            VideoOn = S.VideoEnabled,
+            ServerRunning = _p.LaptopAddress(samePc) is not null,
+            ObsOnThisPc = samePc,
+            ObsConnected = obs is { Status.Connected: true },
+            ObsSetUp = _p.ObsCollectionCurrent() || SetUpThisRun,
+            ObsStreaming = obs is { Status.Streaming: true } or { Status.Recording: true },
+        }));
+
+        if (plan.Length > 0)
+        {
+            SayLive(plan);
+        }
+
+        if (!S.VideoEnabled)
+        {
+            SayLive(OneClick.Words(OneClick.Step.TurnOnVideo));
+            S.VideoEnabled = true;
+            S.Save();
+            _screen.VideoFieldsChanged();
+        }
+
+        // NE1: before anything is made on YouTube.
+        if (TierTwo)
+        {
+            var net = await _p.Online(token);
+
+            if (net != NetCheck.Result.Online)
+            {
+                return Stop(NetCheck.Words(net));
+            }
+        }
+
+        if (_p.LaptopAddress(samePc) is null)
+        {
+            SayLive(OneClick.Words(OneClick.Step.StartServer));
+
+            if (!_p.StartServer() || _p.LaptopAddress(samePc) is null)
+            {
+                return Stop(ServerDidNotStart);
+            }
+
+            // NE11: running isn't enough - another program on its port means OBS gets nothing.
+            if (!await _p.PageAnswers("overlay/" + OverlayLayouts.AutoId, token))
+            {
+                return Stop(ServerDidNotStart);
+            }
+        }
+
+        obs = _p.Obs();
+
+        if (obs is not { Status.Connected: true })
+        {
+            if (!samePc)
+            {
+                // A second PC is started there, by a person; the key steps below say what to do.
+                return true;
+            }
+
+            SayLive(OneClick.Words(OneClick.Step.StartObs));
+
+            if (await _p.StartObs(token) is { } why)
+            {
+                return Stop(why);
+            }
+
+            obs = _p.Obs();
+
+            if (obs is not { Status.Connected: true })
+            {
+                return Stop(OneClick.ObsDidNotAnswer);
+            }
+        }
+
+        if (obs.Status.Streaming || obs.Status.Recording)
+        {
+            // Left alone: setting OBS up mid-stream would drop the stream.
+            return true;
+        }
+
+        // WHY (29 Nov 2026, the build's review): measured whether or not OBS
+        // is about to be set up - a club that set OBS up before has a blank
+        // upload too, and a later night's venue is a different line.
+        var measured = await MeasureUploadIfNeededAsync(SayLive, token);
+
+        if (!_p.ObsCollectionCurrent() && !SetUpThisRun)
+        {
+            SayLive(OneClick.Words(OneClick.Step.SetUpObs));
+            var (quality, note) = OneClick.QualityFor(S.StreamQualityName, S.StreamUploadMbps);
+
+            if (!await SetUpObsAsync(askFirst: false, token, quality))
+            {
+                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the OBS card.") + " Then press Go live again.");
+            }
+
+            if (note is not null)
+            {
+                SayLive(note);
+            }
+        }
+        else if (measured is not null && !SetUpThisRun && PickedQuality() is { } fresh)
+        {
+            // OBS set up already: the new quality goes in as Lower the quality puts one in, by Set up OBS.
+            SayLive($"Putting {fresh.Name} into OBS...");
+
+            if (!await SetUpObsAsync(askFirst: false, token, fresh))
+            {
+                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the OBS card.") + " Then press Go live again.");
+            }
+        }
+
+        if (await FillCameraAsync(obs, token) is { } doubt)
+        {
+            return Stop(doubt);
+        }
+
+        return true;
     }
 
     /// <summary>OBS onto Starting soon (P8), then its stream started when the club lets HeatCaller (decision 3).</summary>

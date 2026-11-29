@@ -43,6 +43,7 @@ public static class StreamChain
         LowerQuality,
         StartObs,
         GetObs,
+        FindCameras,
     }
 
     /// <summary>One link's light, what it says, and the button beside it.</summary>
@@ -78,6 +79,8 @@ public static class StreamChain
         public bool? ObsRunningHere { get; init; }
         /// <summary>Whether OBS is installed on this laptop (Start OBS can find it).</summary>
         public bool ObsInstalledHere { get; init; }
+        /// <summary>HeatCaller's camera source has no camera in it (one-click plan C5).</summary>
+        public bool CameraMissing { get; init; }
         /// <summary>Share of frames OBS skipped while rendering or encoding over the last minute, 0-100.</summary>
         public double SkippedFramesPercent { get; init; }
 
@@ -252,6 +255,14 @@ public static class StreamChain
             return new(LinkId.CameraAndObs, name, Light.Amber,
                 $"{obs} on {where} is connected. Press Set up OBS to add HeatCaller's scenes, camera and graphics.",
                 Fix.SetUpObs);
+        }
+
+        // WHY (29 Nov 2026, Asher: "I'm not seeing the video feed in obs"):
+        // the camera source had no camera, and this light said green.
+        if (i.CameraMissing)
+        {
+            return new(LinkId.CameraAndObs, name, Light.Amber,
+                "OBS has no camera picked, so the stream would show no picture. Pick it in Camera: on the OBS card.", Fix.FindCameras);
         }
 
         var camera = i.CameraName.Length > 0 ? " · " + i.CameraName : string.Empty;

@@ -58,6 +58,12 @@ public sealed partial class MainForm
     private readonly Label _diskWords = StreamHint(string.Empty);
     private readonly Button _btnSetUpObs = new() { Text = "Set up OBS", AutoSize = true };
     private readonly Button _btnStartObs = new() { Text = "Start OBS", AutoSize = true, Visible = false };
+
+    // One-click plan C5, C6: whether HeatCaller's camera source is empty (the once-a-minute look), and a picture of it.
+    private bool _cameraSourceEmpty;
+    private readonly PictureBox _cameraPreview = new() { SizeMode = PictureBoxSizeMode.Zoom, Visible = false };
+    private DateTime _previewNextUtc;
+    private int _previewBusy;
     private readonly Button _btnClubKey = new() { Text = "Use the club's stream key instead", AutoSize = true, Visible = false };
     private readonly Label _obsSays = StreamLine(string.Empty);
 
@@ -164,6 +170,17 @@ public sealed partial class MainForm
             RelayLiveVideo = () => _relayLiveVideo,
             PageAnswers = AnswersAsync,
             Post = StreamPost,
+
+            // One click (29 Nov 2026, plans/one-click-stream-plan.md).
+            ObsOnThisPc = () => ObsHost.IsThisPc((_settings.VideoObsHost ?? string.Empty).Trim()),
+            StartServer = () =>
+            {
+                _localScreens?.StartServerFromElsewhere();
+                return _webServer.IsRunning;
+            },
+            StartObs = StartObsAndWaitAsync,
+            Online = ct => NetCheck.AskAsync(NetHttp, ct),
+            MeasureUpload = ct => UploadCheck.MeasureAsync((bytes, t) => UploadCheck.SendAsync(UploadHttp, bytes, t), ct),
         }, new StreamScreen(this));
 
         _goingLiveCard = BuildGoingLiveCard();
@@ -337,7 +354,10 @@ public sealed partial class MainForm
             if (!_streamCardsLoading) StreamRun(null, SetCameraAsync);
         };
         _numUpload.Width = UiLayout.AtTextSize(80);
-        _numUpload.ValueChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamUploadMbps = (double)_numUpload.Value; _settings.Save(); ShowQualityWords(); } };
+        // A typed speed is the club's: the auto speed check never measures over it.
+        _numUpload.ValueChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamUploadMbps = (double)_numUpload.Value; _settings.StreamUploadMeasuredUtc = null; _settings.Save(); ShowQualityWords(); } };
+        var measure = new Button { Text = "Measure", AutoSize = true };
+        measure.Click += (_, _) => StreamRun(measure, async ct => await Flow.MeasureUploadAsync(words => _obsSays.Text = words, ct));
         _cmbQuality.Width = UiLayout.AtTextSize(240);
         _cmbQuality.Items.Add("From the upload speed");
         foreach (var q in StreamWiring.Ladder)
@@ -355,9 +375,16 @@ public sealed partial class MainForm
 
         var setup = new FieldGrid();
         setup.AddRow("Camera:", _cmbCamera, stretch: true);
+
+        // C6 (29 Nov 2026, Asher: "still can't see it"): what OBS's camera
+        // sees, whatever scene OBS is on - Starting soon has no camera in it.
+        _cameraPreview.Size = new Size(UiLayout.AtTextSize(320), UiLayout.AtTextSize(180));
+        _cameraPreview.BackColor = Color.Black;
+        setup.AddRow("What the camera sees:", _cameraPreview);
         setup.AddField(new ButtonBar().With(findCameras), stretch: true);
         setup.AddRow("Upload speed (Mbps):", _numUpload, stretch: true);
-        setup.AddHint("Run a speed test at the venue and type the upload here. The stream uses about half of it, so the club's pages still get through.");
+        setup.AddField(new ButtonBar().With(measure), stretch: true);
+        setup.AddHint("Measure finds it in about ten seconds, and Go live measures it by itself when it's blank; or type the upload from a speed test. The stream uses about half of it, so the club's pages still get through.");
         setup.AddRow("Quality:", _cmbQuality, stretch: true);
         setup.AddHint(_qualityWords);
         card.Add(setup);
@@ -444,7 +471,7 @@ public sealed partial class MainForm
     private void ShowQualityWords() =>
         _qualityWords.Text = PickedQuality() is { } q
             ? q.Words + (q.TooSlow ? string.Empty : $" Needs about {StreamQuality.UploadNeededMbps(q):0.#} Mbps up.")
-            : "Type the upload speed, or pick a quality; until then Set up OBS leaves OBS's own video settings alone.";
+            : "Press Measure, type the upload speed, or pick a quality. Set up OBS measures it by itself when it's blank.";
 
     // ---------------------------------------------------------------- the one-second tick
 
@@ -551,6 +578,38 @@ public sealed partial class MainForm
                 obs.SwitchTo(ObsSetupPlan.BeRightBack);
                 SayLive("The camera picture stopped, so OBS shows Be right back. Press Back to the race when it's fixed.");
                 Flow.SetBeRightBack(true);
+            }
+
+            // C3, C4 (one-click plan): once a connection, the Camera box is filled
+            // from OBS and an empty camera source gets the camera there's no doubt about.
+            if (obs is not null && status.Connected && !status.Streaming && !_camerasListed && (_obsCollectionCurrent || Flow.SetUpThisRun))
+            {
+                _camerasListed = true;
+                StreamRun(null, async ct =>
+                {
+                    if (await Flow.FillCameraAsync(obs, ct) is { } doubt)
+                    {
+                        _obsSays.Text = doubt;
+                    }
+                    else
+                    {
+                        _cameraSourceEmpty = false;
+                    }
+                });
+            }
+            else if (!status.Connected)
+            {
+                _camerasListed = false;
+            }
+
+            // C6, NE10: the camera's picture every 5 s, small, only while the Stream page shows.
+            var previewing = obs is not null && status.Connected && pageStream.Visible && (_obsCollectionCurrent || Flow.SetUpThisRun);
+            _cameraPreview.Visible = previewing;
+
+            if (previewing && now >= _previewNextUtc && Interlocked.Exchange(ref _previewBusy, 1) == 0)
+            {
+                _previewNextUtc = now.AddSeconds(5);
+                _ = UpdateCameraPreviewAsync(obs!);
             }
 
             // Once a minute: what OBS has (Gets only), and the overlay following the laptop.
@@ -716,6 +775,9 @@ public sealed partial class MainForm
         _obsHasCollection = look.HasCollection;
         _obsCollectionCurrent = look.CollectionCurrent;
         _obsCollectionKnown = true;
+
+        // C5: an empty camera source is a missing picture, not a green light.
+        _cameraSourceEmpty = look.CollectionCurrent && await ObsSetup.CameraSourceDeviceAsync(obs, token) is { Length: 0 };
         _obsTakesDesktopAudio = look.TakesDesktopAudio;
 
         if (obs.ObsIsThisPc)
@@ -735,6 +797,33 @@ public sealed partial class MainForm
         {
             var moved = await ObsSetup.FollowOverlayAsync(obs, wanted, token, input);
             StreamPost(() => _obsSays.Text = moved.Words);
+        }
+    }
+
+    /// <summary>C6: a 320-wide picture of the camera source onto the OBS card. Never throws.</summary>
+    private async Task UpdateCameraPreviewAsync(IObsRequests obs)
+    {
+        try
+        {
+            var token = _streamWatchStop.Token;
+            var shot = await Task.Run(() => ObsSetup.CameraScreenshotAsync(obs, token, 320), token);
+
+            if (ObsFrameCheck.ImageBytes(shot) is { } bytes && !IsDisposed)
+            {
+                using var stream = new MemoryStream(bytes);
+                var image = new Bitmap(stream);
+                var old = _cameraPreview.Image;
+                _cameraPreview.Image = image;
+                old?.Dispose();
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ArgumentException or System.Runtime.InteropServices.ExternalException or InvalidOperationException or IOException)
+        {
+            // The next tick tries again.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _previewBusy, 0);
         }
     }
 
@@ -797,6 +886,27 @@ public sealed partial class MainForm
         }
 
         var cameras = await Task.Run(() => ObsSetup.CamerasAsync(obs, token), token);
+
+        // One-click plan C1/C2: the saved camera, or the one there's no doubt about, is selected.
+        var picked = CameraPick.Choose(cameras, _settings.StreamCameraDeviceId);
+        FillCameraBox(cameras, picked);
+
+        _obsSays.Text = cameras.Count == 0
+            ? "OBS can't see a camera. Plug the camera in, add a Video Capture Device in OBS once, then press Find cameras again."
+            : picked is not null
+                ? $"The camera is {picked.Name}. Set up OBS puts it in every race scene."
+                : "Pick the camera. Set up OBS puts it in every race scene.";
+
+        // Picked by itself, and HeatCaller's collection in use: straight into OBS.
+        if (picked is not null)
+        {
+            await SetCameraAsync(token);
+        }
+    }
+
+    /// <summary>The Camera box from OBS's list, with <paramref name="picked"/> selected (no OBS call for the selection).</summary>
+    private void FillCameraBox(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked)
+    {
         _streamCardsLoading = true;
 
         try
@@ -805,18 +915,27 @@ public sealed partial class MainForm
 
             foreach (var camera in cameras.Where(c => c.Enabled))
             {
-                _cmbCamera.Items.Add(new CameraItem(camera));
+                var item = new CameraItem(camera);
+                _cmbCamera.Items.Add(item);
+
+                if (picked is not null && camera.DeviceId == picked.DeviceId)
+                {
+                    _cmbCamera.SelectedItem = item;
+                }
             }
+
+            _cameraName = (_cmbCamera.SelectedItem as CameraItem)?.Camera.Name ?? string.Empty;
         }
         finally
         {
             _streamCardsLoading = false;
         }
 
-        _obsSays.Text = cameras.Count == 0
-            ? "OBS can't see a camera. Plug the camera in, add a Video Capture Device in OBS once, then press Find cameras again."
-            : "Pick the camera. Set up OBS puts it in every race scene.";
+        _camerasListed = true;
     }
+
+    // The Camera box has been filled from OBS since it last connected (one-click plan C3).
+    private bool _camerasListed;
 
     private async Task SetCameraAsync(CancellationToken token)
     {
@@ -828,6 +947,14 @@ public sealed partial class MainForm
         _cameraWatchClear = true;
         var result = await Task.Run(() => ObsSetup.SetCameraAsync(obs, picked.Camera.DeviceId, token), token);
         _obsSays.Text = result.Words;
+
+        if (result.Done)
+        {
+            _settings.StreamCameraDeviceId = picked.Camera.DeviceId;
+            _settings.StreamCameraName = picked.Camera.Name;
+            _settings.Save();
+            _cameraSourceEmpty = false;
+        }
     }
 
     private sealed record CameraItem(ObsCamera Camera)
@@ -1157,6 +1284,10 @@ public sealed partial class MainForm
             case StreamChain.Fix.GetObs:
                 AppSupport.Open(ObsLauncher.DownloadUrl);
                 return true;
+            case StreamChain.Fix.FindCameras:
+                StreamRun(null, FindCamerasAsync);
+                _cmbCamera.Focus();
+                return true;
             default:
                 return false;
         }
@@ -1215,28 +1346,77 @@ public sealed partial class MainForm
         var connected = _obsLink?.Status.Connected == true;
 
         if (ObsLauncher.SetUpStartsObsFirst(_settings.VideoEnabled, samePc, connected,
-                samePc && ObsLauncher.IsRunning(), samePc && ObsLauncher.FindOnThisPc() is not null))
+                samePc && ObsLauncher.IsRunning(), samePc && ObsLauncher.FindOnThisPc() is not null)
+            && await StartObsAndWaitAsync(token) is { } why)
         {
-            StartObsHere(out var starting);
-            if (!starting)
-            {
-                return;
-            }
-
-            var until = DateTime.UtcNow.AddSeconds(30);
-            while (_obsLink?.Status.Connected != true && DateTime.UtcNow < until)
-            {
-                await Task.Delay(500, token);
-            }
-
-            if (_obsLink?.Status.Connected != true)
-            {
-                _obsSays.Text = "OBS opened but HeatCaller can't reach it yet. In OBS, check Tools > WebSocket Server Settings > Enable WebSocket server is ticked, then press Set up OBS.";
-                return;
-            }
+            _obsSays.Text = why;
+            AppDialog.Show(this, why, "Set up OBS");
+            return;
         }
 
         await Flow.SetUpObsAsync(askFirst: true, token);
+    }
+
+    /// <summary>For Go live's own checks: one client, kept (NetCheck asks Google once a Go live).</summary>
+    private static readonly HttpClient NetHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    /// <summary>The auto speed check's own client: a send on a slow line can take a while.</summary>
+    private static readonly HttpClient UploadHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+    /// <summary>A measured upload into the OBS card's box, without counting as typed.</summary>
+    private void ShowMeasuredUpload(double mbps)
+    {
+        _streamCardsLoading = true;
+
+        try
+        {
+            _numUpload.Value = (decimal)Math.Clamp(mbps, 0, 1000);
+        }
+        finally
+        {
+            _streamCardsLoading = false;
+        }
+
+        ShowQualityWords();
+    }
+
+    /// <summary>
+    /// Start OBS on this laptop if it isn't open, then wait up to
+    /// OneClick.ObsWait for the link to connect (one-click plan G3, NE4).
+    /// Null once connected; else what to do, said plainly.
+    /// </summary>
+    private async Task<string?> StartObsAndWaitAsync(CancellationToken token)
+    {
+        if (_obsLink?.Status.Connected == true)
+        {
+            return null;
+        }
+
+        if (!ObsLauncher.IsRunning())
+        {
+            if (ObsLauncher.FindOnThisPc() is not { } exe)
+            {
+                return "OBS isn't installed on this laptop. Press Get OBS on the OBS card, install it, then try again.";
+            }
+
+            if (ObsLauncher.Start(exe) is { } problem)
+            {
+                return problem;
+            }
+
+            _obsStarting = true;
+            _obsSays.Text = "Starting OBS... HeatCaller connects as soon as it opens, usually within ten seconds.";
+        }
+
+        _obsLink?.TryNow();
+        var until = DateTime.UtcNow + OneClick.ObsWait;
+
+        while (_obsLink?.Status.Connected != true && DateTime.UtcNow < until)
+        {
+            await Task.Delay(500, token);
+        }
+
+        return _obsLink?.Status.Connected == true ? null : OneClick.ObsDidNotAnswer;
     }
 
     private async Task RestartCameraAsync(CancellationToken token)
@@ -1344,6 +1524,10 @@ public sealed partial class MainForm
         public void SayLive(string words) => form.ShowLiveWords(words);
 
         public void SayObs(string words) => form._obsSays.Text = words;
+
+        public void ShowCameras(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked) => form.FillCameraBox(cameras, picked);
+
+        public void ShowUpload(double mbps) => form.ShowMeasuredUpload(mbps);
 
         public void Tell(string words, string title)
         {

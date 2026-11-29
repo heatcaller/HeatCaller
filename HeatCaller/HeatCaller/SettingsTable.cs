@@ -387,6 +387,9 @@ internal static class SettingsTable
             nameof(AppSettings.VideoObsAutoConnect),
             // Start OBS (29 Nov 2026).
             nameof(AppSettings.StartObsWithHeatCaller),
+            // One-click streaming (29 Nov 2026): the camera picked.
+            nameof(AppSettings.StreamCameraDeviceId),
+            nameof(AppSettings.StreamCameraName),
             nameof(AppSettings.VideoOnPublicResults),
 
             // Stream setup plan - sound (28 Nov 2026): the stream mix switch.
@@ -401,6 +404,7 @@ internal static class SettingsTable
             nameof(AppSettings.StreamAutoBeRightBack),
             nameof(AppSettings.StreamRecordLocally),
             nameof(AppSettings.StreamUploadMbps),
+            nameof(AppSettings.StreamUploadMeasuredUtc),
             nameof(AppSettings.StreamQualityName),
             nameof(AppSettings.RelayCheckInPhotos),
             nameof(AppSettings.RelayEmailSignInLink),
