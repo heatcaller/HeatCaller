@@ -146,6 +146,7 @@ internal sealed class StreamNightFlow
     private string _nightId = string.Empty;
     private string _keyShownForStream = string.Empty;
     private volatile bool _testing;
+    private (string NightId, int Peak) _peak = (string.Empty, 0);
 
     public StreamNightFlow(StreamNightParts parts, IStreamNightScreen screen)
     {
@@ -169,6 +170,13 @@ internal sealed class StreamNightFlow
 
     /// <summary>Tonight's broadcast object, or null before one was needed.</summary>
     public YouTubeNight? Night => _night;
+
+    /// <summary>
+    /// Tonight's peak viewers for the sponsor report and the closing
+    /// checklist (S5.17), or null when not signed in, not tonight's, or none.
+    /// </summary>
+    public int? PeakViewersTonight(DateTime nowLocal) =>
+        StreamWiring.PeakToSay(TierTwo, _peak, YouTubeNightPlan.NightIdFor(nowLocal));
 
     /// <summary>Signed in with YouTube on this laptop: Tier 2.</summary>
     public bool TierTwo => _p.YouTube() is not null && _p.SignedIn();
@@ -259,6 +267,10 @@ internal sealed class StreamNightFlow
         night.WentLive += () => _p.Post(() => OnYouTubeWentLive(night));
         night.Changed += () => _p.Post(() =>
         {
+            // S5.17: kept here, for the race night, so a broadcast object made
+            // again (a new sign-in, a changed setting) doesn't lose it.
+            _peak = StreamWiring.KeepPeak(_peak, plan.NightId, night.PeakViewers);
+
             if (night.Words is { Length: > 0 } w && ReferenceEquals(night, _night))
             {
                 _screen.SayYouTube(w);

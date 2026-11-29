@@ -58,6 +58,15 @@ public static class NightClose
             : $" Before lights out: {string.Join(" · ", left)}.";
     }
 
+    /// <summary>
+    /// " Peak viewers on the stream: 37." after the closing line, or nothing
+    /// without a peak. Starts with a space, like Note.
+    /// WHY (28 Nov 2026, stream setup plan S5.17, look-back): YouTube's
+    /// count was kept all night and said nowhere at the end of it.
+    /// </summary>
+    public static string ViewersWords(int? peakViewers) =>
+        SponsorReport.ViewersLine(peakViewers) is { Length: > 0 } line ? $" {line}." : string.Empty;
+
     /// <summary>"paste the YouTube link for 1 stream piece · YouTube won't play 1 video".</summary>
     internal static string VideoWords(VideoLeft video)
     {

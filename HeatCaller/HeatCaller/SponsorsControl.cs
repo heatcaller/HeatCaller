@@ -51,6 +51,13 @@ public sealed class SponsorsControl : UserControl
     /// </summary>
     internal Func<IReadOnlyDictionary<string, (int Seen, int Taps)>?>? WebViewsTonight { get; set; }
 
+    /// <summary>
+    /// The most people watching the stream at once tonight, from YouTube -
+    /// null when not signed in or nobody watched (28 Nov 2026, stream setup
+    /// plan S5.17).
+    /// </summary>
+    internal Func<int?>? PeakViewersTonight { get; set; }
+
     private readonly Button _btnReport = new();
 
     private readonly CheckBox _chkEnabled = new ThemedCheckBox();
@@ -907,7 +914,8 @@ public sealed class SponsorsControl : UserControl
                 MentionsTonight?.Invoke(),
                 WebViewsTonight?.Invoke(),
                 SponsorStream.SecondsOn(TonightAtTheTrack.NightOf(DateTime.Now)),
-                SponsorStream.GraphicsOn(TonightAtTheTrack.NightOf(DateTime.Now)));
+                SponsorStream.GraphicsOn(TonightAtTheTrack.NightOf(DateTime.Now)),
+                PeakViewersTonight?.Invoke());
 
             if (string.IsNullOrWhiteSpace(report))
             {

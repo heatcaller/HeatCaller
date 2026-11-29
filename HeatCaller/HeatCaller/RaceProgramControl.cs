@@ -1119,7 +1119,7 @@ public sealed partial class RaceProgramControl : UserControl
         // the list. Standings is still a button on the program below.
         if (step.Stage == ProgramStage.Complete && _settings.UseCloseNightChecklist && ClosingChecklist() is { } checklist)
         {
-            return step with { Detail = step.Detail + CloseNightChecklist.Note(checklist), ActionCaption = ProgramCaptions.CloseNight };
+            return step with { Detail = step.Detail + CloseNightChecklist.Note(checklist) + NightClose.ViewersWords(PeakViewersTonight?.Invoke()), ActionCaption = ProgramCaptions.CloseNight };
         }
 
         if (step.Stage == ProgramStage.Complete && ClosingFacts is { } closing)
@@ -1127,7 +1127,7 @@ public sealed partial class RaceProgramControl : UserControl
             var sessions = DaySessions(day);
             var facts = closing(sessions, ActiveDay);
             var lastFinish = sessions.Select(s => (DateTime?)s.EndedAtUtc).Max();
-            return step with { Detail = step.Detail + NightClose.Note(facts, lastFinish) };
+            return step with { Detail = step.Detail + NightClose.Note(facts, lastFinish) + NightClose.ViewersWords(PeakViewersTonight?.Invoke()) };
         }
 
         return step;
@@ -1140,6 +1140,9 @@ public sealed partial class RaceProgramControl : UserControl
     /// which can see those; null leaves the card as it was.
     /// </summary>
     internal Func<IReadOnlyList<SessionRecord>, RaceEvent?, NightClose.Facts>? ClosingFacts { get; set; }
+
+    /// <summary>Tonight's peak viewers on YouTube, said after the closing line (28 Nov 2026, stream setup plan S5.17); null says nothing.</summary>
+    internal Func<int?>? PeakViewersTonight { get; set; }
 
     /// <summary>Asks for the closing checklist window - Next Steps' "Close the night..." (11 Nov 2026).</summary>
     public event Action? CloseNightRequested;

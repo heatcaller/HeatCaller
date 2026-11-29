@@ -1025,6 +1025,7 @@ public partial class MainForm
             OnClientRawMessage($"{AppTime.LogStampNow()}  [program] Announced: \"{text}\"");
         };
         raceProgram.ClosingFacts = NightClosingFacts;
+        raceProgram.PeakViewersTonight = () => _streamFlow?.PeakViewersTonight(DateTime.Now);
         raceProgram.CloseNightRequested += OpenCloseNight;
         raceProgram.ClosingChecklistChanged += () => _todayControl?.RefreshAll();
         raceControl.RunProgramStepRequested += step => raceProgram.RunStep(step);
@@ -2705,6 +2706,9 @@ public partial class MainForm
         sponsors.WebViewsTonight = () => _relayPublisher.SponsorViews is { } views
             ? RelaySponsors.ForTheNight(views, TonightAtTheTrack.NightOf(DateTime.Now))
             : null;
+
+        // And tonight's peak viewers on YouTube (28 Nov 2026, stream setup plan S5.17).
+        sponsors.PeakViewersTonight = () => _streamFlow?.PeakViewersTonight(DateTime.Now);
     }
 
     /// <summary>

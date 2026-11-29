@@ -897,13 +897,7 @@ public sealed partial class MainForm
 
         // S5.13 and S10.4: whose channel, and that a second laptop may sign the first out.
         var who = _ytSignedIn;
-        var first = who is null;
-        var note = first ? YouTubeWords.UseClubChannel + " " : string.Empty;
-
-        if (who?.FromOtherLaptop(Environment.MachineName) == true)
-        {
-            note += YouTubeWords.OtherLaptopMaySignOut + " ";
-        }
+        var note = StreamWiring.SignInNote(who, Environment.MachineName);
 
         if (YouTubeBusy())
         {

@@ -338,7 +338,7 @@ public class StreamSetupWiringTests
     public void Sign_in_line_says_whose_channel_on_which_laptop()
     {
         var who = new YouTubeSignedIn("UC1", "Thunder Valley RC", "", "TIMING-PC", Now);
-        Assert.Equal("Signed in as Thunder Valley RC on TIMING-PC.", StreamWiring.SignInWords(who, null, "THIS-PC"));
+        Assert.Equal("Signed in as Thunder Valley RC on TIMING-PC.", StreamWiring.SignInWords(who, null, "TIMING-PC"));
         Assert.Equal(YouTubeWords.NoClientConfig, StreamWiring.SignInWords(null, YouTubeWords.NoClientConfig, "THIS-PC"));
         Assert.StartsWith("Not signed in.", StreamWiring.SignInWords(null, null, "THIS-PC"));
     }

@@ -636,6 +636,55 @@ internal static class StreamWiring
 
         var title = who.ChannelTitle.Length > 0 ? who.ChannelTitle : "the club's channel";
         var laptop = who.Laptop.Length > 0 ? who.Laptop : thisLaptop;
-        return $"Signed in as {title} on {laptop}.";
+
+        // WHY (28 Nov 2026, stream setup plan S5.13, look-back): the sentence
+        // existed but the card never said it, so a sign-in carried over from
+        // another laptop (a copied data folder, a restored backup) looked
+        // just like this laptop's own - and signing in again here could
+        // quietly sign that laptop out (N9).
+        return who.FromOtherLaptop(thisLaptop)
+            ? $"Signed in as {title} on {laptop}. {YouTubeWords.OtherLaptopMaySignOut}"
+            : $"Signed in as {title} on {laptop}.";
     }
+
+    /// <summary>
+    /// What Sign in with YouTube says before the browser opens (S5.13,
+    /// S10.4): the club's channel on a first sign-in, and that it may sign
+    /// the other laptop out when it would replace a sign-in made there.
+    /// Empty, or ending in a space.
+    /// </summary>
+    internal static string SignInNote(YouTubeSignedIn? who, string thisLaptop)
+    {
+        var note = who is null ? YouTubeWords.UseClubChannel + " " : string.Empty;
+
+        if (who?.FromOtherLaptop(thisLaptop) == true)
+        {
+            note += YouTubeWords.OtherLaptopMaySignOut + " ";
+        }
+
+        return note;
+    }
+
+    // ---- S5.17: tonight's peak viewers ----
+
+    /// <summary>
+    /// The peak kept for the race night: the most watching at once, across
+    /// every broadcast object made tonight. A new race night starts again.
+    /// WHY (28 Nov 2026, stream setup plan S5.17, look-back): YouTubeNight
+    /// kept the peak, but a new sign-in or a changed setting makes a new
+    /// one (ForgetNight), which lost it, and nothing read it anyway.
+    /// </summary>
+    internal static (string NightId, int Peak) KeepPeak((string NightId, int Peak) kept, string nightId, int seen)
+    {
+        var start = string.Equals(kept.NightId, nightId, StringComparison.Ordinal) ? kept.Peak : 0;
+        return (nightId, Math.Max(start, Math.Max(0, seen)));
+    }
+
+    /// <summary>
+    /// The peak to put in the sponsor report and the closing checklist, or
+    /// null: only signed in (the number is YouTube's), only for tonight, and
+    /// only once someone watched. A zero isn't something to tell a sponsor.
+    /// </summary>
+    internal static int? PeakToSay(bool signedIn, (string NightId, int Peak) kept, string tonightId) =>
+        signedIn && kept.Peak > 0 && string.Equals(kept.NightId, tonightId, StringComparison.Ordinal) ? kept.Peak : null;
 }
