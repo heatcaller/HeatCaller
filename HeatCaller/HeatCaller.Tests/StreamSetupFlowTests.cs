@@ -845,11 +845,11 @@ public sealed class StreamSetupFlowTests
 
         await rig.Flow.SetUpObsAsync(askFirst: true, CancellationToken.None);
 
-        Assert.Equal("OBS isn't connected. Open OBS, and say where it is on the OBS card.", rig.Screen.LastObs);
+        Assert.Equal("OBS isn't connected. Open OBS, and say where it is in the Camera and OBS row.", rig.Screen.LastObs);
         Assert.Empty(rig.Screen.Asked);
 
         // Said in a box too (28 Nov 2026: a line out of view looked like nothing happening).
-        Assert.Equal(new[] { "OBS isn't connected. Open OBS, and say where it is on the OBS card." }, rig.Screen.Told);
+        Assert.Equal(new[] { "OBS isn't connected. Open OBS, and say where it is in the Camera and OBS row." }, rig.Screen.Told);
     }
 
     // ---------------------------------------------------------------- Go live in one click (29 Nov 2026, plans/one-click-stream-plan.md)
@@ -1190,7 +1190,7 @@ public sealed class StreamSetupFlowTests
     public async Task One_click_stops_with_start_obss_own_words_when_obs_wont_start()
     {
         using var rig = new Rig(new FakeObs());
-        rig.StartObs = _ => Task.FromResult<string?>("OBS isn't installed on this laptop. Press Get OBS on the OBS card, install it, then try again.");
+        rig.StartObs = _ => Task.FromResult<string?>("OBS isn't installed on this laptop. Press Get OBS in the Camera and OBS row, install it, then try again.");
 
         await rig.Flow.GoLiveAsync(CancellationToken.None);
 

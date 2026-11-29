@@ -546,7 +546,7 @@ internal static class StreamWiring
         {
             f.ObsConnected
                 ? new(TestCheck.ObsConnected, true, "OBS is connected.")
-                : new(TestCheck.ObsConnected, false, "OBS isn't connected. Open OBS and check the OBS card below."),
+                : new(TestCheck.ObsConnected, false, "OBS isn't connected. Open OBS and check the Camera and OBS row."),
             !f.ObsStreaming
                 ? new(TestCheck.ObsSending, null, "Waiting for OBS to start streaming...")
                 : f.ObsBytesGrowing

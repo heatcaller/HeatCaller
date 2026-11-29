@@ -77,6 +77,7 @@ internal sealed class StreamPageControl : UserControl
     private readonly Label[] _fixNumbers = new Label[6];
     private readonly Label[] _fixWords = new Label[6];
     private readonly Button[] _fixButtons = new Button[6];
+    private readonly ButtonBar[] _fixBars = new ButtonBar[6];
     private readonly StreamChain.Fix[] _fixShown = new StreamChain.Fix[6];
     private readonly Label _stillFine = new() { AutoSize = true, UseMnemonic = false };
     private readonly Label _flaky = new() { AutoSize = true, UseMnemonic = false };
@@ -244,15 +245,16 @@ internal sealed class StreamPageControl : UserControl
         for (var i = 0; i < 6; i++)
         {
             var index = i;
-            _fixNumbers[i] = new Label { AutoSize = true, Margin = new Padding(0, 6, 10, 4), UseMnemonic = false, Font = AppTheme.BoldFont };
-            _fixWords[i] = new Label { AutoSize = true, Margin = new Padding(0, 6, 8, 4), UseMnemonic = false, MaximumSize = new Size(UiLayout.AtTextSize(640), 0) };
+            _fixNumbers[i] = _textSize.Wear(new Label { AutoSize = true, Margin = new Padding(0, 6, 10, 4), UseMnemonic = false }, () => AppTheme.BoldFont);
+            _fixWords[i] = _textSize.Wear(new Label { AutoSize = true, Margin = new Padding(0, 6, 8, 4), UseMnemonic = false, MaximumSize = new Size(UiLayout.AtTextSize(640), 0) }, () => AppTheme.BodyFont);
             _fixButtons[i] = new Button { AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+            _fixBars[i] = new ButtonBar(tight: true).With(_fixButtons[i]);
             AppTheme.StyleButton(_fixButtons[i], AppTheme.ButtonKind.Secondary);
             _fixButtons[i].Click += (_, _) => FixRequested?.Invoke(_fixShown[index]);
             _fixList.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _fixList.Controls.Add(_fixNumbers[i], 0, i);
             _fixList.Controls.Add(_fixWords[i], 1, i);
-            _fixList.Controls.Add(_fixButtons[i], 2, i);
+            _fixList.Controls.Add(_fixBars[i], 2, i);
         }
 
         _guide.Add(_guideTitle, gapBelow: UiLayout.HintGap);
@@ -261,6 +263,7 @@ internal sealed class StreamPageControl : UserControl
         _guide.Add(_guideSteps, gapBelow: UiLayout.RowGap);
         _guide.Add(_fixList, gapBelow: UiLayout.HintGap);
         _guide.Add(_guideNow, gapBelow: UiLayout.HintGap);
+        _textSize.Wear(_notice, () => AppTheme.SmallFont);
         _guide.Add(_stillFine, gapBelow: UiLayout.HintGap);
         _guide.Add(_flaky, gapBelow: UiLayout.HintGap);
         _guide.Add(_guideButtons.With(_guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange), gapBelow: 0);
@@ -583,7 +586,7 @@ internal sealed class StreamPageControl : UserControl
         var key = string.Join("|", rows.Select(r => $"{r.Light}:{r.Words}:{r.Fix}"))
                   + $"|{main}|{live}|{setUp}|{_focus}|{_open}|{fixedShowing}|{_guideHidden}|{string.Join(",", steps.Select(s => s.Row))}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{(live ? (int)(now - (input.OpenPieceSinceUtc ?? now)).TotalSeconds : 0)}"
-                  + $"|{facts.Watching}|{facts.UploadMbps}|{facts.Quality}|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}";
+                  + $"|{facts.Watching ?? input.Viewers}|{facts.UploadMbps}|{facts.Quality}|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}";
 
         if (key == _drawn && !force)
         {
@@ -594,7 +597,7 @@ internal sealed class StreamPageControl : UserControl
         SuspendLayout();
 
         var liveFor = live && input.OpenPieceSinceUtc is { } since ? now - since : TimeSpan.Zero;
-        _headerLine.Text = StreamPageLayout.HeaderLine(input.VideoOn, live, liveFor, facts.Watching, facts.UploadMbps, facts.Quality);
+        _headerLine.Text = StreamPageLayout.HeaderLine(input.VideoOn, live, liveFor, facts.Watching ?? input.Viewers, facts.UploadMbps, facts.Quality);
         _headerLine.ForeColor = live ? AppTheme.Danger : AppTheme.TextDark;
 
         // The one main button, and the night's other buttons beside it.
@@ -616,7 +619,7 @@ internal sealed class StreamPageControl : UserControl
         }
 
         DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture);
-        _guideButtons.Visible = new Control[] { _guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange }.Any(b => b.Visible);
+        _guideButtons.Visible = _wanted.Overlaps([_guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange]);
 
         // While live, the rows fold into the line of lights, unless one is wrong (it opens with its fix).
         _rowsVisible = !live || steps.Count > 0 || _openedByPerson;
@@ -636,6 +639,27 @@ internal sealed class StreamPageControl : UserControl
         ResumeLayout();
     }
 
+    /// <summary>
+    /// Which of the guide's buttons are meant to show. WHY (29 Nov 2026): a
+    /// control's Visible reads false while its parent is hidden, so a bar
+    /// hidden once (nothing in it to show) never showed again when read back.
+    /// </summary>
+    private readonly HashSet<Control> _wanted = new();
+
+    private void Want(Control c, bool on)
+    {
+        c.Visible = on;
+
+        if (on)
+        {
+            _wanted.Add(c);
+        }
+        else
+        {
+            _wanted.Remove(c);
+        }
+    }
+
     private void DrawGuide(bool videoOn, bool live, bool setUp, IReadOnlySet<StreamPageLayout.Step> done, IReadOnlyList<StreamPageLayout.FixStep> steps,
         IReadOnlyList<StreamPageLayout.RowLook> rows, bool fixedShowing, PageFacts facts, DateTime now, StreamChain.Picture picture)
     {
@@ -647,14 +671,14 @@ internal sealed class StreamPageControl : UserControl
 
         _guideBar.Visible = setUpMode;
         _guideSteps.Visible = setUpMode;
-        _guideBack.Visible = setUpMode;
-        _guideSkip.Visible = setUpMode && _focus is { } fs && !done.Contains(fs) && fs != StreamPageLayout.Step.TurnOn;
-        _guideChange.Visible = !setUpMode && !fixMode;
+        Want(_guideBack, setUpMode);
+        Want(_guideSkip, setUpMode && _focus is { } fs && !done.Contains(fs) && fs != StreamPageLayout.Step.TurnOn);
+        Want(_guideChange, !setUpMode && !fixMode);
         _fixList.Visible = fixMode;
         _stillFine.Visible = fixMode;
         _flaky.Visible = false;
-        _guidePaste.Visible = false;
-        _guideDo.Visible = false;
+        Want(_guidePaste, false);
+        Want(_guideDo, false);
         _guideDo.Text = string.Empty;
         _guideNow.Visible = true;
         _guideTitle.ForeColor = AppTheme.TextDark;
@@ -687,7 +711,7 @@ internal sealed class StreamPageControl : UserControl
             {
                 _stepFix = StreamChain.Fix.SignInToYouTube;
                 _guideDo.Text = FixWords(_stepFix);
-                _guidePaste.Visible = true;
+                Want(_guidePaste, true);
             }
             else if (rowLook is { Fix: not StreamChain.Fix.None } && rowLook.Light is StreamChain.Light.Red or StreamChain.Light.Amber)
             {
@@ -696,8 +720,8 @@ internal sealed class StreamPageControl : UserControl
             }
 
             // Not twice: when the step's button is the header's main button, the header's is the one.
-            _guideDo.Visible = _guideDo.Text.Length > 0 && (_stepAction is not null || _stepFix != StreamChain.Fix.None) && _guideDo.Text != _mainShown.Text;
-            _guideBack.Visible = step != StreamPageLayout.AllSteps[0];
+            Want(_guideDo, _guideDo.Text.Length > 0 && (_stepAction is not null || _stepFix != StreamChain.Fix.None) && _guideDo.Text != _mainShown.Text);
+            Want(_guideBack, step != StreamPageLayout.AllSteps[0]);
 
             if (step == StreamPageLayout.Step.Test && !done.Contains(step))
             {
@@ -725,7 +749,9 @@ internal sealed class StreamPageControl : UserControl
                 var shown = i < steps.Count;
                 _fixNumbers[i].Visible = shown;
                 _fixWords[i].Visible = shown;
-                _fixButtons[i].Visible = shown && steps[i].Fix != StreamChain.Fix.None && steps[i].WaitsFor is null;
+                var buttonShows = shown && steps[i].Fix != StreamChain.Fix.None && steps[i].WaitsFor is null;
+                _fixButtons[i].Visible = buttonShows;
+                _fixBars[i].Visible = buttonShows;
 
                 if (!shown)
                 {
@@ -923,7 +949,7 @@ internal sealed class StreamRow
     {
         AutoSize = true,
         AutoSizeMode = AutoSizeMode.GrowAndShrink,
-        ColumnCount = 4,
+        ColumnCount = 5,
         RowCount = 1,
         Margin = Padding.Empty,
         Tag = AppTheme.KeepBackColor,
@@ -934,6 +960,7 @@ internal sealed class StreamRow
     private readonly Button _fix = new() { AutoSize = true, Visible = false, Margin = new Padding(0, 0, 6, 2) };
     private readonly Button _openIt = new() { AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
     private Control? _body;
+    private readonly ButtonBar _fixBar;
     private StreamChain.Fix _fixShown;
 
     public StreamPageLayout.Row Row { get; }
@@ -951,7 +978,11 @@ internal sealed class StreamRow
         _head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         _head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         textSize.Wear(_name, () => AppTheme.BoldFont);
+        textSize.Wear(_words, () => AppTheme.BodyFont);
+        textSize.Wear(_dot, () => AppTheme.HeadingFont);
+        _dot.Margin = new Padding(0, 0, 8, 0);
         _name.Text = StreamPageLayout.RowName(row);
         _words.MaximumSize = new Size(UiLayout.AtTextSize(520), 0);
         AppTheme.StyleButton(_fix, AppTheme.ButtonKind.Primary);
@@ -965,8 +996,10 @@ internal sealed class StreamRow
         _head.Controls.Add(_dot, 0, 0);
         _head.Controls.Add(_name, 1, 0);
         _head.Controls.Add(_words, 2, 0);
-        // In a ButtonBar, which measures its buttons again when the text size changes (LayoutTests).
-        _head.Controls.Add(new ButtonBar(tight: true).With(_fix, _openIt), 3, 0);
+        // Each in a ButtonBar, which measures its button again when the text size changes (LayoutTests).
+        _fixBar = new ButtonBar(tight: true).With(_fix);
+        _head.Controls.Add(_fixBar, 3, 0);
+        _head.Controls.Add(new ButtonBar(tight: true).With(_openIt), 4, 0);
         Card.Add(_head, gapBelow: 0);
     }
 
@@ -998,7 +1031,9 @@ internal sealed class StreamRow
         _words.Text = look.Words;
         _fixShown = look.Fix;
         _fix.Text = StreamPageControl.FixWords(look.Fix);
-        _fix.Visible = look.Fix != StreamChain.Fix.None && look.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
+        var fixShows = look.Fix != StreamChain.Fix.None && look.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
+        _fix.Visible = fixShows;
+        _fixBar.Visible = fixShows;
 
         // L18: the row said in words for a screen reader.
         Card.AccessibleName = $"{look.Name}, {_dot.AccessibleName}: {look.Words}";

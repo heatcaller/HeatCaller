@@ -1178,7 +1178,7 @@ public sealed partial class MainForm
 
         if (StreamWiring.TonightsVideoId(_streamTonight?.Pieces, _streamFlow?.Night?.VideoId) is not { } video)
         {
-            _ytSays.Text = "There's no video for tonight yet. Go live, or paste tonight's YouTube link on the Race video card.";
+            _ytSays.Text = "There's no video for tonight yet. Go live, or paste tonight's YouTube link in the Drivers' phones row.";
             return;
         }
 
@@ -1307,7 +1307,7 @@ public sealed partial class MainForm
             case StreamChain.Fix.PasteLink:
                 if (_clubWebsite?.FocusOpenPieceLink() != true)
                 {
-                    SayLive("No piece of tonight's stream yet: start the stream, and a piece with a link box appears in the Race video card.");
+                    SayLive("No piece of tonight's stream yet: start the stream, and a piece with a link box appears in the Drivers' phones row.");
                 }
 
                 return true;
@@ -1435,7 +1435,7 @@ public sealed partial class MainForm
         {
             if (ObsLauncher.FindOnThisPc() is not { } exe)
             {
-                return "OBS isn't installed on this laptop. Press Get OBS on the OBS card, install it, then try again.";
+                return "OBS isn't installed on this laptop. Press Get OBS in the Camera and OBS row, install it, then try again.";
             }
 
             if (ObsLauncher.Start(exe) is { } problem)

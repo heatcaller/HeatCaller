@@ -254,7 +254,7 @@ internal sealed class StreamNightFlow
 
         if (_p.Obs() is not { Status.Connected: true } obs)
         {
-            Refuse("OBS isn't connected. Open OBS, and say where it is on the OBS card.");
+            Refuse("OBS isn't connected. Open OBS, and say where it is in the Camera and OBS row.");
             return null;
         }
 
@@ -650,7 +650,7 @@ internal sealed class StreamNightFlow
             return;
         }
 
-        await StartObsForGoLiveAsync(obs, status, token, "When YouTube Studio shows the stream, paste its link into tonight's piece in the Race video card below.");
+        await StartObsForGoLiveAsync(obs, status, token, "When YouTube Studio shows the stream, paste its link into tonight's piece in the Drivers' phones row.");
     }
 
     /// <summary>
@@ -817,7 +817,7 @@ internal sealed class StreamNightFlow
 
             if (!await SetUpObsAsync(askFirst: false, token, quality))
             {
-                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the OBS card.") + " Then press Go live again.");
+                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the Camera and OBS row.") + " Then press Go live again.");
             }
 
             if (note is not null)
@@ -832,7 +832,7 @@ internal sealed class StreamNightFlow
 
             if (!await SetUpObsAsync(askFirst: false, token, fresh))
             {
-                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the OBS card.") + " Then press Go live again.");
+                return Stop("Set up OBS didn't finish: " + (LastSetUpWords.Length > 0 ? LastSetUpWords : "see the Camera and OBS row.") + " Then press Go live again.");
             }
         }
 
@@ -989,7 +989,7 @@ internal sealed class StreamNightFlow
 
         if (!_p.ObsCollectionCurrent())
         {
-            SayLive("OBS has no Be right back scene yet: press Set up OBS on the OBS card first.");
+            SayLive("OBS has no Be right back scene yet: press Set up OBS in the Camera and OBS row first.");
             return;
         }
 
