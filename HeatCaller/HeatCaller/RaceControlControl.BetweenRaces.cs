@@ -1266,6 +1266,70 @@ public sealed partial class RaceControlControl
     }
 
     /// <summary>
+    /// Call Up's choices for the phone remote's MORE CALLS, read now as the
+    /// menu reads them when it opens (see RemoteCalls). UI thread.
+    /// </summary>
+    internal IReadOnlyList<RemoteCall> RemoteCallMenu()
+    {
+        var now = DateTime.UtcNow;
+        var facts = GapFactsNow(now);
+        Gap.NextRace(facts.NextId);
+
+        return RemoteCalls.Of(facts, GapRulesNow(), now, Gap.WhereWeAreSaid, Gap.WhyNotSayWhereWeAreAgain(facts, now), _announcer.Muted);
+    }
+
+    /// <summary>
+    /// One of MORE CALLS' picks from the phone, run as the menu item runs it
+    /// (29 Nov 2026, call-up menu plan step 6). A refusal is noted for the
+    /// phone's answer, as every other between-races button's is.
+    /// </summary>
+    internal string RunRemoteCall(string pick, string? who)
+    {
+        switch (pick)
+        {
+            case "pushback":
+            {
+                if (!GapFactsNow(DateTime.UtcNow).HasNext)
+                {
+                    const string nothing = "The program has nothing next.";
+                    NoteRemoteRefusal(nothing);
+                    return nothing;
+                }
+
+                PushNextRaceBack();
+                return $"Pushed the next race back a minute ({Plural.Of(Gap.PushedBackMinutes, "minute")} in all).";
+            }
+
+            case "wherewe":
+            {
+                var said = SayWhereWeAreAgain();
+
+                if (!said.StartsWith("Say Where We Are again:", StringComparison.Ordinal))
+                {
+                    NoteRemoteRefusal(said);
+                }
+
+                return said;
+            }
+        }
+
+        // CallUpNow notes its own refusals for the phone (see its Refuse).
+        return CallUpNow(pick switch
+        {
+            "next1" => CallUpChoice.WhatsNextOne,
+            "next3" => CallUpChoice.WhatsNextThree,
+            "twoout" => CallUpChoice.TwoOut,
+            "ready3" => CallUpChoice.GetReadyThreeOut,
+            "readywindow" => CallUpChoice.GetReadyWindow,
+            "marshals" => CallUpChoice.MarshalsOnly,
+            "marshal" => CallUpChoice.MarshalOne,
+            "tech" or "techone" => CallUpChoice.ToTech,
+            "notin" => CallUpChoice.NotCheckedIn,
+            _ => throw new ArgumentOutOfRangeException(nameof(pick), pick, "Not one of Call Up's choices."),
+        }, pick is "marshal" or "techone" ? who : null);
+    }
+
+    /// <summary>
     /// A submenu's names, after its fixed first item and a line. The last
     /// opening's names are disposed, so a menu opened all night keeps none
     /// of them. Just the fixed item when there are no names. Each name's

@@ -1582,6 +1582,29 @@ public partial class MainForm : Form
                 ? RemoteCommandOutcome.NotDelivered("The laptop is closing - that command may not have gone. Check the laptop.")
                 : RemoteCommandOutcome.Waiting("Check the laptop - it may be asking a question.");
         };
+
+        // The phone remote's MORE CALLS (29 Nov 2026, call-up menu plan step
+        // 6): Call Up's right-click choices, read on the UI thread as the
+        // menu reads them. Null - "try again" on the phone - when it can't
+        // be asked or doesn't answer in three seconds.
+        _webServer.CallMenu = () =>
+        {
+            var listed = new TaskCompletionSource<IReadOnlyList<RemoteCall>>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var handedOver = TryPost(() =>
+            {
+                try
+                {
+                    listed.TrySetResult(_raceControlControl.RemoteCallMenu());
+                }
+                catch (Exception failure)
+                {
+                    listed.TrySetException(failure);
+                }
+            });
+
+            return handedOver && listed.Task.Wait(TimeSpan.FromSeconds(3)) ? listed.Task.Result : null;
+        };
         _announcer.LapBeeps = _lapBeeps;
         _announcer.StatusMessage += OnClientRawMessage;
 

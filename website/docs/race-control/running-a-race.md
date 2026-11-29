@@ -69,7 +69,7 @@ Once a race is finished, the row is for the gap before the next one: what the an
 
 **Next Heat** and **Results** used to be on this row. **Next Heat** did what **Start Next** on the Next Up bar does, and **Results** opened the same race as **Edit Result**, so both went on 31 Oct 2026 to make room. What the gap says, and how often, is set on the **Between races** card (see [Between races](../announcer/commentary.md#between-races)). To keep the old row (**Edit Result** and **Reset**, with **Warm-up** and **Stage** when nothing is next in the program), untick **Show Skip, Hold Talk and Call Up on the flag row after the flag** on that card. The keys work either way.
 
-The phone remote has the same three under **BETWEEN RACES**: **SKIP**, **HOLD TALK** and **CALL UP**.
+The phone remote has the same three under **BETWEEN RACES**: **SKIP**, **HOLD TALK** and **CALL UP**, and **MORE CALLS** for the right-click menu below.
 
 #### Call Up's right-click
 
@@ -92,6 +92,8 @@ Right-click **Call Up**, or **Call to the Stand** on **Race Day → Next Steps**
 **To tech** is only there while somebody in the next three races still needs tech, so a club that doesn't inspect never sees it. The names in **Marshals** and **To tech** are read each time the menu opens, so they're always the next race's.
 
 Picking the same item twice within half a minute says it once; the button answers, for example, "Already said Sam's marshal call 5s ago." Picking one marshal or one driver by name doesn't count as the whole call, so the automatic marshal call or tech call still goes for the rest. **What's next**, **Get ready** and **Everyone still to inspect** do count, so the gap doesn't say them again. On **Next Steps**, what the item says back shows under the buttons for a few seconds.
+
+On the phone remote, **MORE CALLS** under **BETWEEN RACES** has the same items, under the same headings, asked of the laptop each time you open it. A phone can't point at an item, so each one shows the words it will say under its name, or why it's grayed out. Tap one and the remote says what the laptop did, as it does for its other buttons: tapping **Sam - Turn 1**, for example, says "Called Sam to Turn 1." See [Race remote](../screens/phone-and-web.md#race-remote).
 
 ### Press and hold
 
