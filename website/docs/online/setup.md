@@ -268,7 +268,7 @@ The laptop keeps its answers to the relay's manager requests through changes on 
 
 ## Race video (YouTube)
 
-The **Race video (YouTube)** card puts each race's moment in your club's YouTube stream on the drivers' pages. See [Race video on YouTube](race-video.md).
+Race video is on the **Stream** page now. This card says so, and **Open the Stream page** takes you there. See [Stream your race night](race-video.md).
 
 ## Share
 
