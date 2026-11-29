@@ -77,6 +77,9 @@ internal interface IStreamNightScreen
 
     /// <summary>The cameras OBS can see, and the one picked (null: a person has to pick), for the Camera box (one-click plan C2).</summary>
     void ShowCameras(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked) { }
+
+    /// <summary>The upload speed was measured (UploadCheck): the OBS card's box shows it.</summary>
+    void ShowUpload(double mbps) { }
 }
 
 /// <summary>Everything the Stream page's flows are worked out from, handed in so the tests can give stand-ins.</summary>
@@ -143,6 +146,9 @@ internal sealed class StreamNightParts
 
     /// <summary>Whether the internet is there (NetCheck): asked before YouTube.</summary>
     public Func<CancellationToken, Task<NetCheck.Result>> Online { get; init; } = _ => Task.FromResult(NetCheck.Result.Online);
+
+    /// <summary>Measures the upload in Mbps (UploadCheck), or null when it couldn't.</summary>
+    public Func<CancellationToken, Task<double?>> MeasureUpload { get; init; } = _ => Task.FromResult<double?>(null);
 }
 
 /// <summary>
@@ -377,6 +383,12 @@ internal sealed class StreamNightFlow
         // blank Camera box made a camera source with no camera. The box's
         // pick, else the saved camera; and the camera source is filled after
         // (FillCameraAsync) if it's still empty.
+        // The auto speed check (29 Nov 2026): measured first when nothing else sets the quality.
+        if (quality is null)
+        {
+            await MeasureUploadIfNeededAsync(_screen.SayObs, token);
+        }
+
         var camera = _p.CameraDeviceId() is { Length: > 0 } boxed ? boxed
             : S.StreamCameraDeviceId is { Length: > 0 } saved ? saved
             : null;
@@ -649,6 +661,36 @@ internal sealed class StreamNightFlow
     /// <summary>The stop when the phone pages server didn't start or doesn't answer (one-click plan G2, NE11).</summary>
     internal const string ServerDidNotStart = "The phone pages server didn't start, so OBS would have no graphics or sound. Open Local Screens to see why (another program may be using its port), then press Go live again.";
 
+    /// <summary>
+    /// THE AUTO SPEED CHECK (29 Nov 2026, Asher: "Add the auto speed check"):
+    /// measures the upload when UploadCheck.Needed says so, and keeps it.
+    /// </summary>
+    public async Task MeasureUploadIfNeededAsync(Action<string> say, CancellationToken token)
+    {
+        if (UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow()))
+        {
+            await MeasureUploadAsync(say, token);
+        }
+    }
+
+    /// <summary>Measures the upload now (the OBS card's Measure button), keeps it, and says what it found.</summary>
+    public async Task<double?> MeasureUploadAsync(Action<string> say, CancellationToken token)
+    {
+        say(UploadCheck.MeasuringWords);
+        var mbps = await _p.MeasureUpload(token) is { } got && got > 0 ? got : (double?)null;
+
+        if (mbps is { } found)
+        {
+            S.StreamUploadMbps = found;
+            S.StreamUploadMeasuredUtc = _p.UtcNow();
+            S.Save();
+            _screen.ShowUpload(found);
+        }
+
+        say(UploadCheck.Words(mbps, mbps is null ? null : PickedQuality()));
+        return mbps;
+    }
+
     private async Task<bool> GetReadyAsync(CancellationToken token)
     {
         bool Stop(string words)
@@ -745,6 +787,7 @@ internal sealed class StreamNightFlow
 
         if (!_p.ObsCollectionCurrent() && !SetUpThisRun)
         {
+            await MeasureUploadIfNeededAsync(SayLive, token);
             SayLive(OneClick.Words(OneClick.Step.SetUpObs));
             var (quality, note) = OneClick.QualityFor(S.StreamQualityName, S.StreamUploadMbps);
 

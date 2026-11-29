@@ -404,6 +404,7 @@ internal static class SettingsTable
             nameof(AppSettings.StreamAutoBeRightBack),
             nameof(AppSettings.StreamRecordLocally),
             nameof(AppSettings.StreamUploadMbps),
+            nameof(AppSettings.StreamUploadMeasuredUtc),
             nameof(AppSettings.StreamQualityName),
             nameof(AppSettings.RelayCheckInPhotos),
             nameof(AppSettings.RelayEmailSignInLink),

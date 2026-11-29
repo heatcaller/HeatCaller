@@ -3437,6 +3437,13 @@ public sealed class AppSettings
     /// <summary>The venue's upload speed in Mbps, as typed on the OBS card (S3.4); 0 when not known.</summary>
     public double StreamUploadMbps { get; set; }
 
+    /// <summary>
+    /// When HeatCaller measured StreamUploadMbps itself (29 Nov 2026, the
+    /// auto speed check), or null when a person typed it - a typed speed is
+    /// never measured over; a measured one is measured again after 8 hours.
+    /// </summary>
+    public DateTime? StreamUploadMeasuredUtc { get; set; }
+
     /// <summary>The stream quality picked on the OBS card ("1080p30"...), or blank to work it out from the upload speed (S3.4).</summary>
     public string StreamQualityName { get; set; } = string.Empty;
 

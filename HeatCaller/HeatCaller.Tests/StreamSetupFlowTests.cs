@@ -107,6 +107,10 @@ public sealed class StreamSetupFlowTests
         public (IReadOnlyList<ObsCamera> Cameras, ObsCamera? Picked)? CamerasShown { get; private set; }
 
         public void ShowCameras(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked) => CamerasShown = (cameras, picked);
+
+        public double? UploadShown { get; private set; }
+
+        public void ShowUpload(double mbps) => UploadShown = mbps;
     }
 
     /// <summary>A stand-in OBS, a real link to it, tonight's pieces, a pretend Google, and the flow over them.</summary>
@@ -142,6 +146,7 @@ public sealed class StreamSetupFlowTests
                 StartServer = () => { ServerStarts++; Laptop = "http://localhost:8080/"; return true; },
                 StartObs = ct => StartObs(ct),
                 Online = _ => Task.FromResult(Net),
+                MeasureUpload = _ => { Measures++; return Task.FromResult(Upload); },
                 CameraDeviceId = () => "cam-1",
                 Races = () => Races,
                 LinkCheck = id => id == Video ? StreamChain.VideoCheck.Playable : StreamChain.VideoCheck.NotAsked,
@@ -177,6 +182,10 @@ public sealed class StreamSetupFlowTests
         public int ServerStarts { get; private set; }
         public NetCheck.Result Net { get; set; } = NetCheck.Result.Online;
         public int ObsStarts { get; private set; }
+
+        // The auto speed check (29 Nov 2026): what a measure finds (null: it couldn't).
+        public double? Upload { get; set; }
+        public int Measures { get; private set; }
 
         /// <summary>Start OBS: here, the link is started and waited for, as MainForm's StartObsAndWaitAsync does.</summary>
         public Func<CancellationToken, Task<string?>> StartObs { get; set; }
@@ -850,7 +859,8 @@ public sealed class StreamSetupFlowTests
         Assert.Equal("Elgato Facecam 4K", rig.Settings.StreamCameraName);
         Assert.Equal(Facecam, rig.Screen.CamerasShown?.Picked?.DeviceId);
 
-        // NE3: no upload typed - 720p30, and it says so.
+        // NE3: no upload typed and it couldn't be measured - 720p30, and it says so.
+        Assert.Equal(1, rig.Measures);
         Assert.Single(rig.Sent("SetVideoSettings"));
         Assert.Contains(rig.Screen.Live, w => w.StartsWith("Upload speed not known: streaming at 720p30.", StringComparison.Ordinal));
 
@@ -861,6 +871,142 @@ public sealed class StreamSetupFlowTests
         Assert.True(types.IndexOf("CreateSceneCollection") < types.IndexOf("SetStreamServiceSettings"));
         Assert.True(types.IndexOf("SetStreamServiceSettings") < types.IndexOf("StartStream"));
         Assert.EndsWith("the piece takes the video by itself.", rig.Flow.LiveWords);
+    }
+
+    // ---------------------------------------------------------------- The auto speed check (29 Nov 2026)
+
+    private static Rig SpeedRig(double? measured)
+    {
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        fake.FollowsStartStop = true;
+        var rig = new Rig(fake, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        rig.CollectionCurrent = false;
+        rig.Upload = measured;
+        CamerasInObs(rig, ("Elgato Facecam 4K", Facecam));
+        GoLiveAnswers(rig);
+        return rig;
+    }
+
+    private static string VideoBitrate(Rig rig) =>
+        rig.Sent("SetProfileParameter").Select(Data)
+            .Single(d => d.GetProperty("parameterName").GetString() == "VBitrate")
+            .GetProperty("parameterValue").GetString()!;
+
+    [Fact]
+    public async Task Go_live_measures_a_blank_upload_keeps_it_and_streams_at_what_it_found()
+    {
+        using var rig = SpeedRig(measured: 20);
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(1, rig.Measures);
+        Assert.Equal(20, rig.Settings.StreamUploadMbps);
+        Assert.InRange(rig.Settings.StreamUploadMeasuredUtc!.Value, rig.Clock.Utc - TimeSpan.FromMinutes(5), rig.Clock.Utc);
+        Assert.Equal(20, rig.Screen.UploadShown);
+        Assert.Contains(UploadCheck.MeasuringWords, rig.Screen.Live);
+        Assert.Contains("Upload measured at 20 Mbps: streaming at 1080p30.", rig.Screen.Live);
+        Assert.DoesNotContain(rig.Screen.Live, w => w.StartsWith("Upload speed not known", StringComparison.Ordinal));
+
+        // 20 Mbps up: 1080p30 at 6000 Kbps, not the 720p30 guess.
+        Assert.Equal("6000", VideoBitrate(rig));
+        Assert.Single(rig.Sent("StartStream"));
+    }
+
+    [Fact]
+    public async Task A_typed_upload_is_never_measured_over()
+    {
+        using var rig = SpeedRig(measured: 50);
+        rig.Settings.StreamUploadMbps = 8;
+        rig.Settings.StreamUploadMeasuredUtc = null;
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(0, rig.Measures);
+        Assert.Equal(8, rig.Settings.StreamUploadMbps);
+        Assert.Equal("3000", VideoBitrate(rig));
+    }
+
+    [Fact]
+    public async Task A_measured_upload_is_measured_again_on_a_later_night_but_not_the_same_evening()
+    {
+        using (var later = SpeedRig(measured: 20))
+        {
+            later.Settings.StreamUploadMbps = 6;
+            later.Settings.StreamUploadMeasuredUtc = later.Clock.Utc - TimeSpan.FromHours(9);
+
+            await later.Flow.GoLiveAsync(CancellationToken.None);
+
+            Assert.Equal(1, later.Measures);
+            Assert.Equal(20, later.Settings.StreamUploadMbps);
+        }
+
+        using var same = SpeedRig(measured: 20);
+        same.Settings.StreamUploadMbps = 6;
+        same.Settings.StreamUploadMeasuredUtc = same.Clock.Utc - TimeSpan.FromHours(2);
+
+        await same.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(0, same.Measures);
+        Assert.Equal(6, same.Settings.StreamUploadMbps);
+    }
+
+    [Fact]
+    public async Task A_quality_picked_by_name_needs_no_measure()
+    {
+        using var rig = SpeedRig(measured: 50);
+        rig.Settings.StreamQualityName = "720p30";
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(0, rig.Measures);
+        Assert.Equal("3000", VideoBitrate(rig));
+    }
+
+    [Fact]
+    public async Task A_measure_that_fails_keeps_nothing_and_go_live_carries_on_at_720p30()
+    {
+        using var rig = SpeedRig(measured: null);
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(1, rig.Measures);
+        Assert.Equal(0, rig.Settings.StreamUploadMbps);
+        Assert.Null(rig.Settings.StreamUploadMeasuredUtc);
+        Assert.Null(rig.Screen.UploadShown);
+        Assert.Contains("The upload speed couldn't be measured.", rig.Screen.Live);
+        Assert.Contains(rig.Screen.Live, w => w.StartsWith("Upload speed not known: streaming at 720p30.", StringComparison.Ordinal));
+        Assert.Single(rig.Sent("StartStream"));
+    }
+
+    [Fact]
+    public async Task Set_up_obs_by_hand_measures_a_blank_upload_first_and_says_so_on_the_obs_card()
+    {
+        using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));
+        rig.Upload = 12;
+        await rig.ConnectedAsync();
+
+        await rig.Flow.SetUpObsAsync(askFirst: false, CancellationToken.None);
+
+        Assert.Equal(1, rig.Measures);
+        Assert.Contains(UploadCheck.MeasuringWords, rig.Screen.Obs);
+        Assert.Equal(12, rig.Settings.StreamUploadMbps);
+        Assert.Equal("6000", VideoBitrate(rig));
+    }
+
+    [Fact]
+    public async Task Measure_on_the_obs_card_measures_even_over_a_typed_speed()
+    {
+        using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out _));
+        rig.Settings.StreamUploadMbps = 4;
+        rig.Upload = 30;
+        var said = new List<string>();
+
+        Assert.Equal(30, await rig.Flow.MeasureUploadAsync(said.Add, CancellationToken.None));
+
+        Assert.Equal(30, rig.Settings.StreamUploadMbps);
+        Assert.NotNull(rig.Settings.StreamUploadMeasuredUtc);
+        Assert.Equal([UploadCheck.MeasuringWords, "Upload measured at 30 Mbps: streaming at 1080p30."], said);
     }
 
     [Fact]

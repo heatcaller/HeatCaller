@@ -12,7 +12,7 @@ The video stays on your club's own YouTube channel. The online relay never store
 
 - **OBS Studio 28 or later**, on the timing laptop or on a second PC. Both work. For the steadiest timing we recommend a second PC for streaming, because encoding video takes a lot of a laptop's power.
 - **A YouTube channel the club owns**, with live streaming turned on. YouTube can take a day to turn it on for a new channel. Use a Brand Account with more than one manager, not one person's own channel.
-- **Upload speed at the track.** Run a speed test at the venue. The stream uses about half the upload, so the club's pages still get through (see [Quality and upload](#quality-and-upload)).
+- **Upload speed at the track.** HeatCaller measures it at the venue the first time you press **Go live** or **Set up OBS**, in about ten seconds. The stream uses about half the upload, so the club's pages still get through (see [Quality and upload](#quality-and-upload)).
 - **Online publishing working.** See [Setting up the Club Website page](setup.md).
 - **The phone pages server running** on the **Local Screens** page. OBS gets HeatCaller's graphics and sound from it.
 
@@ -32,7 +32,7 @@ To set it up by hand, or with OBS on a second PC:
 2. On the **Race video (YouTube)** card at the bottom, tick **Race video: put each race's moment in the club's YouTube stream on the drivers' pages**.
 3. Open OBS. In OBS, open **Tools → WebSocket Server Settings** and tick **Enable WebSocket server**.
 4. Tell HeatCaller where OBS is, on the **OBS** card (see [The OBS card](#the-obs-card)).
-5. On the **OBS** card, check **Camera:** shows the camera (HeatCaller picks it when there's only one; otherwise press **Find cameras** and pick it), type the venue's upload into **Upload speed (Mbps):**, and press **Set up OBS**.
+5. On the **OBS** card, check **Camera:** shows the camera (HeatCaller picks it when there's only one; otherwise press **Find cameras** and pick it), leave **Upload speed (Mbps):** blank (HeatCaller measures it) or press **Measure**, and press **Set up OBS**.
 6. Choose how you'll go live: sign in to YouTube once, or paste one link a night (see [The YouTube card](#the-youtube-card)).
 7. Before doors open, press **Test the stream**.
 
@@ -114,7 +114,8 @@ Before YouTube, **Go live** first says what it's about to do ("Go live will star
 | The internet | Signed in, HeatCaller checks the laptop reaches Google first. A venue Wi-Fi with a sign-in page, or no internet, stops it here, before anything is made. |
 | Phone pages server | Started, since OBS's graphics and sound come from it. |
 | OBS | Started on this laptop if it's closed. HeatCaller waits up to 45 seconds for it to answer. |
-| Set up OBS | Run without its usual question, when HeatCaller's scenes aren't in use yet. With no upload speed typed and no quality picked, it streams at 720p30 and says so. Not while OBS is already streaming or recording. |
+| The upload speed | Measured, in about ten seconds, when **Upload speed (Mbps):** is blank or was measured on an earlier night, and no quality is picked. A speed you typed is kept. |
+| Set up OBS | Run without its usual question, when HeatCaller's scenes aren't in use yet. If the upload couldn't be measured and no quality is picked, it streams at 720p30 and says so. Not while OBS is already streaming or recording. |
 | The camera | When OBS's **HeatCaller camera** has no camera in it, HeatCaller picks the one it's saved, or the only real camera (never a virtual one, and a plug-in camera before the laptop's own). |
 
 It stops, and says why in a box, when:
@@ -226,7 +227,7 @@ If OBS is in Advanced output mode, HeatCaller can't set the bitrate, and the car
 
 ### Quality and upload
 
-Type the venue's upload speed into **Upload speed (Mbps):**, and leave **Quality:** on **From the upload speed**, or pick one yourself. The line under it says what you'll get, for example "1080p30 at 6000 Kbps (about 2.8 GB an hour)."
+Press **Measure** beside **Upload speed (Mbps):** to measure the venue's upload, or type it from a speed test, and leave **Quality:** on **From the upload speed**, or pick one yourself. You don't have to: when the box is blank, **Go live** and **Set up OBS** measure it first. A measured speed is measured again on a later night, since that may be another venue; a speed you typed stays until you change it. Measuring sends about ten seconds of made-up data to Cloudflare's speed test, and nothing about the club. The line under it says what you'll get, for example "1080p30 at 6000 Kbps (about 2.8 GB an hour)."
 
 | Quality | Bitrate | Upload it needs |
 |---|---|---|

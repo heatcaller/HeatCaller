@@ -180,6 +180,7 @@ public sealed partial class MainForm
             },
             StartObs = StartObsAndWaitAsync,
             Online = ct => NetCheck.AskAsync(NetHttp, ct),
+            MeasureUpload = ct => UploadCheck.MeasureAsync((bytes, t) => UploadCheck.SendAsync(UploadHttp, bytes, t), ct),
         }, new StreamScreen(this));
 
         _goingLiveCard = BuildGoingLiveCard();
@@ -353,7 +354,10 @@ public sealed partial class MainForm
             if (!_streamCardsLoading) StreamRun(null, SetCameraAsync);
         };
         _numUpload.Width = UiLayout.AtTextSize(80);
-        _numUpload.ValueChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamUploadMbps = (double)_numUpload.Value; _settings.Save(); ShowQualityWords(); } };
+        // A typed speed is the club's: the auto speed check never measures over it.
+        _numUpload.ValueChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamUploadMbps = (double)_numUpload.Value; _settings.StreamUploadMeasuredUtc = null; _settings.Save(); ShowQualityWords(); } };
+        var measure = new Button { Text = "Measure", AutoSize = true };
+        measure.Click += (_, _) => StreamRun(measure, async ct => await Flow.MeasureUploadAsync(words => _obsSays.Text = words, ct));
         _cmbQuality.Width = UiLayout.AtTextSize(240);
         _cmbQuality.Items.Add("From the upload speed");
         foreach (var q in StreamWiring.Ladder)
@@ -379,7 +383,8 @@ public sealed partial class MainForm
         setup.AddRow("What the camera sees:", _cameraPreview);
         setup.AddField(new ButtonBar().With(findCameras), stretch: true);
         setup.AddRow("Upload speed (Mbps):", _numUpload, stretch: true);
-        setup.AddHint("Run a speed test at the venue and type the upload here. The stream uses about half of it, so the club's pages still get through.");
+        setup.AddField(new ButtonBar().With(measure), stretch: true);
+        setup.AddHint("Measure finds it in about ten seconds, and Go live measures it by itself when it's blank; or type the upload from a speed test. The stream uses about half of it, so the club's pages still get through.");
         setup.AddRow("Quality:", _cmbQuality, stretch: true);
         setup.AddHint(_qualityWords);
         card.Add(setup);
@@ -466,7 +471,7 @@ public sealed partial class MainForm
     private void ShowQualityWords() =>
         _qualityWords.Text = PickedQuality() is { } q
             ? q.Words + (q.TooSlow ? string.Empty : $" Needs about {StreamQuality.UploadNeededMbps(q):0.#} Mbps up.")
-            : "Type the upload speed, or pick a quality; until then Set up OBS leaves OBS's own video settings alone.";
+            : "Press Measure, type the upload speed, or pick a quality. Set up OBS measures it by itself when it's blank.";
 
     // ---------------------------------------------------------------- the one-second tick
 
@@ -1355,6 +1360,26 @@ public sealed partial class MainForm
     /// <summary>For Go live's own checks: one client, kept (NetCheck asks Google once a Go live).</summary>
     private static readonly HttpClient NetHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
 
+    /// <summary>The auto speed check's own client: a send on a slow line can take a while.</summary>
+    private static readonly HttpClient UploadHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+    /// <summary>A measured upload into the OBS card's box, without counting as typed.</summary>
+    private void ShowMeasuredUpload(double mbps)
+    {
+        _streamCardsLoading = true;
+
+        try
+        {
+            _numUpload.Value = (decimal)Math.Clamp(mbps, 0, 1000);
+        }
+        finally
+        {
+            _streamCardsLoading = false;
+        }
+
+        ShowQualityWords();
+    }
+
     /// <summary>
     /// Start OBS on this laptop if it isn't open, then wait up to
     /// OneClick.ObsWait for the link to connect (one-click plan G3, NE4).
@@ -1501,6 +1526,8 @@ public sealed partial class MainForm
         public void SayObs(string words) => form._obsSays.Text = words;
 
         public void ShowCameras(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked) => form.FillCameraBox(cameras, picked);
+
+        public void ShowUpload(double mbps) => form.ShowMeasuredUpload(mbps);
 
         public void Tell(string words, string title)
         {

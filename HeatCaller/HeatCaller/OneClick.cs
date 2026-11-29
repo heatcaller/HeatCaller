@@ -178,7 +178,7 @@ internal static class OneClick
         }
 
         var guess = StreamWiring.LowerThan(null)!;
-        return (guess, $"Upload speed not known: streaming at {guess.Name}. Type the venue's upload on the OBS card for better.");
+        return (guess, $"Upload speed not known: streaming at {guess.Name}. Press Measure on the OBS card, or type the venue's upload.");
     }
 }
 
