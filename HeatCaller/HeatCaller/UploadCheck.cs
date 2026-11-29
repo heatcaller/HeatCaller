@@ -119,11 +119,16 @@ internal static class UploadCheck
     /// <summary>What the Going live card says while it measures.</summary>
     public const string MeasuringWords = "Measuring the upload speed (about ten seconds)...";
 
-    /// <summary>What it says after.</summary>
-    public static string Words(double? mbps, StreamQualityChoice? quality) => mbps switch
+    /// <summary>
+    /// What it says after. WHY (29 Nov 2026, Asher tried Measure): 39.4 Mbps
+    /// "streaming at 720p30" read as a mistake - Quality: had 720p30 picked,
+    /// which wins over the speed, and nothing said so.
+    /// </summary>
+    public static string Words(double? mbps, StreamQualityChoice? quality, bool pickedByName = false) => mbps switch
     {
         null => "The upload speed couldn't be measured.",
         _ when quality is null => $"Upload measured at {mbps:0.#} Mbps.",
+        _ when pickedByName && StreamQuality.For(mbps!.Value, false).Name != quality.Name => $"Upload measured at {mbps:0.#} Mbps. Quality: is set to {quality.Name}, so that's what streams; set it to From the upload speed to stream at {StreamQuality.For(mbps!.Value, false).Name}.",
         _ => $"Upload measured at {mbps:0.#} Mbps: streaming at {quality.Name}." + (quality.TooSlow ? " That's slow for a steady stream; a cable or a stronger Wi-Fi spot would help." : string.Empty),
     };
 

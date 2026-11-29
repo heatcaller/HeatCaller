@@ -91,6 +91,17 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     /// <summary>The scenes with the camera and the overlay.</summary>
     public static readonly IReadOnlyList<string> RaceScenes = [Grid, Racing, Result, BetweenRaces];
 
+    /// <summary>
+    /// The scenes with the camera: the race scenes, and Starting soon behind
+    /// its card. WHY (29 Nov 2026, Asher: "I don't see the camera feed on the
+    /// phone app. I just see the graphics on a black background"): Go live
+    /// opens on Starting soon, which had only the card, so viewers saw the
+    /// card on black until the first heat was staged. Be right back and
+    /// That's it stay without it: Be right back is for when the camera is the
+    /// problem.
+    /// </summary>
+    public static readonly IReadOnlyList<string> CameraScenes = [StartingSoon, .. RaceScenes];
+
     /// <summary>The opening, the pause and the close (P8).</summary>
     public static readonly IReadOnlyList<string> TopTailScenes = [StartingSoon, BeRightBack, ThatsIt];
 
@@ -172,7 +183,7 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
         var cameraSettings = inputs.CameraDeviceId is { Length: > 0 } device
             ? new Dictionary<string, object?> { ["video_device_id"] = device }
             : new Dictionary<string, object?>();
-        AddSource(steps, existingInputs, Has, CameraInput, "dshow_input", cameraSettings, RaceScenes, "the camera",
+        AddSource(steps, existingInputs, Has, CameraInput, "dshow_input", cameraSettings, CameraScenes, "the camera",
             updateExisting: cameraSettings.Count > 0);
 
         var overlaySettings = new Dictionary<string, object?>
@@ -495,7 +506,37 @@ public static class ObsSetup
             }
         }
 
+        if (await CameraToTheBackAsync(obs, ObsSetupPlan.StartingSoon, token) is { } back)
+        {
+            results.Add(back);
+            progress?.Report(back);
+        }
+
         return new ObsSetupReport(true, null, results);
+    }
+
+    /// <summary>
+    /// The camera to the back of <paramref name="scene"/>, so the card draws
+    /// over it (29 Nov 2026): a scene set up before had the card already, and
+    /// a source added after goes on top. Null when the camera isn't in it;
+    /// never stops Set up OBS.
+    /// </summary>
+    public static async Task<ObsStepResult?> CameraToTheBackAsync(IObsRequests obs, string scene, CancellationToken token)
+    {
+        var found = await obs.RequestAsync("GetSceneItemId", new { sceneName = scene, sourceName = ObsSetupPlan.CameraInput }, StepWait, token);
+
+        if (!ObsJson.Succeeded(found)
+            || found is not { } answer
+            || !answer.TryGetProperty("responseData", out var data)
+            || !data.TryGetProperty("sceneItemId", out var id)
+            || id.ValueKind != JsonValueKind.Number)
+        {
+            return null;
+        }
+
+        var step = new ObsStep("SetSceneItemIndex", new { sceneName = scene, sceneItemId = id.GetInt32(), sceneItemIndex = 0 },
+            $"Put the camera behind the card in {scene}", Optional: true);
+        return await RunStepAsync(obs, step, StepWait, token);
     }
 
     /// <summary>One step, tried again a few times while OBS says it isn't ready.</summary>
