@@ -12,6 +12,9 @@ internal enum YouTubeClientSource
 
     /// <summary>A Google client file (the "installed" JSON) on this laptop.</summary>
     File,
+
+    /// <summary>HeatCaller's own client, built into the installer (Release builds only).</summary>
+    BuiltIn,
 }
 
 /// <summary>
@@ -26,7 +29,9 @@ internal enum YouTubeClientSource
 ///   1. the club's own client id and secret under Advanced (the secret
 ///      sealed with DPAPI in settings, never plain);
 ///   2. the client file named under Advanced;
-///   3. %APPDATA%\HeatCaller\youtube-client.json, if it is there.
+///   3. %APPDATA%\HeatCaller\youtube-client.json, if it is there;
+///   4. HeatCaller's own client, built into the installer (Release builds,
+///      from a file outside the repo - HeatCaller.csproj; 28 Nov 2026).
 /// With none of them, Sign in with YouTube is unavailable and the page says
 /// so in plain words (Tier 1 still works).
 ///
@@ -146,7 +151,29 @@ internal sealed class YouTubeClientConfig
     /// <summary>The client for this laptop's settings, looking for the default file at call time.</summary>
     internal static Resolution Resolve(AppSettings settings) =>
         Resolve(settings.YouTubeClientId, settings.YouTubeClientSecretProtected, settings.YouTubeClientFile,
-            DefaultFilePath, ReadIfThere, SecretBox.Open);
+            DefaultFilePath, ReadIfThere, SecretBox.Open, ReadBuiltIn);
+
+    /// <summary>The name the installer's client is built in under (HeatCaller.csproj, Release only).</summary>
+    internal const string BuiltInResource = "HeatCaller.YouTubeClient.json";
+
+    /// <summary>
+    /// WHY (28 Nov 2026, Asher: "build A, installer is built on this laptop"):
+    /// HeatCaller's own client, built into Release builds from a file outside
+    /// the repo, so a club signs in with no file to copy. Null in Debug and
+    /// test builds, which never carry it.
+    /// </summary>
+    private static string? ReadBuiltIn()
+    {
+        using var stream = typeof(YouTubeClientConfig).Assembly.GetManifestResourceStream(BuiltInResource);
+
+        if (stream is null)
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
 
     /// <summary>
     /// The pure rule. <paramref name="readFile"/> returns null for a file
@@ -160,7 +187,8 @@ internal sealed class YouTubeClientConfig
         string? clientFile,
         string defaultFile,
         Func<string, string?> readFile,
-        Func<string, string> openSecret)
+        Func<string, string> openSecret,
+        Func<string?>? builtIn = null)
     {
         var clubId = (clubClientId ?? string.Empty).Trim();
 
@@ -201,8 +229,16 @@ internal sealed class YouTubeClientConfig
         if (json is null)
         {
             // A file the club named that isn't there is a mistake worth
-            // telling; the default file not being there just means not set up.
-            return new Resolution(null, named.Length > 0 ? YouTubeWords.ClientFileUnreadable : YouTubeWords.NoClientConfig);
+            // telling, and never falls back. With no file at all, the client
+            // built into the installer is the last place to look.
+            if (named.Length > 0)
+            {
+                return new Resolution(null, YouTubeWords.ClientFileUnreadable);
+            }
+
+            return builtIn?.Invoke() is { } inside && Parse(inside) is { } ours
+                ? new Resolution(new YouTubeClientConfig(ours.ClientId, ours.ClientSecret, ours.AuthUri, ours.TokenUri, YouTubeClientSource.BuiltIn), null)
+                : new Resolution(null, YouTubeWords.NoClientConfig);
         }
 
         var parsed = Parse(json);
