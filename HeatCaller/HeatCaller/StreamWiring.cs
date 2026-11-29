@@ -615,6 +615,24 @@ internal static class StreamWiring
 
     // ---- S10.3: This event is streamed ----
 
+    /// <summary>
+    /// The name the notice is filled in with: the YouTube channel that streams
+    /// it when signed in, else the club's mail name, else the club's name from
+    /// its relay id (28 Nov 2026, Asher: it "should say heatcaller", the channel).
+    /// </summary>
+    internal static string NoticeName(string? channelTitle, string? mailFromName, string? clubFromRelay)
+    {
+        foreach (var name in new[] { channelTitle, mailFromName, clubFromRelay })
+        {
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                return name.Trim();
+            }
+        }
+
+        return string.Empty;
+    }
+
     /// <summary>The door notice, as a one-page web page to print.</summary>
     internal static string StreamedNoticeHtml(string? clubName)
     {

@@ -30,6 +30,16 @@ internal interface IStreamNightScreen
     /// <summary>A yes/no question. True for yes.</summary>
     bool Confirm(string question, string title);
 
+    /// <summary>
+    /// Says why a button did nothing, where the director is looking - a box,
+    /// not a line further down the page.
+    /// WHY (28 Nov 2026, Asher: "the setup buttons for obs summon a pop up
+    /// window confirmation. I hit yes and nothing on screen changes"): Set
+    /// up OBS refused because OBS was streaming, and said so only in the OBS
+    /// card, out of view below the signal path.
+    /// </summary>
+    void Tell(string words, string title) { }
+
     /// <summary>Asks for the club's Stream URL and stream key (Use the club's stream key instead). Null when cancelled.</summary>
     (string Server, string Key)? AskForClubStreamKey();
 
@@ -215,17 +225,24 @@ internal sealed class StreamNightFlow
     {
         if (!S.VideoEnabled)
         {
-            _screen.SayObs("Turn on Race video first (the Race video card at the bottom of this page).");
+            Refuse("Turn on Race video first (the Race video card at the bottom of this page).");
             return null;
         }
 
         if (_p.Obs() is not { Status.Connected: true } obs)
         {
-            _screen.SayObs("OBS isn't connected. Open OBS, and say where it is above.");
+            Refuse("OBS isn't connected. Open OBS, and say where it is on the OBS card.");
             return null;
         }
 
         return obs;
+    }
+
+    /// <summary>Why a button can't go on: on the OBS card, and in a box so it's seen (28 Nov 2026, Asher's first try).</summary>
+    private void Refuse(string words)
+    {
+        _screen.SayObs(words);
+        _screen.Tell(words, "Stream");
     }
 
     // ---------------------------------------------------------------- YouTube's night
@@ -319,7 +336,16 @@ internal sealed class StreamNightFlow
 
         if (_p.LaptopAddress(samePc) is not { } laptop)
         {
-            _screen.SayObs("Start the phone pages server on Local Screens first, so OBS has HeatCaller's graphics to show.");
+            Refuse("Start the phone pages server on Local Screens first, so OBS has HeatCaller's graphics to show.");
+            return;
+        }
+
+        // Asked before the question, not after the yes: OBS can't be set up mid-stream.
+        if (obs.Status.Streaming || obs.Status.Recording)
+        {
+            Refuse(obs.Status.Streaming
+                ? "OBS is streaming, so HeatCaller can't change its scenes now. Stop the stream in OBS, then press Set up OBS again."
+                : "OBS is recording, so HeatCaller can't change its scenes now. Stop the recording in OBS, then press Set up OBS again.");
             return;
         }
 
@@ -357,6 +383,11 @@ internal sealed class StreamNightFlow
         {
             lines.Add(report.Words);
             _screen.SayObs(string.Join(Environment.NewLine, lines.TakeLast(8)));
+        }
+
+        if (!report.Done)
+        {
+            _screen.Tell(report.Words, "Set up OBS");
         }
 
         if (report.Done)

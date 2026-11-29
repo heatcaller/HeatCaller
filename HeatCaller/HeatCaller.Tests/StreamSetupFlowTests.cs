@@ -63,6 +63,11 @@ public sealed class StreamSetupFlowTests
             return Answer;
         }
 
+        /// <summary>What was said in a box (Tell) - the words a director sees when a button can't go on.</summary>
+        public List<string> Told { get; } = new();
+
+        public void Tell(string words, string title) { lock (_gate) { Told.Add(words); } }
+
         public (string Server, string Key)? AskForClubStreamKey()
         {
             KeyAsks++;
@@ -285,9 +290,16 @@ public sealed class StreamSetupFlowTests
         rig.Fake.Streaming = true;
         await rig.ConnectedAsync();
 
+        // OBS's own heartbeat has to have said it's streaming first.
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.Streaming));
+
         await rig.Flow.SetUpObsAsync(askFirst: true, CancellationToken.None);
 
-        Assert.True(await TestLinks.Within(Wait, () => rig.Screen.LastObs == "Stop the stream first."), rig.Screen.LastObs);
+        // WHY (28 Nov 2026, Asher: "I hit yes and nothing on screen changes"):
+        // refused before the question, in a box, not after the yes in a line out of view.
+        Assert.Empty(rig.Screen.Asked);
+        Assert.Single(rig.Screen.Told);
+        Assert.StartsWith("OBS is streaming", rig.Screen.Told[0]);
         Assert.All(rig.Fake.RequestTypes, t => Assert.StartsWith("Get", t));
         Assert.Equal(0, rig.Screen.FieldsChanged);
     }
@@ -753,7 +765,10 @@ public sealed class StreamSetupFlowTests
 
         await rig.Flow.SetUpObsAsync(askFirst: true, CancellationToken.None);
 
-        Assert.Equal("OBS isn't connected. Open OBS, and say where it is above.", rig.Screen.LastObs);
+        Assert.Equal("OBS isn't connected. Open OBS, and say where it is on the OBS card.", rig.Screen.LastObs);
         Assert.Empty(rig.Screen.Asked);
+
+        // Said in a box too (28 Nov 2026: a line out of view looked like nothing happening).
+        Assert.Equal(new[] { "OBS isn't connected. Open OBS, and say where it is on the OBS card." }, rig.Screen.Told);
     }
 }
