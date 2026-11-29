@@ -324,7 +324,10 @@ public sealed class StreamSetupFlowTests
         Assert.True(fresh.VideoUltraLowLatency);
         Assert.Equal(YouTubeLive.LatencyUltraLow, YouTubeLive.LatencyFor(fresh.YouTubeLatency));
 
-        var saved = JsonSerializer.Deserialize<AppSettings>("{\"VideoUltraLowLatency\":false,\"YouTubeLatency\":\"low\"}")!;
+        // Written as Save writes it (every value, defaults included), read as Load reads it.
+        var off = new AppSettings();
+        StreamWiring.SetLatency(off, ultraLow: false);
+        var saved = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(off, new JsonSerializerOptions { WriteIndented = true }))!;
         Assert.False(saved.VideoUltraLowLatency);
         Assert.Equal(YouTubeLive.LatencyLow, saved.YouTubeLatency);
     }
