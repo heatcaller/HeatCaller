@@ -101,6 +101,26 @@ public class StreamSetupStartObsTests
     public void Start_obs_with_heatcaller_only_when_it_should(bool on, bool video, bool here, bool running, bool installed, bool start) =>
         Assert.Equal(start, ObsLauncher.ShouldStartWithHeatCaller(on, video, here, running, installed ? @"C:\obs64.exe" : null));
 
+    // 29 Nov 2026, Asher: "I'm not seeing it" - the OBS card had no Start OBS, and Set up OBS said "Open OBS".
+    [Theory]
+    [InlineData(true, true, false, false, true, "StartObs")]
+    [InlineData(true, true, false, false, false, "GetObs")]
+    [InlineData(true, true, true, false, true, "None")]  // connected
+    [InlineData(true, true, false, true, true, "None")]  // open, not connected yet
+    [InlineData(true, false, false, false, true, "None")] // OBS on another PC
+    [InlineData(false, true, false, false, true, "None")] // race video off
+    public void The_obs_card_offers_start_obs_while_obs_is_closed_here(bool video, bool here, bool connected, bool running, bool installed, string button) =>
+        Assert.Equal(Enum.Parse<ObsLauncher.CardButton>(button), ObsLauncher.CardButtonFor(video, here, connected, running, installed));
+
+    [Fact]
+    public void Set_up_obs_starts_obs_first_only_when_it_is_closed_here_and_installed()
+    {
+        Assert.True(ObsLauncher.SetUpStartsObsFirst(true, true, false, false, true));
+        Assert.False(ObsLauncher.SetUpStartsObsFirst(true, true, false, false, false));
+        Assert.False(ObsLauncher.SetUpStartsObsFirst(true, true, true, false, true));
+        Assert.False(ObsLauncher.SetUpStartsObsFirst(true, false, false, false, true));
+    }
+
     [Fact]
     public void The_switch_is_off_until_the_club_turns_it_on()
     {

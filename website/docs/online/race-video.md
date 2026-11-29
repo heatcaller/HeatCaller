@@ -161,7 +161,7 @@ The card's first line says where HeatCaller looks for OBS, for example "OBS on: 
 
 Leave **Find OBS on this laptop by itself (the port and password from OBS's own settings)** ticked (the default). HeatCaller reads OBS's port and password from OBS's own settings, so there's nothing to type. If the password changes in OBS, HeatCaller reads it again.
 
-If OBS isn't open, the **Camera and OBS** light says "OBS isn't open on this laptop." Press **Start OBS**: HeatCaller starts it and connects as soon as it opens, usually within ten seconds. Tick **Start OBS with HeatCaller (when OBS is on this laptop)** to have OBS open whenever HeatCaller does, with race video on. It's off until you tick it. If OBS isn't installed, the light says so and **Get OBS** opens obsproject.com.
+If OBS isn't open, the **Camera and OBS** light and the **OBS** card say "OBS isn't open on this laptop." Press **Start OBS** (on the card, or beside the light), or just press **Set up OBS**, which starts OBS first: HeatCaller starts it and connects as soon as it opens, usually within ten seconds. Tick **Start OBS with HeatCaller (when OBS is on this laptop)** to have OBS open whenever HeatCaller does, with race video on. It's off until you tick it. If OBS isn't installed, the light says so and **Get OBS** opens obsproject.com.
 
 ### OBS on a second PC
 

@@ -84,6 +84,28 @@ internal static class ObsLauncher
     public static bool ShouldStartWithHeatCaller(bool startWithHeatCaller, bool videoOn, bool obsOnThisPc, bool running, string? exe) =>
         startWithHeatCaller && videoOn && obsOnThisPc && !running && !string.IsNullOrEmpty(exe);
 
+    /// <summary>What the OBS card's start button offers.</summary>
+    public enum CardButton { None, StartObs, GetObs }
+
+    /// <summary>
+    /// The OBS card's button beside Set up OBS. WHY (29 Nov 2026, Asher: "I'm
+    /// not seeing it"): Start OBS was only on the light at the top of the page,
+    /// and only when that light was the page's worst; the OBS card, where he
+    /// was looking, still said "Open OBS, and say where it is". Now the card
+    /// has it whenever OBS is meant to be here, isn't connected, and isn't open.
+    /// </summary>
+    public static CardButton CardButtonFor(bool videoOn, bool obsOnThisPc, bool connected, bool running, bool installed) =>
+        !videoOn || !obsOnThisPc || connected || running ? CardButton.None
+        : installed ? CardButton.StartObs
+        : CardButton.GetObs;
+
+    /// <summary>
+    /// Whether Set up OBS starts OBS first and waits for it, rather than
+    /// refusing with "OBS isn't connected": same rule as the card's Start OBS.
+    /// </summary>
+    public static bool SetUpStartsObsFirst(bool videoOn, bool obsOnThisPc, bool connected, bool running, bool installed) =>
+        CardButtonFor(videoOn, obsOnThisPc, connected, running, installed) == CardButton.StartObs;
+
     // ------------------------------------------------------------ Windows
 
     private static readonly object Gate = new();

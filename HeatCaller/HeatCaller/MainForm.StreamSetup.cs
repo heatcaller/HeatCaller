@@ -57,6 +57,7 @@ public sealed partial class MainForm
     private readonly CheckBox _chkAutoBrb = new ThemedCheckBox { Text = "Switch OBS to Be right back by itself if the camera freezes or goes black while racing", AutoSize = true };
     private readonly Label _diskWords = StreamHint(string.Empty);
     private readonly Button _btnSetUpObs = new() { Text = "Set up OBS", AutoSize = true };
+    private readonly Button _btnStartObs = new() { Text = "Start OBS", AutoSize = true, Visible = false };
     private readonly Button _btnClubKey = new() { Text = "Use the club's stream key instead", AutoSize = true, Visible = false };
     private readonly Label _obsSays = StreamLine(string.Empty);
 
@@ -367,10 +368,22 @@ public sealed partial class MainForm
         card.Add(_diskWords);
         card.Add(_chkAutoBrb, stretch: false);
 
-        _btnSetUpObs.Click += (_, _) => StreamRun(_btnSetUpObs, ct => Flow.SetUpObsAsync(askFirst: true, ct));
+        _btnSetUpObs.Click += (_, _) => StreamRun(_btnSetUpObs, SetUpObsStartingItFirstAsync);
+        _btnStartObs.Click += (_, _) =>
+        {
+            if (_btnStartObs.Tag is ObsLauncher.CardButton.GetObs)
+            {
+                AppSupport.Open(ObsLauncher.DownloadUrl);
+            }
+            else
+            {
+                StartObsHere();
+            }
+        };
+        AppTheme.StyleButton(_btnStartObs, AppTheme.ButtonKind.Primary);
         _btnClubKey.Click += (_, _) => StreamRun(_btnClubKey, Flow.UseClubStreamKeyAsync);
         AppTheme.StyleButton(_btnSetUpObs, AppTheme.ButtonKind.Primary);
-        card.Add(new ButtonBar().With(_btnSetUpObs, _btnClubKey));
+        card.Add(new ButtonBar().With(_btnStartObs, _btnSetUpObs, _btnClubKey));
         card.Add(_obsSays, gapBelow: 0);
         return card;
     }
@@ -578,6 +591,43 @@ public sealed partial class MainForm
             : $"OBS on: {where}" + (status.Connected ? $" · {version} connected" + (_obsCollectionKnown ? _obsHasCollection ? " · HeatCaller scenes set up" : " · not set up yet" : string.Empty) : string.Empty));
 
         _btnClubKey.Visible = videoOn && _obsOwnYouTube;
+
+        // Start OBS on the card itself (29 Nov 2026, Asher: "I'm not seeing it").
+        var startButton = ObsLauncher.CardButtonFor(videoOn, samePc, status.Connected,
+            samePc && videoOn && ObsLauncher.IsRunning(), samePc && videoOn && ObsLauncher.FindOnThisPc() is not null);
+        if (!Equals(_btnStartObs.Tag, startButton))
+        {
+            // OBS opened (by Start OBS or by hand): "isn't open" is no longer true.
+            if (startButton == ObsLauncher.CardButton.None && _btnStartObs.Tag is ObsLauncher.CardButton.StartObs or ObsLauncher.CardButton.GetObs
+                && _obsSays.Text.StartsWith("OBS isn't ", StringComparison.Ordinal))
+            {
+                SetText(_obsSays, string.Empty);
+            }
+
+            _btnStartObs.Tag = startButton;
+            _btnStartObs.Text = startButton == ObsLauncher.CardButton.GetObs ? "Get OBS" : "Start OBS";
+            _btnStartObs.Visible = startButton != ObsLauncher.CardButton.None;
+
+            // One pink button at a time: Set up OBS steps back while OBS isn't open.
+            AppTheme.StyleButton(_btnSetUpObs, startButton == ObsLauncher.CardButton.None ? AppTheme.ButtonKind.Primary : AppTheme.ButtonKind.Secondary);
+
+            if (startButton != ObsLauncher.CardButton.None && !_obsStarting)
+            {
+                SetText(_obsSays, startButton == ObsLauncher.CardButton.StartObs
+                    ? "OBS isn't open on this laptop. Press Start OBS."
+                    : "OBS isn't installed on this laptop. It's free from obsproject.com: press Get OBS.");
+            }
+        }
+
+        if (status.Connected && _obsStarting)
+        {
+            _obsStarting = false;
+
+            if (_obsSays.Text.StartsWith("Starting OBS", StringComparison.Ordinal) || _obsSays.Text.StartsWith("OBS is open. Connecting", StringComparison.Ordinal))
+            {
+                SetText(_obsSays, "OBS is connected.");
+            }
+        }
         SetText(_diskWords, _settings.StreamRecordLocally ? StreamWiring.FreeDiskWords(status.Stats?.AvailableDiskMb, PickedQuality()) : string.Empty);
 
         // YouTube.
@@ -1080,7 +1130,7 @@ public sealed partial class MainForm
         switch (fix)
         {
             case StreamChain.Fix.SetUpObs:
-                StreamRun(_btnSetUpObs, ct => Flow.SetUpObsAsync(askFirst: true, ct));
+                StreamRun(_btnSetUpObs, SetUpObsStartingItFirstAsync);
                 return true;
             case StreamChain.Fix.RestartCamera:
                 StreamRun(null, RestartCameraAsync);
@@ -1116,12 +1166,21 @@ public sealed partial class MainForm
     /// Start OBS (29 Nov 2026, Asher): OBS on this laptop is started from its
     /// own folder, and the OBS link tries every second until it answers.
     /// </summary>
-    private void StartObsHere()
+    private void StartObsHere() => StartObsHere(out _);
+
+    // Between Start OBS and OBS answering: the card says "Starting OBS...", not "isn't open".
+    private bool _obsStarting;
+
+    /// <summary>Start OBS; <paramref name="starting"/> is whether OBS is now open or opening.</summary>
+    private void StartObsHere(out bool starting)
     {
+        starting = false;
+
         if (ObsLauncher.IsRunning())
         {
             _obsLink?.TryNow();
             _obsSays.Text = "OBS is open. Connecting...";
+            starting = true;
             return;
         }
 
@@ -1138,7 +1197,46 @@ public sealed partial class MainForm
         }
 
         _obsLink?.TryNow();
+        _obsStarting = true;
+        starting = true;
         _obsSays.Text = "Starting OBS... HeatCaller connects as soon as it opens, usually within ten seconds.";
+    }
+
+    /// <summary>
+    /// Set up OBS. WHY (29 Nov 2026, Asher): with OBS closed on this laptop it
+    /// said "OBS isn't connected. Open OBS, and say where it is on the OBS
+    /// card." Now it starts OBS, waits up to half a minute for it to answer,
+    /// then sets it up.
+    /// </summary>
+    private async Task SetUpObsStartingItFirstAsync(CancellationToken token)
+    {
+        var host = (_settings.VideoObsHost ?? string.Empty).Trim();
+        var samePc = ObsHost.IsThisPc(host);
+        var connected = _obsLink?.Status.Connected == true;
+
+        if (ObsLauncher.SetUpStartsObsFirst(_settings.VideoEnabled, samePc, connected,
+                samePc && ObsLauncher.IsRunning(), samePc && ObsLauncher.FindOnThisPc() is not null))
+        {
+            StartObsHere(out var starting);
+            if (!starting)
+            {
+                return;
+            }
+
+            var until = DateTime.UtcNow.AddSeconds(30);
+            while (_obsLink?.Status.Connected != true && DateTime.UtcNow < until)
+            {
+                await Task.Delay(500, token);
+            }
+
+            if (_obsLink?.Status.Connected != true)
+            {
+                _obsSays.Text = "OBS opened but HeatCaller can't reach it yet. In OBS, check Tools > WebSocket Server Settings > Enable WebSocket server is ticked, then press Set up OBS.";
+                return;
+            }
+        }
+
+        await Flow.SetUpObsAsync(askFirst: true, token);
     }
 
     private async Task RestartCameraAsync(CancellationToken token)
