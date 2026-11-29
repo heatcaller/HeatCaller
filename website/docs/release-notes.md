@@ -2,6 +2,18 @@
 
 HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whole feature lands, *c* for fixes and smaller additions.
 
+## Unreleased
+
+- **Stream the night from one page: Stream (28 November).** Streaming a race night took 13 steps across YouTube Studio, OBS, the **Race video (YouTube)** card on **Club Website** and the overlay address on **Local Screens**, and nothing said which step had broken. The new **Stream** page, after **Local Screens** in the sidebar, has it all, with the **Race video (YouTube)** card moved there (**Club Website** keeps a card with **Open the Stream page**).
+  - Six lights follow the picture from the camera to drivers' phones: **Camera and OBS**, **Sound**, **OBS to YouTube**, **YouTube**, **HeatCaller** and **Drivers' phones**. When one isn't green, the page says what to do in one sentence, with the button that does it. Race Control's Next Up bar has a **STREAM** block with the worst one.
+  - **Go live**, **Test the stream**, **Stop** and **Be right back**. **Test the stream** checks the whole chain in about a minute before doors open, and gives you a link to watch it on your phone; the **Ready to race** checklist reminds you to run it.
+  - **Sign in with YouTube** once, and **Go live** makes tonight's broadcast, gives OBS the club's stream key and lines the races up from the moment YouTube went live, with nothing to paste. Or don't sign in, and paste one link a night as before; HeatCaller now checks it as you paste.
+  - HeatCaller finds OBS on the same laptop by itself, and takes OBS's connect info in one paste for a second PC. It stops knocking once OBS refuses the password, so OBS's pop-up every ten seconds is gone. **Set up OBS** adds a HeatCaller scene collection (your own scenes stay as they are) with the camera, the graphics, the sound, the quality for your upload and OBS's reconnect.
+  - **Stream sound** makes the stream's own sound: the announcer, the effects and only the music that's safe to stream, with no Windows dings or echo from the laptop's mic. A new **Safe to stream** column and **Safe to Stream Yes / No** button on **Sounds → Music** mark which songs may go on it; your own songs stay off until you mark them.
+  - **Print the notice** prints "This event is streamed" for the door.
+  - Streaming from the timing laptop works, and the page says so; a second PC is still recommended for the steadiest timing.
+  - See [Stream your race night](online/race-video.md). Update HeatCaller on the race PC, and the relay.
+
 ## 0.64.0
 
 Released 25 Nov 2026. Everything since 0.63.0, newest first.

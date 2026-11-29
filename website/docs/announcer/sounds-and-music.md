@@ -177,7 +177,7 @@ A track that won't play, stops part-way with an error, or has no sound in it is 
 !!! note "Music licences are yours to sort out"
     The music and sounds that come with HeatCaller are HeatCaller's own, and you can play them at your race nights and on your stream. Music you add yourself is different. Playing it over your PA to the public usually needs a public-performance licence, from a music licensing body or through your venue. Putting it on a stream or a recording needs the rights holders' permission, and YouTube and other platforms may mute or take down a stream with music you have no licence for. Listening along on a phone carries the announcer's voice only, never music. See section 7.5 of HeatCaller's terms (**Backup & Restore → Getting help → License and Privacy**).
 
-The list on the **Library** card shows each **Track**, its **Source** ("Included" or "Yours"), whether it's ticked for **My music** ("Yes" or "No"), and the **File**. The applied soundscape's tracks have "• theme" after their source, whichever choice is playing. The track that's playing is shown in bold with "(now playing)" after its name. Tracks that aren't in what's playing now are grayed. Double-click a track to play it.
+The list on the **Library** card shows each **Track**, its **Source** ("Included" or "Yours"), whether it's ticked for **My music** ("Yes" or "No"), whether it's **Safe to stream** ("Yes" or "No"), and the **File**. The applied soundscape's tracks have "• theme" after their source, whichever choice is playing. The track that's playing is shown in bold with "(now playing)" after its name. Tracks that aren't in what's playing now are grayed. Double-click a track to play it.
 
 Double-clicking a track that isn't in what's playing now plays it once without adding it, and the page says: "*name*" is excluded from My music - playing it once. With **Theme music** playing, any track that isn't the theme's plays once the same way, and the page says: "*name*" isn't part of the theme music - playing it once, then back to the theme. The music then carries on from the top, reshuffled if **Shuffle** is on. If the track won't play, the page says: Couldn't play "*name*" - the console says why.
 
@@ -186,10 +186,21 @@ The status line under the page counts your ticks, for example "9 of 15 tracks in
 | Button | What it does |
 |---|---|
 | **Include / Exclude** | Ticks the selected track for **My music**, or unticks it. An excluded track can still be played once by double-clicking it. |
+| **Safe to Stream Yes / No** | Marks the selected tracks safe to stream, or not. One press leaves them all the same: all **No** if every one was **Yes**, otherwise all **Yes**. Press again to undo. See [Safe to stream](#safe-to-stream). |
 | **Remove** | Takes tracks out of the library. The files stay in the music folder. Included tracks come back the next time HeatCaller starts, unless you delete the file from the music folder. |
 | **Open Music Folder** | Opens the folder in File Explorer. |
 | **Restore Included Tracks** | Puts the included tracks back if they're missing. |
 | **Clear Library** | Removes every track. It then asks whether to delete the files too; choose No to keep them (the clear can be undone), Yes to delete them for good (that can't be undone). Included tracks come back the next time HeatCaller starts while their files are in the music folder, or if the folder is left empty; to keep one from playing, leave it listed and use **Include / Exclude** to take it out of **My music**. |
+
+### Safe to stream
+
+When you stream the night on YouTube with **Stream sound** on (see [Stream your race night](../online/race-video.md#the-sound-card)), only music marked safe to stream goes on the stream. The room still hears every track.
+
+- HeatCaller's own tracks are **Yes**.
+- A track you've added is **No** until you mark it. Select it and press **Safe to Stream Yes / No**. The status line says "Marked safe to stream - it goes on the stream's sound."
+- Mark your own track **Yes** only if you have the right to stream it. Recorded music on a live stream sets off YouTube's copyright checks: the stream can be muted or stopped, and repeated strikes can take live streaming away from the club's channel.
+
+The line under the library says the same: "Safe to stream: a song marked Yes goes on the stream's sound for YouTube; one marked No plays in the room only." The **Sound** card on the **Stream** page counts the songs left off, for example "2 songs won't go on the stream (not marked safe to stream)".
 
 ### Behavior settings
 
