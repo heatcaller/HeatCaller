@@ -1,0 +1,464 @@
+namespace HeatCaller;
+
+/// <summary>
+/// THE STREAM PAGE'S LAYOUT RULES (29 Nov 2026, Asher: "it's a mess right
+/// now ... it's confusing"; plans/stream-tab-redesign-plan.md, option H).
+/// The page used to show the same status in the signal path, a callout,
+/// Every link and each card's own line, with setup and the night mixed on
+/// one long scroll. Now: what people see and the graphics at the top, a
+/// guide (set-up, or the fix guide for a problem later on), and one row per
+/// part of the stream that opens to its settings.
+///
+/// Pure: what's shown comes from <see cref="StreamChain"/>'s six statuses
+/// (Race Control's STREAM block reads the same six, unchanged - plan L4,
+/// L20) and a few facts; time is passed in.
+/// </summary>
+internal static class StreamPageLayout
+{
+    /// <summary>The page's rows, top to bottom.</summary>
+    public enum Row { CameraAndObs, Graphics, Sound, YouTube, Upload, Phones }
+
+    /// <summary>The set-up guide's steps, in order (plan section 10).</summary>
+    public enum Step { TurnOn, YouTube, Graphics, CameraAndObs, Sound, Test }
+
+    public static readonly IReadOnlyList<Row> AllRows = [Row.CameraAndObs, Row.Graphics, Row.Sound, Row.YouTube, Row.Upload, Row.Phones];
+
+    public static readonly IReadOnlyList<Step> AllSteps = [Step.TurnOn, Step.YouTube, Step.Graphics, Step.CameraAndObs, Step.Sound, Step.Test];
+
+    /// <summary>One row as drawn: its light, its one line, and its fix.</summary>
+    public sealed record RowLook(Row Row, string Name, StreamChain.Light Light, string Words, StreamChain.Fix Fix);
+
+    /// <summary>What the Graphics row is worked out from.</summary>
+    public sealed record GraphicsFacts(bool VideoOn, bool ServerRunning, string LookName, bool FollowsTheRace, int Showing, int Of);
+
+    public static string RowName(Row row) => row switch
+    {
+        Row.CameraAndObs => "Camera and OBS",
+        Row.Graphics => "Graphics",
+        Row.Sound => "Sound",
+        Row.YouTube => "YouTube",
+        Row.Upload => "Upload",
+        Row.Phones => "Drivers' phones",
+        _ => string.Empty,
+    };
+
+    public static string StepName(Step step) => step switch
+    {
+        Step.TurnOn => "Turn it on",
+        Step.YouTube => "YouTube",
+        Step.Graphics => "Graphics",
+        Step.CameraAndObs => "Camera and OBS",
+        Step.Sound => "Sound",
+        Step.Test => "Test the stream",
+        _ => string.Empty,
+    };
+
+    /// <summary>
+    /// The six rows from the chain's six links: OBS to YouTube is the Upload
+    /// row; HeatCaller (races lined up with the video) folds into Drivers'
+    /// phones, the worse of the two shown (plan L20). Graphics is its own.
+    /// </summary>
+    public static IReadOnlyList<RowLook> Rows(IReadOnlyList<StreamChain.Status> chain, GraphicsFacts graphics)
+    {
+        StreamChain.Status? Link(StreamChain.LinkId id) => chain.FirstOrDefault(s => s.Link == id);
+
+        RowLook From(Row row, StreamChain.Status? s) =>
+            s is null ? new RowLook(row, RowName(row), StreamChain.Light.Off, string.Empty, StreamChain.Fix.None)
+                : new RowLook(row, RowName(row), s.Light, s.Words, s.Fix);
+
+        var heatCaller = Link(StreamChain.LinkId.HeatCaller);
+        var phones = Link(StreamChain.LinkId.Phones);
+        var phonesShown = heatCaller is not null && phones is not null && Rank(heatCaller.Light) > Rank(phones.Light) ? heatCaller : phones;
+
+        return
+        [
+            From(Row.CameraAndObs, Link(StreamChain.LinkId.CameraAndObs)),
+            GraphicsRow(graphics),
+            From(Row.Sound, Link(StreamChain.LinkId.Sound)),
+            From(Row.YouTube, Link(StreamChain.LinkId.YouTube)),
+            From(Row.Upload, Link(StreamChain.LinkId.ObsToYouTube)),
+            From(Row.Phones, phonesShown),
+        ];
+    }
+
+    /// <summary>The Graphics row: the look's name and how much of it shows; amber when the phone pages server (where the graphics come from) is off.</summary>
+    public static RowLook GraphicsRow(GraphicsFacts g)
+    {
+        if (!g.VideoOn)
+        {
+            return new RowLook(Row.Graphics, RowName(Row.Graphics), StreamChain.Light.Off, "Race video is off.", StreamChain.Fix.None);
+        }
+
+        if (!g.ServerRunning)
+        {
+            return new RowLook(Row.Graphics, RowName(Row.Graphics), StreamChain.Light.Amber,
+                "The graphics come from the phone pages server, which isn't running.", StreamChain.Fix.StartWebServer);
+        }
+
+        var how = g.FollowsTheRace ? "follows the race by itself" : $"{g.Showing} of {g.Of} graphics showing";
+        return new RowLook(Row.Graphics, RowName(Row.Graphics), StreamChain.Light.Green, $"{g.LookName} · {how}", StreamChain.Fix.None);
+    }
+
+    /// <summary>Red over amber over green over off.</summary>
+    public static int Rank(StreamChain.Light light) => light switch
+    {
+        StreamChain.Light.Red => 3,
+        StreamChain.Light.Amber => 2,
+        StreamChain.Light.Green => 1,
+        _ => 0,
+    };
+
+    // ---------------------------------------------------------------- the set-up guide
+
+    /// <summary>What the set-up guide's steps are worked out from.</summary>
+    public sealed record GuideFacts
+    {
+        public bool VideoOn { get; init; }
+
+        /// <summary>Signed in with YouTube, or the club chose to paste a link each night.</summary>
+        public bool YouTubeChosen { get; init; }
+
+        public bool ServerRunning { get; init; }
+        public StreamChain.Light Camera { get; init; }
+        public StreamChain.Light Sound { get; init; }
+
+        /// <summary>Test the stream passed, or a night has been streamed before.</summary>
+        public bool Tested { get; init; }
+    }
+
+    /// <summary>Whether a step is done right now.</summary>
+    public static bool StepGreen(Step step, GuideFacts f) => step switch
+    {
+        Step.TurnOn => f.VideoOn,
+        Step.YouTube => f.VideoOn && f.YouTubeChosen,
+        Step.Graphics => f.VideoOn && f.ServerRunning,
+        Step.CameraAndObs => f.VideoOn && f.Camera == StreamChain.Light.Green,
+        // Sound is done when it works, or when the club streams without HeatCaller's sound (that link has nothing to say then).
+        Step.Sound => f.VideoOn && f.Sound is StreamChain.Light.Green,
+        Step.Test => f.Tested,
+        _ => false,
+    };
+
+    /// <summary>
+    /// The steps done: the ones saved as done, plus any green now. "Set up"
+    /// is each step green once on this laptop, not green right now (plan
+    /// section 10), so a closed OBS on a later night is a red row, not an
+    /// unfinished guide. An existing club starts from what's green now.
+    /// </summary>
+    public static IReadOnlySet<Step> Done(IEnumerable<string> saved, GuideFacts now)
+    {
+        var done = new HashSet<Step>();
+
+        foreach (var name in saved)
+        {
+            if (Enum.TryParse<Step>(name, out var step))
+            {
+                done.Add(step);
+            }
+        }
+
+        foreach (var step in AllSteps.Where(s => StepGreen(s, now)))
+        {
+            done.Add(step);
+        }
+
+        return done;
+    }
+
+    /// <summary>Set up: every step done once.</summary>
+    public static bool SetUp(IReadOnlySet<Step> done) => AllSteps.All(done.Contains);
+
+    /// <summary>The first step not done yet, or null when set up.</summary>
+    public static Step? FirstToDo(IReadOnlySet<Step> done) => AllSteps.Cast<Step?>().FirstOrDefault(s => !done.Contains(s!.Value));
+
+    /// <summary>The row a step opens (Turn it on and Test the stream have none: the guide's own button does them).</summary>
+    public static Row? RowFor(Step step) => step switch
+    {
+        Step.YouTube => Row.YouTube,
+        Step.Graphics => Row.Graphics,
+        Step.CameraAndObs => Row.CameraAndObs,
+        Step.Sound => Row.Sound,
+        _ => null,
+    };
+
+    /// <summary>The step a row belongs to, so opening a row moves the guide (Upload and Drivers' phones set themselves up: no step).</summary>
+    public static Step? StepFor(Row row) => row switch
+    {
+        Row.YouTube => Step.YouTube,
+        Row.Graphics => Step.Graphics,
+        Row.CameraAndObs => Step.CameraAndObs,
+        Row.Sound => Step.Sound,
+        _ => null,
+    };
+
+    /// <summary>What the guide says to do now, for a step.</summary>
+    public static string StepWords(Step step) => step switch
+    {
+        Step.TurnOn => "Turn on race video: HeatCaller then streams the night to YouTube and puts each race's moment on drivers' pages.",
+        Step.YouTube => "Sign in with YouTube, so Go live makes tonight's broadcast by itself. Or paste a link each night instead.",
+        Step.Graphics => "Pick the look for the stream. You can change this later; it shows on the demo race until the camera's in.",
+        Step.CameraAndObs => "HeatCaller starts OBS, sets it up and picks the camera. Check the camera picture above is the track.",
+        Step.Sound => "Stream sound: the announcer, the effects and only music that's safe to stream go to YouTube.",
+        Step.Test => "Test the stream checks the whole chain in about a minute, and gives you a link to watch on your phone.",
+        _ => string.Empty,
+    };
+
+    /// <summary>"3 of 6 done".</summary>
+    public static string Progress(IReadOnlySet<Step> done) => $"{AllSteps.Count(done.Contains)} of {AllSteps.Count} done";
+
+    // ---------------------------------------------------------------- the fix guide (plan F1-F9)
+
+    /// <summary>One step of the fix guide.</summary>
+    public sealed record FixStep(Row Row, string Words, StreamChain.Fix Fix, bool ByItself, Row? WaitsFor);
+
+    /// <summary>
+    /// A link must be wrong this long before the fix guide opens (F6), so OBS
+    /// starting up or a one-second Wi-Fi blip doesn't flash it.
+    /// </summary>
+    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(5);
+
+    /// <summary>The longer grace while HeatCaller's first minute connects everything.</summary>
+    public static readonly TimeSpan StartingUpGrace = TimeSpan.FromSeconds(10);
+
+    /// <summary>F6: open for a link wrong since <paramref name="badSinceUtc"/>?</summary>
+    public static bool ShouldOpen(DateTime? badSinceUtc, DateTime nowUtc, bool startingUp) =>
+        badSinceUtc is { } since && nowUtc - since >= (startingUp ? StartingUpGrace : Grace);
+
+    /// <summary>Fixes HeatCaller can do by itself (F3): one press does all of them in order.</summary>
+    public static bool FixesItself(StreamChain.Fix fix) => fix is StreamChain.Fix.StartObs
+        or StreamChain.Fix.SetUpObs
+        or StreamChain.Fix.StartWebServer
+        or StreamChain.Fix.FindCameras
+        or StreamChain.Fix.RestartCamera
+        or StreamChain.Fix.CheckLinkAgain;
+
+    /// <summary>
+    /// F1: one step per row that's wrong (and past its grace), in row order.
+    /// Rows that need OBS wait for the Camera and OBS step while OBS itself
+    /// is the problem.
+    /// </summary>
+    public static IReadOnlyList<FixStep> FixSteps(IReadOnlyList<RowLook> rows, Func<Row, bool> pastGrace)
+    {
+        var wrong = rows.Where(r => r.Light is StreamChain.Light.Red or StreamChain.Light.Amber && pastGrace(r.Row)).ToList();
+        var obsWrong = wrong.Any(r => r.Row == Row.CameraAndObs);
+
+        return wrong.Select(r => new FixStep(
+            r.Row,
+            r.Words,
+            r.Fix,
+            FixesItself(r.Fix),
+            obsWrong && r.Row is Row.Sound or Row.Upload or Row.Graphics ? Row.CameraAndObs : null)).ToList();
+    }
+
+    /// <summary>F2: the rows still fine, said in one line.</summary>
+    public static string StillFine(IReadOnlyList<RowLook> rows)
+    {
+        var fine = rows.Where(r => r.Light == StreamChain.Light.Green).Select(r => r.Name).ToList();
+        return fine.Count == 0 ? string.Empty : "Still fine: " + string.Join(" · ", fine);
+    }
+
+    /// <summary>"2 things need you before going live" / "...while live".</summary>
+    public static string FixTitle(int count, bool live) =>
+        (count == 1 ? "1 thing needs you" : $"{count} things need you") + (live ? " while live" : " before going live");
+
+    // ---------------------------------------------------------------- the one main button (rule 4, F3, F5)
+
+    public enum MainAction { TurnOn, GoLive, Fix, FixAll, BeRightBack, Stop }
+
+    /// <summary>What the main button reads and does.</summary>
+    public sealed record MainButton(string Text, MainAction Action, StreamChain.Fix Fix = StreamChain.Fix.None);
+
+    /// <summary>
+    /// The page's one main button. Video off: Turn it on. Live with what
+    /// viewers see broken (F5): Be right back, unless it's on already. Live
+    /// otherwise: Stop. Not live with problems: Fix both / Fix all N when
+    /// HeatCaller can do every one (F3), else the first step's own fix.
+    /// Otherwise Go live.
+    /// </summary>
+    public static MainButton Main(bool videoOn, bool live, bool beRightBackOn, IReadOnlyList<FixStep> steps, bool viewersSeeIt)
+    {
+        if (!videoOn)
+        {
+            return new MainButton("Turn it on", MainAction.TurnOn);
+        }
+
+        if (live)
+        {
+            return viewersSeeIt && !beRightBackOn
+                ? new MainButton("Be right back", MainAction.BeRightBack)
+                : new MainButton("Stop", MainAction.Stop);
+        }
+
+        if (steps.Count == 0)
+        {
+            return new MainButton("Go live", MainAction.GoLive);
+        }
+
+        if (steps.Count >= 2 && steps.All(s => s.ByItself))
+        {
+            return new MainButton(steps.Count == 2 ? "Fix both" : $"Fix all {steps.Count}", MainAction.FixAll);
+        }
+
+        var first = steps.FirstOrDefault(s => !s.ByItself && s.Fix != StreamChain.Fix.None) ?? steps[0];
+        return first.Fix == StreamChain.Fix.None
+            ? new MainButton("Go live", MainAction.GoLive)
+            : new MainButton(StreamPageControl.FixWords(first.Fix), MainAction.Fix, first.Fix);
+    }
+
+    /// <summary>F5: a problem viewers are looking at right now (the picture, or the stream to YouTube).</summary>
+    public static bool ViewersSeeIt(IReadOnlyList<FixStep> steps, StreamChain.Picture picture) =>
+        picture is StreamChain.Picture.Black or StreamChain.Picture.Frozen
+        || steps.Any(s => s.Row is Row.CameraAndObs or Row.Upload);
+
+    /// <summary>F5's first line while live: what viewers see, and for how long.</summary>
+    public static string LiveProblemWords(StreamChain.Picture picture, TimeSpan forHowLong, string words)
+    {
+        var ago = forHowLong < TimeSpan.FromMinutes(1) ? $"{Math.Max(1, (int)forHowLong.TotalSeconds)} seconds ago" : $"{(int)forHowLong.TotalMinutes} min ago";
+
+        return picture switch
+        {
+            StreamChain.Picture.Black => $"The camera went black {ago}.",
+            StreamChain.Picture.Frozen => $"The camera picture froze {ago}.",
+            _ => $"{words.TrimEnd('.')} ({ago}).",
+        };
+    }
+
+    /// <summary>F5: back to the race by itself only when HeatCaller put Be right back on, and the picture moves again.</summary>
+    public static bool BackToTheRaceByItself(bool beRightBackOn, bool heatCallerPutItOn, StreamChain.Picture picture) =>
+        beRightBackOn && heatCallerPutItOn && picture == StreamChain.Picture.Moving;
+
+    /// <summary>The header's short line: "Not live · 39.4 Mbps up · 1080p30", or what's live.</summary>
+    public static string HeaderLine(bool videoOn, bool live, TimeSpan liveFor, int? watching, double uploadMbps, string? quality)
+    {
+        if (!videoOn)
+        {
+            return "Race video is off";
+        }
+
+        if (live)
+        {
+            var parts = new List<string> { "LIVE " + (liveFor.TotalHours >= 1 ? liveFor.ToString(@"h\:mm\:ss") : liveFor.ToString(@"m\:ss")) };
+
+            if (watching is { } w)
+            {
+                parts.Add($"{w} watching");
+            }
+
+            return string.Join(" · ", parts);
+        }
+
+        var line = new List<string> { "Not live" };
+
+        if (uploadMbps > 0)
+        {
+            line.Add($"{uploadMbps:0.#} Mbps up");
+        }
+
+        if (quality is { Length: > 0 })
+        {
+            line.Add(quality);
+        }
+
+        return string.Join(" · ", line);
+    }
+}
+
+/// <summary>
+/// THE NIGHT'S PROBLEMS (29 Nov 2026, plan F4, F6, F7, F8). Fed once a
+/// second with the rows; remembers when each row went wrong, how long each
+/// problem lasted and what fixed it, and whether a row keeps dropping.
+/// Time is passed in, so it's tested without a clock.
+/// </summary>
+internal sealed class StreamProblemLog
+{
+    /// <summary>One problem: which row, what it said, when, and what fixed it.</summary>
+    public sealed record Problem(StreamPageLayout.Row Row, string Words, DateTime StartUtc, DateTime? EndUtc, string FixedBy);
+
+    private readonly Dictionary<StreamPageLayout.Row, DateTime> _badSince = new();
+    private readonly List<Problem> _problems = new();
+    private readonly Dictionary<StreamPageLayout.Row, string> _lastFix = new();
+
+    /// <summary>A problem counts towards the night's list only once it's lasted the grace (a blip isn't one).</summary>
+    public IReadOnlyList<Problem> Problems => _problems;
+
+    /// <summary>When a row went wrong, or null while it's fine.</summary>
+    public DateTime? BadSince(StreamPageLayout.Row row) => _badSince.TryGetValue(row, out var since) ? since : null;
+
+    /// <summary>What the next fix of a row was (said in the night's list).</summary>
+    public void Fixing(StreamPageLayout.Row row, string how) => _lastFix[row] = how;
+
+    /// <summary>The rows as they are now.</summary>
+    public void Update(IReadOnlyList<StreamPageLayout.RowLook> rows, DateTime nowUtc)
+    {
+        foreach (var r in rows)
+        {
+            var bad = r.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
+
+            if (bad && !_badSince.ContainsKey(r.Row))
+            {
+                _badSince[r.Row] = nowUtc;
+            }
+            else if (bad && _badSince.TryGetValue(r.Row, out var since) && nowUtc - since >= StreamPageLayout.Grace
+                     && !_problems.Any(p => p.Row == r.Row && p.EndUtc is null))
+            {
+                _problems.Add(new Problem(r.Row, r.Words, since, null, string.Empty));
+            }
+            else if (!bad && _badSince.Remove(r.Row))
+            {
+                var open = _problems.FindLastIndex(p => p.Row == r.Row && p.EndUtc is null);
+
+                if (open >= 0)
+                {
+                    _problems[open] = _problems[open] with { EndUtc = nowUtc, FixedBy = _lastFix.GetValueOrDefault(r.Row, string.Empty) };
+                }
+
+                _lastFix.Remove(r.Row);
+            }
+        }
+    }
+
+    /// <summary>F7: how many times a row went wrong in the last ten minutes.</summary>
+    public int Drops(StreamPageLayout.Row row, DateTime nowUtc) =>
+        _problems.Count(p => p.Row == row && nowUtc - p.StartUtc <= TimeSpan.FromMinutes(10));
+
+    /// <summary>F7's line, or null: three drops in ten minutes.</summary>
+    public string? FlakyWords(StreamPageLayout.Row row, DateTime nowUtc)
+    {
+        var n = Drops(row, nowUtc);
+
+        if (n < 3)
+        {
+            return null;
+        }
+
+        var help = row switch
+        {
+            StreamPageLayout.Row.Upload => "A cable instead of Wi-Fi would help.",
+            StreamPageLayout.Row.CameraAndObs => "Check the camera's cable and that no other app is using it.",
+            StreamPageLayout.Row.Phones => "Check the venue's internet.",
+            _ => "Keep an eye on it.",
+        };
+
+        var what = row == StreamPageLayout.Row.Upload ? "The upload" : StreamPageLayout.RowName(row);
+        return $"{what} has dropped {n} times in 10 minutes. {help}";
+    }
+
+    /// <summary>F8: the night's list for the Stream ended state, or empty.</summary>
+    public string NightWords()
+    {
+        if (_problems.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var items = _problems.Select(p =>
+        {
+            var lasted = (p.EndUtc ?? p.StartUtc) - p.StartUtc;
+            var time = p.EndUtc is null ? "not fixed" : lasted.TotalMinutes >= 1 ? $"{(int)lasted.TotalMinutes}:{lasted.Seconds:00}" : $"0:{lasted.Seconds:00}";
+            var by = p.FixedBy.Length > 0 ? $" ({p.FixedBy})" : string.Empty;
+            return $"{StreamPageLayout.RowName(p.Row)} {time}{by}";
+        });
+
+        return (_problems.Count == 1 ? "1 problem tonight: " : $"{_problems.Count} problems tonight: ") + string.Join(", ", items);
+    }
+}
