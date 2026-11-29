@@ -347,7 +347,10 @@ public static class StreamChain
         // YouTube has said this video plays on its own site, so drivers aren't
         // left with nothing: their phones get Open in YouTube at this race.
         // Amber, not red, and still the way to the player on HeatCaller's pages.
-        if (i.LinkCheck == VideoCheck.Refused && i.OpenPieceWatchOnYouTube)
+        // Only once the relay itself says phones have the link, so the words
+        // are never ahead of the phones (a relay from before, or one that
+        // hasn't refused the video yet, shows nothing).
+        if (i.LinkCheck == VideoCheck.Refused && i.OpenPieceWatchOnYouTube && i.RelayLiveOpenOnly && i.RelayLiveVideo == i.OpenPieceVideoId)
         {
             return new(LinkId.YouTube, name, Light.Amber,
                 "YouTube won't let this video play on other sites, so drivers' phones show Open in YouTube at this race instead. "

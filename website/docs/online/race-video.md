@@ -239,7 +239,7 @@ HeatCaller asks YouTube about the link at once. If YouTube won't let it play on 
 
 ### When YouTube won't let the video play on other sites
 
-When the video won't play on the club's pages, drivers' phones usually show nothing for it. There's one exception. When you're signed in with **Sign in with YouTube**, HeatCaller asks YouTube whether the video is Unlisted or Public with only **Allow embedding** off. If it is, the video still plays on YouTube itself, so drivers get **Open in YouTube at this race** (and **Open in YouTube** while you're live) in place of **Watch my race**. On a phone it opens the YouTube app at their race, under the line "This club's videos play on YouTube's own site." The YouTube light is amber, not red, while this is on.
+When the video won't play on the club's pages, drivers' phones usually show nothing for it. There's one exception. When you're signed in with **Sign in with YouTube**, HeatCaller asks YouTube whether the video is Unlisted or Public with only **Allow embedding** off. If it is, the video still plays on YouTube itself, so drivers get **Open in YouTube at this race** (and **Open in YouTube** while you're live) in place of **Watch my race**. On a phone it opens the YouTube app at their race. Under the link is the line "This club's videos play on YouTube's own site." While the club's pages show the link, the YouTube light is amber, not red.
 
 With a pasted link and no sign-in, HeatCaller can't tell a Private video from one with embedding off. A Private video's link would open a dead page, so the phones show nothing. Either way, turning on **Allow embedding** brings the player back on the club's pages. Hidden races, juniors' races and the public results setting work the same as with the player.
 

@@ -231,9 +231,13 @@ public sealed class StreamSetupOpenYouTubeTests
     }
 
     [Fact]
-    public void Known_to_play_on_YouTube_is_amber_and_says_what_phones_show()
+    public void Known_to_play_on_YouTube_is_amber_and_says_what_phones_show_once_the_relay_does()
     {
-        var s = Link(Refused with { OpenPieceWatchOnYouTube = true, SignedInToYouTube = true }, StreamChain.LinkId.YouTube);
+        var notYet = Link(Refused with { OpenPieceWatchOnYouTube = true, SignedInToYouTube = true }, StreamChain.LinkId.YouTube);
+        Assert.Equal(StreamChain.Light.Red, notYet.Light);
+        Assert.DoesNotContain("Open in YouTube", notYet.Words);
+
+        var s = Link(Refused with { OpenPieceWatchOnYouTube = true, SignedInToYouTube = true, RelayLiveOpenOnly = true }, StreamChain.LinkId.YouTube);
 
         Assert.Equal(StreamChain.Light.Amber, s.Light);
         Assert.Contains("Open in YouTube at this race", s.Words);

@@ -10844,7 +10844,7 @@ export class Relay {
   }
 
   /**
-   * A race's moment, for public results: {video: {id, t, end, laps?, best?}}.
+   * A race's moment, for public results: {video: {id, t, end, laps?, best?, openOnly?}}.
    * 404 for any race with no video - including a hidden race, a junior's,
    * and every race while the club shows video on drivers' own nights only.
    * ?n=<name> adds that driver's laps (their row in the race's own result).
@@ -10935,6 +10935,7 @@ export class Relay {
    * "live" when it isn't. lowLatency says how far behind the video runs.
    * While nothing is live, last is tonight's latest race with video on public
    * results ({title, video}) or null - for "Watch the last race" (V4).
+   * openOnly: true when the live video plays only on YouTube's own site (S4.3).
    */
   private async videoLive(request: IncomingMessage, response: ServerResponse, club: string): Promise<void> {
     const stream = await this.latestStreamOf(club);

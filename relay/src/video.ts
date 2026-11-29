@@ -18,7 +18,9 @@
  *
  * No video at all when the club has video off, the race isn't inside a
  * piece with a YouTube id (the stream dropped, or the link isn't in yet),
- * the piece or the race is hidden, or the video failed its check (V7). On
+ * the piece or the race is hidden, or the video failed its check (V7) -
+ * unless the laptop knows it plays on YouTube's own site, when it is kept
+ * open-only (S4.3, StreamPiece.watchOnYouTube). On
  * public results also when the club shows video on drivers' own nights
  * only, or a junior raced (a fixed rule, Asher: "juniors stay on their own
  * night").
