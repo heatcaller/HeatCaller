@@ -12,6 +12,7 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
   - **Stream sound** makes the stream's own sound: the announcer, the effects and only the music that's safe to stream, with no Windows dings or echo from the laptop's mic. A new **Safe to stream** column and **Safe to Stream Yes / No** button on **Sounds → Music** mark which songs may go on it; your own songs stay off until you mark them.
   - **Print the notice** prints "This event is streamed" for the door.
   - Streaming from the timing laptop works, and the page says so; a second PC is still recommended for the steadiest timing.
+  - When YouTube won't let a video play on other sites but it plays on YouTube itself (signed in, HeatCaller checks), drivers get **Open in YouTube at this race** instead of nothing.
   - See [Stream your race night](online/race-video.md). Update HeatCaller on the race PC, and the relay.
 
 ## 0.64.0

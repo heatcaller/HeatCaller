@@ -58,6 +58,12 @@ public sealed partial class MainForm
     private DateTime? _relayLiveAskedUtc;
     private DateTime _relayLiveNextUtc;
 
+    /// <summary>Whether the relay's video/live last said its live video is open-only (S4.3).</summary>
+    private volatile bool _relayLiveOpenOnly;
+
+    /// <summary>When each refused video was last asked about with videos.list (S4.3). Only the watch's own thread uses it.</summary>
+    private readonly Dictionary<string, DateTime> _openOnYouTubeAsked = new(StringComparer.Ordinal);
+
     /// <summary>Asks for a check of the open piece's link on the next pass (Check again).</summary>
     private void CheckStreamLinkNow()
     {
@@ -84,6 +90,16 @@ public sealed partial class MainForm
                 await Task.Delay(TimeSpan.FromSeconds(3), token);
                 var now = DateTime.UtcNow;
                 var open = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null);
+
+                // WHY (28 Nov 2026, stream setup plan S4.3, decision 5): signed
+                // in, ask YouTube itself whether a refused video plays on
+                // YouTube's own site, so phones get Open in YouTube at this
+                // race rather than nothing. Before the open-piece check, so an
+                // ended piece's video is marked and cleared too.
+                if (_settings.VideoEnabled && TierTwo && _ytApi is { } api && _streamTonight is { } tonight && !_ytHttp.Guard.QuotaGone)
+                {
+                    await StreamOpenOnYouTube.CheckAsync(api, tonight, LinkCheckFor, _openOnYouTubeAsked, now, token);
+                }
 
                 if (!_settings.VideoEnabled || open is null)
                 {
@@ -128,6 +144,7 @@ public sealed partial class MainForm
                         _relayLiveVideo = doc.RootElement.TryGetProperty("live", out var live) && live.ValueKind == System.Text.Json.JsonValueKind.String
                             ? live.GetString() ?? string.Empty
                             : string.Empty;
+                        _relayLiveOpenOnly = doc.RootElement.TryGetProperty("openOnly", out var only) && only.ValueKind == System.Text.Json.JsonValueKind.True;
                         _relayLiveAskedUtc = DateTime.UtcNow;
                     }
                 }
@@ -237,6 +254,8 @@ public sealed partial class MainForm
             OpenPieceVideoId = open?.VideoId ?? string.Empty,
             PiecesWithoutLink = pieces.Count(p => p.EndedUtc is not null && string.IsNullOrEmpty(p.VideoId) && !p.Hidden),
             LinkCheck = LinkCheckFor(open?.VideoId ?? string.Empty),
+            OpenPieceWatchOnYouTube = open?.WatchOnYouTube == true,
+            RelayLiveOpenOnly = _relayLiveOpenOnly,
             Racing = _race.State is RaceState.Racing,
             PublishingOn = _settings.RelayEnabled,
             RelayLiveVideo = _relayLiveVideo,

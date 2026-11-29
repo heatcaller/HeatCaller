@@ -38,6 +38,18 @@ public sealed class StreamTonight
         /// only on the director's own link (TestToken), never to drivers.
         /// </summary>
         [JsonPropertyName("test")] public bool Test { get; set; }
+
+        /// <summary>
+        /// WHY (28 Nov 2026, stream setup plan S4.3, decision 5; Asher: "show
+        /// it"): when YouTube wouldn't let the video play on other sites,
+        /// drivers' phones got nothing at all. Signed in to YouTube, the laptop
+        /// asks YouTube itself (videos.list): true when this piece's video is
+        /// Unlisted or Public with embedding off, so it plays on YouTube's own
+        /// site and phones can get "Open in YouTube at this race". Never set
+        /// from oEmbed alone, whose refusal can't tell a Private video (a dead
+        /// link) from embedding off. Cleared when the link changes.
+        /// </summary>
+        [JsonPropertyName("watchOnYouTube")] public bool WatchOnYouTube { get; set; }
     }
 
     private sealed class Saved
@@ -298,6 +310,41 @@ public sealed class StreamTonight
             }
 
             _saved.Pieces[index].VideoId = id ?? string.Empty;
+
+            // S4.3: what YouTube said was about the old video, not this one.
+            _saved.Pieces[index].WatchOnYouTube = false;
+            Save();
+        }
+
+        Raise();
+        return true;
+    }
+
+    /// <summary>
+    /// What YouTube itself says about <paramref name="videoId"/> (S4.3): whether
+    /// it plays on YouTube's own site but not on others. Marks every piece with
+    /// that video, as one video can span pieces. False when nothing changed.
+    /// </summary>
+    public bool SetWatchOnYouTube(string videoId, bool watchOnYouTube)
+    {
+        lock (_gate)
+        {
+            var changed = false;
+
+            foreach (var p in _saved.Pieces)
+            {
+                if (p.VideoId.Length > 0 && p.VideoId == videoId && p.WatchOnYouTube != watchOnYouTube)
+                {
+                    p.WatchOnYouTube = watchOnYouTube;
+                    changed = true;
+                }
+            }
+
+            if (!changed)
+            {
+                return false;
+            }
+
             Save();
         }
 
@@ -343,6 +390,12 @@ public sealed class StreamTonight
             if (open.VideoId == id && open.StartedUtc == start)
             {
                 return;
+            }
+
+            // S4.3: a different video starts with nothing known about it.
+            if (open.VideoId != id)
+            {
+                open.WatchOnYouTube = false;
             }
 
             open.VideoId = id;
@@ -531,6 +584,10 @@ public sealed class StreamTonight
                     // S6, L23 (28 Nov 2026): a relay from before this field
                     // takes a test piece as a real one, so the relay goes out first.
                     test = p.Test,
+
+                    // S4.3 (28 Nov 2026): YouTube plays it on its own site but
+                    // not on others. A relay from before ignores it.
+                    watchOnYouTube = p.WatchOnYouTube,
                 }).ToList(),
                 hidden = _saved.HiddenRaces.ToList(),
                 juniors = juniorRaces.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
@@ -558,6 +615,7 @@ public sealed class StreamTonight
         NudgeSeconds = p.NudgeSeconds,
         Hidden = p.Hidden,
         Test = p.Test,
+        WatchOnYouTube = p.WatchOnYouTube,
     };
 
     private void Save()

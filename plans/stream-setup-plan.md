@@ -296,7 +296,7 @@ Tier 1 (steps 1 to 7, with 6a to 6c from section 10) is about 18 days and needs 
 
 ## 5. Decisions for Asher
 
-*Answered by Asher on 28 Nov 2026: "1 yes, 2 I need more info. make a swat analysis, 3 yes but create a option to toggle, 4 support it but let the user know we recommend two, 7 off, 8 yes, 9 in need more info. make a swat analysis". 5 and 6 are still open. The SWOTs for 2 and 9 are in 5a and 5b; Asher picked C and Ultra-low the same day.*
+*Answered by Asher on 28 Nov 2026: "1 yes, 2 I need more info. make a swat analysis, 3 yes but create a option to toggle, 4 support it but let the user know we recommend two, 7 off, 8 yes, 9 in need more info. make a swat analysis". Later the same day, 5: "show it". 6 is still open. The SWOTs for 2 and 9 are in 5a and 5b; Asher picked C and Ultra-low the same day.*
 
 | # | Decision | Answer | What it changes in the plan |
 |---|---|---|---|
@@ -304,7 +304,7 @@ Tier 1 (steps 1 to 7, with 6a to 6c from section 10) is about 18 days and needs 
 | 2 | Whose Google Cloud project? | **C** (28 Nov, after the SWOT in 5a): HeatCaller's own project, with a club's own client id as an escape hatch under **Advanced** | Step 8a can start. Asher names the owning Google account, confirms heatcaller.com in Google Search Console, approves the privacy policy wording for YouTube data, and records or approves the demo video. S5.1 gets the Advanced client id box. |
 | 3 | May HeatCaller press Start and Stop in OBS? | **Yes, with a toggle** (28 Nov) | A setting on the Stream page, **Start and stop OBS's stream with Go live**, on by default. Off: **Go live** makes the broadcast and waits for the director to press Start Streaming in OBS, and **Stop** ends the broadcast but leaves OBS streaming. `StreamChain` says which, and S6 tests both. |
 | 4 | Same PC: warn, or support it? | **Support it, and say two PCs are recommended** (28 Nov) | When OBS is on this PC (`ObsHost.IsThisPc`), the Stream page shows one calm line, not a warning: "OBS is on this laptop. That works; for the steadiest timing we recommend a second PC for streaming." It includes a **Why?** link to the guide. S3.6's load warning and S6's Show mode check still apply, and the guide says the same. |
-| 5 | When embedding is refused, show "Open in YouTube at this race"? | **Open** | S4.3 waits on it; until then the button stays hidden. |
+| 5 | When embedding is refused, show "Open in YouTube at this race"? | **Show it** (28 Nov) | S4.3 is built: only when Tier 2 knows the video is Unlisted or Public with embedding off. Tier 1 keeps the button hidden. |
 | 6 | What stopped the link going in on 28 Nov? | **Open.** On the evening of 28 Nov the stream did reach the phones once the link was pasted into Piece 2 (video z1VDKrXxHw8 answered 200), which suggests the afternoon's problem was finding or pasting the link, not YouTube. | Points at S4.4 (the "no link yet" reminder) and S5 (no link to paste at all) |
 | 7 | Live chat on HeatCaller-made broadcasts? | **Off** (28 Nov) | S5.18 sets chat off if the API allows it (S0.6f). Otherwise the Stream page says to turn it off in YouTube Studio, once. |
 | 8 | Leave music not marked Safe to stream off the stream? | **Yes** (28 Nov) | S9.4 as written, before any club streams with music. HeatCaller's own beds are marked safe. |
@@ -636,7 +636,7 @@ Tier 2 brings it down to:
 | S3.6 Same-PC load warning | 🧪 | |
 | S4.1 OBS on its own YouTube account | ✅ read, 🧪 | Read from the profile files; same PC only |
 | S4.2 Laptop checks the link | ✅ | YouTube's oEmbed answered from this laptop on 28 Nov (200 for z1VDKrXxHw8) |
-| S4.3 Open in YouTube when refused | ⛔ | Decision 5 is still open |
+| S4.3 Open in YouTube when refused | 🧪 | Decision 5 answered "show it" (28 Nov). Tested against the pretend Google and the relay's fake pages; never seen on a real refused video or phone (⏳). The "Videos from tonight are up" alert still waits for a 200, so it never goes for an open-only video. Relay not deployed (⏳) |
 | S4.4 No-link reminder | 🧪 | |
 | S4.5 Ask again now | 🧪 | The relay route isn't deployed (⏳) |
 | S4.6 Auto-start reminder | 🧪 | **Look-back fix:** in the Race video card's hint |

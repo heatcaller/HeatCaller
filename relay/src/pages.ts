@@ -1585,6 +1585,10 @@ html.framed .hcvideo .sheet { padding-bottom: calc(18px + 58px + var(--sa-b)); }
 .hcvideo .hcvyt { display: block; margin: 12px 0 6px; text-align: center; }
 .hcvideo .hcvsrc { font-size: 0.8rem; margin: 6px 0 0; }
 .hcvbtn { margin: 8px 8px 0 0; }
+/* Open in YouTube at this race (28 Nov 2026, stream setup plan S4.3): the
+   kit's own button look on a link, 44 px to tap at the least. */
+a.hcvopen { display: flex; align-items: center; justify-content: center; min-height: 44px; box-sizing: border-box; }
+.hcvonyt { color: var(--muted); }
 .hcvmiss { color: var(--muted); font-size: 0.85rem; margin: 8px 0 0; }
 /* Live's docked player (race video V4): sticky at the top, the board
    scrolling under it; small, a corner player over the page. */
@@ -2444,6 +2448,30 @@ function hcVideoSrc(v, from) {
 function hcVideoYouTube(v, t) {
   return 'https://www.youtube.com/watch?v=' + encodeURIComponent(v.id) + '&t=' + Math.max(0, Math.floor(t)) + 's';
 }
+// OPEN IN YOUTUBE AT THIS RACE (28 Nov 2026, stream setup plan S4.3,
+// decision 5; Asher: "show it"). WHY: when YouTube wouldn't let a video play
+// on other sites, the relay dropped it and drivers got nothing at all. Now,
+// when the laptop knows the video plays on YouTube's own site (Unlisted or
+// Public, only embedding off), the relay marks it openOnly, and every Watch
+// button becomes a plain link to YouTube at that moment - on a phone it
+// opens the YouTube app. Never the embedded player, which can't play it,
+// and no Share: shares never carry YouTube's link from here.
+function hcVideoOpenOnly(v) {
+  return hcVideoOk(v) && v.openOnly === true;
+}
+function hcVideoLink(v, label, spoken, from, primary) {
+  const a = hcVel('a', (primary ? 'go' : 'go quiet') + ' hcvbtn hcvopen', label);
+  a.href = hcVideoYouTube(v, typeof from === 'number' ? from : v.t);
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.setAttribute('aria-label', spoken);
+  a.addEventListener('click', () => hcCount('video_youtube_app'));
+  return a;
+}
+// Said once under the link(s), so the jump to YouTube is no surprise.
+function hcVideoOnYouTubeNote() {
+  return hcVel('p', 'note hcvsrc hcvonyt', 'This club\\u2019s videos play on YouTube\\u2019s own site.');
+}
 function hcVideoSeek(frame, t) {
   try {
     frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [t, true] }), HC_YT);
@@ -2476,7 +2504,8 @@ let hcVideoShut = null;
 // The sheet. o: title (the race), when, finish ("You finished P3"), from
 // (seconds, for Jump to my best lap), where (for the count).
 function hcVideoSheet(v, o) {
-  if (!hcVideoOk(v)) return null;
+  // An open-only video (S4.3) never gets the embedded player.
+  if (!hcVideoOk(v) || hcVideoOpenOnly(v)) return null;
   if (hcVideoShut) hcVideoShut(false);
   o = o || {};
   const back = document.activeElement;
@@ -2568,45 +2597,7 @@ function hcVideoSheet(v, o) {
   // wrong place, or ask it to hide the video. Buttons only, no typing, so
   // nothing needs moderating. o.report(kind, fields) sends it and answers
   // {ok, words}.
-  if (typeof o.report === 'function') {
-    const more = hcVel('details', 'hcvmore');
-    more.appendChild(hcVel('summary', '', 'Something wrong with this video?'));
-    const said = hcVel('p', 'note');
-    said.setAttribute('role', 'status');
-    const send = async (kind, f, counted) => {
-      hcCount(counted);
-      said.textContent = 'Sending\\u2026';
-      const a = await o.report(kind, f);
-      said.textContent = a && a.words ? a.words : 'Could not send that. Try again in a minute.';
-    };
-    more.appendChild(hcVel('p', 'note', 'Starts in the wrong place? Say which way, and the club lines the whole stream up.'));
-    const secs = document.createElement('select');
-    secs.setAttribute('aria-label', 'About how many seconds');
-    [['', 'About how far?'], ['5', 'about 5 s'], ['10', 'about 10 s'], ['30', 'about 30 s'], ['60', 'about a minute'], ['120', 'more than a minute']].forEach((x) => {
-      const opt = document.createElement('option');
-      opt.value = x[0];
-      opt.textContent = x[1];
-      secs.appendChild(opt);
-    });
-    more.appendChild(secs);
-    for (const way of [['early', 'It opens too early'], ['late', 'It opens too late']]) {
-      const b = hcVel('button', 'page', way[1]);
-      b.type = 'button';
-      b.addEventListener('click', () => {
-        const f = { d: way[0] };
-        if (secs.value) f.s = Number(secs.value);
-        void send('videooff', f, 'video_off_reported');
-      });
-      more.appendChild(b);
-    }
-    const hide = hcVel('button', 'page', 'Ask the club to hide this video');
-    hide.type = 'button';
-    hide.addEventListener('click', () => { void send('videohide', {}, 'video_hide_asked'); });
-    more.appendChild(hide);
-    more.appendChild(hcVel('p', 'note', 'Hiding here removes HeatCaller\\u2019s link. To remove the video itself, the club edits it on YouTube.'));
-    more.appendChild(said);
-    sheet.appendChild(more);
-  }
+  if (typeof o.report === 'function') sheet.appendChild(hcVideoReportPart(o.report));
 
   let pushed = false;
   const close = (byBack) => {
@@ -2626,6 +2617,48 @@ function hcVideoSheet(v, o) {
   try { shut.focus(); } catch (e) { /* no focus here */ }
   hcCount('video_race_opened_' + (o.where || 'night'));
   return wrap;
+}
+// "Something wrong with this video?" (V5, V6), in the sheet - and, for an
+// open-only video (28 Nov 2026, stream setup plan S4.3), under its link on
+// the driver's own night, so asking to hide it still works with no sheet.
+function hcVideoReportPart(report) {
+  const more = hcVel('details', 'hcvmore');
+  more.appendChild(hcVel('summary', '', 'Something wrong with this video?'));
+  const said = hcVel('p', 'note');
+  said.setAttribute('role', 'status');
+  const send = async (kind, f, counted) => {
+    hcCount(counted);
+    said.textContent = 'Sending\\u2026';
+    const a = await report(kind, f);
+    said.textContent = a && a.words ? a.words : 'Could not send that. Try again in a minute.';
+  };
+  more.appendChild(hcVel('p', 'note', 'Starts in the wrong place? Say which way, and the club lines the whole stream up.'));
+  const secs = document.createElement('select');
+  secs.setAttribute('aria-label', 'About how many seconds');
+  [['', 'About how far?'], ['5', 'about 5 s'], ['10', 'about 10 s'], ['30', 'about 30 s'], ['60', 'about a minute'], ['120', 'more than a minute']].forEach((x) => {
+    const opt = document.createElement('option');
+    opt.value = x[0];
+    opt.textContent = x[1];
+    secs.appendChild(opt);
+  });
+  more.appendChild(secs);
+  for (const way of [['early', 'It opens too early'], ['late', 'It opens too late']]) {
+    const b = hcVel('button', 'page', way[1]);
+    b.type = 'button';
+    b.addEventListener('click', () => {
+      const f = { d: way[0] };
+      if (secs.value) f.s = Number(secs.value);
+      void send('videooff', f, 'video_off_reported');
+    });
+    more.appendChild(b);
+  }
+  const hide = hcVel('button', 'page', 'Ask the club to hide this video');
+  hide.type = 'button';
+  hide.addEventListener('click', () => { void send('videohide', {}, 'video_hide_asked'); });
+  more.appendChild(hide);
+  more.appendChild(hcVel('p', 'note', 'Hiding here removes HeatCaller\\u2019s link. To remove the video itself, the club edits it on YouTube.'));
+  more.appendChild(said);
+  return more;
 }
 try {
   addEventListener('popstate', () => { if (hcVideoShut) hcVideoShut(true); });
@@ -6676,14 +6709,31 @@ async function showRaceVideo(sid, details) {
   const at = details && details.querySelector ? details.querySelector('.rvid') : null;
   if (!v || !at || at.firstChild) return;
   const title = raceTitleIn(details);
+  // Open-only (28 Nov 2026, stream setup plan S4.3): a link to YouTube's own site.
+  if (hcVideoOpenOnly(v)) {
+    at.appendChild(hcVideoLink(v, 'Open in YouTube at this race', 'Open ' + title + ' in YouTube, at this race'));
+    at.appendChild(hcVideoOnYouTubeNote());
+    return;
+  }
   at.appendChild(hcVideoButton('Watch this race', 'Watch this race, ' + title + ', video from YouTube',
     () => hcVideoSheet(v, { title: title, where: 'results' })));
 }
 async function showBestLapVideo(sid, row, lx) {
-  if (!row || typeof row.name !== 'string' || !(await raceVideoOf(sid, ''))) return;
+  const race = row && typeof row.name === 'string' ? await raceVideoOf(sid, '') : null;
+  if (!race) return;
   const panel = lx && lx.querySelector ? lx.querySelector('.lxp') : null;
   if (!panel || panel.querySelector('.hcvbtn')) return;
   const title = raceTitleIn(lx.closest ? lx.closest('details[data-id]') : null);
+  // Open-only (S4.3): a link needs its moment before the tap, so their laps are asked for now.
+  if (hcVideoOpenOnly(race)) {
+    const v = (await raceVideoOf(sid, row.name)) || race;
+    if (panel.querySelector('.hcvbtn')) return;
+    const best = Array.isArray(v.laps) && typeof v.best === 'number' && typeof v.laps[v.best] === 'number' ? v.laps[v.best] : undefined;
+    panel.insertBefore(hcVideoOnYouTubeNote(), panel.firstChild);
+    panel.insertBefore(hcVideoLink(v, best === undefined ? 'Open in YouTube at this race' : 'Open in YouTube at their best lap',
+      'Open ' + title + ' in YouTube, at ' + (best === undefined ? 'this race' : row.name + '\\u2019s best lap'), best), panel.firstChild);
+    return;
+  }
   panel.insertBefore(hcVideoButton('Watch their best lap', 'Watch ' + row.name + '\\u2019s best lap in ' + title + ', video from YouTube', async () => {
     const v = await raceVideoOf(sid, row.name);
     if (!v) return;
@@ -9819,6 +9869,10 @@ const LIVE_VIDEO_JS = `
   // A piece is open (28 Nov 2026, stream setup plan S4.8): asked every 20 s, not 60.
   let pieceOpen = false;
   let testing = false;
+  // Open-only (28 Nov 2026, stream setup plan S4.3, decision 5): YouTube
+  // won't play this stream on other sites, so no player docks; Watch live
+  // is a link to YouTube's own site instead.
+  let liveOpenOnly = false;
   // The director's test link (S6, L23): ?testvideo=<tonight's token> shows
   // the test stream on this phone only. Never kept, never on Home.
   const TEST = (function () {
@@ -9860,7 +9914,7 @@ const LIVE_VIDEO_JS = `
     return bar;
   }
   function open(id, byTap) {
-    if (!id) return;
+    if (!id || liveOpenOnly) return;
     hcCount('video_live_opened');
     shown = id;
     gone = false;
@@ -9904,7 +9958,9 @@ const LIVE_VIDEO_JS = `
     dock.textContent = '';
     const box = hcVel('div', 'hcvplayer');
     box.appendChild(hcVel('p', 'note', 'The stream has stopped.'));
-    if (lastRace) {
+    if (lastRace && hcVideoOpenOnly(lastRace.video)) {
+      box.appendChild(hcVideoLink(lastRace.video, 'Open in YouTube at the last race', 'Open the last race, ' + lastRace.title + ', in YouTube'));
+    } else if (lastRace) {
       const watchLast = lastRace;
       box.appendChild(hcVideoButton('Watch the last race', 'Watch the last race, ' + watchLast.title + ', video from YouTube', () => hcVideoSheet(watchLast.video, { title: watchLast.title, where: 'live' })));
     }
@@ -9918,6 +9974,14 @@ const LIVE_VIDEO_JS = `
     watch.textContent = '';
     watch.hidden = !liveId || shown !== null;
     if (watch.hidden) return;
+    if (liveOpenOnly) {
+      const a = hcVideoLink({ id: liveId, t: 0, end: 0 }, 'Open in YouTube', 'Open the club\\u2019s live stream in YouTube', undefined, true);
+      // Live: YouTube's own live edge, with no moment to start at.
+      a.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(liveId);
+      watch.appendChild(a);
+      watch.appendChild(hcVideoOnYouTubeNote());
+      return;
+    }
     watch.appendChild(hcVideoButton('Watch live', 'Watch the club\\u2019s stream live, video from YouTube', () => {
       keep(small ? 'small' : 'open');
       open(liveId, true);
@@ -9935,9 +9999,13 @@ const LIVE_VIDEO_JS = `
       lowLatency = !!(body && body.lowLatency === true);
       pieceOpen = !!(body && (body.open === true || id));
       testing = !!(body && body.test === true);
+      liveOpenOnly = !!(id && body.openOnly === true);
       lastRace = body && body.last && typeof body.last === 'object' && hcVideoOk(body.last.video) ? body.last : null;
     } catch (e) { id = liveId; /* no signal: as it was */ }
     liveId = id;
+    // Gone open-only mid-stream (S4.3): the docked player can't play it, so
+    // it goes, without being remembered as closed - the link takes its place.
+    if (shown && liveId && liveOpenOnly) close(false);
     // Drawn again while stopped, so Watch the last race appears once the relay knows it.
     if (shown && !liveId) stopped();
     else if (shown && gone && liveId) open(liveId, false);
@@ -12099,7 +12167,7 @@ async function rtwProbe(code, prog) {
 // is open and the laptop is still sending. Read fresh each time, never from
 // a kept copy, so it is never "live" when it isn't. Watch opens Live with
 // the player docked at the top (V4).
-let homeLive = { at: 0, id: null, open: false };
+let homeLive = { at: 0, id: null, open: false, openOnly: false };
 async function homeLiveVideo() {
   // Asked at most once a minute; Home redraws its card every poll.
   // WHY (28 Nov 2026, stream setup plan S4.8, N12): every 20 s while a
@@ -12108,19 +12176,37 @@ async function homeLiveVideo() {
   if (Date.now() - homeLive.at > (homeLive.open ? 20000 : 60000)) {
     let id = null;
     let open = false;
+    let openOnly = false;
     try {
       const answer = await fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/live', { cache: 'no-store' });
       const body = answer.ok ? await answer.json() : null;
       id = body && typeof body.live === 'string' ? body.live : null;
       open = !!(body && (body.open === true || id));
+      openOnly = !!(body && body.openOnly === true);
     } catch (e) { /* no signal: no button */ }
-    homeLive = { at: Date.now(), id: id, open: open };
+    homeLive = { at: Date.now(), id: id, open: open, openOnly: openOnly };
   }
   const live = homeLive.id;
   const hero = now.querySelector ? now.querySelector('.hero.live') : null;
   if (!live || !hero || now.querySelector('.hcvlive')) return;
   const a = document.createElement('a');
   a.className = 'go hcvlive';
+  // Open-only (28 Nov 2026, stream setup plan S4.3): YouTube won't play the
+  // stream on other sites, so the link goes to YouTube's own, not to Live's player.
+  if (homeLive.openOnly && /^[A-Za-z0-9_-]{11}$/.test(live)) {
+    a.className = 'go hcvlive hcvopen';
+    a.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(live);
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = '\\u{1F534} Live on YouTube now \\u00b7 Open in YouTube';
+    a.setAttribute('aria-label', 'Open the club\\u2019s live stream in YouTube');
+    a.addEventListener('click', () => hcCount('video_youtube_app'));
+    const note = hcVideoOnYouTubeNote();
+    note.classList.add('hcvlive');
+    hero.insertAdjacentElement('afterend', note);
+    hero.insertAdjacentElement('afterend', a);
+    return;
+  }
   a.href = BASE + '/live?watch=1';
   a.textContent = '\\u{1F534} Live on YouTube now \\u00b7 Watch';
   a.setAttribute('aria-label', 'Watch the club\\u2019s stream live, video from YouTube');
@@ -17060,6 +17146,18 @@ function videoPart(r) {
     return null;
   }
   const box = el('div', 'rc-video');
+  // Open-only (28 Nov 2026, stream setup plan S4.3): links to YouTube's own
+  // site, the best lap's named for it, and asking the club about the video
+  // stays, since there is no sheet to ask from.
+  if (hcVideoOpenOnly(v)) {
+    box.appendChild(hcVideoLink(v, 'Open in YouTube at this race', 'Open my race, ' + name + ', in YouTube'));
+    if (Array.isArray(v.laps) && typeof v.best === 'number' && typeof v.laps[v.best] === 'number') {
+      box.appendChild(hcVideoLink(v, 'Open in YouTube at my best lap', 'Open my best lap in ' + name + ' in YouTube', v.laps[v.best]));
+    }
+    box.appendChild(hcVideoOnYouTubeNote());
+    box.appendChild(hcVideoReportPart((kind, f) => sendAsk(kind, Object.assign({ race: sid }, f || {}))));
+    return box;
+  }
   const open = (from) => hcVideoSheet(v, {
     title: name,
     finish: num(r.pos) > 0 && !r.out ? 'You finished P' + num(r.pos) : '',
@@ -21368,7 +21466,11 @@ function drawFam(d) {
     nums.textContent = [Number(r.laps) > 0 ? r.laps + ' laps' : '', Number(r.bestMs) > 0 ? 'best lap ' + (Number(r.bestMs) / 1000).toFixed(3) : ''].filter(Boolean).join(' \\u00b7 ');
     row.appendChild(nums);
     const v = d.videos && r.sid ? d.videos[r.sid] : null;
-    if (v) row.appendChild(hcVideoButton('Watch this race', 'Watch ' + (r.label || 'this race') + ', video from YouTube', () => hcVideoSheet(v, { title: r.label || 'Race video', where: 'night' })));
+    // Open-only (28 Nov 2026, stream setup plan S4.3): a link to YouTube's own site.
+    if (hcVideoOpenOnly(v)) {
+      row.appendChild(hcVideoLink(v, 'Open in YouTube at this race', 'Open ' + (r.label || 'this race') + ' in YouTube'));
+      row.appendChild(hcVideoOnYouTubeNote());
+    } else if (v) row.appendChild(hcVideoButton('Watch this race', 'Watch ' + (r.label || 'this race') + ', video from YouTube', () => hcVideoSheet(v, { title: r.label || 'Race video', where: 'night' })));
     list.appendChild(row);
   }
   fam.appendChild(list);

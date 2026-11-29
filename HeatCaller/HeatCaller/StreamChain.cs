@@ -95,6 +95,8 @@ public static class StreamChain
         public string StreamHealth { get; init; } = string.Empty;
         public bool QuotaGone { get; init; }
         public VideoCheck LinkCheck { get; init; }
+        /// <summary>Signed in, YouTube says the open piece's video plays on YouTube's own site but not on others (S4.3).</summary>
+        public bool OpenPieceWatchOnYouTube { get; init; }
 
         // --- HeatCaller ---
         public DateTime? OpenPieceSinceUtc { get; init; }
@@ -109,6 +111,8 @@ public static class StreamChain
         /// <summary>The video the relay's video/live answered with, empty for none; null when not asked yet.</summary>
         public string? RelayLiveVideo { get; init; }
         public DateTime? RelayAskedUtc { get; init; }
+        /// <summary>The relay said its live video is open-only: phones show Open in YouTube, not Watch live (S4.3).</summary>
+        public bool RelayLiveOpenOnly { get; init; }
 
         /// <summary>People watching live (Tier 2, YouTube's concurrentViewers), null when not known.</summary>
         public int? Viewers { get; init; }
@@ -339,6 +343,21 @@ public static class StreamChain
             return new(LinkId.YouTube, name, Light.Amber, "YouTube is getting a poor picture. Lower the quality.", Fix.LowerQuality);
         }
 
+        // WHY (28 Nov 2026, stream setup plan S4.3, decision 5): signed in,
+        // YouTube has said this video plays on its own site, so drivers aren't
+        // left with nothing: their phones get Open in YouTube at this race.
+        // Amber, not red, and still the way to the player on HeatCaller's pages.
+        // Only once the relay itself says phones have the link, so the words
+        // are never ahead of the phones (a relay from before, or one that
+        // hasn't refused the video yet, shows nothing).
+        if (i.LinkCheck == VideoCheck.Refused && i.OpenPieceWatchOnYouTube && i.RelayLiveOpenOnly && i.RelayLiveVideo == i.OpenPieceVideoId)
+        {
+            return new(LinkId.YouTube, name, Light.Amber,
+                "YouTube won't let this video play on other sites, so drivers' phones show Open in YouTube at this race instead. "
+                + "To play it on HeatCaller's pages, turn on Allow embedding in the stream's settings in YouTube Studio.",
+                Fix.CheckLinkAgain);
+        }
+
         if (i.LinkCheck == VideoCheck.Refused)
         {
             return new(LinkId.YouTube, name, Light.Red,
@@ -439,6 +458,12 @@ public static class StreamChain
 
         var ago = Math.Max(0, (i.NowUtc - i.RelayAskedUtc.Value).TotalSeconds);
         var agoWords = ago < 90 ? $"{ago:0} s ago" : $"{ago / 60:0} min ago";
+
+        // S4.3 (28 Nov 2026): phones have the stream, as a link to YouTube.
+        if (i.RelayLiveVideo == i.OpenPieceVideoId && i.RelayLiveOpenOnly)
+        {
+            return new(LinkId.Phones, name, Light.Amber, $"Phones show Open in YouTube, not the player · checked {agoWords}");
+        }
 
         return i.RelayLiveVideo == i.OpenPieceVideoId
             ? new(LinkId.Phones, name, Light.Green, $"Watch live is showing · checked {agoWords}")

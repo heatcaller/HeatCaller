@@ -1522,9 +1522,9 @@ driver with that address their own night's link.
 
 ```
 POST /api/v1/c/:club/publish/stream   token; private snapshot, never served
-GET  /api/v1/c/:club/video/race/:sid?n=<name>   -> {video: {id, t, end, laps?, best?}} or 404
+GET  /api/v1/c/:club/video/race/:sid?n=<name>   -> {video: {id, t, end, laps?, best?, openOnly?}} or 404
 POST /api/v1/c/:club/video/night  {id}           -> {videos: {sid: video}, missed: [sid]}
-GET  /api/v1/c/:club/video/live?test=<token>     -> {live: "<YouTube id>" | null, open, lowLatency, last, test?}
+GET  /api/v1/c/:club/video/live?test=<token>     -> {live: "<YouTube id>" | null, open, lowLatency, last, test?, openOnly?}
 GET  /api/v1/c/:club/video/check  token          -> {dead: [YouTube id]}
 POST /api/v1/c/:club/video/beat   token  {pieceStartedUtc, obs: true | false | null}  -> {ok}
 POST /api/v1/c/:club/video/asknow token  {id, laptop: 200 | 401 | 404 | null}
@@ -1547,6 +1547,15 @@ datacenter address, and is asked again with the no-answer backoff. The
 laptop's `video/asknow` (once per 20 s per video) asks YouTube at once,
 after the laptop's own check passed; a 200 clears "refused", and so does
 the laptop's own 200 when the relay couldn't ask.
+
+A refused video is kept, with `openOnly: true`, when its piece says
+`watchOnYouTube: true` (stream setup plan S4.3, decision 5): the laptop,
+signed in to YouTube, found it Unlisted or Public with only embedding off,
+so it plays on YouTube's own site. Pages then show **Open in YouTube at
+this race** (`youtube.com/watch?v=<id>&t=<t>s`; **Open in YouTube** for
+live) instead of the player, and no Share. A taken-down video is never
+offered, and every other rule above still applies. A laptop that sends no
+such field gets the 404, as before.
 
 `video/live` is live while a piece is open and the laptop is still
 sending: its stream heartbeat (`video/beat`, every 30 s while a piece is
