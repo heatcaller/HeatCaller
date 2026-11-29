@@ -97,7 +97,7 @@ import { BROADCAST_TTL_SECONDS, FOLLOW_CHANNEL, followIdOf, followNameFrom, myNi
 import { PAGES_BUILD } from "./pagebuild.js";
 import { isJuniorName, NO_PRIVACY_RULES, namesAJunior, PRIVACY_CHANNEL, privacyNameKey, privacyRulesFrom, resultSweptAway, resultTakenDown, ROBOTS_TXT, UNKNOWN_PRIVACY_RULES, yearTakenDown, type PrivacyRules } from "./privacy.js";
 import { NIGHTS_FEED, nextNightIcs, nightsFeedWith, nightsIcs } from "./ics.js";
-import { hiddenAfter, livePiece, mergedStreamBody, pieceOpen, raceVideo, stillSending, STREAM_MAX_PIECES, STREAM_NIGHTS_KEPT, STREAM_OPEN_PIECE_MAX_MS, streamBeatFrom, streamFrom, streamNightId, testTokenMatches, VIDEO_ASK_NOW_EVERY_MS, VIDEO_CHECK_FOR_MS, VideoCheck, YOUTUBE_ID, type OEmbedAsk, type RaceVideo, type Stream, type StreamBeat, type VideoCheckKeep } from "./video.js";
+import { hiddenAfter, liveOpenOnly, livePiece, mergedStreamBody, pieceOpen, raceVideo, stillSending, STREAM_MAX_PIECES, STREAM_NIGHTS_KEPT, STREAM_OPEN_PIECE_MAX_MS, streamBeatFrom, streamFrom, streamNightId, testTokenMatches, VIDEO_ASK_NOW_EVERY_MS, VIDEO_CHECK_FOR_MS, VideoCheck, YOUTUBE_ID, type OEmbedAsk, type RaceVideo, type Stream, type StreamBeat, type VideoCheckKeep } from "./video.js";
 import { SIGNIN_MAIL, SIGNIN_MAIL_MAX, SIGNIN_MAIL_MAX_BODY, SIGNIN_MAIL_PER_HOUR, signinEmailFrom, signinItemsFrom } from "./signinmail.js";
 import { DIRECTORY_HELD_MS, directoryEntry, directoryFacts, directoryOrder, isListed, type DirectoryEntry, type DirectoryFacts } from "./directory.js";
 import { looksLikeABot, type DirectoryVisits } from "./directoryvisits.js";
@@ -10689,7 +10689,7 @@ export class Relay {
     }
 
     await this.videoCheck?.ready(club);
-    const stream = streamFrom(merged.body, await this.deadOrTakenDown(club), STREAM_MAX_PIECES * (STREAM_NIGHTS_KEPT + 1));
+    const stream = streamFrom(merged.body, await this.deadOrTakenDown(club), STREAM_MAX_PIECES * (STREAM_NIGHTS_KEPT + 1), (await this.takedownsOf(club)).videos);
     // Only pieces still inside their week of checks: an older night's video,
     // forgotten to make room for a new one, is not asked about all over again.
     // Plus every dead one (bug hunt 20): streamFrom has dropped its pieces,
@@ -10706,7 +10706,7 @@ export class Relay {
   private async latestStreamOf(club: string): Promise<Stream | undefined> {
     const doc = await this.store.getSnapshot(club, "stream").catch(() => undefined);
     await this.videoCheck?.ready(club);
-    return streamFrom(doc?.body, await this.deadOrTakenDown(club));
+    return streamFrom(doc?.body, await this.deadOrTakenDown(club), STREAM_MAX_PIECES, (await this.takedownsOf(club)).videos);
   }
 
   /**
@@ -10715,6 +10715,9 @@ export class Relay {
    * every route that offers a video already skips, so a taken-down one
    * goes from video/race, video/live, the last race, a driver's night and
    * the "videos are up" alert alike. videoHealth still says only YouTube's.
+   * WHY (28 Nov 2026, stream setup plan S4.3): the taken-down ones also go
+   * to streamFrom on their own, since a refused video may now be offered as
+   * Open in YouTube and a taken-down one never may.
    */
   private async deadOrTakenDown(club: string): Promise<ReadonlySet<string> | undefined> {
     const dead = this.videoCheck?.dead(club);
@@ -10952,6 +10955,10 @@ export class Relay {
     sendJson(response, 200, {
       ok: true, live, lowLatency: stream?.lowLatency === true, last, open: fresh && pieceOpen(stream, testing),
       ...(piece?.test === true ? { test: true } : {}),
+      // WHY (28 Nov 2026, stream setup plan S4.3, decision 5): YouTube won't
+      // play this stream on other sites but it plays on YouTube's own, so
+      // phones show Open in YouTube rather than a docked player that can't play.
+      ...(liveOpenOnly(stream, piece) ? { openOnly: true } : {}),
     });
   }
 

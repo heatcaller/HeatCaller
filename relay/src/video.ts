@@ -46,6 +46,16 @@ export interface StreamPiece {
    * such field: every piece is a real one, as before.
    */
   readonly test: boolean;
+  /**
+   * WHY (28 Nov 2026, stream setup plan S4.3, decision 5; Asher: "show it"):
+   * a video YouTube won't play on other sites used to give drivers nothing
+   * at all. The laptop, signed in to YouTube, has asked YouTube itself and
+   * knows this video is Unlisted or Public with embedding off: it plays on
+   * YouTube's own site. A refused video of such a piece is kept, open-only
+   * (RaceVideo.openOnly). A laptop from before sends no such field: a
+   * refused video gives nothing, as before.
+   */
+  readonly watchOnYouTube: boolean;
 }
 
 /** What a director's test token looks like: random letters and digits, 16 to 64 of them. */
@@ -62,6 +72,11 @@ export interface Stream {
   readonly juniors: ReadonlySet<string>;
   /** Videos the relay's check found private, removed or not embeddable (V7). */
   readonly dead: ReadonlySet<string>;
+  /**
+   * Videos taken down after a copyright notice (takedown.ts). Never offered,
+   * not even as Open in YouTube (S4.3): kept apart from dead for that.
+   */
+  readonly down: ReadonlySet<string>;
   /** The night's test token, for Live's ?testvideo= (S6, L23); "" when the laptop sent none. */
   readonly testToken: string;
 }
@@ -74,14 +89,19 @@ export interface RaceVideo {
   readonly laps?: readonly number[];
   /** Which of laps is their best (index), when known. */
   readonly best?: number;
+  /**
+   * YouTube won't play it on other sites, but it plays on YouTube's own (S4.3):
+   * phones show "Open in YouTube at this race", never the embedded player.
+   */
+  readonly openOnly?: true;
 }
 
-const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+const num =(v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 const ms = (v: unknown) => (typeof v === "string" ? Date.parse(v) : NaN);
 const sids = (v: unknown) => new Set(Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && SID.test(s)) : []);
 
 /** The laptop's stream document, checked; undefined when there is none worth reading. */
-export function streamFrom(body: unknown, dead: ReadonlySet<string> = new Set(), maxPieces: number = STREAM_MAX_PIECES): Stream | undefined {
+export function streamFrom(body: unknown, dead: ReadonlySet<string> = new Set(), maxPieces: number = STREAM_MAX_PIECES, down: ReadonlySet<string> = new Set()): Stream | undefined {
   if (typeof body !== "object" || body === null) return undefined;
   const b = body as Record<string, unknown>;
   const pieces: StreamPiece[] = [];
@@ -93,7 +113,7 @@ export function streamFrom(body: unknown, dead: ReadonlySet<string> = new Set(),
     const endMs = p["endedUtc"] === null || p["endedUtc"] === undefined ? undefined : ms(p["endedUtc"]);
     if (!Number.isFinite(startMs) || (endMs !== undefined && (!Number.isFinite(endMs) || endMs < startMs))) continue;
     const videoId = typeof p["videoId"] === "string" && YOUTUBE_ID.test(p["videoId"]) ? p["videoId"] : "";
-    pieces.push({ videoId, startMs, endMs, nudge: Math.max(-600, Math.min(600, num(p["nudge"], 0))), hidden: p["hidden"] === true, test: p["test"] === true });
+    pieces.push({ videoId, startMs, endMs, nudge: Math.max(-600, Math.min(600, num(p["nudge"], 0))), hidden: p["hidden"] === true, test: p["test"] === true, watchOnYouTube: p["watchOnYouTube"] === true });
   }
   const testToken = typeof b["testToken"] === "string" && STREAM_TEST_TOKEN.test(b["testToken"]) ? b["testToken"] : "";
 
@@ -106,8 +126,22 @@ export function streamFrom(body: unknown, dead: ReadonlySet<string> = new Set(),
     hidden: sids(b["hidden"]),
     juniors: sids(b["juniors"]),
     dead,
+    down,
     testToken,
   };
+}
+
+/**
+ * How a piece's video may be offered (S4.3): "embed" in the player sheet,
+ * "open" as a plain link to YouTube's own site, or undefined for not at all.
+ * A taken-down video is never offered. A video YouTube refused is offered
+ * only as a link, and only when the laptop knows it plays on YouTube
+ * (watchOnYouTube); a later 200 from YouTube brings the player back.
+ */
+export function videoWay(stream: Stream, p: StreamPiece): "embed" | "open" | undefined {
+  if (p.videoId === "" || stream.down.has(p.videoId)) return undefined;
+  if (!stream.dead.has(p.videoId)) return "embed";
+  return p.watchOnYouTube ? "open" : undefined;
 }
 
 /**
@@ -132,7 +166,9 @@ function pieceFor(stream: Stream, greenMs: number, endMs: number): StreamPiece |
   // WHY (28 Nov 2026, stream setup plan L23): a race inside the director's
   // test piece has no video. The test piece still owns it, as a hidden one
   // does, so the race isn't handed to an earlier, real piece instead.
-  if (owner === undefined || owner.videoId === "" || owner.hidden || owner.test || stream.dead.has(owner.videoId)) return undefined;
+  // WHY (28 Nov 2026, stream setup plan S4.3): a refused video with
+  // watchOnYouTube is kept (videoWay), open-only; hidden and test come first.
+  if (owner === undefined || owner.hidden || owner.test || videoWay(stream, owner) === undefined) return undefined;
   return endMs <= (owner.endMs ?? owner.startMs + STREAM_OPEN_PIECE_MAX_MS) ? owner : undefined;
 }
 
@@ -157,11 +193,12 @@ export function raceVideo(
   if (piece === undefined) return undefined;
 
   const at = (whenMs: number) => Math.max(0, Math.round(((whenMs - piece.startMs) / 1000 + piece.nudge) * 10) / 10);
-  const video: { id: string; t: number; end: number; laps?: number[]; best?: number } = {
+  const video: { id: string; t: number; end: number; laps?: number[]; best?: number; openOnly?: true } = {
     id: piece.videoId,
     t: Math.max(0, at(green) - stream.leadIn),
     end: at(endMs) + 10,
   };
+  if (videoWay(stream, piece) === "open") video.openOnly = true;
 
   const laps = driver && Array.isArray(driver.lapsMs) ? driver.lapsMs.filter((v): v is number => typeof v === "number" && v > 0) : [];
   const start = driver && typeof driver.startMs === "number" && driver.startMs >= 0 ? driver.startMs : undefined;
@@ -186,8 +223,13 @@ export function liveVideo(stream: Stream | undefined, withTest = false): string 
 
 /** The piece liveVideo's video comes from, so the caller can tell a test piece by the piece, not its link. */
 export function livePiece(stream: Stream | undefined, withTest = false): StreamPiece | undefined {
-  const open = openPieces(stream, withTest).filter((p) => p.videoId !== "" && !stream!.dead.has(p.videoId));
+  const open = openPieces(stream, withTest).filter((p) => videoWay(stream!, p) !== undefined);
   return open.length > 0 ? open[open.length - 1]! : undefined;
+}
+
+/** Whether the live piece's video is open-only (S4.3): phones get Open in YouTube, not the docked player. */
+export function liveOpenOnly(stream: Stream | undefined, piece: StreamPiece | undefined): boolean {
+  return stream !== undefined && piece !== undefined && videoWay(stream, piece) === "open";
 }
 
 /**
