@@ -788,7 +788,62 @@ public static class ObsSetup
             : null;
     }
 
-    /// <summary>A small screenshot of the camera source (S11.1), as OBS's imageData, or null.</summary>
+    /// <summary>
+    /// Whether the camera HeatCaller's camera source uses is plugged in (30 Nov
+    /// 2026, Asher pulled the cord and nothing said so): true when OBS's list
+    /// of cameras has it, false when it doesn't, null when OBS didn't say or
+    /// the source has no camera picked (CameraMissing says that). Gets only.
+    /// </summary>
+    public static async Task<bool?> CameraPluggedInAsync(IObsRequests obs, CancellationToken token)
+    {
+        if (await CameraSourceDeviceAsync(obs, token) is not { Length: > 0 } device)
+        {
+            return null;
+        }
+
+        var list = await obs.RequestAsync("GetInputPropertiesListPropertyItems", new { inputName = ObsSetupPlan.CameraInput, propertyName = "video_device_id" }, StepWait, token);
+        return ObsJson.Succeeded(list) ? CameraPluggedIn(device, Cameras(ObsJson.Data(list))) : null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="deviceId"/> is among the cameras OBS lists. The
+    /// same name counts too: the same camera in another USB socket has another
+    /// id, and OBS finds it by name. An empty list says nothing (null).
+    /// </summary>
+    public static bool? CameraPluggedIn(string deviceId, IReadOnlyList<ObsCamera> cameras)
+    {
+        if (cameras.Count == 0)
+        {
+            // OBS lists no cameras at all: either every camera's gone or it
+            // didn't answer properly - the picture check decides.
+            return null;
+        }
+
+        var name = CameraNameOf(deviceId);
+        return cameras.Any(c => c.DeviceId == deviceId || (name.Length > 0 && CameraNameOf(c.DeviceId) == name));
+    }
+
+    /// <summary>The camera's name from a video_device_id ("Elgato Facecam 4K:\\?\usb..." is "Elgato Facecam 4K").</summary>
+    public static string CameraNameOf(string deviceId)
+    {
+        var colon = deviceId.IndexOf(':');
+        return colon > 0 ? deviceId[..colon] : string.Empty;
+    }
+
+    /// <summary>
+    /// Whether OBS is drawing the camera source now (GetSourceActive's
+    /// videoActive), or null when it didn't say. A source OBS isn't drawing
+    /// can give an old picture, which mustn't be called frozen.
+    /// </summary>
+    public static async Task<bool?> CameraActiveAsync(IObsRequests obs, CancellationToken token)
+    {
+        var answer = await obs.RequestAsync("GetSourceActive", new { sourceName = ObsSetupPlan.CameraInput }, StepWait, token);
+        return ObsJson.Succeeded(answer) && ObsJson.Data(answer) is { ValueKind: JsonValueKind.Object } data
+            && data.TryGetProperty("videoActive", out var a) && a.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? a.GetBoolean()
+            : null;
+    }
+
     /// <summary>
     /// What people see (29 Nov 2026, Stream page L1): OBS's program scene,
     /// and a picture of it. Gets only. Nulls when OBS doesn't say.
@@ -807,6 +862,7 @@ public static class ObsSetup
         return (scene, ObsJson.Succeeded(answer) ? ObsJson.Text(ObsJson.Data(answer), "imageData") : null);
     }
 
+    /// <summary>A small screenshot of the camera source (S11.1), as OBS's imageData, or null.</summary>
     public static async Task<string?> CameraScreenshotAsync(IObsRequests obs, CancellationToken token, int width = ObsFrameCheck.ShotWidth)
     {
         var answer = await obs.RequestAsync("GetSourceScreenshot", new

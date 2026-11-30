@@ -267,6 +267,47 @@ internal static class StreamWiring
         _ => StreamChain.Picture.Unknown,
     };
 
+    /// <summary>How many camera shots in a row OBS may fail to give before the light says so (15 s at one every 5 s).</summary>
+    internal const int ShotsFailedBeforeSaying = 3;
+
+    /// <summary>Whether that many failed shots in a row is a problem to show (30 Nov 2026).</summary>
+    internal static bool CameraShotsFailing(int failedInARow) => failedInARow >= ShotsFailedBeforeSaying;
+
+    /// <summary>
+    /// The log line for a change in what the camera check knows (30 Nov 2026:
+    /// the pulled cord left nothing in the log), or null when nothing worth a
+    /// line changed (not known yet, or back to not known).
+    /// </summary>
+    internal static string? CameraLogLine(
+        (StreamChain.Picture Picture, bool Unplugged, bool Failing) before,
+        (StreamChain.Picture Picture, bool Unplugged, bool Failing) after,
+        string cameraName)
+    {
+        var camera = cameraName.Length > 0 ? $"The camera ({cameraName})" : "The camera";
+
+        if (after.Unplugged != before.Unplugged)
+        {
+            return after.Unplugged ? $"{camera} isn't in OBS's list of cameras: unplugged?" : $"{camera} is plugged in again.";
+        }
+
+        if (after.Failing != before.Failing)
+        {
+            return after.Failing ? "OBS isn't giving HeatCaller a picture from the camera." : "OBS is giving a camera picture again.";
+        }
+
+        if (after.Picture == before.Picture || after.Picture == StreamChain.Picture.Unknown)
+        {
+            return null;
+        }
+
+        return after.Picture switch
+        {
+            StreamChain.Picture.Frozen => "The camera picture has frozen.",
+            StreamChain.Picture.Black => "The camera picture is black.",
+            _ => before.Picture is StreamChain.Picture.Frozen or StreamChain.Picture.Black ? "The camera picture is moving again." : null,
+        };
+    }
+
     // ---- S3.4: quality ----
 
     /// <summary>The qualities the picker offers, best first. The last is the floor.</summary>
