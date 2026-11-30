@@ -81,6 +81,21 @@ internal static class StreamPageLayout
         ];
     }
 
+    /// <summary>
+    /// The row a light on the signal path opens (30 Nov 2026, Asher: "add the
+    /// ability to click on one of the six streaming circles and have the
+    /// screen open to that step"): the same row Rows draws that link in. OBS
+    /// to YouTube is the Upload row; HeatCaller folds into Drivers' phones.
+    /// </summary>
+    public static Row RowForLink(StreamChain.LinkId link) => link switch
+    {
+        StreamChain.LinkId.CameraAndObs => Row.CameraAndObs,
+        StreamChain.LinkId.Sound => Row.Sound,
+        StreamChain.LinkId.ObsToYouTube => Row.Upload,
+        StreamChain.LinkId.YouTube => Row.YouTube,
+        _ => Row.Phones,
+    };
+
     /// <summary>The Graphics row: the look's name and how much of it shows; amber when the phone pages server (where the graphics come from) is off.</summary>
     public static RowLook GraphicsRow(GraphicsFacts g)
     {

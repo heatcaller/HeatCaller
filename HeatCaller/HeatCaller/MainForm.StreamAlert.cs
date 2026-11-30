@@ -11,7 +11,9 @@ public sealed partial class MainForm
 {
     private Panel? _streamAlertBar;
     private Label? _streamAlertWords;
+    private Label? _streamAlertMark;
     private StreamAlert.Alert? _streamAlertShown;
+    private StreamAlert.Alert? _streamAlertDismissed;
     private readonly ToolTip _streamAlertTip = new();
     private bool _streamWentLiveThisRun;
 
@@ -21,14 +23,41 @@ public sealed partial class MainForm
 
     private void BuildStreamAlert()
     {
-        var bar = new Panel { Dock = DockStyle.Top, Visible = false, Padding = new Padding(UiLayout.AtDpi(12), UiLayout.AtDpi(6), UiLayout.AtDpi(8), UiLayout.AtDpi(6)) };
-        var words = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Font, FontStyle.Bold) };
+        // WHY (30 Nov 2026, Asher: "change the look of the warning banner on
+        // race control themed"): the strip was a slab of solid red or amber
+        // with plain text, unlike anything else in HeatCaller. It now wears
+        // the app's own card colour and text, with the light as a stripe down
+        // its left edge and a mark before the words, and a hairline under it.
+        var bar = new Panel { Dock = DockStyle.Top, Visible = false, Tag = AppTheme.KeepBackColor, Padding = new Padding(UiLayout.AtDpi(18), UiLayout.AtDpi(7), UiLayout.AtDpi(10), UiLayout.AtDpi(8)) };
+        bar.Paint += (_, e) =>
+        {
+            var red = _streamAlertShown?.Light == StreamChain.Light.Red;
+            using var stripe = new SolidBrush(red ? AppTheme.Danger : AppTheme.Warning);
+            e.Graphics.FillRectangle(stripe, 0, 0, UiLayout.AtDpi(5), bar.Height);
+            using var line = new Pen(AppTheme.Border);
+            e.Graphics.DrawLine(line, 0, bar.Height - 1, bar.Width, bar.Height - 1);
+        };
+        _streamAlertMark = new Label { Dock = DockStyle.Left, AutoSize = true, TextAlign = ContentAlignment.MiddleLeft, Font = AppTheme.TitleFont, UseMnemonic = false, Padding = new Padding(0, 0, UiLayout.AtDpi(8), 0) };
+        var words = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Font = AppTheme.BoldFont, UseMnemonic = false };
         var open = new Button { Text = "Open Stream", AutoSize = true, Dock = DockStyle.Right };
         AppTheme.StyleButton(open, AppTheme.ButtonKind.Secondary);
         open.Click += (_, _) => GoToPage("Stream");
+
+        // 30 Nov 2026 (Asher): Dismiss hides this one problem; anything else, or this one back after it clears, shows again (StreamAlert.KeepDismissed).
+        var dismiss = new Button { Text = "Dismiss", AutoSize = true, Dock = DockStyle.Right, Margin = new Padding(UiLayout.AtDpi(6), 0, 0, 0) };
+        AppTheme.StyleButton(dismiss, AppTheme.ButtonKind.Secondary);
+        dismiss.Click += (_, _) =>
+        {
+            _streamAlertDismissed = _streamAlertShown;
+            _streamAlertShown = null;
+            bar.Visible = false;
+        };
         bar.Controls.Add(words);
+        bar.Controls.Add(_streamAlertMark);
         bar.Controls.Add(open);
-        bar.Height = Math.Max(open.PreferredSize.Height, words.PreferredHeight) + bar.Padding.Vertical;
+        bar.Controls.Add(new Panel { Dock = DockStyle.Right, Width = UiLayout.AtDpi(6), Tag = AppTheme.KeepBackColor });
+        bar.Controls.Add(dismiss);
+        bar.Height = Math.Max(open.PreferredSize.Height, Math.Max(words.PreferredHeight, _streamAlertMark.PreferredHeight)) + bar.Padding.Vertical;
 
         // Added last, so it docks first: across the whole window, above the sidebar and the pages.
         Controls.Add(bar);
@@ -74,6 +103,9 @@ public sealed partial class MainForm
             _streamAlertSeen = null;
         }
 
+        _streamAlertDismissed = StreamAlert.KeepDismissed(alert, _streamAlertDismissed);
+        alert = StreamAlert.Showing(alert, _streamAlertDismissed);
+
         if (alert == _streamAlertShown)
         {
             return;
@@ -89,9 +121,27 @@ public sealed partial class MainForm
         }
 
         var red = alert.Light == StreamChain.Light.Red;
-        _streamAlertBar.BackColor = red ? AppTheme.Danger : AppTheme.Warning;
-        _streamAlertWords.ForeColor = red ? AppTheme.OnDanger : AppTheme.OnWarning;
+        _streamAlertBar.BackColor = AppTheme.Surface;
+
+        foreach (Control part in _streamAlertBar.Controls)
+        {
+            if (part is Panel gap)
+            {
+                gap.BackColor = AppTheme.Surface;
+            }
+        }
+
+        _streamAlertWords.ForeColor = AppTheme.TextDark;
+
+        if (_streamAlertMark is not null)
+        {
+            // The same marks as the Stream page's lights: ✕ red, ! amber.
+            _streamAlertMark.Text = red ? "✕" : "!";
+            _streamAlertMark.ForeColor = red ? AppTheme.Danger : AppTheme.Warning;
+        }
+
         _streamAlertWords.Text = alert.Words;
+        _streamAlertBar.Invalidate();
         _streamAlertTip.SetToolTip(_streamAlertWords, alert.Words);
         _streamAlertBar.Visible = true;
 

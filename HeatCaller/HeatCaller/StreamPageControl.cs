@@ -421,6 +421,7 @@ internal sealed class StreamPageControl : UserControl
         _page.Add(_top, gapBelow: UiLayout.SectionGap);
         _page.Add(_guide, gapBelow: UiLayout.SectionGap);
         _page.Add(_lights, gapBelow: UiLayout.HintGap);
+        _lights.LinkClicked += OpenRowForLink;
         _page.Add(_eachPartBar.With(_eachPart), gapBelow: UiLayout.RowGap);
 
         foreach (var row in StreamPageLayout.AllRows)
@@ -762,6 +763,39 @@ internal sealed class StreamPageControl : UserControl
         _outsideWhile = null;
         _outsideUnheldSinceUtc = null;
         _beforeOutside = default;
+    }
+
+    /// <summary>
+    /// A light on the signal path was clicked (30 Nov 2026, Asher): its row
+    /// opens, as if opened by hand, and comes into view. A row already open
+    /// stays open - the click means "show me this", never "close it".
+    /// </summary>
+    internal void OpenRowForLink(StreamChain.LinkId link)
+    {
+        var row = StreamPageLayout.RowForLink(link);
+
+        if (_open != row)
+        {
+            ToggleRow(row);
+        }
+
+        if (_rows.TryGetValue(row, out var shown) && shown.Card.Parent is not null)
+        {
+            ScrollIntoView(shown.Card);
+        }
+    }
+
+    /// <summary>Brings a part into view in whatever scrolls the page.</summary>
+    private void ScrollIntoView(Control part)
+    {
+        for (var up = part.Parent; up is not null; up = up.Parent)
+        {
+            if (up is ScrollableControl { AutoScroll: true } scroller)
+            {
+                scroller.ScrollControlIntoView(part);
+                return;
+            }
+        }
     }
 
     private void ToggleRow(StreamPageLayout.Row row)

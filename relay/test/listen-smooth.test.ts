@@ -391,7 +391,7 @@ describe("Listen live on the first tap (27 Nov 2026)", () => {
     await page.poll();
     await page.press();
 
-    assert.equal(page.btn.textContent, "Listen live");
+    assert.equal(page.btn.textContent, "Listen Only");
     assert.equal(page.intervals.length, 0);
   });
 });

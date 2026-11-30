@@ -499,9 +499,9 @@ describe("bug hunt 25 #33: Listen can be turned off on a phone that will not sta
 
     await page.press();
 
-    assert.equal(page.btn.textContent, "Listen live");
+    assert.equal(page.btn.textContent, "Listen Only");
     assert.equal(page.intervals.length, 0, "Listen is off: nothing is fetched any more");
-    assert.match(page.note.textContent, /Press Listen Live/);
+    assert.match(page.note.textContent, /Press Listen Only/);
   });
 
   it("does not take a second quick tap as Stop", async () => {
@@ -527,7 +527,7 @@ describe("bug hunt 25 #33: Listen can be turned off on a phone that will not sta
     assert.match(page.note.textContent, /Tap Stop listening to turn Listen off/);
 
     await page.press();
-    assert.equal(page.btn.textContent, "Listen live");
+    assert.equal(page.btn.textContent, "Listen Only");
     assert.equal(page.intervals.length, 0);
   });
 
@@ -548,7 +548,7 @@ describe("bug hunt 25 #33: Listen can be turned off on a phone that will not sta
     assert.doesNotMatch(page.note.textContent, /has not started the sound/);
 
     await page.press();
-    assert.equal(page.btn.textContent, "Listen live");
+    assert.equal(page.btn.textContent, "Listen Only");
     assert.equal(page.intervals.length, 0);
   });
 
@@ -557,7 +557,7 @@ describe("bug hunt 25 #33: Listen can be turned off on a phone that will not sta
     await page.poll();
     await page.poll();
     await page.press();
-    assert.equal(page.btn.textContent, "Listen live");
+    assert.equal(page.btn.textContent, "Listen Only");
 
     // The call ends: a tap may start sound again, but not the page by itself.
     let tapsRefused = 1;

@@ -25,7 +25,9 @@ const PAGE_CODE = ["pages.ts", "mespaces.ts", "garagepage.ts", "push.ts"]
  */
 const NOT_STORAGE = new Set([
   "hc-banner", "hc-marshal", "hc-marshal-soon", "hc-owe", "hc-owe-bar", "hc-owing", "hc-race", "hc-result", "hc-soon",
-  "hc-video", "hg-garage", "hg-manage-mac1", "hg-manage-mac2",
+  "hc-video", "hg-garage",
+  // 30 Nov 2026: a class on the page marking a phone-sized screen (the upright notice).
+  "hc-phone", "hg-manage-mac1", "hg-manage-mac2",
   // The offline copies' store, named after the build: listed as "hc-pages-" on its own.
   "hc-pages-",
 ]);

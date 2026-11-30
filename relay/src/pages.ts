@@ -313,8 +313,13 @@ const STYLE = `
    phone held sideways is asked to turn back instead, over the whole page.
    Touch screens no taller than a phone on its side only: a laptop window
    or a tablet is left alone. */
+/* WHY (30 Nov 2026, Asher: "when moving from tab to tab while minimized the
+   window says turn your phone upright"): the test was the window's shape and
+   pointer only, so a small, squashed window on a touch laptop or in the app
+   was taken for a phone on its side. Now PORTRAIT_JS also has to find a
+   phone-sized SCREEN (html.hc-phone), which no window size can fake. */
 @media (orientation: landscape) and (max-height: 500px) and (hover: none) and (pointer: coarse) {
-  body::after { content: "Turn your phone upright"; position: fixed; inset: 0; z-index: 9999;
+  html.hc-phone body::after { content: "Turn your phone upright"; position: fixed; inset: 0; z-index: 9999;
                 display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center;
                 background: var(--bg); color: var(--text); font-size: 1.2rem; font-weight: 600; }
 }
@@ -1984,6 +1989,17 @@ try {
 // driver. Gone; pinch-zoom itself stays (14 Nov 2026).
 `;
 
+/**
+ * Whether a screen is a phone's (30 Nov 2026, Asher: a minimized window said
+ * "Turn your phone upright"): a touch screen whose short side is at most
+ * 500 CSS px. The screen's size, not the window's, so a small window on a
+ * laptop or desktop is never taken for a phone held sideways. Plain
+ * JavaScript inside: it is put into every page as it is.
+ */
+export function isPhoneScreen(width: number, height: number, touchPoints: number): boolean {
+  return touchPoints > 0 && width > 0 && height > 0 && Math.min(width, height) <= 500;
+}
+
 // Portrait only (7 Nov 2026, Asher: "disable landscape mode web app wide"):
 // ask the screen to stay upright. Only an installed app on Android grants
 // it; everywhere else it is refused, quietly, and the style's "Turn your
@@ -1995,6 +2011,11 @@ try {
     if (asked && typeof asked.catch === 'function') asked.catch(() => {});
   }
 } catch (e) { /* not allowed here */ }
+// A phone: a touch screen whose short side is a phone's (screen, not window:
+// a laptop's window can be made as small as a phone, its screen can't).
+try {
+  if ((${isPhoneScreen.toString()})(screen.width, screen.height, navigator.maxTouchPoints || 0)) document.documentElement.classList.add('hc-phone');
+} catch (e) { /* no screen size: no notice */ }
 `;
 
 /** Shared by every page: escaping, time formatting, and polling that stops when nobody is looking. */
@@ -9400,8 +9421,8 @@ function listenControl(listening: boolean): string {
   }
 
   return '<div class="card" id="listen">'
-    + '<button type="button" id="listenbtn" class="btn">Listen live</button>'
-    + '<p class="note" id="listennote">Press Listen Live to hear the broadcast.</p>'
+    + '<button type="button" id="listenbtn" class="btn">Listen Only</button>'
+    + '<p class="note" id="listennote">Press Listen Only to hear the broadcast.</p>'
     + "</div>";
 }
 
@@ -11381,7 +11402,7 @@ const LISTEN_JS = `
       // away. Asked first: that phone keeps its video, untouched.
       if (ctx === null && typeof (window.AudioContext || window.webkitAudioContext) !== 'function') {
         on = false;
-        btn.textContent = 'Listen live';
+        btn.textContent = 'Listen Only';
         say('This browser cannot play it.');
         return;
       }
@@ -11411,7 +11432,7 @@ const LISTEN_JS = `
 
         if (typeof Context !== 'function') {
           on = false;
-          btn.textContent = 'Listen live';
+          btn.textContent = 'Listen Only';
           say('This browser cannot play it.');
           return;
         }
@@ -11438,8 +11459,8 @@ const LISTEN_JS = `
   });
 
   function stop() {
-    btn.textContent = 'Listen live';
-    say('Press Listen Live to hear the broadcast.');
+    btn.textContent = 'Listen Only';
+    say('Press Listen Only to hear the broadcast.');
 
     if (timer !== null) {
       window.clearInterval(timer);

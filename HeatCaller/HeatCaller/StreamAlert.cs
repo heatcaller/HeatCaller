@@ -155,6 +155,26 @@ public static class StreamAlert
         return still;
     }
 
+    /// <summary>
+    /// The strip the director dismissed, kept while the strip would still say
+    /// exactly that; null once it says anything else or goes.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, Asher: "add a button to dismiss the banner on race
+    /// control"): the strip could only go by fixing the problem, so one the
+    /// director had seen and chose to leave (a camera being swapped, a stream
+    /// stopped on purpose) sat across Race Control until it cleared. Dismiss
+    /// hides that one problem only: a different problem, a change of light,
+    /// or the same problem back after it cleared, shows again, so a dismiss
+    /// never hides something new.
+    /// </remarks>
+    public static Alert? KeepDismissed(Alert? alert, Alert? dismissed) =>
+        alert is not null && alert == dismissed ? dismissed : null;
+
+    /// <summary>What the strip shows once a dismissed one (KeepDismissed) is taken off.</summary>
+    public static Alert? Showing(Alert? alert, Alert? dismissed) =>
+        alert is not null && alert == dismissed ? null : alert;
+
     /// <summary>Whether the strip has just gone red (it flashes the taskbar once then).</summary>
     public static bool JustWentRed(Alert? before, Alert? now) =>
         now?.Light == StreamChain.Light.Red && before?.Light != StreamChain.Light.Red;

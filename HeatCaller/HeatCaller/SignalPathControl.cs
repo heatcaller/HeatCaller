@@ -29,6 +29,54 @@ internal sealed class SignalPathControl : Control
         FitHeight();
     }
 
+    /// <summary>
+    /// A light was clicked (30 Nov 2026, Asher: "click on one of the six
+    /// streaming circles and have the screen open to that step"): the page
+    /// opens that link's row. Before, the lights only drew.
+    /// </summary>
+    public event Action<StreamChain.LinkId>? LinkClicked;
+
+    /// <summary>The light under a point, by its node or its caption; null between them.</summary>
+    internal StreamChain.LinkId? LinkAt(Point p)
+    {
+        if (_chain.Count == 0)
+        {
+            return null;
+        }
+
+        var perRow = Folded(Width) ? 3 : 6;
+        var cell = Width / (float)perRow;
+
+        for (var i = 0; i < 6 && i < _chain.Count; i++)
+        {
+            var row = i / perRow;
+            var area = new RectangleF(cell * (i % perRow), 4 + row * RowHeight - 4, cell, RowHeight);
+
+            if (area.Contains(p))
+            {
+                return _chain[i].Link;
+            }
+        }
+
+        return null;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        Cursor = LinkAt(e.Location) is null ? Cursors.Default : Cursors.Hand;
+    }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+
+        if (e.Button == MouseButtons.Left && LinkAt(e.Location) is { } link)
+        {
+            LinkClicked?.Invoke(link);
+        }
+    }
+
     /// <summary>The statuses to draw, in page order.</summary>
     public void Show(IReadOnlyList<StreamChain.Status> chain)
     {
