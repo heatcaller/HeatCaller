@@ -368,6 +368,52 @@ public sealed class BugHunt25_CommentaryServiceTests : IDisposable
         Assert.True(asks >= 0 && reports > asks, "the announcer should be asking before the commentary waits on it");
     }
 
+    [Fact]
+    public void A_voice_tag_in_the_written_line_or_the_spoken_one_does_not_hide_the_line()
+    {
+        // The written line can carry voice tags that are taken out before it
+        // is handed to the announcer, or be tagged afterwards.
+        var tagged = "[excited] Welcome back to the track! [cheerful] Heat three is on the grid, and Sam says the plan is to win the A-Main tonight.";
+
+        Assert.True(CommentaryService.CarriesLine(IntroLine, tagged));
+        Assert.True(CommentaryService.CarriesLine(tagged, IntroLine));
+        Assert.False(CommentaryService.CarriesLine("[excited] Two minutes to the start of heat three.", tagged));
+    }
+
+    [Fact]
+    public void A_real_announcer_that_is_muted_tells_the_lines_owner_it_was_lost_and_asks_about_no_other_line()
+    {
+        var announcer = new AnnouncementService(ProfileStore.Load(), VoiceSettingsStore.Load(), SoundEffectsStore.Load());
+        var spoken = 0;
+        var lost = 0;
+        var asked = new List<string>();
+
+        announcer.LineWatch = text =>
+        {
+            asked.Add(text);
+            return text == IntroLine ? (() => spoken++, () => lost++) : null;
+        };
+
+        announcer.Muted = true;
+        announcer.SpeakReminder(IntroLine);
+        announcer.SpeakReminder("Two minutes to the start of heat three.");
+
+        Assert.Equal(0, spoken);
+        Assert.Equal(1, lost);
+        Assert.Equal(2, asked.Count);
+    }
+
+    [Fact]
+    public void The_main_window_joins_the_announcer_to_the_commentary_as_soon_as_both_exist()
+    {
+        var window = Source("MainForm.cs");
+        var made = window.IndexOf("_commentary = new CommentaryService(", StringComparison.Ordinal);
+        var joined = window.IndexOf("_announcer.LineWatch = text => _commentary.GoalCarriedBy(text);", StringComparison.Ordinal);
+
+        Assert.True(made >= 0 && joined > made, "joined after both are made");
+        Assert.Contains("_commentary.AnnouncerReportsLines = true;", window[joined..], StringComparison.Ordinal);
+    }
+
     private static string Source(string file)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

@@ -1134,6 +1134,14 @@ public partial class MainForm : Form
         _commentary.HeldGoalGiven = (transponder, givenAt) =>
             TryPost(() => DriverCrew.SaveLandedGoal(_profiles, transponder, givenAt));
 
+        // WHY (30 Nov 2026, bug hunt 25 #32, open items): the announcer tells
+        // the commentary whether a line that carries a goal was spoken or
+        // lost. That was joined only where the Announcer page first builds
+        // its director, so an intro written before then still landed its
+        // goal as it was written. Joined here as well, as soon as both exist.
+        _announcer.LineWatch = text => _commentary.GoalCarriedBy(text);
+        _commentary.AnnouncerReportsLines = true;
+
         // Read live, so switching the model on the Voice Settings page takes
         // effect immediately rather than needing a restart.
         _commentary.VoiceSupportsAudioTagsProvider = () => _voiceStore.Current.SupportsAudioTags;

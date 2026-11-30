@@ -529,7 +529,11 @@ public sealed class CommentaryService
     /// </summary>
     internal static bool CarriesLine(string? spoken, string? written)
     {
-        static List<string> Words(string? text) => Regex.Matches((text ?? string.Empty).ToLowerInvariant(), @"[\p{L}\p{N}]+")
+        // Voice tags ("[excited]") are not words the room hears: the written
+        // line can carry them and the line handed to the announcer may have
+        // had them taken out (StripAudioTags), or the other way round. Left
+        // in, a tagged line never matched and its goal was never landed.
+        static List<string> Words(string? text) => Regex.Matches(AudioTagPattern.Replace(text ?? string.Empty, " ").ToLowerInvariant(), @"[\p{L}\p{N}]+")
             .Select(m => m.Value)
             .ToList();
 
