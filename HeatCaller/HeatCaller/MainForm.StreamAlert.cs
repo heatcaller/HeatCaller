@@ -15,6 +15,10 @@ public sealed partial class MainForm
     private readonly ToolTip _streamAlertTip = new();
     private bool _streamWentLiveThisRun;
 
+    // 30 Nov 2026 (asked by Asher after bug hunt 26): since when the page has counted as live, and the amber lights seen at going live (StreamAlert.SeenAtGoingLive).
+    private DateTime? _streamAlertLiveSinceUtc;
+    private IReadOnlyDictionary<StreamChain.LinkId, string>? _streamAlertSeen;
+
     private void BuildStreamAlert()
     {
         var bar = new Panel { Dock = DockStyle.Top, Visible = false, Padding = new Padding(UiLayout.AtDpi(12), UiLayout.AtDpi(6), UiLayout.AtDpi(8), UiLayout.AtDpi(6)) };
@@ -50,7 +54,24 @@ public sealed partial class MainForm
             var input = StreamInput();
             var chain = _streamPage is { Shown.Count: > 0 } page ? page.Shown : StreamChain.For(input);
             var live = input.OpenPieceSinceUtc is not null || input.Obs == StreamChain.ObsState.Streaming;
-            alert = StreamAlert.For(chain, true, live, _streamWentLiveThisRun, pageStream.Visible);
+
+            // WHY (30 Nov 2026, asked by Asher after bug hunt 26): every
+            // amber light showed while live, so a warning that was there
+            // before Go live was pressed (the Sound light, on default
+            // settings) sat across every page all night. What was amber at
+            // going live is kept here and left off the strip; the rule is
+            // StreamAlert.SeenAtGoingLive. "Going live" is the moment this
+            // page starts counting as live, the same test the strip always
+            // used. Kept up on the Stream page too, where no strip shows.
+            _streamAlertLiveSinceUtc = live ? _streamAlertLiveSinceUtc ?? input.NowUtc : null;
+            _streamAlertSeen = StreamAlert.SeenAtGoingLive(_streamAlertSeen, chain, live, StreamAlert.StillGoingLive(_streamAlertLiveSinceUtc, input.NowUtc));
+            alert = StreamAlert.For(chain, true, live, _streamWentLiveThisRun, pageStream.Visible, _streamAlertSeen);
+        }
+        else
+        {
+            // Race video off is not live: a later stream starts again.
+            _streamAlertLiveSinceUtc = null;
+            _streamAlertSeen = null;
         }
 
         if (alert == _streamAlertShown)

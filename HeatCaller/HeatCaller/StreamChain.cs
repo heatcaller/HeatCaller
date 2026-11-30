@@ -95,6 +95,15 @@ public static class StreamChain
         public bool CameraMissing { get; init; }
         /// <summary>The camera HeatCaller's camera source uses isn't in OBS's list of cameras: unplugged, or Windows lost it (30 Nov 2026).</summary>
         public bool CameraUnplugged { get; init; }
+        /// <summary>
+        /// Only read while <see cref="CameraUnplugged"/> is true: what Find
+        /// cameras could put on the stream in the camera's place, from the
+        /// same list of OBS's the camera watch has just read
+        /// (StreamNightRules.CameraToFind). Null: OBS lists no other camera,
+        /// so no button helps. A name: the camera Find cameras would put in
+        /// by itself. Empty: OBS lists others and a person has to pick.
+        /// </summary>
+        public string? OtherCamera { get; init; }
         /// <summary>OBS has failed to give a picture of the camera several times running (30 Nov 2026).</summary>
         public bool CameraShotsFailing { get; init; }
         /// <summary>When OBS lost YouTube, tried again, gave up and stopped the stream, or null (30 Nov 2026).</summary>
@@ -292,9 +301,20 @@ public static class StreamChain
         var onAir = Live(i) || i.Racing;
         var bad = onAir ? Light.Red : Light.Amber;
 
+        // WHY (30 Nov 2026, asked by Asher after bug hunt 26): an unplugged
+        // camera always had Restart camera beside it, and before going live
+        // Restart camera became the page's main button - which cannot help a
+        // camera that isn't plugged in - while the Camera and OBS row's own
+        // line said to plug it in and press Find cameras. One set of words
+        // now (CameraUnpluggedWords), by what OBS can see: no other camera,
+        // "plug it back in" and no button; another camera listed, Find
+        // cameras, which puts that one on the stream and keeps the club's
+        // camera saved (bug hunt 26 #4). Restart camera stays for a camera
+        // that is plugged in with no picture, below.
         if (i.CameraUnplugged)
         {
-            return new(LinkId.CameraAndObs, name, bad, CameraUnpluggedWords(i.CameraName), Fix.RestartCamera);
+            return new(LinkId.CameraAndObs, name, bad, CameraUnpluggedWords(i.CameraName, i.OtherCamera),
+                i.OtherCamera is null ? Fix.None : Fix.FindCameras);
         }
 
         if (i.Picture == Picture.Frozen)
@@ -605,9 +625,34 @@ public static class StreamChain
     internal static string GaveUpWords(DateTime gaveUpUtc) =>
         $"OBS lost YouTube, tried again, and gave up at {AppTime.TimeOfDay(gaveUpUtc.ToLocalTime())}, so the stream stopped. Check the internet, then press Go live.";
 
-    /// <summary>What the Camera and OBS light says when the camera isn't in OBS's list of cameras.</summary>
-    internal static string CameraUnpluggedWords(string cameraName) =>
-        $"The camera{(cameraName.Length > 0 ? $" ({cameraName})" : string.Empty)} isn't plugged in, or Windows can't see it. Plug it back in; if the picture doesn't come back, press Restart camera.";
+    /// <summary>
+    /// THE ONE SENTENCE FOR AN UNPLUGGED CAMERA: what the Camera and OBS
+    /// light says when the camera isn't in OBS's list of cameras, and what
+    /// the Camera and OBS row's own line and Find cameras say for the same
+    /// thing (StreamNightRules.CameraAwayWords hands over to this).
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, asked by Asher after bug hunt 26): the light said
+    /// "Plug it back in; if the picture doesn't come back, press Restart
+    /// camera" while the row's line, a few inches below, said "Plug it in,
+    /// then press Find cameras" - two instructions for one unplugged camera,
+    /// and neither button brings back a camera that isn't there. Now by what
+    /// OBS can see (<paramref name="otherCamera"/>, StreamChain.Input.OtherCamera):
+    /// nothing else listed, only "Plug it back in"; another camera listed,
+    /// Find cameras is offered, and the words say what it does. The row is
+    /// named in full because these words also show off the Stream page (the
+    /// strip on every page, Race Control's STREAM block, Ready to race).
+    /// </remarks>
+    /// <param name="cameraName">The camera's name, or empty when it isn't known.</param>
+    /// <param name="otherCamera">Null: no other camera. A name: the one Find cameras would put in. Empty: others are listed, and a person picks.</param>
+    internal static string CameraUnpluggedWords(string cameraName, string? otherCamera = null)
+    {
+        var away = $"The camera{(cameraName.Length > 0 ? $" ({cameraName})" : string.Empty)} isn't plugged in, or Windows can't see it.";
+
+        return otherCamera is null ? $"{away} Plug it back in."
+            : otherCamera.Length > 0 ? $"{away} Plug it back in, or press Find cameras in the Stream page's Camera and OBS row to put {otherCamera} on the stream until it's back."
+            : $"{away} Plug it back in, or press Find cameras in the Stream page's Camera and OBS row, then pick another camera in that row.";
+    }
 
     /// <summary>What the YouTube light says when YouTube ended the broadcast but OBS still sends.</summary>
     internal static string EndedWhileStreamingWords(DateTime endedUtc) =>

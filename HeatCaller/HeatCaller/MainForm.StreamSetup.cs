@@ -200,6 +200,10 @@ public sealed partial class MainForm
     private DateTime _cameraShotNextUtc;
     // 30 Nov 2026: the camera not in OBS's list, and screenshots failing in a row.
     private volatile bool _cameraUnplugged;
+
+    // 30 Nov 2026 (asked by Asher after bug hunt 26): with the camera unplugged, what Find cameras could put in its place (StreamNightRules.CameraToFind); null for nothing.
+    private volatile string? _cameraOther;
+    private volatile string _cameraAwayName = string.Empty;
     private volatile int _cameraShotsFailed;
     private (StreamChain.Picture Picture, bool Unplugged, bool Failing) _cameraLogged = (StreamChain.Picture.Unknown, false, false);
 
@@ -825,6 +829,8 @@ public sealed partial class MainForm
                 _cameraPicture = (int)StreamChain.Picture.Unknown;
                 _cameraWatchClear = true;
                 _cameraUnplugged = false;
+                _cameraOther = null;
+                _cameraAwayName = string.Empty;
                 _cameraShotsFailed = 0;
             }
 
@@ -1495,9 +1501,24 @@ public sealed partial class MainForm
         }
 
         // Not known (OBS didn't say) keeps what was last known.
-        if (await ObsSetup.CameraPluggedInAsync(obs, token) is { } pluggedIn)
+        var plug = await ObsSetup.CameraPlugAsync(obs, token);
+
+        if (plug.PluggedIn is { } pluggedIn)
         {
             _cameraUnplugged = !pluggedIn;
+
+            // WHY (30 Nov 2026, asked by Asher after bug hunt 26): the light
+            // said "press Restart camera" for an unplugged camera whatever
+            // else OBS listed. From the list this watch has just read (no
+            // further request): what Find cameras could put in its place,
+            // or null for nothing, when the light says only to plug it in.
+            _cameraOther = pluggedIn ? null : StreamNightRules.CameraToFind(_settings.StreamCameraDeviceId, plug.Cameras);
+
+            // The unplugged camera's own name, for when the Camera box has
+            // none to give: the box only lists cameras OBS can use, so with
+            // the camera away from the start the light said "The camera
+            // isn't plugged in" beside a row line that named it.
+            _cameraAwayName = pluggedIn ? string.Empty : ObsSetup.CameraNameOf(plug.Device ?? string.Empty);
 
             // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch):
             // the camera was decided twice. This watch cleared "isn't
@@ -1645,6 +1666,15 @@ public sealed partial class MainForm
             : picked is not null
                 ? $"The camera is {picked.Name}. Set up OBS puts it in every race scene."
                 : "Pick the camera. Set up OBS puts it in every race scene.";
+
+        // WHY (30 Nov 2026, asked by Asher after bug hunt 26): with the
+        // club's camera unplugged and nothing else listed, this said "Pick
+        // the camera" over an empty Camera box, while the light said to
+        // plug it back in. The light's own sentence is said here too.
+        if (picked is null && StreamNightRules.FindCamerasSaysPlugItIn(_settings.StreamCameraDeviceId, cameras))
+        {
+            _obsSays.Text = StreamNightRules.CameraAwayWords(_settings.StreamCameraName, null);
+        }
 
         // Picked by itself, and HeatCaller's collection in use: straight into OBS.
         // Bug hunt 26 #4, lookback: as HeatCaller's own pick, with the list

@@ -1053,15 +1053,35 @@ public static class ObsSetup
     /// of cameras has it, false when it doesn't, null when OBS didn't say or
     /// the source has no camera picked (CameraMissing says that). Gets only.
     /// </summary>
-    public static async Task<bool?> CameraPluggedInAsync(IObsRequests obs, CancellationToken token)
+    public static async Task<bool?> CameraPluggedInAsync(IObsRequests obs, CancellationToken token) =>
+        (await CameraPlugAsync(obs, token)).PluggedIn;
+
+    /// <summary>
+    /// CameraPluggedInAsync's answer together with OBS's camera list it was
+    /// worked out from (null when there is no answer). The same two Gets.
+    /// WHY (30 Nov 2026, asked by Asher after bug hunt 26): the 5-second
+    /// camera watch read OBS's list and threw it away, so the Camera and OBS
+    /// light could not tell an unplugged camera with nothing else to use
+    /// (plug it in; no button helps) from one with another camera listed
+    /// (Find cameras). The list is handed back, with no further request.
+    /// </summary>
+    /// <returns>The plug, OBS's list, and the camera the source names (for its name, CameraNameOf).</returns>
+    public static async Task<(bool? PluggedIn, IReadOnlyList<ObsCamera>? Cameras, string? Device)> CameraPlugAsync(IObsRequests obs, CancellationToken token)
     {
         if (await CameraSourceDeviceAsync(obs, token) is not { Length: > 0 } device)
         {
-            return null;
+            return (null, null, null);
         }
 
         var list = await obs.RequestAsync("GetInputPropertiesListPropertyItems", new { inputName = ObsSetupPlan.CameraInput, propertyName = "video_device_id" }, StepWait, token);
-        return ObsJson.Succeeded(list) ? CameraPluggedIn(device, Cameras(ObsJson.Data(list))) : null;
+
+        if (!ObsJson.Succeeded(list))
+        {
+            return (null, null, device);
+        }
+
+        var cameras = Cameras(ObsJson.Data(list));
+        return (CameraPluggedIn(device, cameras), cameras, device);
     }
 
     /// <summary>
