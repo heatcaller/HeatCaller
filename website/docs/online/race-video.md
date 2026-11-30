@@ -86,6 +86,18 @@ Once you're set up, a problem on a later night doesn't send you back to the six 
 
 While you're live, what viewers see comes first. If the camera goes black or freezes, or OBS loses YouTube, the guide says so and for how long ("The camera went black 20 seconds ago."), and the main button is **Be right back**. When HeatCaller put **Be right back** on by itself (see [Recording and the camera](#recording-and-the-camera)), it puts the race back on by itself once the picture's back. If you put it on, you take it off.
 
+### What HeatCaller watches
+
+From the moment OBS connects, live or not, HeatCaller checks every few seconds:
+
+- **The camera.** Whether the camera is still plugged in, and whether its picture is moving, frozen or black. Pull the cord and the **Camera and OBS** light says "The camera (Elgato Facecam 4K) isn't plugged in, or Windows can't see it" within seconds. It also says when OBS stops giving HeatCaller a picture from the camera at all.
+- **OBS and YouTube.** When OBS loses YouTube it says OBS is reconnecting; if OBS tries again and gives up, the stream stops and the **OBS to YouTube** light says so, with **Go live**, for half an hour.
+- **The rest of the chain:** the sound, YouTube's own word on the broadcast, tonight's link and what drivers' phones are offered.
+
+While you're live, a problem with any of these is red. Before you go live, a camera problem is amber, so setting up with the lens cap on doesn't shout at you. Each change in the camera is written to the log, for example "The camera (Elgato Facecam 4K) isn't in OBS's list of cameras: unplugged?".
+
+**On every page.** While you're live, a red or amber light shows as a strip across the top of HeatCaller, whichever page you're on, with **Open Stream**. It goes when the light is green again. Once you've been live, a red light keeps showing there after the stream stops (OBS closed, or OBS giving up on YouTube). If HeatCaller isn't the window in front when the strip goes red, its taskbar button flashes. With race video off, the strip never shows.
+
 After **Stop**, the guide shows **Stream ended**: how long the stream ran, the most watching, where **Copy chapters** is, and the night's problems, for example "2 problems tonight: Camera and OBS 1:12 (Restart camera), Upload 0:20". It stays until you go live again.
 
 ## Go live, Test the stream, Stop
@@ -252,7 +264,7 @@ If OBS is in Advanced output mode, HeatCaller can't set the bitrate, and the row
 **Camera**, at the top of the page, shows the camera's picture, refreshed every few seconds, whichever scene OBS is on. When OBS's **HeatCaller camera** has no camera picked, the **Camera and OBS** light says "OBS has no camera picked, so the stream would show no picture." with **Find cameras**. HeatCaller remembers the camera you pick.
 
 - **Keep a recording on OBS's PC while it streams** (on by default) records a copy on the streaming PC whenever the stream runs, so a night whose live video failed can still be uploaded later. The line under it says how much disk is free.
-- **Switch OBS to Be right back by itself if the camera freezes or goes black while racing** (off by default, under **Advanced**). HeatCaller then puts the race back on by itself once the picture moves again. Either way, the Camera and OBS light goes red when the picture freezes or goes black, with **Restart camera** beside it.
+- **Switch OBS to Be right back by itself if the camera freezes or goes black while racing** (off by default, under **Advanced**). HeatCaller then puts the race back on by itself once the picture moves again. Either way, the Camera and OBS light goes red when the picture freezes or goes black while you're live, racing or not, with **Restart camera** beside it.
 
 ### OBS signed in to YouTube
 
@@ -323,6 +335,8 @@ Drivers can say **It opens too early** or **It opens too late** from under the p
 
 ## Who sees video, and taking it down
 
+- **One sound at a time on a phone.** Tapping **Watch live** or **Watch my race** turns **Listen** off, and tapping **Listen live** closes the video, since the video's sound carries the announcer a few seconds behind **Listen**. When a phone won't start the video with its sound, it plays muted with **Tap for sound** over its corner; that tap turns **Listen** off too. A video that comes back by itself, when the driver returns to the **Live** tab, plays muted and leaves **Listen** on.
+
 - **Show it on the public results too (juniors' races stay on their own night)** (on by default): every race with video shows it on Results as well as on each driver's night. Off: only on each driver's own night.
 - **Juniors' races** (any race with a driver whose profile is marked junior, or with a club rental transponder in it) only ever show on each driver's own night, never on public results. On the stream itself, juniors' names are shortened: see [Junior drivers](../screens/stream-overlays.md#junior-drivers).
 - **Hide one race:** click **Hide races**, tick it in **Hide race videos** ("Ticked races show no video on any driver's page. To remove the video itself, edit it on YouTube.") and click **Save**. **Hide a whole piece:** tick its **Hide** box. The link goes from every page at once.
@@ -348,7 +362,9 @@ What each light says when it isn't green, and what to do.
 | "HeatCaller can't reach ... at all." | Check the address, and that both PCs are on the same network (a cable or travel router helps). |
 | "This OBS ... is too old." | Update OBS to version 28 or later. |
 | "The phone pages server is off ..." | Press **Start it**. |
+| "The camera ... isn't plugged in, or Windows can't see it." | Plug the camera back in. If the picture doesn't come back, press **Restart camera**. |
 | "The camera picture has frozen." or "The camera picture is black." | Check the camera's cable and cover, or press **Restart camera**. |
+| "OBS isn't giving HeatCaller a picture from the camera." | Check the camera is plugged in, or press **Restart camera**. |
 | "This laptop is struggling to stream and time at once ..." | Press **Lower the quality**, or stream from a second PC. |
 | "... is connected. Press Set up OBS ..." | Press **Set up OBS**. |
 
@@ -366,6 +382,7 @@ What each light says when it isn't green, and what to do.
 |---|---|
 | "OBS makes its own broadcast when it's signed in to YouTube ..." | Press **Use the club's stream key instead**. |
 | "OBS lost YouTube and is reconnecting." | Wait; OBS reconnects by itself. Check the venue's internet. |
+| "OBS lost YouTube, tried again, and gave up ..." | Check the venue's internet, then press **Go live**. |
 | "The upload can't keep up with the stream." | Press **Lower the quality**. |
 
 **YouTube**

@@ -124,11 +124,13 @@ public class StreamSetupChainTests
     }
 
     [Fact]
-    public void A_frozen_or_black_camera_is_red_only_while_racing()
+    public void A_frozen_or_black_camera_is_red_while_live_racing_or_not()
     {
         Assert.Equal(StreamChain.Light.Red, Link(Healthy with { Picture = StreamChain.Picture.Frozen }, StreamChain.LinkId.CameraAndObs).Light);
         Assert.Equal(StreamChain.Light.Red, Link(Healthy with { Picture = StreamChain.Picture.Black }, StreamChain.LinkId.CameraAndObs).Light);
-        Assert.Equal(StreamChain.Light.Green, Link(Healthy with { Picture = StreamChain.Picture.Frozen, Racing = false }, StreamChain.LinkId.CameraAndObs).Light);
+        // 30 Nov 2026 (the pulled cord on Starting soon): live between races is red too; before going live, amber.
+        Assert.Equal(StreamChain.Light.Red, Link(Healthy with { Picture = StreamChain.Picture.Frozen, Racing = false }, StreamChain.LinkId.CameraAndObs).Light);
+        Assert.Equal(StreamChain.Light.Amber, Link(Healthy with { Picture = StreamChain.Picture.Black, Racing = false, Obs = StreamChain.ObsState.Connected, OpenPieceSinceUtc = null }, StreamChain.LinkId.CameraAndObs).Light);
     }
 
     [Fact]

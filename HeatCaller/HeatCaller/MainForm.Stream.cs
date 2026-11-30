@@ -373,6 +373,11 @@ public sealed partial class MainForm
             ObsInstalledHere = ObsHost.IsThisPc(host) && _settings.VideoEnabled && ObsLauncher.FindOnThisPc() is not null,
             CameraMissing = _cameraSourceEmpty && (_obsLink?.Status.Connected == true),
 
+            // 30 Nov 2026 (the pulled cord): the camera's plug and OBS's pictures of it, and OBS giving up on YouTube.
+            CameraUnplugged = _cameraUnplugged && (_obsLink?.Status.Connected == true),
+            CameraShotsFailing = StreamWiring.CameraShotsFailing(_cameraShotsFailed) && (_obsLink?.Status.Connected == true),
+            ObsGaveUpUtc = _obsLink?.Status.GaveUpUtc,
+
             // S4.10: how long the laptop's last post to the relay took.
             RelayPostSeconds = double.IsNaN(_relayPublisher.LastPostSeconds) ? null : _relayPublisher.LastPostSeconds,
 

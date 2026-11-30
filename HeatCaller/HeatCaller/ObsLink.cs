@@ -109,6 +109,25 @@ public sealed record ObsStatus
     public DateTime? HeardUtc { get; init; }
 
     /// <summary>
+    /// When OBS stopped the stream while reconnecting to YouTube - it tried
+    /// again and gave up - or null. Cleared when the stream starts again.
+    /// </summary>
+    public DateTime? GaveUpUtc { get; init; }
+
+    /// <summary>
+    /// This snapshot after OBS said the stream started or stopped.
+    /// WHY (30 Nov 2026, Asher: "at every step on the chain it should be
+    /// monitoring"): a stop while reconnecting is OBS giving up on YouTube,
+    /// which looked the same as a stop on purpose. It's kept (GaveUpUtc).
+    /// </summary>
+    public ObsStatus WithStreamEvent(bool started, DateTime nowUtc) => this with
+    {
+        Streaming = started,
+        Reconnecting = false,
+        GaveUpUtc = started ? null : Reconnecting ? nowUtc : GaveUpUtc,
+    };
+
+    /// <summary>
     /// This snapshot once the link has dropped: not connected, and nothing
     /// known about OBS's stream or recording any more.
     /// WHY (29 Nov 2026, bug hunt 25 #42): only Connected was cleared, so
@@ -1243,8 +1262,9 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                 if (started) { _stream.Started(DateTime.UtcNow); State = "streaming"; }
                 else { _stream.Stopped(DateTime.UtcNow); State = "connected"; }
                 _lastStreaming = started;
-                SetStatus(s => s with { Streaming = started, Reconnecting = false });
-                _log?.Invoke(started ? "[video] The stream went live." : "[video] The stream stopped.");
+                var gaveUp = !started && Status.Reconnecting;
+                SetStatus(s => s.WithStreamEvent(started, DateTime.UtcNow));
+                _log?.Invoke(started ? "[video] The stream went live." : gaveUp ? "[video] OBS lost YouTube, tried again and gave up: the stream stopped." : "[video] The stream stopped.");
             }
 
             var eventType = ObsJson.Text(d, "eventType");
