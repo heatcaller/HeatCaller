@@ -166,17 +166,45 @@ public sealed class StreamTonight
         }
     }
 
+    /// <summary>The race night a moment belongs to: 6am to 6am, on this laptop's clock (CLAUDE.md).</summary>
+    internal static DateTime NightOf(DateTime utc) => PlayAgain.NightOf(utc.ToLocalTime());
+
+    /// <summary>
+    /// Whether a piece is an earlier race night's. WHY (30 Nov 2026, Asher:
+    /// "the app isn't pasting the youtube link automaticly"): this was "every
+    /// piece started more than 20 hours ago", and yesterday's last stream
+    /// began at 5:30 PM, today's at 12:31 PM - 19 hours. So yesterday's ten
+    /// pieces were kept, today's stream found the night's cap of ten full and
+    /// got no piece, and YouTube's link for it went into yesterday's ended
+    /// piece instead. A race night is 6am to 6am. A piece still open counts
+    /// as tonight's while it started inside 20 hours (a stream running past
+    /// 6am isn't cut off), and one left open longer is an earlier night's.
+    /// </summary>
+    internal static bool EarlierNights(Piece p, DateTime nowUtc) =>
+        NightOf(p.StartedUtc) < NightOf(nowUtc) && !(p.EndedUtc is null && nowUtc - p.StartedUtc < TimeSpan.FromHours(20));
+
     private bool LetGoOfEarlierNight(DateTime nowUtc)
     {
-        var cutoff = nowUtc.AddHours(-20);
+        // A piece that ended before it started (the link put into an ended
+        // piece, 29-30 Nov 2026) is mended to its end: it's that night's.
+        var mended = false;
 
-        if (_saved.Pieces.Count > 0 && _saved.Pieces.All(p => p.StartedUtc < cutoff))
+        foreach (var p in _saved.Pieces)
+        {
+            if (p.EndedUtc is { } ended && ended < p.StartedUtc)
+            {
+                p.StartedUtc = ended;
+                mended = true;
+            }
+        }
+
+        if (_saved.Pieces.Count > 0 && _saved.Pieces.All(p => EarlierNights(p, nowUtc)))
         {
             _saved = new Saved();
             return true;
         }
 
-        return false;
+        return mended;
     }
 
     /// <summary>The default file, beside settings.json.</summary>
@@ -384,6 +412,15 @@ public sealed class StreamTonight
             }
 
             var open = _saved.Pieces[^1];
+
+            // Never into a piece that has ended (the night's cap was full, so
+            // no new one opened): that wrote tonight's video and start into
+            // yesterday's last piece, which ended before it began.
+            if (open.EndedUtc is not null)
+            {
+                return;
+            }
+
             var floor = _saved.Pieces.Count > 1 && _saved.Pieces[^2].EndedUtc is { } before ? before : DateTime.MinValue;
             var start = liveSinceUtc < floor ? floor : liveSinceUtc;
 
