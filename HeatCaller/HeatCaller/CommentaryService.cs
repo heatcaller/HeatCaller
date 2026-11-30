@@ -6324,9 +6324,23 @@ public sealed class CommentaryService
             throw;
         }
 
+        // HELD TO IT (19 Oct 2026): asked for hopes and respect for the
+        // rivals, a principal answered "with Al, Terry, Ela and Dee all
+        // bringing their A-game" - and the introductions then read the same
+        // field out one by one. A sentence naming three or more of the grid
+        // goes from an answer, unless it was the whole answer.
+        //
+        // WHY (29 Nov 2026, bug hunt 25 #32, lookback): the goal was looked
+        // for in the answers as the model wrote them, and the sentences
+        // listing the field were cut afterwards. A goal naming rivals ("beat
+        // Al, Terry and Ela") is said in just such a sentence: it was counted
+        // as said and used up, then cut before the room heard it. Cut first,
+        // and judged on what is left to be spoken, as the intro is.
+        var kept = exchanges is null ? null : WithoutGridRollCalls(exchanges, grid, log);
+
         if (notes.Length > 0)
         {
-            if (InterviewSaysGoal(exchanges, DriverCrew.GoalTonight(_profiles.GetForAnyThread(focus), DateTime.Now)))
+            if (InterviewSaysGoal(kept, DriverCrew.GoalTonight(_profiles.GetForAnyThread(focus), DateTime.Now)))
             {
                 GoalWasSaid(focus);
             }
@@ -6336,12 +6350,7 @@ public sealed class CommentaryService
             }
         }
 
-        // HELD TO IT (19 Oct 2026): asked for hopes and respect for the
-        // rivals, a principal answered "with Al, Terry, Ela and Dee all
-        // bringing their A-game" - and the introductions then read the same
-        // field out one by one. A sentence naming three or more of the grid
-        // goes from an answer, unless it was the whole answer.
-        return exchanges is null ? null : WithoutGridRollCalls(exchanges, grid, log);
+        return kept;
     }
 
     /// <summary>The interview with any sentence that reads out the grid taken out of its answers - see IntroRepeats.WithoutRollCall.</summary>

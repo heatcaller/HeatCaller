@@ -115,6 +115,13 @@ public sealed class BugHunt25_StreamWiringSoundTests
 
         Assert.False(moved!.Done);
         Assert.Contains("Set up OBS", moved.Words);
+
+        // Lookback: this is said while OBS is streaming too, when Set up OBS
+        // is refused, so it must not tell the director to press it now.
+        Assert.Equal(StreamWiring.SoundDidNotFollowWords, moved.Words);
+        Assert.DoesNotContain("Press Set up OBS", moved.Words);
+        Assert.Contains("once OBS is not streaming", moved.Words);
+        Assert.Contains("In OBS, check the " + ObsSetupPlan.SoundInput + " source", moved.Words);
     }
 
     [Fact]

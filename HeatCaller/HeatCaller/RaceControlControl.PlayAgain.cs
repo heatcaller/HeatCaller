@@ -190,7 +190,13 @@ public partial class RaceControlControl
         var over = PlayAgainPhaseNow is PlayAgainPhase.AfterTheFlag or PlayAgainPhase.BetweenRaces;
         var stillTrue = PlayAgain.StillTrue(lines, _announcer.RaceFactsNow(), over);
 
-        if (stillTrue.Count == 0)
+        // WHY (29 Nov 2026, bug hunt 25 #45, lookback): "the race has moved
+        // on" only when there was a line to check. A row whose line had
+        // dropped off the list while the menu stayed open hands in nothing,
+        // and was told the race had moved on - not why, for a call-up or a
+        // notice. Nothing in goes on to the announcer, which says there's
+        // nothing to play again.
+        if (lines.Count > 0 && stillTrue.Count == 0)
         {
             StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [voice] Play again: not played - the race has moved on since it was said.");
             return "Not played: the race has moved on since it was said.";

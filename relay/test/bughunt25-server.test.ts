@@ -121,6 +121,56 @@ describe("bug hunt 25 #36: the unchanged privacy rules, sent again, do not re-re
     }
   });
 
+  // Lookback (29 Nov 2026): the remembered sweep outlived the rules it was for.
+  it("sweeps again when the club turns the setting off and back on the same day", async () => {
+    const store = new CountingStore();
+    const h = await withOldYear(store);
+    try {
+      await publish(h, "privacy", RULES);
+      await wait(60);
+      assert.equal(await store.getItem(CLUB, "results", OLD), undefined);
+
+      // Off: the relay takes the old season again.
+      await publish(h, "privacy", { juniors: [], keepYears: 0, fromYear: 0 });
+      await wait(60);
+      assert.equal((await publish(h, `results/${OLD}`, { label: "Heat 1", startedUtc: "2023-06-01T19:00:00Z", results: [] })).status, 200);
+      await publish(h, "resultsindex/2023", { year: "2023", sessions: [{ id: OLD }] });
+      assert.ok(await store.getItem(CLUB, "results", OLD), "back up while the setting is off");
+
+      // On again, the same year, minutes later.
+      await publish(h, "privacy", RULES);
+      await wait(60);
+      assert.equal(await store.getItem(CLUB, "results", OLD), undefined, "taken down at once, not a day on");
+      assert.equal(await store.getItem(CLUB, "resultsindex", "2023"), undefined);
+      assert.ok(await store.getItem(CLUB, "results", RECENT));
+
+      // And that sweep is remembered as before.
+      const swept = store.sweeps;
+      await publish(h, "privacy", RULES);
+      await wait(60);
+      assert.equal(store.sweeps, swept);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it("sweeps afresh for a club deleted and set up again", async () => {
+    const store = new CountingStore();
+    const h = await withOldYear(store);
+    try {
+      await publish(h, "privacy", RULES);
+      await wait(60);
+      assert.equal((await call(h, "DELETE", "/api/v1/c/brookside", { token: BROOK_TOKEN })).status, 200);
+
+      const first = store.sweeps;
+      await publish(h, "privacy", RULES);
+      await wait(60);
+      assert.ok(store.sweeps > first, "nothing is taken as done from before the delete");
+    } finally {
+      await h.close();
+    }
+  });
+
   it("sweeps the same rules again a day on", async () => {
     const store = new CountingStore();
     let now = Date.parse("2026-09-20T12:00:00.000Z");

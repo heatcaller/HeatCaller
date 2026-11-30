@@ -11018,8 +11018,17 @@ const LISTEN_JS = `
         rejoin();
       } else {
         // The phone answers in a moment; checkSound picks it up.
-        tapTried = true;
-        triedTicks = 0;
+        //
+        // WHY (29 Nov 2026, bug hunt 25 #33, lookback): every tap put the
+        // count of checks back to nothing, and giving up needs two checks
+        // in a row, so a driver who kept tapping Start the sound - the one
+        // most likely to - never got Stop listening. The count now starts
+        // at the first refused tap only.
+        if (!tapTried) {
+          tapTried = true;
+          triedTicks = 0;
+        }
+
         say('Starting the sound...');
       }
 
@@ -12321,11 +12330,19 @@ let homeLive = { at: 0, id: null, open: false, openOnly: false };
 let homeLiveGoodAt = 0;
 let homeLiveAsking = false;
 const HOME_LIVE_KEPT_MS = 60000;
+// WHY (29 Nov 2026, bug hunt 25 #34, lookback): the minute above was only
+// counted when a request came back, and a request had no time limit. On a
+// phone whose request hung (a dead connection can hold one for minutes)
+// nothing asked again and nothing took the button away, so Home went on
+// saying "Live on YouTube now" for as long as it hung, stream over or not.
+// A request is now given up after HOME_LIVE_WAIT_MS, and the button is not
+// drawn from an answer more than a minute old, request out or not.
+const HOME_LIVE_WAIT_MS = 8000;
 // The button (and an open-only stream's note) as the last answer has it:
 // left alone when already right, so nothing blinks.
 function homeLiveDraw() {
   if (!now.querySelector || !now.querySelectorAll) return;
-  const live = homeLive.id;
+  const live = Date.now() - homeLiveGoodAt < HOME_LIVE_KEPT_MS ? homeLive.id : null;
   const hero = now.querySelector('.hero.live');
   // Open-only (28 Nov 2026, stream setup plan S4.3): YouTube won't play the
   // stream on other sites, so the link goes to YouTube's own, not to Live's player.
@@ -12371,8 +12388,12 @@ async function homeLiveVideo() {
   let id = null;
   let open = false;
   let openOnly = false;
+  const stop = typeof AbortController === 'function' && typeof setTimeout === 'function' ? new AbortController() : null;
+  const timer = stop ? setTimeout(() => stop.abort(), HOME_LIVE_WAIT_MS) : 0;
   try {
-    const answer = await fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/live', { cache: 'no-store' });
+    const answer = await (stop
+      ? fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/live', { cache: 'no-store', signal: stop.signal })
+      : fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/live', { cache: 'no-store' }));
     if (answer.ok) {
       const body = await answer.json();
       id = body && typeof body.live === 'string' ? body.live : null;
@@ -12381,6 +12402,7 @@ async function homeLiveVideo() {
       good = true;
     }
   } catch (e) { /* no signal: the last answer stands a little longer */ }
+  if (stop) clearTimeout(timer);
   homeLiveAsking = false;
   const at = Date.now();
   if (good) {

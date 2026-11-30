@@ -385,6 +385,24 @@ describe("bug hunt 25 #33: Listen can be turned off on a phone that will not sta
     assert.equal(page.btn.textContent, "Start the sound");
   });
 
+  // Lookback (29 Nov 2026): every tap put the count back to nothing.
+  it("gives Stop listening to a driver who taps Start the sound on every check", async () => {
+    const page = await refusing();
+
+    await page.poll();
+    await page.press();
+    assert.equal(page.btn.textContent, "Start the sound");
+    assert.equal(page.intervals.length, 1, "still listening");
+    await page.poll();
+
+    assert.equal(page.btn.textContent, "Stop listening", "two checks after the first refused tap, taps in between or not");
+    assert.match(page.note.textContent, /Tap Stop listening to turn Listen off/);
+
+    await page.press();
+    assert.equal(page.btn.textContent, "Listen live");
+    assert.equal(page.intervals.length, 0);
+  });
+
   it("still starts by itself if the phone lets it after all, and Stop then stops", async () => {
     const page = await refusing();
     await page.poll();
@@ -481,7 +499,7 @@ class Card {
   buttons(): El[] { return this.kids.filter((k) => k.has("hcvlive") && k.has("go")); }
 }
 
-function home() {
+function home(timed = false) {
   const from = HOME.indexOf("let homeLive = {");
   const to = HOME.indexOf("async function load() {", from);
   assert.ok(from !== -1 && to > from, "Home has its live video button");
@@ -490,6 +508,17 @@ function home() {
   let asks = 0;
   let pending: { answer: (body: unknown) => void; fail: () => void } | undefined;
   const card = new Card();
+  // A phone with a time limit to give (timed): timers the test fires itself.
+  const timers = new Map<number, { run: () => void; ms: number }>();
+  let timerId = 0;
+
+  class Stopper {
+    readonly signal = { aborted: false, onabort: undefined as (() => void) | undefined };
+    abort(): void {
+      this.signal.aborted = true;
+      this.signal.onabort?.();
+    }
+  }
 
   const context = createContext({
     now: card,
@@ -501,13 +530,21 @@ function home() {
     hcVideoOnYouTubeNote: () => { const p = new El(); p.className = "note hcvsrc hcvonyt"; return p; },
     encodeURIComponent,
     Array,
-    fetch: () => {
+    ...(timed
+      ? {
+          AbortController: Stopper,
+          setTimeout: (run: () => void, ms: number) => { timers.set(++timerId, { run, ms }); return timerId; },
+          clearTimeout: (id: number) => { timers.delete(id); },
+        }
+      : {}),
+    fetch: (_url: string, how?: { signal?: Stopper["signal"] }) => {
       asks++;
       return new Promise((resolve, reject) => {
         pending = {
           answer: (body) => resolve({ ok: true, json: async () => body }),
           fail: () => reject(new Error("no signal")),
         };
+        if (how?.signal !== undefined) how.signal.onabort = () => { pending = undefined; reject(new Error("given up")); };
       });
     },
   });
@@ -539,6 +576,15 @@ function home() {
       await settle();
     },
     waiting: () => pending !== undefined,
+    /** The time limits now running, in ms. */
+    limits: () => [...timers.values()].map((t) => t.ms),
+    /** Every time limit running comes up. */
+    async timeUp(): Promise<void> {
+      const due = [...timers.values()];
+      timers.clear();
+      due.forEach((t) => t.run());
+      await settle();
+    },
   };
 }
 
@@ -618,6 +664,58 @@ describe("bug hunt 25 #34: Home's Live on YouTube now button does not blink", ()
     h.later(5000);
     h.poll();
     assert.equal(h.card.kids.filter((k) => k.has("hcvlive")).length, 2);
+  });
+
+  // Lookback (29 Nov 2026): the minute was only counted when a request came back.
+  it("takes the button away a minute after the last answer even while a request is still out", async () => {
+    const h = home();
+    h.poll();
+    await h.answer(LIVE);
+
+    h.later(21_000);
+    h.poll();
+    assert.equal(h.waiting(), true, "this request hangs");
+    assert.equal(h.card.buttons().length, 1);
+
+    h.later(30_000);
+    h.poll();
+    assert.equal(h.card.buttons().length, 1, "51 s: the last answer still stands");
+
+    h.later(10_000);
+    h.poll();
+    assert.equal(h.waiting(), true);
+    assert.equal(h.asks(), 2);
+    assert.equal(h.card.buttons().length, 0, "61 s without a word from the relay, request out or not");
+
+    // The answer, when it does come, puts it back.
+    await h.answer(LIVE);
+    assert.equal(h.card.buttons().length, 1);
+  });
+
+  it("gives a hanging request up after 8 seconds and asks again 20 s on", async () => {
+    const h = home(true);
+    h.poll();
+    assert.deepEqual(h.limits(), [8000]);
+    await h.answer(LIVE);
+    assert.deepEqual(h.limits(), [], "an answer in time stops the clock on it");
+
+    h.later(21_000);
+    h.poll();
+    assert.equal(h.asks(), 2);
+    assert.deepEqual(h.limits(), [8000]);
+    h.later(8000);
+    await h.timeUp();
+    assert.equal(h.waiting(), false, "given up");
+    assert.equal(h.card.buttons().length, 1, "one lost request does not take the button away");
+
+    h.later(19_000);
+    h.poll();
+    assert.equal(h.asks(), 2, "not before 20 s");
+    h.later(2000);
+    h.poll();
+    assert.equal(h.asks(), 3, "asked again, where it used to wait on the hung request for ever");
+    await h.answer({ live: null, open: false });
+    assert.equal(h.card.buttons().length, 0);
   });
 
   it("keeps the button through one failed request and asks again 20 s on, but not for more than a minute", async () => {

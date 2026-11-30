@@ -979,6 +979,11 @@ internal sealed class GapState
     /// marshals, Not checked in and To tech from Call Up's menu. Only what
     /// was said SINCE the facts were handed over counts: marshals called
     /// before the write began were known when it was asked for.
+    ///
+    /// (29 Nov 2026, lookback) Race Control's own marshals, not checked in
+    /// and to tech lines now wait while the piece is written (WhyNot,
+    /// HeldForWhereWeAre), so of those three only a call picked by hand
+    /// reaches the checks below.
     /// </remarks>
     public string? WhyNotAfterTheWrite(GapFacts asked)
     {
@@ -1072,13 +1077,45 @@ internal sealed class GapState
     /// <param name="writtenFrom">The stamped facts the piece was written from, when the caller has them.</param>
     public void SaidWhereWeAre(GapRules rules, GapFacts facts, DateTime nowUtc, GapFacts? writtenFrom = null)
     {
-        // Read before the lock: get ready leaves out the races already told.
-        var getReady = rules.WhereWeAreCallUps
-            ? GapWords.GetReadyRaces(facts, rules, nowUtc, GetReadySaidFor).Races.Select(r => r.Id).ToList()
-            : new List<string>();
+        // WHY (29 Nov 2026, bug hunt 25 #28, lookback): what it said is booked
+        // from the facts and the card it was WRITTEN from, when the caller
+        // has them. It was booked from what Race Control published at the
+        // moment it finished playing, so marshals posted in the seconds of
+        // the write - which no longer drop the piece, as it named none - were
+        // marked as called though nobody had heard them, and the console
+        // answered "the marshals have been called" for the rest of the gap.
+        // The same for a driver sent to tech, or a race that came into the
+        // get-ready window, after the write. The published facts are kept for
+        // a caller with no stamp (the preview). Say the call-up again after it
+        // is read from the card as it is now: it decides what happens next,
+        // not what was in the piece.
+        var said = facts;
+        var card = rules;
+        DateTime? writtenUtc = null;
+
+        if (writtenFrom is { Asked: { } ask })
+        {
+            said = writtenFrom;
+            card = ask.Rules;
+            writtenUtc = ask.AtUtc;
+        }
+
+        // Read before the lock. With the stamp, the races it named: every one
+        // in the window when it was written (WhereWeAreFacts.Block). Without,
+        // get ready as of now, leaving out the races already told.
+        var getReady = !card.WhereWeAreCallUps
+            ? new List<string>()
+            : writtenUtc is { } written
+                ? GapWords.GetReadyRaces(said, card, written).Races.Select(r => r.Id).ToList()
+                : GapWords.GetReadyRaces(said, card, nowUtc, GetReadySaidFor).Races.Select(r => r.Id).ToList();
 
         lock (_gate)
         {
+            // The call-up count and the said flags are the gap's next race's.
+            // A piece written for another race (the program moved on while it
+            // played) books only what goes by a race's own id.
+            var sameRace = writtenUtc is null || string.Equals(_nextId, said.NextId, StringComparison.Ordinal);
+
             _lines++;
             _lastLineUtc = nowUtc;
             _lastKind = GapLine.WhereWeAre;
@@ -1095,9 +1132,9 @@ internal sealed class GapState
                 ? writtenFrom
                 : facts with { Asked = new GapAsk(rules, nowUtc) };
 
-            if (rules.WhereWeAreCallUps && facts.HasNext)
+            if (card.WhereWeAreCallUps && said.HasNext)
             {
-                if (!rules.WhereWeAreCallUpAgain)
+                if (!rules.WhereWeAreCallUpAgain && sameRace)
                 {
                     _callUps++;
                     _lastCallUpUtc = nowUtc;
@@ -1105,7 +1142,7 @@ internal sealed class GapState
                     _lastCallUpWasWhereWeAre = true;
                 }
 
-                if (facts.TwoOutId is { } twoOut)
+                if (said.TwoOutId is { } twoOut)
                 {
                     _twoOutSaidFor.Add(twoOut);
                 }
@@ -1116,12 +1153,41 @@ internal sealed class GapState
                 }
             }
 
-            _marshalsSaid |= rules.WhereWeAreMarshals && facts.Marshals.Count > 0;
-            _notCheckedInSaid |= rules.WhereWeAreNotCheckedIn && facts.NotCheckedIn.Count > 0;
-            _techSaid |= rules.WhereWeAreTech && GapWords.TechDueFor(facts, rules.TechRaces).Count > 0;
-            _whatsNextSaid |= rules.WhereWeAreWhatsNext && facts.Upcoming.Count > 0;
+            if (sameRace)
+            {
+                _marshalsSaid |= card.WhereWeAreMarshals && said.Marshals.Count > 0;
+                _notCheckedInSaid |= card.WhereWeAreNotCheckedIn && said.NotCheckedIn.Count > 0;
+                _techSaid |= card.WhereWeAreTech && GapWords.TechDueFor(said, card.TechRaces).Count > 0;
+                _whatsNextSaid |= card.WhereWeAreWhatsNext && said.Upcoming.Count > 0;
+            }
         }
     }
+
+    /// <summary>
+    /// Why one of Race Control's own lines that Where we are also says - the
+    /// marshals, not checked in, to tech - waits now, or null: the piece is
+    /// being written and that part of it is ticked. Under the lock.
+    /// </summary>
+    /// <remarks>
+    /// WHY (29 Nov 2026, bug hunt 25 #8, lookback): the fix for #8 drops the
+    /// written piece when one of these was said while it was being written,
+    /// so the room doesn't hear the same names twice. But only the call-up
+    /// waited for the piece. On a card with Call-ups unticked (Where we are
+    /// makes the call), or with Where we are's call-ups part unticked, the
+    /// automatic marshals line came due at the same moment the write began,
+    /// went out a second into it, and the piece - written and paid for - was
+    /// thrown away; with Call-ups unticked the next race then got no call to
+    /// the stand at all. Now the automatic line waits for the piece as the
+    /// call-up does, for <see cref="WhereWeAreWait"/> at most: said, the
+    /// piece books the call; let go, the line goes at once. Only a call
+    /// picked by hand (Call Up and its menu never ask WhyNot) can still
+    /// overtake it. Judged by the claim alone - the piece is in flight
+    /// whatever the card says by now.
+    /// </remarks>
+    private string? HeldForWhereWeAre(bool partTicked, string waits, DateTime nowUtc) =>
+        partTicked && !_whereWeAreDone && _whereWeAreClaimUtc is { } claim && nowUtc - claim < WhereWeAreWait
+            ? $"Where we are is being written - {waits} for it"
+            : null;
 
     /// <summary>
     /// Why Where we are can't be said again now (Call Up's right-click), or
@@ -1526,6 +1592,8 @@ internal sealed class GapState
 
             // Marshals and not-checked-in wait for the call-up only when one
             // can go: with the call-up's box unticked they would wait all gap.
+            // They, and to tech, also wait while Where we are is being
+            // written with their part in it (29 Nov 2026) - see HeldForWhereWeAre.
             return kind switch
             {
                 GapLine.CallUp => WhyNotACallUp(rules, nowUtc, facts) ?? WaitingForWhereWeAre(rules, nowUtc, facts, onAirHasTheGap),
@@ -1533,12 +1601,12 @@ internal sealed class GapState
                     : facts.Marshals.Count == 0 ? "nobody is posted to marshal it"
                     : _marshalsSaid ? "the marshals have been called"
                     : _callUps == 0 && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
-                    : null,
+                    : HeldForWhereWeAre(rules.WhereWeAreMarshals, "the marshals wait", nowUtc),
                 GapLine.NotCheckedIn => !facts.HasNext ? "the program has nothing next"
                     : facts.NotCheckedIn.Count == 0 ? "everyone in it is checked in"
                     : _notCheckedInSaid ? "already said"
                     : _callUps == 0 && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
-                    : null,
+                    : HeldForWhereWeAre(rules.WhereWeAreNotCheckedIn, "not checked in waits", nowUtc),
                 GapLine.TwoOut => facts.TwoOutId is not { } twoOut ? "nothing is two races out"
                     : _twoOutSaidFor.Contains(twoOut) ? "already said for that race"
                     : _callUps == 0 && facts.HasNext && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
@@ -1561,7 +1629,7 @@ internal sealed class GapState
                 GapLine.Tech => GapWords.TechDueFor(facts, rules.TechRaces).Count == 0 ? "everyone in the next races is through tech"
                     : _techSaid ? "already said this gap"
                     : _callUps == 0 && facts.HasNext && rules.Allows(GapLine.CallUp) ? "the call-up goes first"
-                    : null,
+                    : HeldForWhereWeAre(rules.WhereWeAreTech, "to tech waits", nowUtc),
                 GapLine.HandOver => _handOverSaid ? "already handed over this gap" : null,
 
                 // Where we are gave the running order already (28 Nov 2026):

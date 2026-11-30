@@ -131,6 +131,30 @@ public sealed class BugHunt25_PlayAgainTests
         Assert.Contains("_announcer.PlayAgainLines(lines, over)", page, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_row_whose_line_has_gone_is_told_there_is_nothing_to_play_not_that_the_race_moved_on()
+    {
+        // Lookback: the chosen line dropped off the list while the menu stayed
+        // open, so nothing is handed in - and nothing comes back as still true.
+        IReadOnlyList<SaidLine> log = new[] { Line(9, SaidKind.Notice, "The canteen is open.") };
+        var gone = PlayAgain.WithItsExchange(log, Line(1, SaidKind.CallUp, "Heat 4, to the drivers' stand."));
+
+        Assert.Empty(gone);
+        Assert.Empty(PlayAgain.StillTrue(gone, Race(4, 0), raceOverSince: false));
+
+        // "Moved on" is only for lines that were there to check; an empty
+        // list goes on to the announcer, which says there's nothing to play again.
+        var page = Source("RaceControlControl.PlayAgain.cs");
+        Assert.Contains("if (lines.Count > 0 && stillTrue.Count == 0)", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("if (stillTrue.Count == 0)", page, StringComparison.Ordinal);
+
+        var replay = Source("AnnouncementService.PlayAgain.cs");
+        var empty = replay.IndexOf("if (lines.Count == 0)", StringComparison.Ordinal);
+        var first = replay.IndexOf("var first = lines[0];", StringComparison.Ordinal);
+        Assert.True(empty >= 0 && first > empty, "the announcer should answer an empty list before reading its first line");
+        Assert.Contains("return \"there's nothing to play again\";", replay, StringComparison.Ordinal);
+    }
+
     // --- #46: at the Mixer's announcer level --------------------------------------
 
     [Fact]

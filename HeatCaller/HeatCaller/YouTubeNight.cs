@@ -510,11 +510,28 @@ internal sealed class YouTubeNight
                 // let go and a new one is made below.
                 if (State != YouTubeNightState.Live || !await OverOnYouTubeAsync(Broadcast.Id, ct).ConfigureAwait(false))
                 {
-                    // Pressed twice: already on its way.
+                    // Pressed twice: already on its way. The caller starts
+                    // OBS next, so "is it live yet?" is asked quickly again.
+                    AskQuicklyAgain();
                     return true;
                 }
 
                 _store.Clear();
+
+                // WHY (29 Nov 2026, bug hunt 25 #21, lookback): only the
+                // saved record was let go. The video id, its start times and
+                // its viewer count stayed the ended broadcast's until the
+                // new one was seen live - for good if it never was. Show
+                // viewers opened the ended video, the count shown was the
+                // old one, and a Stop while waiting noted the old video as
+                // the one stopped here. (The night's peak stays: it is for
+                // the whole night.)
+                VideoId = null;
+                ActualStartUtc = null;
+                ActualStartLaptopUtc = null;
+                CurrentViewers = null;
+                _liveAt = null;
+                _lastViewers = null;
             }
 
             Set(YouTubeNightState.Preparing, YouTubeLight.None, null);
@@ -811,6 +828,59 @@ internal sealed class YouTubeNight
         _waitingSince = _api.Http.Monotonic;
         _lastLiveCheck = _waitingSince;
         Set(YouTubeNightState.WaitingForLive, YouTubeLight.Amber, null);
+    }
+
+    /// <summary>
+    /// OBS has just been started (or Go live pressed again) while waiting
+    /// for live: the wait counts from now, so YouTube is asked every 10 s
+    /// again. Does nothing unless the night is waiting for live.
+    /// WHY (29 Nov 2026, bug hunt 25 #44, lookback): the slower asking was
+    /// counted from the first Go live and never started again. With OBS
+    /// started ten minutes late YouTube was live for up to a minute - five
+    /// after an hour's wait - before HeatCaller asked: the light stayed
+    /// amber with "check OBS is streaming", the piece had no video and
+    /// phones had no Watch live, though Go live had just said "a few
+    /// seconds". The last ask is left as it was, so one already owed is not
+    /// put off; a director who never starts OBS still gets the slow asking,
+    /// as nothing here runs by itself.
+    /// </summary>
+    private void AskQuicklyAgain()
+    {
+        if (State != YouTubeNightState.WaitingForLive)
+        {
+            return;
+        }
+
+        _waitingSince = _api.Http.Monotonic;
+
+        // "Not live yet, check OBS" was about the wait that has just ended.
+        if (Words == YouTubeWords.NotLiveYet)
+        {
+            Set(State, YouTubeLight.Amber, null);
+        }
+    }
+
+    /// <summary>
+    /// The same for OBS started by hand: the flow calls this when it sees
+    /// OBS begin to stream. False when the night was busy with another
+    /// call, so the caller asks again on its next tick.
+    /// </summary>
+    internal async Task<bool> ObsStartedSendingAsync(CancellationToken ct)
+    {
+        if (!await _busy.WaitAsync(0, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        try
+        {
+            AskQuicklyAgain();
+            return true;
+        }
+        finally
+        {
+            _busy.Release();
+        }
     }
 
     private void BecomeLive(YouTubeBroadcast broadcast)

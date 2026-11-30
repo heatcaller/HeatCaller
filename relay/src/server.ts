@@ -5741,6 +5741,9 @@ export class Relay {
         // 17 Oct 2026, Bug Hunt 8, A19-3: a club set up again starts fresh.
         this.lastStaffPin.delete(club);
         this.lastManagePin.delete(club);
+        // Lookback, 29 Nov 2026, bug hunt 25 #36: and its old results are
+        // swept afresh, not taken as done from before the delete.
+        this.privacySwept.delete(club);
         this.forgetDriverDoc(club, DRIVER_LIVE_CHANNEL);
         this.forgetDriverDoc(club, DRIVER_ME_CHANNEL);
         this.forgetClubListings(club);
@@ -5926,6 +5929,16 @@ export class Relay {
       }
 
       if (rules.fromYear === 0) {
+        // WHY (29 Nov 2026, bug hunt 25 #36, lookback): the remembered
+        // sweep outlived the rules it was for. With "unpublish results
+        // older than" turned off (or the rules not readable, which also
+        // come as year 0) the relay takes old results again, so a club
+        // that turned it off and back on the same day - or whose laptop
+        // republished an old season in between - had the sweep skipped as
+        // "already done", and the old results stayed public for up to a
+        // day after the club asked for them to come down. Forgotten here,
+        // so the next rules with a year always sweep.
+        this.privacySwept.delete(club);
         return;
       }
 
@@ -5935,8 +5948,9 @@ export class Relay {
       // a time, inside the club's publish lock, so the live board, drivers'
       // pages and check-in all waited on a regular beat for a read that
       // grows with the archive and found nothing. Nothing older than the
-      // rules keep can arrive in between (the publish refuses it), so the
-      // same year swept again finds nothing new. A sweep that finished with
+      // rules keep can arrive in between (the publish refuses it) while
+      // those rules stand - see the year 0 return above for when they do
+      // not - so the same year swept again finds nothing new. A sweep that finished with
       // nothing left over is now remembered, and the same rules are not
       // swept again for a day. One that could not read an index or delete a
       // result is not remembered, so the laptop's next send still tries
@@ -6021,7 +6035,10 @@ export class Relay {
         }
       });
 
-      if (clean) {
+      // Lookback, 29 Nov 2026: only while these are still the club's rules.
+      // A sweep that was under way when the club turned the setting off
+      // must not put its entry back after the forget above.
+      if (clean && (await this.privacyRulesOf(club)).fromYear === rules.fromYear) {
         this.privacySwept.set(club, { fromYear: rules.fromYear, at: this.now().getTime() });
       } else {
         this.privacySwept.delete(club);

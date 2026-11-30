@@ -63,7 +63,27 @@ describe("bug hunt 25 #41: a night whose first piece's start has moved is still 
 
   it("names the old copy when the first piece's start moves, later or earlier", () => {
     assert.equal(streamNightReplaced(first, moved), `n${Date.parse(OBS)}`);
-    assert.equal(streamNightReplaced(moved, first), `n${Date.parse(YOUTUBE)}`);
+    // YouTube's start the earlier one: OBS's piece, no video yet, moves back to it.
+    const obsLate = doc([piece("", YOUTUBE)]);
+    const movedBack = doc([piece("AAAAAAAAAAA", OBS)]);
+    assert.equal(streamNightReplaced(obsLate, movedBack), `n${Date.parse(YOUTUBE)}`);
+    // The same video's start put right a second time.
+    assert.equal(streamNightReplaced(moved, movedBack), `n${Date.parse(YOUTUBE)}`);
+    assert.equal(streamNightReplaced(movedBack, moved), `n${Date.parse(OBS)}`);
+  });
+
+  // Lookback (29 Nov 2026): this was "names the old copy", which is what let
+  // a laptop that lost the night delete the relay's only copy of its videos.
+  it("names nothing when a piece with a video is replaced by a fresh one: the laptop lost tonight's pieces", () => {
+    const RESTART = "2026-11-15T01:30:00.000Z";
+    assert.equal(streamNightReplaced(moved, first), undefined, "a video replaced by none");
+    assert.equal(streamNightReplaced(moved, doc([piece("", RESTART)])), undefined);
+    assert.equal(streamNightReplaced(moved, doc([piece("BBBBBBBBBBB", RESTART)])), undefined, "or by another video");
+
+    const night = doc([piece("", OBS, "2026-11-15T00:00:00.000Z"), piece("AAAAAAAAAAA", "2026-11-15T00:05:00.000Z")]);
+    assert.equal(streamNightReplaced(night, doc([piece("", RESTART)])), undefined, "fewer pieces than the night had");
+    const whole = doc([piece("AAAAAAAAAAA", YOUTUBE, "2026-11-15T00:00:00.000Z"), piece("AAAAAAAAAAA", "2026-11-15T00:05:00.000Z")]);
+    assert.equal(streamNightReplaced(whole, doc([piece("AAAAAAAAAAA", RESTART)])), undefined, "the same video, but one piece where there were two");
   });
 
   it("names nothing when the night keeps its name", () => {
@@ -106,6 +126,22 @@ describe("bug hunt 25 #41: a night whose first piece's start has moved is still 
         // The night carries on under the one name.
         assert.equal((await publish(h, doc([piece("AAAAAAAAAAA", YOUTUBE, "2026-11-15T00:00:00.000Z")]))).status, 200);
         assert.deepEqual(await kept(store), [`n${Date.parse(YOUTUBE)}`]);
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("keeps the night's real videos when the laptop comes back mid-night with nothing but a fresh piece", async () => {
+      const store = new MemoryStore();
+      const h = await start(store);
+      try {
+        const real = doc([piece("AAAAAAAAAAA", YOUTUBE, "2026-11-15T00:00:00.000Z"), piece("AAAAAAAAAAA", "2026-11-15T00:05:00.000Z")]);
+        assert.equal((await publish(h, real)).status, 200);
+        const RESTART = "2026-11-15T01:30:00.000Z";
+        assert.equal((await publish(h, doc([piece("", RESTART)]))).status, 200);
+        assert.deepEqual(await kept(store), [`n${Date.parse(YOUTUBE)}`, `n${Date.parse(RESTART)}`], "the earlier copy stays");
+        const copy = (await store.getItem("acme-rc", "streamnights", `n${Date.parse(YOUTUBE)}`))?.body as { pieces: unknown[] };
+        assert.equal(copy.pieces.length, 2, "with both of its pieces");
       } finally {
         await h.close();
       }

@@ -132,9 +132,38 @@ public sealed class BugHunt25_CommentaryServiceTests : IDisposable
         Assert.Contains("GoalWasSaid(introGoalDriver);", source, StringComparison.Ordinal);
 
         // The principal's interview: landed when carried, handed back when not or when it failed.
-        Assert.Contains("if (InterviewSaysGoal(exchanges, DriverCrew.GoalTonight(_profiles.GetForAnyThread(focus), DateTime.Now)))", source, StringComparison.Ordinal);
+        // Judged on the answers as they will be spoken (lookback): see the test below.
+        Assert.Contains("if (InterviewSaysGoal(kept, DriverCrew.GoalTonight(_profiles.GetForAnyThread(focus), DateTime.Now)))", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("InterviewSaysGoal(exchanges,", source, StringComparison.Ordinal);
         Assert.Contains("GoalWasSaid(focus);", source, StringComparison.Ordinal);
         Assert.Equal(2, source.Split("ReleaseNote(focus, CrewNote.Goal, principalSegment);").Length - 1);
+    }
+
+    [Fact]
+    public void A_goal_said_only_in_a_sentence_listing_the_field_is_not_counted_once_that_sentence_is_cut()
+    {
+        string[] grid = { "Annie Wayout", "Al Gorithim", "Terry Byte", "Ela Vayter", "Dee Ploy" };
+        const string Goal = "Beat Al, Terry, Ela and Dee";
+
+        var written = new[]
+        {
+            new CommentaryService.InterviewExchange("How is the team feeling?", "We're ready. The plan is to beat Al, Terry, Ela and Dee."),
+            new CommentaryService.InterviewExchange("Anything else?", "We'll keep it clean."),
+        };
+
+        // As the model wrote it, the goal is there...
+        Assert.True(CommentaryService.InterviewSaysGoal(written, Goal));
+
+        // ...but the sentence that says it names three of the grid, and goes before it is spoken.
+        var spoken = CommentaryService.WithoutGridRollCalls(written, grid);
+        Assert.Equal("We're ready.", spoken[0].Answer);
+        Assert.False(CommentaryService.InterviewSaysGoal(spoken, Goal));
+
+        // The principal's interview cuts first and checks what is left.
+        var source = Source("CommentaryService.cs");
+        var cut = source.IndexOf("var kept = exchanges is null ? null : WithoutGridRollCalls(exchanges, grid, log);", StringComparison.Ordinal);
+        var check = source.IndexOf("if (InterviewSaysGoal(kept,", StringComparison.Ordinal);
+        Assert.True(cut >= 0 && check > cut, "the goal should be looked for after the sentences listing the field are cut");
     }
 
     private static string Source(string file)

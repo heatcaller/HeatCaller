@@ -157,7 +157,30 @@ public sealed class BugHunt25_StreamEndStatesTests
 
         Assert.False(tonight.Live);
         Assert.NotNull(Assert.Single(tonight.Pieces).EndedUtc);
-        Assert.StartsWith(StreamNightRules.EndedHereWords, flow.LiveWords);
+
+        // Lookback: not signed in, so nothing was ended on YouTube. The words
+        // must not claim the stream was ended, and must send the director to
+        // YouTube Studio.
+        Assert.StartsWith(StreamNightRules.ClosedHereOnlyWords, flow.LiveWords);
+        Assert.Contains("end the stream in YouTube Studio", flow.LiveWords);
+        Assert.DoesNotContain("has ended tonight's stream", flow.LiveWords);
+    }
+
+    [Fact]
+    public void BugHunt25_17_Lookback_Stop_without_obs_says_ended_only_when_the_broadcast_was_ended_here()
+    {
+        Assert.Equal(StreamNightRules.EndedHereWords, StreamNightRules.StoppedWithoutObsWords(endedOnYouTube: true));
+        Assert.DoesNotContain("YouTube Studio", StreamNightRules.EndedHereWords);
+
+        var notEnded = StreamNightRules.StoppedWithoutObsWords(endedOnYouTube: false);
+        Assert.Equal(StreamNightRules.ClosedHereOnlyWords, notEnded);
+        Assert.Contains("end the stream in YouTube Studio", notEnded);
+        Assert.Contains("press Stop Streaming in OBS", notEnded);
+        Assert.DoesNotContain("has ended", notEnded);
+
+        // Stop asks the rule with whether YouTube was ended, not with whether the club is signed in.
+        var stop = Between(Source("StreamNightFlow.cs"), "public async Task<bool> StopStreamAsync(", "private async Task WriteChaptersAsync(");
+        Assert.Contains("StreamNightRules.StoppedWithoutObsWords(endedOnYouTube)", stop);
     }
 
     [Fact]

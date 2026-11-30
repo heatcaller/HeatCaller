@@ -403,6 +403,181 @@ public sealed class BugHunt25_WhereWeAreTests
         Assert.Contains("GapState.Shared.WhyNotAfterTheWrite(written) is { } gone", whyNotNow, StringComparison.Ordinal);
     }
 
+    // ---------------------------------------------------------------- #8, lookback: the automatic lines wait for it
+
+    private const string MarshalsWait = "Where we are is being written - the marshals wait for it";
+    private const string NotCheckedInWaits = "Where we are is being written - not checked in waits for it";
+    private const string ToTechWaits = "Where we are is being written - to tech waits for it";
+
+    /// <summary>Past the quiet after the recap, with nothing said yet: the moment the write and the automatic lines both come due.</summary>
+    private static readonly DateTime Due = T0.AddSeconds(11);
+
+    [Fact]
+    public void BugHunt25_8_lookback_with_call_ups_unticked_the_automatic_lines_wait_for_the_piece_instead_of_binning_it()
+    {
+        // Where we are makes the call: the written call-up is unticked, so nothing held the marshals behind it.
+        var rules = GapRules.Default with { CallUps = false, NotCheckedIn = true };
+        var facts = Night();
+        var gap = OpenGap(facts, rules);
+
+        // Due at the same moment the write can start.
+        Assert.Null(gap.WhyNot(GapLine.Marshals, rules, Due, facts, false, false));
+
+        var handed = gap.ForWhereWeAre(Due).Facts;
+        gap.ClaimWhereWeAre(Due);
+
+        // Race Control's next tick, a second into the write.
+        var tick = Due.AddSeconds(1);
+        Assert.Equal(MarshalsWait, gap.WhyNot(GapLine.Marshals, rules, tick, facts, false, false));
+        Assert.Equal(NotCheckedInWaits, gap.WhyNot(GapLine.NotCheckedIn, rules, tick, facts, false, false));
+        Assert.Equal(ToTechWaits, gap.WhyNot(GapLine.Tech, rules, tick, facts, false, false));
+
+        var next = gap.NextCall(rules, tick, facts, false, false, out _);
+        Assert.NotEqual(GapLine.Marshals, next);
+        Assert.NotEqual(GapLine.NotCheckedIn, next);
+        Assert.NotEqual(GapLine.Tech, next);
+
+        // So nothing it says has gone out, and the piece that was paid for is said...
+        Assert.Null(gap.WhyNotAfterTheWrite(handed));
+        gap.SaidByTheDirector(GapLine.WhereWeAre, Due.AddSeconds(14), handed);
+
+        // ...and it is the call to the stand and the marshals' call, once.
+        var later = Due.AddMinutes(1);
+        Assert.True(gap.CallUpSaid);
+        Assert.Equal("the marshals have been called", gap.WhyNot(GapLine.Marshals, rules, later, facts, false, false));
+        Assert.Equal("already said", gap.WhyNot(GapLine.NotCheckedIn, rules, later, facts, false, false));
+        Assert.Equal("already said this gap", gap.WhyNot(GapLine.Tech, rules, later, facts, false, false));
+    }
+
+    [Fact]
+    public void BugHunt25_8_lookback_the_wait_ends_when_the_piece_is_let_go_or_takes_too_long_and_is_only_for_a_ticked_part()
+    {
+        var rules = GapRules.Default with { CallUps = false, NotCheckedIn = true };
+        var facts = Night();
+
+        // The write failed: the lines go at once.
+        var letGo = OpenGap(facts, rules);
+        letGo.ClaimWhereWeAre(Due);
+        letGo.WhereWeAreLetGo();
+        Assert.Null(letGo.WhyNot(GapLine.Marshals, rules, Due.AddSeconds(1), facts, false, false));
+        Assert.Null(letGo.WhyNot(GapLine.NotCheckedIn, rules, Due.AddSeconds(1), facts, false, false));
+        Assert.Null(letGo.WhyNot(GapLine.Tech, rules, Due.AddSeconds(1), facts, false, false));
+
+        // It never came: they wait no longer than the call-up does.
+        var slow = OpenGap(facts, rules);
+        slow.ClaimWhereWeAre(Due);
+        Assert.Equal(MarshalsWait, slow.WhyNot(GapLine.Marshals, rules, Due + GapState.WhereWeAreWait - TimeSpan.FromSeconds(1), facts, false, false));
+        Assert.Null(slow.WhyNot(GapLine.Marshals, rules, Due + GapState.WhereWeAreWait, facts, false, false));
+
+        // Where we are doesn't call the marshals on this card, so their own line has nothing to wait for.
+        var without = rules with { WhereWeAreMarshals = false };
+        var unticked = OpenGap(facts, without);
+        unticked.ClaimWhereWeAre(Due);
+        Assert.Null(unticked.WhyNot(GapLine.Marshals, without, Due.AddSeconds(1), facts, false, false));
+        Assert.Equal(NotCheckedInWaits, unticked.WhyNot(GapLine.NotCheckedIn, without, Due.AddSeconds(1), facts, false, false));
+
+        // Nothing is being written: no wait at all.
+        var idle = OpenGap(facts, rules);
+        Assert.Null(idle.WhyNot(GapLine.Tech, rules, Due.AddSeconds(1), facts, false, false));
+    }
+
+    [Fact]
+    public void BugHunt25_8_lookback_with_where_we_ares_call_ups_part_unticked_the_marshals_after_the_written_call_up_wait_too()
+    {
+        // The written call-up doesn't wait for the piece on this card, and the marshals used to follow it straight out.
+        var rules = GapRules.Default with { WhereWeAreCallUps = false };
+        var facts = Night();
+        var gap = OpenGap(facts, rules);
+
+        var handed = gap.ForWhereWeAre(Due).Facts;
+        gap.ClaimWhereWeAre(Due);
+
+        Assert.Null(gap.WhyNot(GapLine.CallUp, rules, Due.AddSeconds(1), facts, false, false));
+        gap.Said(GapLine.CallUp, Due.AddSeconds(1));
+
+        Assert.Equal(MarshalsWait, gap.WhyNot(GapLine.Marshals, rules, Due.AddSeconds(2), facts, false, false));
+
+        // The piece doesn't call the race up, so the written call-up is no reason to drop it.
+        Assert.Null(gap.WhyNotAfterTheWrite(handed));
+    }
+
+    [Fact]
+    public void BugHunt25_8_lookback_a_call_picked_by_hand_during_the_write_still_drops_it()
+    {
+        var rules = GapRules.Default with { CallUps = false };
+        var gap = OpenGap(Night(), rules);
+        var handed = gap.ForWhereWeAre(Due).Facts;
+        gap.ClaimWhereWeAre(Due);
+
+        // Call Up's menu books its picks without asking WhyNot.
+        gap.Said(GapLine.Marshals, Due.AddSeconds(4));
+
+        Assert.Equal("the marshals were called while it was being written", gap.WhyNotAfterTheWrite(handed));
+    }
+
+    // ---------------------------------------------------------------- #28, lookback: booked from what it was written from
+
+    [Fact]
+    public void BugHunt25_28_lookback_marshals_posted_while_it_was_being_written_are_not_booked_as_called()
+    {
+        // Written with nobody posted, nobody missing from the desk and nobody due at tech.
+        var rules = GapRules.Default with { NotCheckedIn = true };
+        var bare = Night() with
+        {
+            Marshals = Array.Empty<(string, string)>(), NotCheckedIn = Array.Empty<string>(), NeedsTech = Array.Empty<TechDue>(),
+        };
+        var gap = OpenGap(bare, rules);
+        var handed = gap.ForWhereWeAre(Due).Facts;
+
+        // During the write the marshals are posted, Frank is found not checked in and Joe is sent to tech.
+        var now = Night();
+        gap.Publish(rules, now, held: false, onAirHasTheGap: false);
+
+        // The piece named none of them, so it still plays...
+        Assert.Null(WhereWeAreFacts.WhyStale(handed, now, Due.AddSeconds(14)));
+        Assert.Null(gap.WhyNotAfterTheWrite(handed));
+        gap.SaidByTheDirector(GapLine.WhereWeAre, Due.AddSeconds(14), handed);
+
+        // ...and it is booked as the call-up it made, not as calls it never made.
+        var later = Due.AddMinutes(1);
+        Assert.Equal(1, gap.CallUps);
+        Assert.Null(gap.WhyNot(GapLine.Marshals, rules, later, now, false, false));
+        Assert.Null(gap.WhyNot(GapLine.NotCheckedIn, rules, later, now, false, false));
+        Assert.Null(gap.WhyNot(GapLine.Tech, rules, later, now, false, false));
+
+        // What it did say is still booked.
+        Assert.Equal("already said this gap", gap.WhyNot(GapLine.WhatsNext, rules, later, now, false, false));
+        Assert.True(gap.GetReadySaidFor("r5"));
+    }
+
+    [Fact]
+    public void BugHunt25_28_lookback_a_part_unticked_when_it_was_written_is_not_booked_because_it_is_ticked_by_the_time_it_ends()
+    {
+        var written = GapRules.Default with { WhereWeAreMarshals = false };
+        var gap = OpenGap(Night(), written);
+        var handed = gap.ForWhereWeAre(Due).Facts;
+
+        // The Marshals part is ticked on the card while the piece is written.
+        gap.Publish(GapRules.Default, Night(), held: false, onAirHasTheGap: false);
+        gap.SaidByTheDirector(GapLine.WhereWeAre, Due.AddSeconds(14), handed);
+
+        Assert.Null(gap.WhyNot(GapLine.Marshals, GapRules.Default, Due.AddMinutes(1), Night(), false, false));
+    }
+
+    [Fact]
+    public void BugHunt25_28_lookback_a_piece_written_for_another_race_does_not_count_as_this_races_call_up()
+    {
+        var gap = OpenGap(Night(), GapRules.Default);
+        var handed = gap.ForWhereWeAre(Due).Facts;
+
+        // The program moved on while it played.
+        gap.NextRace("r4");
+        gap.SaidByTheDirector(GapLine.WhereWeAre, Due.AddSeconds(14), handed);
+
+        Assert.Equal(0, gap.CallUps);
+        Assert.False(gap.CallUpSaid);
+    }
+
     // ---------------------------------------------------------------- #9: the finals not built yet
 
     private static RoundDefinition Round(string id, RoundKind kind, bool run, string label = "Heat") =>

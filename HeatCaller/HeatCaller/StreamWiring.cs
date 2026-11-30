@@ -487,8 +487,19 @@ internal static class StreamWiring
 
         return ObsJson.Succeeded(answer)
             ? new ObsResult(true, "OBS's HeatCaller sound has the laptop's new address.")
-            : new ObsResult(false, "OBS didn't take the laptop's new address for HeatCaller's sound. Press Set up OBS.");
+            : new ObsResult(false, SoundDidNotFollowWords);
     }
+
+    /// <summary>
+    /// What the OBS card says when OBS refused the sound source's new address.
+    /// WHY (29 Nov 2026, bug hunt 25 #19, lookback): it ended "Press Set up
+    /// OBS." But this runs from the once-a-minute look while OBS is
+    /// streaming too, and Set up OBS is refused while streaming, so a
+    /// director who did as told mid-stream was only told it can't be done,
+    /// and the same words came back every minute. The words now hold whether
+    /// OBS is streaming or not.
+    /// </summary>
+    internal const string SoundDidNotFollowWords = "OBS didn't take the laptop's new address for HeatCaller's sound, so the stream may have no HeatCaller sound. In OBS, check the HeatCaller sound source. Set up OBS puts it right, once OBS is not streaming.";
 
     // ---- S4.7 and S6: the relay's video/live ----
 

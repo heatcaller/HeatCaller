@@ -92,6 +92,60 @@ public sealed class BugHunt25_LatencySettingsTests
     }
 
     [Fact]
+    public void Lookback_A_file_holding_the_tick_off_and_ultra_low_is_put_in_step_with_the_tick()
+    {
+        // What a 28-29 Nov build left after one save: the old tick, and the new default written beside it.
+        var json = SavedBy(root =>
+        {
+            root[nameof(AppSettings.VideoUltraLowLatency)] = false;
+            root[nameof(AppSettings.YouTubeLatency)] = YouTubeLive.LatencyUltraLow;
+        });
+
+        var (loaded, changed) = LoadedAsAtStart(json);
+
+        Assert.True(changed);
+        Assert.False(loaded.VideoUltraLowLatency);
+        Assert.Equal(YouTubeLive.LatencyLow, loaded.YouTubeLatency);
+        Assert.Equal(YouTubeLive.LatencyLow, YouTubeNightPlan.For(loaded, "Upstate Mini Z", new DateTime(2026, 11, 29, 19, 0, 0)).Latency);
+
+        // Saved like that, the next start changes nothing.
+        var (again, changedAgain) = LoadedAsAtStart(JsonSerializer.Serialize(loaded));
+        Assert.False(changedAgain);
+        Assert.Equal(YouTubeLive.LatencyLow, again.YouTubeLatency);
+    }
+
+    [Fact]
+    public void Lookback_A_file_holding_the_tick_on_and_low_is_put_in_step_with_the_tick()
+    {
+        // An older backup's tick restored over a file that had Low.
+        var json = SavedBy(root =>
+        {
+            root[nameof(AppSettings.VideoUltraLowLatency)] = true;
+            root[nameof(AppSettings.YouTubeLatency)] = YouTubeLive.LatencyLow;
+        });
+
+        var (loaded, changed) = LoadedAsAtStart(json);
+
+        Assert.True(changed);
+        Assert.True(loaded.VideoUltraLowLatency);
+        Assert.Equal(YouTubeLive.LatencyUltraLow, loaded.YouTubeLatency);
+    }
+
+    [Fact]
+    public void Lookback_A_choice_of_low_made_in_the_latency_box_is_kept()
+    {
+        // The Latency box writes both together, so they agree and nothing is touched.
+        var chosen = new AppSettings();
+        StreamWiring.SetLatency(chosen, ultraLow: false);
+
+        var (loaded, changed) = LoadedAsAtStart(JsonSerializer.Serialize(chosen));
+
+        Assert.False(changed);
+        Assert.False(loaded.VideoUltraLowLatency);
+        Assert.Equal(YouTubeLive.LatencyLow, loaded.YouTubeLatency);
+    }
+
+    [Fact]
     public void A_file_that_cannot_be_read_as_settings_changes_nothing()
     {
         var settings = new AppSettings();

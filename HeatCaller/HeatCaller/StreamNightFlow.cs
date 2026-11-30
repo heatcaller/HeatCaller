@@ -186,6 +186,10 @@ internal sealed class StreamNightFlow
     private string? _stoppedVideo;
     private string? _endedVideo;
 
+    // Bug hunt 25 #44, lookback: whether OBS was streaming at the last
+    // YouTube tick. Only touched in TickYouTubeAsync, one call at a time.
+    private bool _obsWasSending;
+
     public StreamNightFlow(StreamNightParts parts, IStreamNightScreen screen)
     {
         _p = parts;
@@ -375,6 +379,22 @@ internal sealed class StreamNightFlow
         if (_night is not { State: YouTubeNightState.WaitingForLive or YouTubeNightState.Live } night)
         {
             return;
+        }
+
+        // WHY (29 Nov 2026, bug hunt 25 #44, lookback): after a long wait
+        // "is it live yet?" is asked only once a minute, then every five. OBS
+        // started by hand that late went unseen for that long. When OBS is
+        // seen to begin streaming while the night waits, the quick asking
+        // starts again (YouTubeNight.ObsStartedSendingAsync).
+        var sending = _p.Obs() is { Status: { Connected: true, Streaming: true } };
+
+        if (!sending)
+        {
+            _obsWasSending = false;
+        }
+        else if (!_obsWasSending)
+        {
+            _obsWasSending = night.State != YouTubeNightState.WaitingForLive || await night.ObsStartedSendingAsync(token);
         }
 
         await night.TickAsync(token);
@@ -1067,7 +1087,14 @@ internal sealed class StreamNightFlow
 
             if (!obsReachable)
             {
-                said.Add(StreamNightRules.EndedHereWords);
+                // WHY (29 Nov 2026, bug hunt 25 #17, lookback): this said
+                // "it has ended tonight's stream here" whether or not the
+                // YouTube broadcast was ended. A club not signed in whose
+                // OBS PC dropped off the Wi-Fi was never told to end the
+                // stream in YouTube Studio (the "else if" above is skipped
+                // once a lost link no longer counts as streaming), so the
+                // broadcast could stay live after the night looked ended.
+                said.Add(StreamNightRules.StoppedWithoutObsWords(endedOnYouTube));
             }
         }
 
@@ -1302,6 +1329,19 @@ internal static class StreamNightRules
 {
     /// <summary>What Stop says when it ended tonight's stream without OBS (bug hunt 25 #17).</summary>
     internal const string EndedHereWords = "HeatCaller can't reach OBS, so it has ended tonight's stream here. If OBS is still streaming, press Stop Streaming in OBS.";
+
+    /// <summary>
+    /// The same Stop when the YouTube broadcast was not ended from here (not
+    /// signed in, or YouTube didn't take it): only this laptop's side is
+    /// closed, and the stream itself is still the director's to end.
+    /// </summary>
+    internal const string ClosedHereOnlyWords = "HeatCaller can't reach OBS, so it has closed tonight's stream on this laptop only. If OBS is still streaming, press Stop Streaming in OBS, and end the stream in YouTube Studio.";
+
+    /// <summary>
+    /// What Stop says when OBS can't be reached (bug hunt 25 #17, lookback):
+    /// "ended" only when the YouTube broadcast really was ended from here.
+    /// </summary>
+    internal static string StoppedWithoutObsWords(bool endedOnYouTube) => endedOnYouTube ? EndedHereWords : ClosedHereOnlyWords;
 
     /// <summary>
     /// Whether Stop ends the open piece itself rather than waiting for OBS's

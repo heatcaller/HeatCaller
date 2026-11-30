@@ -3420,34 +3420,49 @@ public sealed class AppSettings
     /// the club's file really holds, and for a club that pastes its link by
     /// hand it describes the stream they set up in YouTube, so the latency
     /// follows it and not the other way round.
+    /// WHY (29 Nov 2026, bug hunt 25 #35, lookback): this only acted when
+    /// the file had no YouTubeLatency at all. A file a 28-29 Nov build had
+    /// already saved once holds the tick off AND "ultraLow" (Save writes
+    /// every setting), and so does a newer file with an older backup's Race
+    /// video settings restored over it; both were skipped and stayed
+    /// disagreeing. The Latency box is the only thing that writes either,
+    /// and it writes both together (StreamWiring.SetLatency), so a file
+    /// where they disagree is never somebody's choice. The latency follows
+    /// the tick whenever the two disagree, either way round.
     /// </summary>
     /// <returns>True when it changed anything, so the file is saved.</returns>
     internal bool LatencyFollowsSavedTick(string savedJson)
     {
+        bool ultraLow;
+
         try
         {
             using var document = JsonDocument.Parse(savedJson);
             var root = document.RootElement;
 
+            // Without the tick in the file (from before race video) both take their defaults, which agree.
             if (root.ValueKind != JsonValueKind.Object
-                || root.TryGetProperty(nameof(YouTubeLatency), out _)
                 || !root.TryGetProperty(nameof(VideoUltraLowLatency), out var tick)
-                || tick.ValueKind != JsonValueKind.False)
+                || tick.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             {
                 return false;
             }
+
+            ultraLow = tick.ValueKind == JsonValueKind.True;
         }
         catch (JsonException)
         {
             return false;
         }
 
-        if (YouTubeLatency == YouTubeLive.LatencyLow)
+        var wanted = ultraLow ? YouTubeLive.LatencyUltraLow : YouTubeLive.LatencyLow;
+
+        if (YouTubeLive.LatencyFor(YouTubeLatency) == wanted)
         {
             return false;
         }
 
-        YouTubeLatency = YouTubeLive.LatencyLow;
+        YouTubeLatency = wanted;
         return true;
     }
 

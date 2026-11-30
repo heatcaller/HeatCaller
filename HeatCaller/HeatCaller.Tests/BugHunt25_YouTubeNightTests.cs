@@ -109,6 +109,9 @@ public sealed class BugHunt25_YouTubeNightTests
         Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
         Assert.Contains(_google.Calls, c => c.Path.EndsWith("/liveBroadcasts/bind") && c.Url.Contains("id=b2"));
 
+        // Lookback: while waiting on the new one, the ended one's video is not held.
+        Assert.Null(night.VideoId);
+
         // And the new one goes live like the first: the piece gets its video.
         _google.On(s => IsGet(s, "b2"), _ => FakeGoogle.Json(Items(BroadcastJson("b2", "live", Title, "stream-1", actualStart: "2026-11-28T01:30:00Z"))));
         await TickForAsync(night, TimeSpan.FromSeconds(11));
@@ -117,6 +120,44 @@ public sealed class BugHunt25_YouTubeNightTests
         Assert.Equal("b2", night.VideoId);
         Assert.Equal(1, wentLive);
         Assert.Equal(YouTubeLight.Green, night.Light);
+    }
+
+    [Fact]
+    public async Task Lookback_Letting_the_ended_broadcast_go_lets_go_of_its_video_start_and_viewers()
+    {
+        var b1 = "live";
+        var night = await LiveAsync(() => b1);
+        _google.On(HttpMethod.Get, "/liveStreams", Items(StreamJson.Replace("noData", "good")));
+        _google.On(HttpMethod.Get, "/videos", Viewers12);
+
+        // Long enough for the first viewers check.
+        await TickForAsync(night, TimeSpan.FromMinutes(11));
+        Assert.Equal("b1", night.VideoId);
+        Assert.NotNull(night.ActualStartUtc);
+        Assert.NotNull(night.ActualStartLaptopUtc);
+        Assert.Equal(12, night.CurrentViewers);
+        Assert.Equal(12, night.PeakViewers);
+
+        b1 = "complete";
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+
+        // Waiting on b2: nothing of b1 is left for Show viewers, the count or Stop to pick up.
+        Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
+        Assert.Equal("b2", night.Broadcast!.Id);
+        Assert.Null(night.VideoId);
+        Assert.Null(night.ActualStartUtc);
+        Assert.Null(night.ActualStartLaptopUtc);
+        Assert.Null(night.CurrentViewers);
+
+        // The night's peak is the whole night's.
+        Assert.Equal(12, night.PeakViewers);
+
+        // Still nothing of b1 after ticks that find b2 not live yet.
+        _google.On(s => IsGet(s, "b2"), _ => FakeGoogle.Json(Items(BroadcastJson("b2", "ready", Title, "stream-1"))));
+        await TickForAsync(night, TimeSpan.FromSeconds(25));
+        Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
+        Assert.Null(night.VideoId);
+        Assert.Null(night.CurrentViewers);
     }
 
     [Fact]
@@ -304,5 +345,124 @@ public sealed class BugHunt25_YouTubeNightTests
 
         Assert.Equal(YouTubeNightState.Live, night.State);
         Assert.Equal("b1", night.VideoId);
+    }
+
+    /// <summary>
+    /// Two hours of waiting on b1, then on until YouTube has just been asked:
+    /// the slow asking's next turn is then five minutes away, wherever in its
+    /// round the two hours ended. What YouTube says is read from the returned setter.
+    /// </summary>
+    private async Task<(YouTubeNight Night, Action GoesLive)> WaitedTwoHoursAndJustAskedAsync()
+    {
+        var status = "ready";
+        var night = await WaitingAsync();
+        _google.On(IsGetById, _ => FakeGoogle.Json(Items(BroadcastJson("b1", status, Title, "stream-1", actualStart: status == "live" ? "2026-11-28T02:10:00Z" : null))));
+        _google.On(HttpMethod.Get, "/liveStreams", Items(StreamJson.Replace("noData", "good")));
+
+        await TickForAsync(night, TimeSpan.FromHours(2));
+
+        var asked = _google.Calls.Count;
+
+        for (var second = 0; second < 400 && _google.Calls.Count == asked; second++)
+        {
+            await TickForAsync(night, TimeSpan.FromSeconds(1));
+        }
+
+        Assert.True(_google.Calls.Count > asked, "YouTube is still asked every five minutes.");
+        Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
+        Assert.Equal(YouTubeWords.NotLiveYet, night.Words);
+        return (night, () => status = "live");
+    }
+
+    [Fact]
+    public async Task Lookback_Go_live_pressed_again_after_a_long_wait_asks_quickly_again()
+    {
+        var (night, goesLive) = await WaitedTwoHoursAndJustAskedAsync();
+        var before = _google.Calls.Count;
+
+        // The second press: nothing new is made, and the flow starts OBS next.
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+        Assert.Equal(before, _google.Calls.Count);
+        Assert.Equal(1, Inserts);
+        Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
+
+        // "Check OBS is streaming" was about the wait that has just ended.
+        Assert.Null(night.Words);
+        Assert.Equal(YouTubeLight.Amber, night.Light);
+
+        // OBS sends and YouTube goes live: seen within seconds, not five minutes on.
+        goesLive();
+        await TickForAsync(night, TimeSpan.FromSeconds(15));
+
+        Assert.Equal(YouTubeNightState.Live, night.State);
+        Assert.Equal("b1", night.VideoId);
+    }
+
+    [Fact]
+    public async Task Lookback_Obs_started_by_hand_after_a_long_wait_asks_quickly_again()
+    {
+        var (night, goesLive) = await WaitedTwoHoursAndJustAskedAsync();
+
+        Assert.True(await night.ObsStartedSendingAsync(CancellationToken.None));
+        Assert.Null(night.Words);
+
+        goesLive();
+        await TickForAsync(night, TimeSpan.FromSeconds(15));
+
+        Assert.Equal(YouTubeNightState.Live, night.State);
+        Assert.Equal("b1", night.VideoId);
+    }
+
+    [Fact]
+    public async Task Lookback_Without_a_new_press_or_obs_starting_the_slow_asking_stays_slow()
+    {
+        var (night, goesLive) = await WaitedTwoHoursAndJustAskedAsync();
+        var before = _google.Calls.Count;
+
+        // Nobody did anything: the allowance is still spared (#44).
+        await TickForAsync(night, TimeSpan.FromMinutes(4));
+        Assert.Equal(before, _google.Calls.Count);
+
+        // And it is still seen at the slow asking's next turn.
+        goesLive();
+        await TickForAsync(night, TimeSpan.FromMinutes(2));
+        Assert.Equal(YouTubeNightState.Live, night.State);
+    }
+
+    [Fact]
+    public async Task Lookback_Obs_starting_changes_nothing_once_the_night_is_live()
+    {
+        var night = await LiveAsync(() => "live");
+        var before = _google.Calls.Count;
+
+        Assert.True(await night.ObsStartedSendingAsync(CancellationToken.None));
+
+        Assert.Equal(YouTubeNightState.Live, night.State);
+        Assert.Equal(YouTubeLight.Green, night.Light);
+        Assert.Equal("b1", night.VideoId);
+        Assert.Equal(before, _google.Calls.Count);
+    }
+
+    [Fact]
+    public void Lookback_The_flow_tells_the_night_when_obs_begins_to_stream_while_it_waits()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "check.cmd")))
+        {
+            folder = folder.Parent;
+        }
+
+        Assert.NotNull(folder);
+        var source = File.ReadAllText(Path.Combine(folder!.FullName, "HeatCaller", "HeatCaller", "StreamNightFlow.cs"));
+        var from = source.IndexOf("public async Task TickYouTubeAsync(", StringComparison.Ordinal);
+        var to = source.IndexOf("private void CarryOnInTheSameBroadcast(", StringComparison.Ordinal);
+        Assert.True(from >= 0 && to > from);
+        var tick = source[from..to];
+
+        var told = tick.IndexOf("night.ObsStartedSendingAsync(token)", StringComparison.Ordinal);
+        var asked = tick.IndexOf("await night.TickAsync(token)", StringComparison.Ordinal);
+        Assert.True(told >= 0 && asked > told, "The night hears OBS has started before it decides what to ask YouTube.");
+        Assert.Contains("Status: { Connected: true, Streaming: true }", tick);
     }
 }

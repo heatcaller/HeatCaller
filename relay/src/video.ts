@@ -705,17 +705,52 @@ export function streamNightId(body: unknown): string | undefined {
  * time and lets it go only when every piece is 20 hours old
  * (StreamTonight.LetGoOfEarlierNight), so a document whose first start is
  * within 20 hours of the one before, and no longer has that start in it,
- * is the same night with its first piece moved - not a new night.
+ * can be the same night with its first piece moved - not a new night.
+ *
+ * WHY (29 Nov 2026, bug hunt 25 #41, lookback): "can be", not "is". That
+ * test alone also fits a laptop that lost tonight's pieces part-way through
+ * the night (its file would not read, a reinstall, a second laptop): OBS is
+ * still sending, so it starts a fresh piece with no video and sends that,
+ * and the relay deleted the earlier copy - the only one holding the night's
+ * real videos - so every race run before then lost its Watch button for
+ * good. The old night is now named only when its earliest piece is
+ * recognisably the one that moved: that piece had no video yet, or has the
+ * same video as the new document's earliest piece, and the new document has
+ * at least as many pieces. A piece with a video replaced by one without, or
+ * by another video, or a night with fewer pieces, leaves the old copy be.
  */
 export function streamNightReplaced(before: unknown, after: unknown): string | undefined {
   const was = streamNightId(before);
   const now = streamNightId(after);
   if (was === undefined || now === undefined || was === now) return undefined;
   const wasMs = Number(was.slice(1));
-  if (Math.abs(Number(now.slice(1)) - wasMs) >= STREAM_OPEN_PIECE_MAX_MS) return undefined;
-  const pieces = (after as Record<string, unknown>)["pieces"] as unknown[];
-  const still = pieces.some((p) => typeof p === "object" && p !== null && Date.parse(String((p as Record<string, unknown>)["startedUtc"])) === wasMs);
-  return still ? undefined : was;
+  const nowMs = Number(now.slice(1));
+  if (Math.abs(nowMs - wasMs) >= STREAM_OPEN_PIECE_MAX_MS) return undefined;
+  const old = timedPieces(before);
+  const pieces = timedPieces(after);
+  if (pieces.some((p) => p.at === wasMs)) return undefined;
+  if (pieces.length < old.length) return undefined;
+  const moved = old.find((p) => p.at === wasMs)?.videoId ?? "";
+  const first = pieces.find((p) => p.at === nowMs)?.videoId ?? "";
+  return moved === "" || moved === first ? was : undefined;
+}
+
+/** A stream document's pieces that have a start, each with that start and its video ("" for none). */
+function timedPieces(body: unknown): { at: number; videoId: string }[] {
+  const pieces = typeof body === "object" && body !== null && Array.isArray((body as Record<string, unknown>)["pieces"])
+    ? ((body as Record<string, unknown>)["pieces"] as unknown[])
+    : [];
+  const out: { at: number; videoId: string }[] = [];
+
+  for (const p of pieces) {
+    if (typeof p !== "object" || p === null) continue;
+    const at = Date.parse(String((p as Record<string, unknown>)["startedUtc"]));
+    if (!Number.isFinite(at)) continue;
+    const id = (p as Record<string, unknown>)["videoId"];
+    out.push({ at, videoId: typeof id === "string" ? id : "" });
+  }
+
+  return out;
 }
 
 /**
