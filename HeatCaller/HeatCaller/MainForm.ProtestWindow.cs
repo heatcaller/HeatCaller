@@ -56,7 +56,16 @@ public partial class MainForm
 
             foreach (var className in MixedHeats.ClassesOf(round))
             {
-                if (_raceProgram.RoundProtestWindow(round, className, record) is not { } window
+                // Director-only with no timer (look-back, 29 Nov 2026): the round
+                // still opens a window to announce - read as an hour long only
+                // for whether it is still news, as a race put back hours later
+                // must not be announced (bug hunt 24).
+                var opened = _raceProgram.RoundProtestWindow(round, className, record)
+                    ?? (_settings.ResultsFinalByDirectorOnly && _raceProgram.ProtestMinutesTonight <= 0
+                        ? ProtestWindow.ForRound(round, _raceProgram.ClassRoundsTonight(className), _sessionHistory.Get, ProtestWindow.MostMinutes, record)
+                        : null);
+
+                if (opened is not { } window
                     || !ProtestWindowIsStillToSay(window.ClosesAtUtc, DateTime.UtcNow, scope is null || scope.Contains(round.Id))
                     || !_protestWindowsSaid.Add($"{day.Id}|{className}|{window.Key}"))
                 {
@@ -66,7 +75,9 @@ public partial class MainForm
                 var minutes = _raceProgram.ProtestMinutesTonight;
                 var line = ProtestWindow.Announcement(className, minutes, window, _settings.ResultsFinalByDirectorOnly);
                 _announcer.SpeakReminder(line, showOnScreens: true, onAir: "Notice");
-                OnClientRawMessage($"[program] {className}: {window.What} is in - results are provisional for {Plural.Of(minutes, "minute")}.");
+                OnClientRawMessage(_settings.ResultsFinalByDirectorOnly
+                    ? $"[program] {className}: {window.What} is in - results are provisional until the race director makes them final."
+                    : $"[program] {className}: {window.What} is in - results are provisional for {Plural.Of(minutes, "minute")}.");
 
                 // After this filing has linked the round, so the nights see it.
                 var cls = className;

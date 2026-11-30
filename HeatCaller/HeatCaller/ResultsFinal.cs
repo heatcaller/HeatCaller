@@ -125,6 +125,34 @@ internal static class ResultsFinal
     /// deleted and put back, run again or added, and its window goes away
     /// for a while: its drivers must not be held, and told, a second time.
     /// </summary>
+    /// <summary>
+    /// When a round went final, by any key it has had - or null. An
+    /// unnumbered qualifier's key is "Q" while every qualifier of the class is
+    /// unnumbered and its own "#" key once a numbered round is added beside
+    /// it (look-back, 29 Nov 2026), so both are looked for: either way it
+    /// stays final, and nobody is told twice.
+    /// </summary>
+    public static DateTime? FinalOf(IReadOnlyDictionary<string, DateTime> finals, string className, RoundDefinition round, IReadOnlyList<RoundDefinition> classDayRounds)
+    {
+        var keys = new List<string> { Key(className, WindowKeyOf(round, classDayRounds)) };
+
+        if (round.Kind == RoundKind.Qualifier && HeatBalanceForm.RoundKeyFor(round, new[] { round }) is { Length: 0 })
+        {
+            keys.Add(Key(className, "Q"));
+            keys.Add(Key(className, "#" + round.Id));
+        }
+
+        foreach (var key in keys)
+        {
+            if (finals.TryGetValue(key, out var at))
+            {
+                return at;
+            }
+        }
+
+        return null;
+    }
+
     public static string WindowKeyOf(RoundDefinition round, IReadOnlyList<RoundDefinition> classDayRounds)
     {
         if (round.Kind != RoundKind.Qualifier)
@@ -154,7 +182,7 @@ internal static class ResultsFinal
     {
         var none = new Decision(Hold.None, null, null, null, false);
 
-        if (race.IsNotScored() || round is not { Kind: RoundKind.Qualifier or RoundKind.Main } || !tonight || (minutes <= 0 && !directorOnly))
+        if (race.IsNotScored() || round is not { Kind: RoundKind.Qualifier or RoundKind.Main } || !tonight)
         {
             return none;
         }
@@ -164,12 +192,24 @@ internal static class ResultsFinal
         // again) never holds a final round's drivers a second time.
         var key = Key(className, WindowKeyOf(round, classDayRounds));
 
-        if (finals.TryGetValue(key, out var madeFinalAt))
+        if (FinalOf(finals, className, round, classDayRounds) is { } madeFinalAt)
         {
             // A heat run again after the round went final is news from when
             // it ended (bug-hunt look-back, 29 Nov 2026): the round's old
             // final time made its followers' alert look stale.
             return none with { Key = key, FinalAt = race.EndedAtUtc > madeFinalAt ? race.EndedAtUtc : madeFinalAt };
+        }
+
+        // No window and no director (29 Nov 2026, look-back): final at once,
+        // as before - but under the round's key, so MainForm can keep a
+        // round final that was held before the window was turned to 0; then
+        // turning it back on never holds, and alerts, that round again.
+        if (minutes <= 0 && !directorOnly)
+        {
+            var named = ProtestWindow.ForRound(round, classDayRounds, sessionOf, 1, race)
+                        ?? new ProtestWindow.RoundWindow(RoundName(round, classDayRounds), race.EndedAtUtc, round.Kind, false, WindowKeyOf(round, classDayRounds));
+
+            return new Decision(Hold.None, named, key, nowUtc, true);
         }
 
         // At least a minute, so a director-only club with no timer still gets

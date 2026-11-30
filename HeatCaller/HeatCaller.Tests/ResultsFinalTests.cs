@@ -393,6 +393,61 @@ public sealed class ResultsFinalTests
         Assert.Contains("provisionalHeld,", Source("MainForm.Relay.cs"));
     }
 
+    // ------------------------------------------------------------ look-back: the last three gaps
+
+    [Fact]
+    public void A_round_held_before_the_window_was_turned_to_0_stays_final_when_it_is_turned_back_on()
+    {
+        var h1 = Ran("s1", "q1h1", T0);
+        var sessions = new Dictionary<string, SessionRecord> { ["s1"] = h1 };
+        var rounds = new List<RoundDefinition> { Q("q1h1", "Q1 Heat 1", "s1") };
+
+        // Window turned to 0: final at once, under the round's key, so it can be kept.
+        var off = Decide(h1, rounds, sessions, T0.AddMinutes(1), minutes: 0);
+        Assert.Equal(ResultsFinal.Hold.None, off.Hold);
+        Assert.True(off.JustWentFinal);
+        Assert.Equal(ResultsFinal.Key("Stock", ResultsFinal.WindowKeyOf(rounds[0], rounds)), off.Key);
+
+        // Kept (MainForm does, for a round it saw held), then the window back on: still final.
+        var finals = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase) { [off.Key!] = T0.AddMinutes(1) };
+        Assert.Equal(ResultsFinal.Hold.None, Decide(h1, rounds, sessions, T0.AddMinutes(2), minutes: 5, finals: finals).Hold);
+        Assert.Equal(ResultsFinal.Hold.Window, Decide(h1, rounds, sessions, T0.AddMinutes(2), minutes: 5).Hold);
+    }
+
+    [Fact]
+    public void An_unnumbered_heat_stays_final_when_a_numbered_round_is_added_beside_it()
+    {
+        var h1 = Ran("s1", "h1", T0);
+        var sessions = new Dictionary<string, SessionRecord> { ["s1"] = h1 };
+        var alone = new List<RoundDefinition> { Q("h1", "Heat 1", "s1") };
+
+        var final = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase)
+        {
+            [ResultsFinal.Key("Stock", ResultsFinal.WindowKeyOf(alone[0], alone))] = T0.AddMinutes(5),
+        };
+
+        // A numbered round added later gives the heat a key of its own - it must still read as final.
+        var beside = new List<RoundDefinition> { alone[0], Q("q2h1", "Q2 Heat 1") };
+        Assert.NotEqual(ResultsFinal.WindowKeyOf(alone[0], alone), ResultsFinal.WindowKeyOf(beside[0], beside));
+        Assert.Equal(ResultsFinal.Hold.None, Decide(h1, beside, sessions, T0.AddMinutes(6), finals: final).Hold);
+        Assert.Equal(T0.AddMinutes(5), ResultsFinal.FinalOf(final, "Stock", beside[0], beside));
+    }
+
+    [Fact]
+    public void Director_only_with_no_timer_still_announces_the_round_as_provisional()
+    {
+        var protest = Source("MainForm.ProtestWindow.cs");
+        Assert.Contains("?? (_settings.ResultsFinalByDirectorOnly && _raceProgram.ProtestMinutesTonight <= 0", protest);
+        Assert.Contains("ProtestWindow.ForRound(round, _raceProgram.ClassRoundsTonight(className), _sessionHistory.Get, ProtestWindow.MostMinutes, record)", protest);
+
+        // And it says no number of minutes.
+        var q1 = new ProtestWindow.RoundWindow("Q1", T0, RoundKind.Qualifier, false, "QQ1");
+        Assert.DoesNotContain("minute", ProtestWindow.Announcement("Stock", 0, q1, directorOnly: true));
+
+        // With no window, only a round held before is kept final - the rest go as before, with no final time.
+        Assert.Contains("if (timerOff && !seen)", Source("MainForm.ResultsFinal.cs"));
+    }
+
     private static string Source(string file)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

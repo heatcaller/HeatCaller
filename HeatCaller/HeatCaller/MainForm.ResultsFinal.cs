@@ -66,8 +66,10 @@ public partial class MainForm
                 ? QueriesWaitingOn(ResultsFinal.RoundsOfWindow(round, classRounds), race)
                 : 0;
 
+            var minutes = _settings.ProtestMinutesFor(day);
+            var timerOff = minutes <= 0 && !_settings.ResultsFinalByDirectorOnly;
             var decision = ResultsFinal.Decide(race, round, tonight, className, classRounds, _sessionHistory.Get,
-                _settings.ProtestMinutesFor(day), _settings.ResultsFinalByDirectorOnly, day.FinalResults, queries, DateTime.UtcNow);
+                minutes, _settings.ResultsFinalByDirectorOnly, day.FinalResults, queries, DateTime.UtcNow);
 
             if (decision is { Key: { } heldKey } && ResultsFinal.CanMakeFinal(decision.Hold))
             {
@@ -99,6 +101,14 @@ public partial class MainForm
                 }
 
                 finalAt = at;
+
+                // With no window, only a round held before the window was
+                // turned off is kept final; everything else is sent as it
+                // always was, with no final time - byte for byte as before.
+                if (timerOff && !seen)
+                {
+                    return new ResultsHoldInfo(decision.Hold, decision.Window, queries, null, className);
+                }
 
                 NoteResultsFinal(day.Id, key, at, $"{className} {window.What}".Trim(), seen ? ResultsFinal.FinalAnnouncement(className, window) : null);
             }
