@@ -88,7 +88,31 @@ internal static class ResultsFinal
     }
 
     /// <summary>Whether a hold is the kind Make Results Final can end - a round still running cannot be made final.</summary>
-    public static bool CanMakeFinal(Hold hold) => hold is Hold.Window or Hold.Query or Hold.Director;
+    public static bool CanMakeFinal(Hold hold) => hold is Hold.Window or Hold.Query or Hold.Director or Hold.RoundRunning;
+
+    /// <summary>Whether the screens say "provisional" for a hold: not for a round still being run, which they never did.</summary>
+    public static bool ShowsProvisional(Hold hold) => hold is Hold.Window or Hold.Query or Hold.Director;
+
+    /// <summary>A round still being run shows on the strip only once its last heat in has been waiting this long - before that it is just the night going on.</summary>
+    public static readonly TimeSpan RoundRunningShownAfter = TimeSpan.FromMinutes(20);
+
+    /// <summary>"Q3", "Race 2", "qualifying" or the heat's own label - what a round is called before its window opens.</summary>
+    private static string RoundName(RoundDefinition round, IReadOnlyList<RoundDefinition> classDayRounds)
+    {
+        var label = string.IsNullOrWhiteSpace(round.RoundLabel) ? "the round" : round.RoundLabel.Trim();
+
+        if (round.Kind != RoundKind.Qualifier)
+        {
+            return label;
+        }
+
+        return HeatBalanceForm.RoundKeyFor(round, classDayRounds) switch
+        {
+            null => label,
+            "" => "qualifying",
+            var key => label.StartsWith("Race", StringComparison.OrdinalIgnoreCase) ? $"Race {key[1..]}" : key,
+        };
+    }
 
     /// <summary>The key a final round is kept under on the race day: its class and its window.</summary>
     public static string Key(string className, string windowKey) => $"{(className ?? string.Empty).Trim()}|{windowKey}";
@@ -142,7 +166,10 @@ internal static class ResultsFinal
 
         if (finals.TryGetValue(key, out var madeFinalAt))
         {
-            return none with { Key = key, FinalAt = madeFinalAt };
+            // A heat run again after the round went final is news from when
+            // it ended (bug-hunt look-back, 29 Nov 2026): the round's old
+            // final time made its followers' alert look stale.
+            return none with { Key = key, FinalAt = race.EndedAtUtc > madeFinalAt ? race.EndedAtUtc : madeFinalAt };
         }
 
         // At least a minute, so a director-only club with no timer still gets
@@ -150,6 +177,12 @@ internal static class ResultsFinal
         // when there is a timer.
         var window = ProtestWindow.ForRound(round, classDayRounds, sessionOf, Math.Max(1, minutes), race);
         var hold = HoldFor(true, minutes, directorOnly, window, false, queriesWaiting > 0, nowUtc);
+
+        // A round with heats still to run has no window yet. It gets a stand-in
+        // (named for the round, timed from this race's end) so the strip can
+        // offer Make Results Final for a round whose last heats are never run
+        // - rained off, skipped - which would otherwise be held for good.
+        window ??= new ProtestWindow.RoundWindow(RoundName(round, classDayRounds), race.EndedAtUtc, round.Kind, false, WindowKeyOf(round, classDayRounds));
 
         return hold == Hold.None
             ? new Decision(Hold.None, window, key, nowUtc, true)
@@ -175,6 +208,7 @@ internal static class ResultsFinal
         var why = held.Hold switch
         {
             Hold.Window => $"are provisional until {AppTime.TimeOfDay(held.Window.ClosesAtUtc.ToLocalTime())}",
+            Hold.RoundRunning => "are waiting for the rest of the round to run",
             Hold.Query => held.QueriesWaiting == 1 ? "have a query waiting in the Inbox" : $"have {held.QueriesWaiting} queries waiting in the Inbox",
             _ => "are waiting for you to make them final",
         };
@@ -224,7 +258,7 @@ internal static class ResultsFinal
     public static (Hold Hold, ProtestWindow.RoundWindow Window)? MostProvisional(IEnumerable<(Hold Hold, ProtestWindow.RoundWindow? Window)> rounds)
     {
         var held = rounds
-            .Where(r => r.Window is not null && CanMakeFinal(r.Hold))
+            .Where(r => r.Window is not null && ShowsProvisional(r.Hold))
             .Select(r => (r.Hold, Window: r.Window!))
             .ToList();
 
@@ -278,8 +312,8 @@ internal static class ResultsFinal
     /// The held rounds in the order the strip shows them: the one that can
     /// be made final and has waited longest first, then the rest.
     /// </summary>
-    public static IReadOnlyList<Held> StripOrder(IEnumerable<Held> held) =>
-        held.Where(h => CanMakeFinal(h.Hold))
+    public static IReadOnlyList<Held> StripOrder(IEnumerable<Held> held, DateTime nowUtc) =>
+        held.Where(h => CanMakeFinal(h.Hold) && (h.Hold != Hold.RoundRunning || nowUtc - h.Window.ClosesAtUtc >= RoundRunningShownAfter))
             .GroupBy(h => h.Key, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .OrderBy(h => h.Window.ClosesAtUtc)

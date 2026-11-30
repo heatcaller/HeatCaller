@@ -143,3 +143,19 @@ describe("the Schedule's provisional line follows the round's state, not only th
     assert.doesNotMatch(page.get("qual").innerHTML, /Provisional/);
   });
 });
+
+describe("a result that went final while the laptop was shut is old news", () => {
+  const now = Date.parse("2026-11-29T23:00:00Z");
+
+  it("sends no 'Your result is in' for a race dated final over an hour ago", () => {
+    const before = night([race(SID1, { held: true })]);
+    const old = night([race(SID1, { finalAt: "2026-11-29T20:05:00Z" })]);
+    assert.deepEqual(nightAlerts(before, old, URL, now), []);
+  });
+
+  it("still sends one for a race final a minute ago", () => {
+    const before = night([race(SID1, { held: true })]);
+    const fresh = night([race(SID1, { finalAt: "2026-11-29T22:59:00Z" })]);
+    assert.equal(nightAlerts(before, fresh, URL, now).length, 1);
+  });
+});

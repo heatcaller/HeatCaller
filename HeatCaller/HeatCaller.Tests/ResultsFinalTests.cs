@@ -84,12 +84,15 @@ public sealed class ResultsFinalTests
     }
 
     [Fact]
-    public void Only_a_hold_the_director_can_end_is_offered_on_the_strip()
+    public void Every_hold_can_be_ended_by_the_director_but_only_real_provisional_results_show_on_the_screens()
     {
         Assert.True(ResultsFinal.CanMakeFinal(ResultsFinal.Hold.Window));
         Assert.True(ResultsFinal.CanMakeFinal(ResultsFinal.Hold.Query));
         Assert.True(ResultsFinal.CanMakeFinal(ResultsFinal.Hold.Director));
-        Assert.False(ResultsFinal.CanMakeFinal(ResultsFinal.Hold.RoundRunning));
+
+        // A round whose last heats are never run (rain, a skip) must not be held for good.
+        Assert.True(ResultsFinal.CanMakeFinal(ResultsFinal.Hold.RoundRunning));
+        Assert.False(ResultsFinal.ShowsProvisional(ResultsFinal.Hold.RoundRunning));
         Assert.False(ResultsFinal.CanMakeFinal(ResultsFinal.Hold.None));
     }
 
@@ -109,15 +112,20 @@ public sealed class ResultsFinalTests
     }
 
     [Fact]
-    public void The_strip_shows_each_held_round_once_oldest_first_and_never_a_round_still_running()
+    public void The_strip_shows_each_held_round_once_oldest_first_and_a_round_still_running_only_once_it_has_stalled()
     {
         var older = new ResultsFinal.Held("Stock", Window(T0), ResultsFinal.Hold.Query, 1);
         var newer = new ResultsFinal.Held("Mod", Window(T0.AddMinutes(9)), ResultsFinal.Hold.Window, 0);
         var running = new ResultsFinal.Held("Buggy", Window(T0.AddMinutes(-9)), ResultsFinal.Hold.RoundRunning, 0);
 
-        var order = ResultsFinal.StripOrder(new[] { newer, older, running, older });
-
+        // Nine minutes since its last heat: just the night going on.
+        var order = ResultsFinal.StripOrder(new[] { newer, older, running, older }, T0);
         Assert.Equal(new[] { "Stock", "Mod" }, order.Select(h => h.ClassName));
+
+        // Twenty minutes and more: offered, with words that say why.
+        var stalled = ResultsFinal.StripOrder(new[] { newer, running }, T0.AddMinutes(11));
+        Assert.Equal(new[] { "Buggy", "Mod" }, stalled.Select(h => h.ClassName));
+        Assert.StartsWith("Buggy Q2 results are waiting for the rest of the round to run.", ResultsFinal.StripWords(stalled[0], 1));
     }
 
     [Fact]
@@ -188,7 +196,12 @@ public sealed class ResultsFinalTests
         var rounds = new List<RoundDefinition> { Q("q1h1", "Q1 Heat 1", "s1"), Q("q1h2", "Q1 Heat 2") };
 
         // Heat 2 still to run: Heat 1's drivers wait.
-        Assert.Equal(ResultsFinal.Hold.RoundRunning, Decide(h1, rounds, sessions, T0.AddMinutes(-9)).Hold);
+        var running = Decide(h1, rounds, sessions, T0.AddMinutes(-9));
+        Assert.Equal(ResultsFinal.Hold.RoundRunning, running.Hold);
+
+        // With a stand-in window named for the round, under the round's key, so it can be made final.
+        Assert.Equal("Q1", running.Window!.What);
+        Assert.Equal(ResultsFinal.Key("Stock", ResultsFinal.WindowKeyOf(rounds[0], rounds)), running.Key);
 
         // Heat 2 just filed: the window is open for both heats.
         sessions["s2"] = h2;
@@ -223,6 +236,10 @@ public sealed class ResultsFinalTests
         Assert.Equal(ResultsFinal.Hold.None, made.Hold);
         Assert.False(made.JustWentFinal);
         Assert.Equal(T0.AddHours(1), made.FinalAt);
+
+        // A heat run again after that is news from when it ended, not the old final time.
+        var rerun = Ran("s9", "q1h1", T0.AddHours(3));
+        Assert.Equal(T0.AddHours(3), Decide(rerun, rounds, sessions, T0.AddHours(3), directorOnly: true, finals: finals).FinalAt);
     }
 
     [Fact]

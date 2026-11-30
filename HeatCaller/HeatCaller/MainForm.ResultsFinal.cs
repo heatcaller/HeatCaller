@@ -77,6 +77,8 @@ public partial class MainForm
                 }
             }
 
+            var finalAt = decision.FinalAt;
+
             if (decision is { JustWentFinal: true, Key: { } key, FinalAt: { } at, Window: { } window })
             {
                 // Final by the timer just now: kept, so it stays final - and
@@ -88,10 +90,20 @@ public partial class MainForm
                     seen = _roundsSeenHeld.Contains(key);
                 }
 
+                // Not seen held since the app opened: it went final while the
+                // app was shut, at the window's time - so a relay told now
+                // knows it is old news and alerts nobody (look-back, 29 Nov).
+                if (!seen && window.ClosesAtUtc < at)
+                {
+                    at = window.ClosesAtUtc;
+                }
+
+                finalAt = at;
+
                 NoteResultsFinal(day.Id, key, at, $"{className} {window.What}".Trim(), seen ? ResultsFinal.FinalAnnouncement(className, window) : null);
             }
 
-            return new ResultsHoldInfo(decision.Hold, decision.Window, queries, decision.FinalAt, className);
+            return new ResultsHoldInfo(decision.Hold, decision.Window, queries, finalAt, className);
         }
         catch (Exception ex)
         {
@@ -354,11 +366,30 @@ public partial class MainForm
     {
         try
         {
-            List<string> sids;
+            HashSet<string> sids;
 
             lock (_heldGate)
             {
-                sids = _heldSent.Keys.ToList();
+                sids = _heldSent.Keys.ToHashSet(StringComparer.Ordinal);
+            }
+
+            // And tonight's own races (look-back, 29 Nov 2026): what was held
+            // lives only in memory, refilled by sending to the relay - so after
+            // a restart with no relay the strip was empty, and a director-only
+            // round could never be made final. Each one found held is watched
+            // from then on, so the tick sends - and says - it once final.
+            if (_raceEvents?.ActiveRoundScope() is { } scope)
+            {
+                foreach (var round in _rounds.All.Where(r => r.Kind is RoundKind.Qualifier or RoundKind.Main && r.IsRecorded && scope.Contains(r.Id)))
+                {
+                    if (round.LinkedSessionId is { Length: > 0 } linked && !sids.Contains(linked)
+                        && _sessionHistory.Get(linked) is { } session
+                        && ResultsHoldFor(session, null).Hold != ResultsFinal.Hold.None)
+                    {
+                        sids.Add(linked);
+                        NoteHeldSent(linked, string.Empty);
+                    }
+                }
             }
 
             var held = new List<ResultsFinal.Held>();
@@ -381,7 +412,7 @@ public partial class MainForm
                 }
             }
 
-            return ResultsFinal.StripOrder(held);
+            return ResultsFinal.StripOrder(held, DateTime.UtcNow);
         }
         catch (Exception ex)
         {

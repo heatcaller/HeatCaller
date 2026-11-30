@@ -684,7 +684,7 @@ function nightRaceKey(race: unknown, at: number): string {
  * alerts, with the final place. A race with no mark (no window, or an older
  * laptop) alerts as soon as it is on the night, as before.
  */
-export function nightAlerts(before: unknown, after: unknown, url: string): PushMessage[] {
+export function nightAlerts(before: unknown, after: unknown, url: string, nowMs: number = Date.now()): PushMessage[] {
   // A driver's night is one item kept from meeting to meeting, so `before`
   // can be last week's. A new night starts from no races (6 Nov 2026), or a
   // returning driver heard nothing until they passed last week's count.
@@ -694,7 +694,7 @@ export function nightAlerts(before: unknown, after: unknown, url: string): PushM
   if (!sameNight) {
     // A new night: its latest race, as before - once it is final.
     const last = races[races.length - 1];
-    return races.length > 0 && !isHeld(last) ? [nightAlert(last, url)] : [];
+    return races.length > 0 && !isHeld(last) && finalIsFresh(last, nowMs) ? [nightAlert(last, url)] : [];
   }
 
   const was = new Map<string, unknown>();
@@ -703,9 +703,21 @@ export function nightAlerts(before: unknown, after: unknown, url: string): PushM
   return races
     .filter((r, i) => {
       const key = nightRaceKey(r, i);
-      return !isHeld(r) && (!was.has(key) || isHeld(was.get(key)));
+      return !isHeld(r) && (!was.has(key) || isHeld(was.get(key))) && finalIsFresh(r, nowMs);
     })
     .map((r) => nightAlert(r, url));
+}
+
+/**
+ * Whether a race the laptop says went final at finalAt is still news: within
+ * the hour, as a follower's alert (FOLLOW_RESULT_FRESH_MS). A laptop reopened
+ * hours later sends rounds that went final while it was shut dated at their
+ * window's close, and those alert nobody. A race with no finalAt (no window,
+ * an older laptop) is fresh, as before.
+ */
+function finalIsFresh(race: unknown, nowMs: number): boolean {
+  const at = isObject(race) && typeof race["finalAt"] === "string" ? Date.parse(race["finalAt"]) : NaN;
+  return !Number.isFinite(at) || nowMs - at <= FOLLOW_RESULT_FRESH_MS;
 }
 
 /** "Your result is in" for one race on a driver's night. */
@@ -1228,7 +1240,7 @@ export class PushService {
         return;
       }
 
-      for (const message of nightAlerts(before, after, myNightUrl(club))) {
+      for (const message of nightAlerts(before, after, myNightUrl(club), this.now().getTime())) {
         await this.send(club, id, message);
       }
     } catch (e) {

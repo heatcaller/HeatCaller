@@ -605,7 +605,7 @@ A qualifying round's or a main's results are final when:
 
 The alert then goes within about 10 seconds, with the final place, including any correction you made in the meantime. Once a round is final it stays final: correcting a result after that doesn't send the alert again.
 
-A heat waits for its whole round: the drivers in Q1 Heat 1 aren't told until every Q1 heat of the class has run and Q1's window has run out. A main is its own round.
+A heat waits for its whole round: the drivers in Q1 Heat 1 aren't told until every Q1 heat of the class has run and Q1's window has run out. A main is its own round. If the rest of a round is never run (rained off, or skipped), the strip offers it 20 minutes after its last heat, saying "results are waiting for the rest of the round to run", so you can make it final.
 
 While results are held, a strip at the top of **Next Steps** says which, and why: for example "Stock Q2 results have a query waiting in the Inbox. Drivers' result alerts are held until they're final." Press **Make Results Final** to make them final at once. With several rounds held, the strip shows the one that has waited longest, and how many more there are.
 
