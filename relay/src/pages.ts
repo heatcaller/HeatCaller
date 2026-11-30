@@ -12695,9 +12695,18 @@ function qualScore(cls, r) {
 // 2026): the laptop sends the words and the moment it closes, so the line
 // goes at that time even before the next copy arrives. Nothing from an
 // older laptop.
+//
+// 29 Nov 2026: with provisionalHeld - a query still being checked, or the
+// race director still to make the results final - the line stays up past
+// that time, until the laptop sends a copy without it. Not for ever: a
+// laptop shut with a query open must not leave it up all week (bug hunt 24),
+// so six hours past the time at most.
+const QUAL_HELD_MAX_MS = 6 * 3600 * 1000;
 function qualProvisional(cls) {
   const until = Number(cls && cls.provisionalUntil) || 0;
-  return until > Date.now() && cls && typeof cls.provisional === 'string' ? cls.provisional : '';
+  const held = cls && cls.provisionalHeld === true;
+  const showing = until > Date.now() || (held && until + QUAL_HELD_MAX_MS > Date.now());
+  return showing && cls && typeof cls.provisional === 'string' ? cls.provisional : '';
 }
 
 // For a row in a lower main: the score to beat for the one above, as words.

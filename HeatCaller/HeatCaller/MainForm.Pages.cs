@@ -1078,6 +1078,11 @@ public partial class MainForm
 
         _todayControl = today;
 
+        // Results held until final (29 Nov 2026, see ResultsFinal): the
+        // strip's rounds, and its Make Results Final.
+        today.HeldResults = HeldResultsNow;
+        today.MakeResultsFinalRequested += MakeResultsFinal;
+
         // The footer's Undo, and the card's Call to the Stand (17 Nov 2026).
         today.UndoRequested += () => UndoSteps(1, " (Next Steps)");
         today.CallUp = () => _raceControlControl?.CallUpNow();

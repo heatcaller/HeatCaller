@@ -118,8 +118,11 @@ public sealed class SetupStep8ProgramTests : IDisposable
     {
         var main = Source("MainForm.ProtestWindow.cs");
         Assert.Contains("_raceProgram.RoundProtestWindow(round, className, record)", main);
-        Assert.Contains("ProtestWindow.Announcement(className, minutes, window)", main);
-        Assert.Contains("ProtestWindow.BoardWords(closes)", main);
+        // 29 Nov 2026 (ResultsFinal): the announcer says director-only rounds
+        // are provisional until the director says, and the Big Screen says the
+        // round's own state, not the clock alone.
+        Assert.Contains("ProtestWindow.Announcement(className, minutes, window, _settings.ResultsFinalByDirectorOnly)", main);
+        Assert.Contains("ResultsFinal.BoardWords(held.Hold, held.Window.ClosesAtUtc)", main);
 
         Assert.Contains("provisional: () => ProvisionalBoard?.Invoke()", Source("RaceControlControl.Layout.cs"));
         Assert.Contains("RaceState.Finished => FinishedWords()", Source("BigScreenForm.cs"));

@@ -46,9 +46,26 @@ public partial class MainForm
                 return;
             }
 
+            // Watched until final (29 Nov 2026, see ResultsFinal), relay or
+            // not, so "results are now final" is said and Next Steps' strip
+            // shows even for a club that publishes nothing.
+            if (_raceProgram.ProtestMinutesTonight > 0 || _settings.ResultsFinalByDirectorOnly)
+            {
+                NoteHeldSent(record.Id, string.Empty);
+            }
+
             foreach (var className in MixedHeats.ClassesOf(round))
             {
-                if (_raceProgram.RoundProtestWindow(round, className, record) is not { } window
+                // Director-only with no timer (look-back, 29 Nov 2026): the round
+                // still opens a window to announce - read as an hour long only
+                // for whether it is still news, as a race put back hours later
+                // must not be announced (bug hunt 24).
+                var opened = _raceProgram.RoundProtestWindow(round, className, record)
+                    ?? (_settings.ResultsFinalByDirectorOnly && _raceProgram.ProtestMinutesTonight <= 0
+                        ? ProtestWindow.ForRound(round, _raceProgram.ClassRoundsTonight(className), _sessionHistory.Get, ProtestWindow.MostMinutes, record)
+                        : null);
+
+                if (opened is not { } window
                     || !ProtestWindowIsStillToSay(window.ClosesAtUtc, DateTime.UtcNow, scope is null || scope.Contains(round.Id))
                     || !_protestWindowsSaid.Add($"{day.Id}|{className}|{window.Key}"))
                 {
@@ -56,9 +73,11 @@ public partial class MainForm
                 }
 
                 var minutes = _raceProgram.ProtestMinutesTonight;
-                var line = ProtestWindow.Announcement(className, minutes, window);
+                var line = ProtestWindow.Announcement(className, minutes, window, _settings.ResultsFinalByDirectorOnly);
                 _announcer.SpeakReminder(line, showOnScreens: true, onAir: "Notice");
-                OnClientRawMessage($"[program] {className}: {window.What} is in - results are provisional for {Plural.Of(minutes, "minute")}.");
+                OnClientRawMessage(_settings.ResultsFinalByDirectorOnly
+                    ? $"[program] {className}: {window.What} is in - results are provisional until the race director makes them final."
+                    : $"[program] {className}: {window.What} is in - results are provisional for {Plural.Of(minutes, "minute")}.");
 
                 // After this filing has linked the round, so the nights see it.
                 var cls = className;
@@ -150,6 +169,13 @@ public partial class MainForm
                     return race;
                 }
 
+                // Made final early (29 Nov 2026, Make Results Final): queries
+                // close then, not at the window's time - the result is final.
+                if (ResultsHoldFor(session, who).FinalAt is { } final && final < closes)
+                {
+                    closes = final;
+                }
+
                 return race with { QueryUntil = UnixMs(closes) };
             }).ToList();
         }
@@ -165,14 +191,33 @@ public partial class MainForm
     /// latest qualifying round's window is open, as (words, Unix ms it
     /// closes) - else nulls.
     /// </summary>
-    private (string? Words, long? Until) ProvisionalFor(string className)
+    /// <remarks>
+    /// 29 Nov 2026 (see ResultsFinal): from the round's own state, not the
+    /// clock alone - "a query is being checked", "until the race director
+    /// makes it final", or nothing once final (an early Make Results Final
+    /// included). Held says to keep the line up after the time has passed.
+    /// </remarks>
+    private (string? Words, long? Until, bool? Held) ProvisionalFor(string className)
     {
-        if (_raceProgram?.LatestProtestWindow(className, RoundKind.Qualifier) is { } window && ProtestWindow.IsProvisional(window.ClosesAtUtc, DateTime.UtcNow))
+        if (_raceProgram is null)
         {
-            return (ProtestWindow.PhoneWords(window.ClosesAtUtc), UnixMs(window.ClosesAtUtc));
+            return (null, null, null);
         }
 
-        return (null, null);
+        var rounds = _raceProgram.ClassRoundsTonight(className)
+            .Where(r => r.Kind == RoundKind.Qualifier && r.IsRecorded)
+            .Select(r => _sessionHistory.Get(r.LinkedSessionId!))
+            .OfType<SessionRecord>()
+            .Where(s => !s.IsNotScored())
+            .Select(s => ResultsHoldOf(s, className))
+            .Select(i => (i.Hold, i.Window));
+
+        if (ResultsFinal.MostProvisional(rounds) is not { } held || ResultsFinal.PhoneWords(held.Hold, held.Window.ClosesAtUtc) is not { } words)
+        {
+            return (null, null, null);
+        }
+
+        return (words, UnixMs(held.Window.ClosesAtUtc), ResultsFinal.HeldPastTheTime(held.Hold) ? true : null);
     }
 
     /// <summary>
@@ -216,12 +261,19 @@ public partial class MainForm
                 .Where(x => x.Session is not null && !x.Session.IsNotScored())
                 .MaxBy(x => x.Session!.EndedAtUtc);
 
-            if (latest.Session is null || RaceProtestClosesAtUtc(latest.Session) is not { } closes || !ProtestWindow.IsProvisional(closes, DateTime.UtcNow))
+            if (latest.Session is null)
             {
                 return null;
             }
 
-            return ProtestWindow.BoardWords(closes);
+            // 29 Nov 2026 (see ResultsFinal): the round's own state, over
+            // every class the heat runs - a shared heat reads provisional
+            // while any of its classes is (bug hunt 18).
+            var classes = MixedHeats.ClassesOf(latest.Round).DefaultIfEmpty(string.Empty)
+                .Select(c => ResultsHoldOf(latest.Session!, c))
+                .Select(i => (i.Hold, i.Window));
+
+            return ResultsFinal.MostProvisional(classes) is { } held ? ResultsFinal.BoardWords(held.Hold, held.Window.ClosesAtUtc) : null;
         }
         catch (Exception)
         {

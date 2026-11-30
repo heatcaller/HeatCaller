@@ -877,6 +877,21 @@ internal sealed record NightRace
     [JsonPropertyName("qUntil")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? QueryUntil { get; init; }
+
+    /// <summary>
+    /// True while the race's result is still provisional (29 Nov 2026, see
+    /// ResultsFinal): the relay sends "Your result is in" once this goes,
+    /// not when the race is filed. Left out once final, and for a race with
+    /// nothing to wait for, so such a night is byte for byte what it was.
+    /// </summary>
+    [JsonPropertyName("held")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Held { get; init; }
+
+    /// <summary>When a race that was held went final, UTC round-trip - so a relay told late does not alert on old news. Left out otherwise.</summary>
+    [JsonPropertyName("finalAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FinalAt { get; init; }
 }
 
 /// <summary>One of a race's top three on a driver's night (12 Nov 2026): place, public name, laps.</summary>

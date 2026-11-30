@@ -594,6 +594,39 @@ Each qualifying round of a class, once all its heats are recorded, and each main
 - The finals still wait only for the class's last qualifying round: the card on **Next Steps** says "Results are provisional until 20:42 (the protest window)." above **Build the finals from qualifying**. Building the finals before then is allowed. The question starts with the same words and "A query still to come could change this order."
 - A window of 0 turns it off, and the phones behave as before.
 
+#### Result alerts wait until results are final
+
+Drivers who turned on result alerts on their phone (and anyone following them) are told their result only once it's final, so nobody gets told a place that a query then changes. Until then the race is on their night page as usual, but the "Your result is in" alert waits.
+
+A qualifying round's or a main's results are final when:
+
+- its protest window has run out, **and** every query about a race in that round has been answered in the [Inbox](../race-control/inbox.md) (noted, approved or declined), or
+- you press **Make Results Final** on **Next Steps**.
+
+The alert then goes within about 10 seconds, with the final place, including any correction you made in the meantime. Once a round is final it stays final: correcting a result after that doesn't send the alert again.
+
+A heat waits for its whole round: the drivers in Q1 Heat 1 aren't told until every Q1 heat of the class has run and Q1's window has run out. A main is its own round. If the rest of a round is never run (rained off, or skipped), the strip offers it 20 minutes after its last heat, saying "results are waiting for the rest of the round to run", so you can make it final.
+
+While results are held, a strip at the top of **Next Steps** says which, and why: for example "Stock Q2 results have a query waiting in the Inbox. Drivers' result alerts are held until they're final." Press **Make Results Final** to make them final at once. With several rounds held, the strip shows the one that has waited longest, and how many more there are.
+
+To make every round wait for you, tick **Only the race director makes results final** on the **Club Website** page, under **Protest window (min):**. Then a round's alerts go only when you press **Make Results Final**, even after the window has run out. This works with a window of 0 too.
+
+The screens and the announcer say the same:
+
+| While results are | The phones say | The Big Screen says |
+|---|---|---|
+| in the protest window | "Provisional until 20:42" | "PROVISIONAL UNTIL 20:42" |
+| waiting on a query | "Provisional - a query is being checked" | "PROVISIONAL - QUERY BEING CHECKED" |
+| waiting for you (with the option ticked) | "Provisional until the race director makes it final" | "PROVISIONAL - AWAITING RACE DIRECTOR" |
+| final | nothing | nothing |
+
+With the option ticked, the announcer says "Results are provisional until the race director makes them final" in place of "for five minutes". When a round's results go final, the announcer says so, for example "Q2 results for Stock are now final." It says it only for a round it saw held since HeatCaller was opened, so a round that went final while the laptop was shut isn't announced later. After **Make Results Final**, **Something wrong?** goes from those races on drivers' phones straight away.
+
+A practice, a demo race and a race outside a race day aren't held. With a window of 0 and the option unticked, alerts go as soon as the race is filed, as before. Closing the race day makes everything still held final, and drivers are sent their alerts then; someone following a driver isn't told about a race that ended more than an hour before.
+
+!!! note
+    This needs the new relay. Until your relay is updated, alerts still go as soon as a race is filed.
+
 If the class has no recorded qualifying yet, seeding offers to add a main by hand instead.
 
 ### Add a main by hand
