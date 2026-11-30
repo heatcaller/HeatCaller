@@ -719,6 +719,9 @@ internal sealed class StreamNightFlow
     // HeatCaller, and only touched on the window's thread.
     private string? _standInCamera;
 
+    /// <summary>The stand-in camera HeatCaller put in OBS this run while the club's was away, or null (for the camera watch's swap back).</summary>
+    internal string? StandInCamera => _standInCamera;
+
     /// <summary>
     /// A camera the main window put into OBS as HeatCaller's own pick while the
     /// club's saved camera was away (Find cameras).

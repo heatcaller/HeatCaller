@@ -273,6 +273,60 @@ internal static class StreamWiring
     /// <summary>Whether that many failed shots in a row is a problem to show (30 Nov 2026).</summary>
     internal static bool CameraShotsFailing(int failedInARow) => failedInARow >= ShotsFailedBeforeSaying;
 
+    /// <summary>How many Camera card pictures in a row OBS may fail to give before the card says so (10 s at one every 5 s).</summary>
+    internal const int CardShotsFailedBeforeBlank = 2;
+
+    /// <summary>
+    /// Whether the Camera card shows OBS's picture, or "No picture from OBS".
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, Asher, with Elgato Studio holding the Facecam): the
+    /// card kept the last picture it got, so it showed the director a live
+    /// looking camera while OBS had had nothing for minutes and the light
+    /// beside it said so. A picture is shown only while OBS is giving one:
+    /// not after two misses in a row, not while the camera watch has seen
+    /// several misses of its own, and never for a camera that isn't plugged
+    /// in (OBS can hand back an old frame for a camera it isn't drawing).
+    /// </remarks>
+    internal static bool CameraCardShowsPicture(bool gotShot, int cardFailsInARow, int watchFailsInARow, bool unplugged) =>
+        gotShot && !unplugged && cardFailsInARow < CardShotsFailedBeforeBlank && !CameraShotsFailing(watchFailsInARow);
+
+    /// <summary>The words on the Camera card when it has no picture to show.</summary>
+    internal const string NoPictureWords = "No picture from OBS";
+
+    /// <summary>Apps that take a webcam for themselves, by Windows process name, and what to call them.</summary>
+    private static readonly (string Process, string Name)[] CameraApps =
+    [
+        ("Elgato.Studio", "Elgato Studio"),
+        ("Camera Hub", "Elgato Camera Hub"),
+        ("WindowsCamera", "the Windows Camera app"),
+        ("ms-teams", "Microsoft Teams"),
+        ("Teams", "Microsoft Teams"),
+        ("Zoom", "Zoom"),
+        ("Skype", "Skype"),
+        ("NVIDIA Broadcast", "NVIDIA Broadcast"),
+        ("LogiTune", "Logi Tune"),
+        ("Logi Capture", "Logi Capture"),
+    ];
+
+    /// <summary>
+    /// The first open app that may be holding the camera, by the names
+    /// Windows gives running programs; null for none.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, Asher: closing Elgato Studio brought the picture
+    /// back): Windows lets one app at a time use most webcams. With Elgato
+    /// Studio open the Facecam gave OBS nothing, and the light said only
+    /// "check the camera is plugged in, or press Restart camera", neither of
+    /// which could help. Only read when OBS is on this laptop: an app open
+    /// here can't hold a camera on another PC.
+    /// </remarks>
+    internal static string? CameraAppOpen(IEnumerable<string> processNames)
+    {
+        var running = new HashSet<string>(processNames, StringComparer.OrdinalIgnoreCase);
+        return CameraApps.FirstOrDefault(a => running.Contains(a.Process)).Name;
+    }
+
     /// <summary>
     /// The log line for a change in what the camera check knows (30 Nov 2026:
     /// the pulled cord left nothing in the log), or null when nothing worth a

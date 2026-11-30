@@ -702,7 +702,11 @@ public sealed class BugHunt26_StreamSetupTests
     public void Hunt26_Lookback_O1_Only_the_ticks_unasked_fill_is_told_not_to_pick_another_camera()
     {
         Assert.Contains("if (await Flow.FillCameraAsync(obs, ct, pickIfMissing: false) is { } doubt)", Tick);
-        Assert.Equal(1, Count(Setup, "pickIfMissing: false"));
+        // 30 Nov 2026 (Asher): a second unasked fill puts the club's camera
+        // back when it's plugged in again (CameraTrustTests). It too is told
+        // never to pick another camera, and nothing unasked picks.
+        Assert.Equal(2, Count(Setup, "pickIfMissing: false"));
+        Assert.Equal(0, Count(Setup, "pickIfMissing: true"));
 
         // Still only once a connection, and never while streaming.
         Assert.Contains("if (obs is not null && status.Connected && !status.Streaming && !_camerasListed && (_obsCollectionCurrent || Flow.SetUpThisRun))", Tick);

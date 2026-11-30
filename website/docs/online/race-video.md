@@ -90,7 +90,7 @@ While you're live, what viewers see comes first. If the camera goes black or fre
 
 From the moment OBS connects, live or not, HeatCaller checks every few seconds:
 
-- **The camera.** Whether the camera is still plugged in, and whether its picture is moving, frozen or black. Pull the cord and the **Camera and OBS** light says "The camera (Elgato Facecam 4K) isn't plugged in, or Windows can't see it" within seconds. It also says when OBS stops giving HeatCaller a picture from the camera at all.
+- **The camera.** Whether the camera is still plugged in, and whether its picture is moving, frozen or black. Pull the cord and the **Camera and OBS** light says "The camera (Elgato Facecam 4K) isn't plugged in, or Windows can't see it" within seconds. It also says when OBS stops giving HeatCaller a picture from the camera at all. When OBS gives no picture, the **Camera** card says "No picture from OBS" rather than keeping the last one, and if an app that takes the camera for itself is open on this laptop, such as Elgato Studio, the light names it. Plug the club's camera back in after HeatCaller put another one on the stream and it goes back by itself within seconds.
 - **OBS and YouTube.** When OBS loses YouTube it says OBS is reconnecting; if OBS tries again and gives up, the stream stops and the **OBS to YouTube** light says so, with **Go live**, for half an hour.
 - **The rest of the chain:** the sound, YouTube's own word on the broadcast, tonight's link and what drivers' phones are offered.
 
@@ -365,6 +365,8 @@ What each light says when it isn't green, and what to do.
 | "The camera ... isn't plugged in, or Windows can't see it." | Plug the camera back in. When OBS can see another camera, the light also offers **Find cameras**, which puts that camera on the stream until yours is back. |
 | "The camera picture has frozen." or "The camera picture is black." | Check the camera's cable and cover, or press **Restart camera**. |
 | "OBS isn't giving HeatCaller a picture from the camera." | Check the camera is plugged in, or press **Restart camera**. |
+| "... Elgato Studio is open and may be using the camera: close it, then press Restart camera." | Most webcams work with one app at a time. Close the app it names (Elgato Studio, Elgato Camera Hub, the Windows Camera app, Teams, Zoom and others), including from the tray, then press **Restart camera**. |
+| The **Camera** card says "No picture from OBS". | OBS has stopped giving a picture of the camera. The light beside it says why. |
 | "This laptop is struggling to stream and time at once ..." | Press **Lower the quality**, or stream from a second PC. |
 | "... is connected. Press Set up OBS ..." | Press **Set up OBS**. |
 
