@@ -2692,7 +2692,9 @@ let hcVideoShut = null;
 function hcVideoSheet(v, o) {
   // An open-only video (S4.3) never gets the embedded player.
   if (!hcVideoOk(v) || hcVideoOpenOnly(v)) return null;
-  if (hcVideoShut) hcVideoShut(false);
+  // Shut to make way for this one (true): the live video is not put back
+  // in between (bug hunt 26 #9).
+  if (hcVideoShut) hcVideoShut(false, true);
   // One video at a time (Part 2, T5): the live one, wherever it is, closes.
   hcCloseLiveVideo();
   o = o || {};
@@ -2791,12 +2793,16 @@ function hcVideoSheet(v, o) {
   if (typeof o.report === 'function') sheet.appendChild(hcVideoReportPart(o.report));
 
   let pushed = false;
-  const close = (byBack) => {
+  const close = (byBack, replaced) => {
     if (hcVideoShut !== close) return;
     hcVideoShut = null;
     wrap.remove();
     if (pushed && !byBack) { try { history.back(); } catch (e) { /* stays */ } }
     if (back && typeof back.focus === 'function') back.focus();
+    // WHY (30 Nov 2026, bug hunt 26 #9): the live video this sheet closed
+    // comes back now the race video has gone, rather than at Live's next
+    // look (up to a minute on).
+    if (!replaced) { try { hcLiveVideoBack(); } catch (e) { /* no live video anywhere */ } }
   };
   hcVideoShut = close;
   shut.addEventListener('click', () => close(false));
@@ -4211,6 +4217,56 @@ window.hcCloseKeptVideo = () => {
   if (!hcKept) return;
   try { if (typeof hcKept.contentWindow.hcCloseVideo === 'function') hcKept.contentWindow.hcCloseVideo(); } catch (e) { /* going anyway */ }
   hcMiniGone();
+};
+// WHY (30 Nov 2026, bug hunt 26 #9): a race video closed the small live
+// video, and the Live page - still alive, holding the bar or kept for its
+// Listen - put the live video back at its next 20-second look, because the
+// phone still remembered it as open for the night. Two pictures at once;
+// in the home-screen app the live one came back inside a frame nobody could
+// see. The Live page now asks whether a race video is open before it docks
+// by itself. It is asked, not remembered: a sheet can go without ever being
+// closed (its tab is left, Back, the page moves on), and a flag set at open
+// would then keep the live video away for good. Nothing is written as
+// closed for the night, so the live video comes back once the race video
+// has gone.
+// A race video open on this very page.
+function hcRaceVideoHere() {
+  try { return typeof hcVideoShut !== 'undefined' && hcVideoShut !== null; } catch (e) { return false; }
+}
+window.hcRaceVideoHere = hcRaceVideoHere;
+// For the bar's page: one open here, or on the tab it is showing. A page
+// still on its way in (asker) is about to take that tab's place, race video
+// and all, so the tab it replaces does not count against it.
+window.hcRaceVideoShown = (asker) => {
+  if (hcRaceVideoHere()) return true;
+  try { if (asker && hcComing && hcComing.contentWindow === asker) return false; } catch (e) { /* asked as usual */ }
+  try { return !!hcShown && typeof hcShown.contentWindow.hcRaceVideoHere === 'function' && hcShown.contentWindow.hcRaceVideoHere() === true; } catch (e) { return false; }
+};
+// For the Live page, wherever it is: on show, holding the bar, or kept.
+function hcRaceVideoOpen() {
+  if (window.hcRaceVideoShown()) return true;
+  try { return FRAMED && typeof parent.hcRaceVideoShown === 'function' && parent.hcRaceVideoShown(window) === true; } catch (e) { return false; }
+}
+// The race video has been shut: the live video, here or on the kept page,
+// is put back if it was open tonight (the Live page decides, hcVideoBack).
+function hcLiveVideoBack() {
+  try { if (typeof window.hcVideoBack === 'function') window.hcVideoBack(); } catch (e) { /* no live video here */ }
+  try { if (FRAMED && typeof parent.hcKeptVideoBack === 'function') parent.hcKeptVideoBack(); } catch (e) { /* no bar's page */ }
+}
+window.hcKeptVideoBack = () => {
+  if (!hcKept) return;
+  try {
+    const w = hcKept === 'self' ? window : hcKept.contentWindow;
+    if (typeof w.hcVideoBack === 'function') w.hcVideoBack();
+  } catch (e) { /* gone */ }
+};
+// A page kept out of sight for its Listen has docked the live video by
+// itself: it is shown as the small window, never left playing where nobody
+// can see it or close it (bug hunt 26 #9).
+window.hcKeptDocked = (w) => {
+  if (!hcKept || hcKept === 'self' || hcKept.contentWindow !== w) return;
+  if (/hcmini/.test(hcKept.className)) return;
+  hcKeep(hcKept);
 };
 // The old page stays underneath for two more frames, so there is never a
 // frame with neither.
@@ -10203,6 +10259,22 @@ const LIVE_VIDEO_JS = `
   };
   window.hcCloseVideo = () => { if (shown !== null) close(false); };
   window.hcVideoAway = () => { dock.className = dockClass(); if (drawSize) drawSize(); };
+  // WHY (30 Nov 2026, bug hunt 26 #9): a race video closes this player, and
+  // the 20-second look below put it straight back beside the race video,
+  // since the night's memory still said open. While a race video is open
+  // (asked each time, see hcRaceVideoOpen) nothing docks by itself; when it
+  // shuts, the player comes back as any player put back by itself does -
+  // muted, and never touching Listen. Closed is never written for this.
+  function raceOpen() {
+    try { return typeof hcRaceVideoOpen === 'function' && hcRaceVideoOpen() === true; } catch (e) { return false; }
+  }
+  window.hcVideoBack = () => {
+    if (shown !== null || !liveId || liveOpenOnly || raceOpen()) return;
+    const was = kept();
+    if (was !== 'open' && was !== 'small') return;
+    small = was === 'small';
+    open(liveId, false);
+  };
   function open(id, byTap) {
     if (!id || liveOpenOnly) return;
     hcCount('video_live_opened');
@@ -10244,6 +10316,11 @@ const LIVE_VIDEO_JS = `
     }
     dock.appendChild(hcVel('p', 'note hcdnote', notes.join(' ')));
     drawButton();
+    // Docked by itself on a page kept out of sight (bug hunt 26 #9): the
+    // tabs show it as the small window.
+    if (!byTap) {
+      try { if (FRAMED && typeof parent.hcKeptDocked === 'function') parent.hcKeptDocked(window); } catch (e) { /* no bar's page */ }
+    }
   }
   function close(byUser) {
     shown = null;
@@ -10267,7 +10344,18 @@ const LIVE_VIDEO_JS = `
       box.appendChild(hcVideoLink(lastRace.video, 'Open in YouTube at the last race', 'Open the last race, ' + lastRace.title + ', in YouTube'));
     } else if (lastRace) {
       const watchLast = lastRace;
-      box.appendChild(hcVideoButton('Watch the last race', 'Watch the last race, ' + watchLast.title + ', video from YouTube', () => hcVideoSheet(watchLast.video, { title: watchLast.title, where: 'live' })));
+      // WHY (30 Nov 2026, bug hunt 26 #36): tapped in the small window on
+      // another tab of the home-screen app, the race video opened inside
+      // that small frame - which shows nothing but the dock, and was then
+      // taken away or hidden as its live video closed - so the window went
+      // and nothing played. The tap now goes back to Live first, as Make the
+      // player bigger does, and the race video opens there, in full view.
+      box.appendChild(hcVideoButton('Watch the last race', 'Watch the last race, ' + watchLast.title + ', video from YouTube', () => {
+        if (htmlHas('hcmini')) {
+          try { if (FRAMED && typeof parent.hcGo === 'function') parent.hcGo(location.pathname + location.search); } catch (e) { /* no bar's page */ }
+        }
+        hcVideoSheet(watchLast.video, { title: watchLast.title, where: 'live' });
+      }));
     }
     const res = hcVel('a', 'page', 'See the results');
     res.href = '/c/' + encodeURIComponent(CLUB) + '/results';
@@ -10315,7 +10403,8 @@ const LIVE_VIDEO_JS = `
     if (shown && !liveId) stopped();
     else if (shown && gone && liveId) open(liveId, false);
     else if (shown && liveId && liveId !== shown) open(liveId, false);
-    else if (!shown && liveId) {
+    else if (!shown && liveId && !raceOpen()) {
+      // Not while a race video is open (bug hunt 26 #9): one window, never two.
       // Docked by itself when Home's Watch sent them here, or they had it
       // docked earlier tonight - without playing until they tap it.
       const was = kept();
@@ -11257,7 +11346,14 @@ const LISTEN_JS = `
       // should auto stop the other"): the live video closes, here, small on
       // another tab or kept, and so does a race video's sheet.
       try { if (typeof hcCloseLiveVideo === 'function') hcCloseLiveVideo(); else if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(); } catch (e) { /* no video here */ }
-      try { if (typeof hcVideoShut === 'function') hcVideoShut(false); } catch (e) { /* no race video open */ }
+      // WHY (30 Nov 2026, bug hunt 26 #9 and #10): shutting a race video's
+      // sheet now puts the live video back (#9), so this tap, which is meant
+      // to close the video, would have docked the live one in the same
+      // breath. Shut as "replaced" (true): nothing is put back by this tap.
+      // This closing is also all of #10's fix now: with the Sound switch
+      // gone, a tap on Listen takes the player away, loaded or not, so no
+      // player is left to start with sound a moment later over Listen.
+      try { if (typeof hcVideoShut === 'function') hcVideoShut(false, true); } catch (e) { /* no race video open */ }
 
       // All of this inside the press, which is the only place a phone lets
       // sound start.

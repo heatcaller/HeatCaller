@@ -37,6 +37,9 @@ public sealed record ObsSetupInputs
     public bool ObsStreaming { get; init; }
     public bool ObsRecording { get; init; }
 
+    /// <summary>OBS's Virtual Camera is on (GetVirtualCamStatus). OBS won't change the picture size while it is (bug hunt 26 #24).</summary>
+    public bool ObsVirtualCamera { get; init; }
+
     /// <summary>The quality from StreamQuality.For, or null to leave OBS's video settings alone.</summary>
     public StreamQualityChoice? Quality { get; init; }
 
@@ -116,6 +119,107 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     /// <summary>OBS's request status for "that already exists".</summary>
     public const int AlreadyExists = 601;
 
+    /// <summary>OBS's request status for "an output is running" (obs-websocket's OutputRunning).</summary>
+    public const int OutputRunning = 500;
+
+    /// <summary>Set up OBS refused because OBS's Virtual Camera is on (bug hunt 26 #24).</summary>
+    public const string VirtualCameraOn =
+        "OBS's Virtual Camera is on, and OBS won't change the picture size while it is. In OBS, press Stop Virtual Camera, then press Set up OBS again.";
+
+    /// <summary>
+    /// What "Set the picture to ..." says when OBS refuses it because
+    /// something is still running that the look before didn't see (bug hunt
+    /// 26 #24): OBS's own words there are "an output is running", which
+    /// tells a director nothing.
+    /// </summary>
+    public const string SomethingStillRunning =
+        "OBS won't change the picture size while something in OBS is still running: its Virtual Camera, its Replay Buffer, a recording or a stream. Stop it in OBS, then press Set up OBS again.";
+
+    /// <summary>
+    /// WHAT SET UP OBS MAKES THAT ISN'T THERE (30 Nov 2026, bug hunt 26 #2).
+    /// Pure: from the scenes and the sources in each scene of HeatCaller's
+    /// collection, every scene and every source-in-a-scene that Build would
+    /// still have to add, in plain words ("the Racing scene", "the overlay in
+    /// Grid"). Empty when the collection holds everything.
+    ///
+    /// WHY: "set up" was HeatCaller's scene collection being there by name.
+    /// A Set up OBS that stopped half-way (the link dropped, a step went
+    /// unanswered, OBS was slow to load the new collection) leaves that
+    /// collection in place with scenes or sources missing, and from the next
+    /// look on it read as set up: Go live skipped Set up OBS and the stream
+    /// went out on scenes with no graphics, no card or no sound.
+    ///
+    /// The camera, the overlay and the card are always made; HeatCaller's
+    /// sound only when Stream sound is on (<paramref name="streamSound"/>),
+    /// so a club that never ticked it is whole without it. What a club added
+    /// of its own is not looked at. The quality and OBS's own mutes can't be
+    /// read back from here and are not part of this.
+    /// </summary>
+    public static IReadOnlyList<string> Missing(
+        IReadOnlyList<string> scenes,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> sceneItems,
+        bool streamSound)
+    {
+        var missing = new List<string>();
+
+        foreach (var scene in AllScenes.Where(s => !scenes.Contains(s)))
+        {
+            missing.Add($"the {scene} scene");
+        }
+
+        void Need(string source, IReadOnlyList<string> inScenes, string what)
+        {
+            // A scene that isn't there is already said once, above.
+            foreach (var scene in inScenes.Where(s => scenes.Contains(s)))
+            {
+                if (!sceneItems.TryGetValue(scene, out var list) || !list.Contains(source))
+                {
+                    missing.Add($"{what} in {scene}");
+                }
+            }
+        }
+
+        Need(CameraInput, CameraScenes, "the camera");
+        Need(OverlayInput, RaceScenes, "the overlay");
+        Need(CardInput, TopTailScenes, "the opening and closing card");
+
+        if (streamSound)
+        {
+            Need(SoundInput, AllScenes, "HeatCaller's sound");
+        }
+
+        return missing;
+    }
+
+    /// <summary>
+    /// THE SCENES WHERE THE CAMERA, ONCE ADDED, HAS TO BE SENT TO THE BACK
+    /// (30 Nov 2026, bug hunt 26 #2, lookback). Pure, over what OBS held
+    /// when the steps were planned: every camera scene of HeatCaller's
+    /// collection that is there, already holds something, and has no camera.
+    ///
+    /// WHY: Set up OBS now also runs to put back a missing part. OBS puts a
+    /// source added to a scene on top of what the scene already holds, and
+    /// only Starting soon had its camera sent to the back afterwards. A
+    /// camera put back into Grid, Racing, Result or Between races sat over
+    /// the overlay, so the stream showed the camera with no graphics while
+    /// the light said all was set up. A scene made new, or one with nothing
+    /// in it, gets the camera first and needs nothing.
+    /// </summary>
+    public static IReadOnlyList<string> CameraGoesBehindIn(ObsSetupInputs inputs)
+    {
+        if (!string.Equals(inputs.CurrentCollection, Collection, StringComparison.Ordinal))
+        {
+            return [];
+        }
+
+        return CameraScenes
+            .Where(scene => inputs.Scenes.Contains(scene)
+                && inputs.SceneItems.TryGetValue(scene, out var list)
+                && list.Count > 0
+                && !list.Contains(CameraInput))
+            .ToList();
+    }
+
     /// <summary>
     /// THE REQUESTS THAT SET OBS UP FOR HEATCALLER (28 Nov 2026, stream setup
     /// plan S3, S9.3, S11.3, P8). Pure: the same inputs give the same steps,
@@ -137,6 +241,23 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
         if (inputs.ObsRecording)
         {
             return Refused("Stop OBS's recording first.");
+        }
+
+        // WHY (30 Nov 2026, bug hunt 26 #24): only streaming and recording
+        // were refused here. With OBS's Virtual Camera on (a club that also
+        // sends OBS into a video call), every step ran until "Set the
+        // picture to ..." and OBS refused that one, so Set up OBS could never
+        // finish: the scenes were made, but the bitrate, Automatically
+        // reconnect and Show Starting soon were never reached, and the words
+        // were OBS's own, which don't name the Virtual Camera. Now it is said
+        // before anything is changed, and only when the picture size is going
+        // to be set at all. This rests on OBS's documented behaviour
+        // (obs-websocket's SetVideoSettings answers "an output is running",
+        // status 500, while any output is active, and the Virtual Camera is
+        // an output); it has not been tried against a real OBS.
+        if (inputs.ObsVirtualCamera && inputs.Quality is not null)
+        {
+            return Refused(VirtualCameraOn);
         }
 
         if (string.IsNullOrWhiteSpace(inputs.OverlayUrl))
@@ -343,6 +464,28 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
 /// <summary>A camera OBS can see: its name, its video_device_id, and whether it's free to use.</summary>
 public sealed record ObsCamera(string Name, string DeviceId, bool Enabled);
 
+/// <summary>How HeatCaller's camera source stands against OBS's camera list (bug hunt 26 #4; ObsSetup.CameraStateOf).</summary>
+public enum ObsCameraState
+{
+    /// <summary>The camera source isn't there, or OBS didn't answer. Says nothing either way.</summary>
+    NotKnown,
+
+    /// <summary>The source names no camera at all (the 29 Nov 2026 black picture).</summary>
+    NoDevice,
+
+    /// <summary>The source names a camera OBS lists and can use.</summary>
+    Listed,
+
+    /// <summary>OBS's list was read, and the camera the source names isn't in it, or is in it greyed out: unplugged, or another PC. (The same camera in another USB socket is found by its name and is Listed: ObsSetup.ListedCamera.)</summary>
+    NotListed,
+
+    /// <summary>The source names a camera, but OBS's list was not read this time. NOT the same as NotListed: nothing is known against the camera.</summary>
+    ListNotRead,
+}
+
+/// <summary>What ObsSetup.CameraStateAsync read: the state, the device the source names (null: not known), and OBS's list (null: not read).</summary>
+public sealed record ObsCameraLook(ObsCameraState State, string? Device, IReadOnlyList<ObsCamera>? Cameras);
+
 /// <summary>What one OBS action came to, in words, with OBS's file path when it gave one.</summary>
 public sealed record ObsResult(bool Done, string Words, string? Path = null);
 
@@ -399,7 +542,10 @@ public static class ObsSetup
         }
 
         var special = await obs.RequestAsync("GetSpecialInputs", null, StepWait, token);
-        var mode = await obs.RequestAsync("GetProfileParameter", new { parameterCategory = "Output", parameterName = "Mode" }, StepWait, token);
+
+        // Bug hunt 26 #24: a Get. An OBS that doesn't answer it reads as "off".
+        var virtualCamera = await obs.RequestAsync("GetVirtualCamStatus", null, StepWait, token);
+        var mode =await obs.RequestAsync("GetProfileParameter", new { parameterCategory = "Output", parameterName = "Mode" }, StepWait, token);
         var current = ObsJson.Text(ObsJson.Data(collections), "currentSceneCollectionName");
 
         var inputs = new ObsSetupInputs
@@ -413,6 +559,7 @@ public static class ObsSetup
             StreamAudioUrl = choices.StreamAudioUrl,
             ObsStreaming = Active(stream),
             ObsRecording = Active(record),
+            ObsVirtualCamera = Active(virtualCamera),
             OutputMode = string.Equals(ObsJson.Text(ObsJson.Data(mode), "parameterValue"), "Advanced", StringComparison.OrdinalIgnoreCase)
                 ? ObsOutputMode.Advanced
                 : ObsOutputMode.Simple,
@@ -455,6 +602,9 @@ public static class ObsSetup
 
         var results = new List<ObsStepResult>();
 
+        // What OBS held when the steps that run below were planned (bug hunt 26 #2, lookback).
+        var planned = inputs;
+
         if (plan.LookAgainAfterFirstStep)
         {
             var switched = await RunStepAsync(obs, plan.Steps[0], CollectionWait, token);
@@ -487,6 +637,7 @@ public static class ObsSetup
             }
 
             plan = ObsSetupPlan.Build(after);
+            planned = after;
 
             if (plan.Refusal is { } late)
             {
@@ -512,6 +663,19 @@ public static class ObsSetup
             progress?.Report(back);
         }
 
+        // WHY (30 Nov 2026, bug hunt 26 #2, lookback): only Starting soon
+        // was done. A camera this run put back into a race scene that
+        // already held the overlay went on top of it and hid the graphics.
+        // Every other scene the camera was added to, behind what was there.
+        foreach (var scene in ObsSetupPlan.CameraGoesBehindIn(planned).Where(s => s != ObsSetupPlan.StartingSoon))
+        {
+            if (await CameraToTheBackAsync(obs, scene, token) is { } behind)
+            {
+                results.Add(behind);
+                progress?.Report(behind);
+            }
+        }
+
         return new ObsSetupReport(true, null, results);
     }
 
@@ -534,8 +698,10 @@ public static class ObsSetup
             return null;
         }
 
+        // Bug hunt 26 #2, lookback: a race scene has the graphics over the camera, not the card.
+        var over = ObsSetupPlan.RaceScenes.Contains(scene) ? "graphics" : "card";
         var step = new ObsStep("SetSceneItemIndex", new { sceneName = scene, sceneItemId = id.GetInt32(), sceneItemIndex = 0 },
-            $"Put the camera behind the card in {scene}", Optional: true);
+            $"Put the camera behind the {over} in {scene}", Optional: true);
         return await RunStepAsync(obs, step, StepWait, token);
     }
 
@@ -566,6 +732,18 @@ public static class ObsSetup
             return new ObsStepResult(step, true, step.Words + ": done.");
         }
 
+        // WHY (30 Nov 2026, bug hunt 26 #24): OBS refuses a new picture size
+        // while any of its outputs is running, and says only "an output is
+        // running". The Virtual Camera is refused before anything starts
+        // (ObsSetupPlan.Build); this is for one the look couldn't see, or
+        // one started while Set up OBS ran. The step still fails and Set up
+        // OBS still stops, so it never says "OBS is set up" with the quality
+        // not applied; it now says what to stop.
+        if (step.RequestType == "SetVideoSettings" && ObsJson.Code(answer) == ObsSetupPlan.OutputRunning)
+        {
+            return new ObsStepResult(step, false, $"{step.Words} didn't work. {ObsSetupPlan.SomethingStillRunning}");
+        }
+
         return new ObsStepResult(step, false, Failed(step.Words, answer));
     }
 
@@ -582,24 +760,105 @@ public static class ObsSetup
     /// camera source's video_device_id list: HeatCaller's own, or else any
     /// camera source in OBS's current collection. Empty when there's none.
     /// </summary>
-    public static async Task<IReadOnlyList<ObsCamera>> CamerasAsync(IObsRequests obs, CancellationToken token)
+    public static async Task<IReadOnlyList<ObsCamera>> CamerasAsync(IObsRequests obs, CancellationToken token) =>
+        await CameraListAsync(obs, token) ?? [];
+
+    /// <summary>
+    /// The cameras OBS can see, or NULL when the list was not read: OBS
+    /// didn't answer, there is no camera source to ask, or the answer had no
+    /// list in it. An empty list means OBS answered and sees no camera.
+    /// WHY (30 Nov 2026, bug hunt 26 #4): CamerasAsync gives an empty list
+    /// for both, and "this camera isn't in the list" can only be said when
+    /// there was a list. An unanswered request must never unpick a good camera.
+    /// </summary>
+    public static async Task<IReadOnlyList<ObsCamera>?> CameraListAsync(IObsRequests obs, CancellationToken token)
     {
         var name = ObsSetupPlan.CameraInput;
         var all = await obs.RequestAsync("GetInputList", new { inputKind = "dshow_input" }, StepWait, token);
+
+        if (!ObsJson.Succeeded(all))
+        {
+            return null;
+        }
+
         var cameras = Strings(ObsJson.Data(all), "inputs", "inputName");
 
         if (!cameras.Contains(name))
         {
             if (cameras.Count == 0)
             {
-                return [];
+                return null;
             }
 
             name = cameras[0];
         }
 
         var list = await obs.RequestAsync("GetInputPropertiesListPropertyItems", new { inputName = name, propertyName = "video_device_id" }, StepWait, token);
-        return Cameras(ObsJson.Data(list));
+
+        return ObsJson.Succeeded(list)
+            && ObsJson.Data(list) is { ValueKind: JsonValueKind.Object } data
+            && data.TryGetProperty("propertyItems", out var items) && items.ValueKind == JsonValueKind.Array
+            ? Cameras(data)
+            : null;
+    }
+
+    /// <summary>
+    /// HOW HEATCALLER'S CAMERA SOURCE STANDS (30 Nov 2026, bug hunt 26 #4).
+    /// Pure: from the device the source names (CameraSourceDeviceAsync) and
+    /// OBS's camera list (CameraListAsync, null when it wasn't read).
+    ///
+    /// WHY: any device id at all counted as "has a camera". A camera picked
+    /// on an earlier night and since unplugged, moved to another USB port,
+    /// or left behind when OBS moved PCs kept the Camera and OBS light green
+    /// and let Go live through, and viewers saw the graphics on black. OBS
+    /// lists such a camera as not there, or lists it greyed out. This does
+    /// not look at the camera's picture at all: what OBS's screenshot gives
+    /// for a source with no camera behind it isn't known.
+    /// </summary>
+    /// <param name="sourceDevice">Null: the source isn't there or OBS didn't answer. Empty: the source names no camera.</param>
+    /// <param name="cameras">OBS's list, or null when it was not read.</param>
+    public static ObsCameraState CameraStateOf(string? sourceDevice, IReadOnlyList<ObsCamera>? cameras)
+    {
+        if (sourceDevice is null)
+        {
+            return ObsCameraState.NotKnown;
+        }
+
+        if (sourceDevice.Length == 0)
+        {
+            return ObsCameraState.NoDevice;
+        }
+
+        if (cameras is null)
+        {
+            return ObsCameraState.ListNotRead;
+        }
+
+        // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): this
+        // matched the camera by its exact id only, while the 5-second watch
+        // (CameraPluggedIn) also took the same camera under another id. A
+        // camera moved to another USB socket read "no camera picked" here
+        // over a picture the watch called plugged in and moving. Both now
+        // ask the one rule, ListedCamera.
+        return ListedCamera(sourceDevice, cameras) is not null ? ObsCameraState.Listed : ObsCameraState.NotListed;
+    }
+
+    /// <summary>
+    /// Reads the camera source's device and OBS's camera list (three Gets)
+    /// and says how the source stands (CameraStateOf). The list is only asked
+    /// for when the source names a device or names none.
+    /// </summary>
+    public static async Task<ObsCameraLook> CameraStateAsync(IObsRequests obs, CancellationToken token)
+    {
+        var device = await CameraSourceDeviceAsync(obs, token);
+
+        if (device is null)
+        {
+            return new ObsCameraLook(ObsCameraState.NotKnown, null, null);
+        }
+
+        var cameras = await CameraListAsync(obs, token);
+        return new ObsCameraLook(CameraStateOf(device, cameras), device, cameras);
     }
 
     /// <summary>GetInputPropertiesListPropertyItems' propertyItems as cameras.</summary>
@@ -823,8 +1082,39 @@ public static class ObsSetup
         // unplugged camera off the list. It keeps the one the source is set to,
         // greyed out (itemEnabled false), so counting any match as plugged in
         // never noticed the pull. Only a camera OBS can use counts.
+        // Bug hunt 26, merged with the camera watch: the match itself is ListedCamera, the one rule for every caller.
+        return ListedCamera(deviceId, cameras) is not null;
+    }
+
+    /// <summary>
+    /// THE ONE RULE FOR "IS THIS CAMERA IN OBS'S LIST": the camera OBS lists
+    /// and can use (not greyed out) for <paramref name="deviceId"/> - the one
+    /// with that exact id, else one of the same name (CameraNameOf), since
+    /// the same camera in another USB socket has another id and OBS finds it
+    /// by name. Null when there is none, or no id was given. Pure.
+    ///
+    /// WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): the
+    /// match was made three times by two rules. The watch (CameraPluggedIn)
+    /// took the id or the same name; the once-a-minute look (CameraStateOf)
+    /// and Go live (StreamNightRules.SavedCameraIsAway) took the exact id
+    /// only. So a camera moved to another socket was "plugged in" to one and
+    /// "no camera picked" to the other, over a moving picture, and Go live
+    /// treated the club's own camera as a stand-in. All three ask this now.
+    /// </summary>
+    public static ObsCamera? ListedCamera(string? deviceId, IReadOnlyList<ObsCamera> cameras)
+    {
+        if (deviceId is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        if (cameras.FirstOrDefault(c => c.Enabled && c.DeviceId == deviceId) is { } exact)
+        {
+            return exact;
+        }
+
         var name = CameraNameOf(deviceId);
-        return cameras.Any(c => c.Enabled && (c.DeviceId == deviceId || (name.Length > 0 && CameraNameOf(c.DeviceId) == name)));
+        return name.Length > 0 ? cameras.FirstOrDefault(c => c.Enabled && CameraNameOf(c.DeviceId) == name) : null;
     }
 
     /// <summary>The camera's name from a video_device_id ("Elgato Facecam 4K:\\?\usb..." is "Elgato Facecam 4K").</summary>

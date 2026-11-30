@@ -45,6 +45,9 @@ public static class StreamChain
         GetObs,
         FindCameras,
         GoLiveAgain,
+
+        /// <summary>Ticks Stream sound on the Sound row (bug hunt 26 #3): the Sound light's fix while HeatCaller isn't making the stream's sound.</summary>
+        TurnOnStreamSound,
     }
 
     /// <summary>One link's light, what it says, and the button beside it.</summary>
@@ -72,6 +75,14 @@ public static class StreamChain
         public bool ObsOnThisPc { get; init; }
         public string ObsVersion { get; init; } = string.Empty;
         public bool ObsSetUp { get; init; }
+        /// <summary>
+        /// The plain words for what HeatCaller's collection is missing when
+        /// it is the one in use but a part Set up OBS makes isn't there
+        /// ("HeatCaller's sound", "the overlay in Grid"); empty when it is
+        /// whole, not known, or not the collection in use (bug hunt 26 #2
+        /// and #3, lookback). Only read while <see cref="ObsSetUp"/> is false.
+        /// </summary>
+        public string ObsMissing { get; init; } = string.Empty;
         public string CameraName { get; init; } = string.Empty;
         public Picture Picture { get; init; }
         public bool WebServerRunning { get; init; }
@@ -93,6 +104,12 @@ public static class StreamChain
 
         // --- Sound ---
         public bool StreamMixOn { get; init; }
+        /// <summary>
+        /// The Stream sound setting itself is ticked (AppSettings.StreamMixEnabled),
+        /// whether or not the mix has started running yet (bug hunt 26 #3,
+        /// lookback). <see cref="StreamMixOn"/> true says it is ticked too.
+        /// </summary>
+        public bool StreamSoundTicked { get; init; }
         public bool ObsTakesDesktopAudio { get; init; }
         public int UnsafeSongs { get; init; }
         public double SilentSeconds { get; init; }
@@ -103,6 +120,15 @@ public static class StreamChain
         /// (<see cref="SoundListenersToSay"/>).
         /// </summary>
         public int? SoundListeners { get; init; }
+        /// <summary>
+        /// OBS is using HeatCaller's scenes with its own sound (Desktop Audio,
+        /// the mic) muted, and Stream sound is unticked - so neither OBS's
+        /// sound nor HeatCaller's goes out (bug hunt 26 #3). From the
+        /// once-a-minute look; false when not known. It can't see sound a
+        /// camera or another source carries by itself, so the light says the
+        /// stream MAY have no sound.
+        /// </summary>
+        public bool NoSoundOnStream { get; init; }
 
         // --- OBS to YouTube ---
         public bool ObsReconnecting { get; init; }
@@ -127,6 +153,8 @@ public static class StreamChain
         // --- HeatCaller ---
         public DateTime? OpenPieceSinceUtc { get; init; }
         public string OpenPieceVideoId { get; init; } = string.Empty;
+        /// <summary>The open piece is ticked Hide on the Drivers' phones row, so the relay leaves it out of live (bug hunt 26 #31).</summary>
+        public bool OpenPieceHidden { get; init; }
         public int PiecesWithoutLink { get; init; }
         public bool Racing { get; init; }
         /// <summary>How long the laptop's last post to the relay took; null when not known.</summary>
@@ -146,6 +174,15 @@ public static class StreamChain
         /// <summary>Tier 2's own word on tonight's broadcast (YouTubeNight.Light and .Words) - said on the YouTube link when it is amber or red.</summary>
         public Light TierTwoLight { get; init; }
         public string TierTwoWords { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Signed in, and YouTube is still live with a broadcast left on
+        /// since yesterday that Go live would not take as tonight's
+        /// (StreamNightFlow.YesterdaysStillLive). The YouTube light then
+        /// says "Press Stop to end it", so the Stream page shows Stop while
+        /// this is true, live or not (bug hunt 26 #12, lookback).
+        /// </summary>
+        public bool YesterdaysStillLive { get; init; }
     }
 
     /// <summary>The four tiles across the top of the Stream page (S1, the $10k pass): value and caption each.</summary>
@@ -287,6 +324,34 @@ public static class StreamChain
 
         var obs = i.ObsVersion.Length > 0 ? "OBS " + i.ObsVersion : "OBS";
 
+        // WHY (30 Nov 2026, bug hunt 26 #2 and #3, lookback): "set up" now
+        // means whole, so the two "not set up" lights below also showed when
+        // HeatCaller's scenes were all there and one part was missing -
+        // ticking Stream sound while live, as the Sound light itself says to,
+        // leaves HeatCaller's sound owed - and they said OBS "is streaming
+        // without HeatCaller's scenes, camera and graphics", which was not
+        // true. With the part known, the light says the scenes are there and
+        // names what is missing. Still amber; the button only while Set up
+        // OBS can run (it is refused while OBS streams, bug hunt 26 #33).
+        if (!i.ObsSetUp && i.ObsMissing.Length > 0)
+        {
+            return i.Obs == ObsState.Streaming
+                ? new(LinkId.CameraAndObs, name, Light.Amber, PartMissingWords(obs, where, i.ObsMissing, streaming: true))
+                : new(LinkId.CameraAndObs, name, Light.Amber, PartMissingWords(obs, where, i.ObsMissing, streaming: false), Fix.SetUpObs);
+        }
+
+        // WHY (30 Nov 2026, bug hunt 26 #33): while OBS streamed, this light
+        // still said "Press Set up OBS" with the button beside it, and the fix
+        // guide added "HeatCaller can do this itself" - but Set up OBS is
+        // always refused while OBS streams, so the press did nothing but get
+        // written down as a fix tried. Still amber; the button and the promise
+        // wait until the stream has stopped.
+        if (!i.ObsSetUp && i.Obs == ObsState.Streaming)
+        {
+            return new(LinkId.CameraAndObs, name, Light.Amber,
+                $"{obs} on {where} is streaming without HeatCaller's scenes, camera and graphics. Once the stream has stopped, Set up OBS adds them.");
+        }
+
         if (!i.ObsSetUp)
         {
             return new(LinkId.CameraAndObs, name, Light.Amber,
@@ -305,6 +370,22 @@ public static class StreamChain
         var camera = i.CameraName.Length > 0 ? " · " + i.CameraName : string.Empty;
         var moving = i.Picture == Picture.Moving ? ", picture moving" : string.Empty;
         return new(LinkId.CameraAndObs, name, Light.Green, $"{obs} on {where} · HeatCaller scenes set up{camera}{moving}");
+    }
+
+    /// <summary>
+    /// What the Camera and OBS light says when HeatCaller's scenes are in use
+    /// and a part Set up OBS makes is missing (bug hunt 26 #2, lookback).
+    /// <paramref name="obs"/> is "OBS 32.0.2", <paramref name="where"/> "this
+    /// laptop" or the address, <paramref name="missing"/> the part in plain
+    /// words. While OBS streams it says when, not "Press": Set up OBS is
+    /// refused then.
+    /// </summary>
+    internal static string PartMissingWords(string obs, string where, string missing, bool streaming)
+    {
+        var part = missing.Trim().TrimEnd('.');
+        return streaming
+            ? $"{obs} on {where} is streaming with HeatCaller's scenes, but something Set up OBS makes is missing: {part}. Once the stream has stopped, Set up OBS adds it."
+            : $"{obs} on {where} has HeatCaller's scenes, but something Set up OBS makes is missing: {part}. Press Set up OBS to add it.";
     }
 
     /// <summary>What the Sound light says when OBS is streaming and nothing takes HeatCaller's stream sound (bug hunt 25 #19).</summary>
@@ -328,6 +409,84 @@ public static class StreamChain
         : noneSinceUtc is { } since && nowUtc - since >= SoundUntakenGrace ? 0
         : (int?)null;
 
+    /// <summary>
+    /// What the Sound light says when OBS's own sound is muted and Stream sound is off (bug hunt 26 #3).
+    /// WHY (30 Nov 2026, bug hunt 26 #3, lookback): it said "in this row",
+    /// and the same words show in Ready to race and Race Control's STREAM
+    /// block, where there is no row. The row is named, so it is true anywhere.
+    /// </summary>
+    internal const string NoSoundOnStreamWords =
+        "The stream may have no sound: OBS's own sound is muted and HeatCaller's Stream sound is off. "
+        + "Turn on Stream sound in the Stream page's Sound row to send the announcer, the effects and music that's safe to stream. "
+        + "Or unmute Desktop Audio or the mic in OBS: that sends everything in the room, music not marked safe to stream included.";
+
+    /// <summary>Stream sound is ticked: the setting itself, or the mix running (which only a ticked box does).</summary>
+    private static bool SoundTicked(Input i) => i.StreamSoundTicked || i.StreamMixOn;
+
+    /// <summary>What follows WholeSoundWords while Stream sound is ticked and the stream sound hasn't started yet (bug hunt 26 #3, lookback).</summary>
+    internal const string SoundStartingWords =
+        "HeatCaller's stream sound is starting. Once it has, Set up OBS takes HeatCaller's sound only.";
+
+    /// <summary>The same while OBS streams, when Set up OBS has to wait for the stream to stop.</summary>
+    internal const string SoundStartingWhileStreamingWords =
+        "HeatCaller's stream sound is starting. Once the stream has stopped, Set up OBS takes HeatCaller's sound only.";
+
+    /// <summary>What the Sound light says by itself while Stream sound is ticked and the stream sound hasn't started yet.</summary>
+    internal const string SoundStartingAloneWords = "HeatCaller's stream sound is starting.";
+
+    /// <summary>What every "OBS takes the laptop's whole sound" line starts with.</summary>
+    internal const string WholeSoundWords = "OBS takes this laptop's whole sound, so every Windows ding goes on the stream.";
+
+    /// <summary>
+    /// The Sound light while OBS takes the laptop's whole sound: amber in
+    /// every case, with a fix that works in the state it shows in.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #3 and #33): this always said "Set up
+    /// OBS takes HeatCaller's sound only" with a Set up OBS button. With
+    /// Stream sound unticked (the default) Set up OBS adds no HeatCaller
+    /// sound and mutes nothing, so every club on defaults had an amber light
+    /// its own button could never clear. And while OBS streamed, Set up OBS
+    /// is refused, so the button did nothing then either. Now: Stream sound
+    /// off, the fix is turning it on (Set up OBS follows, as this light's
+    /// next fix); streaming, there is no button, and the words say when.
+    /// </remarks>
+    private static Status WholeSound(Input i)
+    {
+        const string name = "Sound";
+        var streaming = i.Obs == ObsState.Streaming;
+
+        // WHY (30 Nov 2026, bug hunt 26 #3, lookback): this asked whether
+        // the stream sound was RUNNING, not whether Stream sound was ticked.
+        // Ticked and not yet running it said "turn on Stream sound"
+        // beside a ticked box, with a button that did nothing. The button
+        // and those words are now only for an unticked box. "In this row"
+        // also became the row's name: these words show in Ready to race and
+        // Race Control's STREAM block too, where there is no row.
+        if (!SoundTicked(i))
+        {
+            return streaming
+                ? new(LinkId.Sound, name, Light.Amber,
+                    WholeSoundWords + " To send HeatCaller's sound only, turn on Stream sound in the Stream page's Sound row, then press Set up OBS once the stream has stopped.")
+                : new(LinkId.Sound, name, Light.Amber,
+                    WholeSoundWords + " To send HeatCaller's sound only, turn on Stream sound, then press Set up OBS.",
+                    Fix.TurnOnStreamSound);
+        }
+
+        // Ticked, and the stream sound hasn't started yet: nothing to press.
+        if (!i.StreamMixOn)
+        {
+            return new(LinkId.Sound, name, Light.Amber, WholeSoundWords + " " + (streaming ? SoundStartingWhileStreamingWords : SoundStartingWords));
+        }
+
+        return streaming
+            ? new(LinkId.Sound, name, Light.Amber,
+                WholeSoundWords + " Once the stream has stopped, Set up OBS takes HeatCaller's sound only.")
+            : new(LinkId.Sound, name, Light.Amber,
+                WholeSoundWords + " Set up OBS takes HeatCaller's sound only.",
+                Fix.SetUpObs);
+    }
+
     internal static Status Sound(Input i)
     {
         const string name = "Sound";
@@ -339,9 +498,7 @@ public static class StreamChain
 
         if (i.ObsTakesDesktopAudio && i.ObsOnThisPc)
         {
-            return new(LinkId.Sound, name, Light.Amber,
-                "OBS takes this laptop's whole sound, so every Windows ding goes on the stream. Set up OBS takes HeatCaller's sound only.",
-                Fix.SetUpObs);
+            return WholeSound(i);
         }
 
         if (i.Racing && i.SilentSeconds >= 30)
@@ -350,9 +507,29 @@ public static class StreamChain
                 $"The stream has had no sound for {i.SilentSeconds:0} seconds while racing.");
         }
 
+        // WHY (30 Nov 2026, bug hunt 26 #3): Set up OBS with Stream sound
+        // ticked mutes OBS's own sound (Desktop Audio and the mic), so only
+        // HeatCaller's goes out. Stream sound unticked afterwards left both
+        // off - a silent stream - while this light was grey and said only
+        // "HeatCaller's stream sound is off." Amber now, with the two ways
+        // out. HeatCaller never unmutes OBS's sound itself: that would put
+        // the room's music, not marked safe to stream, on the stream unasked.
+        // After the whole-sound and the 30-seconds-silent states (neither can
+        // be true with this one: one needs Desktop Audio unmuted, the other
+        // the stream sound running), and before "is off", which it replaces.
+        // The tick works while OBS streams, so the button is there then too.
+        // Bug hunt 26 #3, lookback: asked of the tick itself, so a ticked box
+        // whose sound hasn't started is never told to "turn on Stream sound".
+        if (i.NoSoundOnStream && !SoundTicked(i) && i.Obs is ObsState.Connected or ObsState.Streaming)
+        {
+            return new(LinkId.Sound, name, Light.Amber, NoSoundOnStreamWords, Fix.TurnOnStreamSound);
+        }
+
         if (!i.StreamMixOn)
         {
-            return new(LinkId.Sound, name, Light.Off, "HeatCaller's stream sound is off.");
+            // WHY (30 Nov 2026, bug hunt 26 #3, lookback): ticked and not
+            // yet running said "is off" beside a ticked box.
+            return new(LinkId.Sound, name, Light.Off, SoundTicked(i) ? SoundStartingAloneWords : "HeatCaller's stream sound is off.");
         }
 
         // WHY (29 Nov 2026, bug hunt 25 #19): this light never looked at
@@ -435,6 +612,55 @@ public static class StreamChain
     /// <summary>What the YouTube light says when YouTube ended the broadcast but OBS still sends.</summary>
     internal static string EndedWhileStreamingWords(DateTime endedUtc) =>
         $"YouTube ended tonight's broadcast at {AppTime.TimeOfDay(endedUtc.ToLocalTime())}, though OBS is still sending, so viewers and phones see the ended video. Press Go live to start a new one.";
+
+    /// <summary>
+    /// What is still remembered of "YouTube ended tonight's broadcast"
+    /// (<paramref name="ended"/>: the video and when), given how things
+    /// stand now; null once it is over and done with.
+    /// WHY (30 Nov 2026, bug hunt 26 #17): the main window set this when
+    /// YouTube ended a broadcast and never cleared it. So for the rest of
+    /// the run - the next night too, with HeatCaller left open - the
+    /// YouTube light went red with the old end time and "Press Go live"
+    /// whenever OBS was streaming with no video on the open piece, or with
+    /// no piece open: the seconds between OBS starting and YouTube going
+    /// live on every later Go live, the whole time after a Stop that leaves
+    /// OBS streaming, and any later stream started in OBS by hand.
+    /// It is true only of the stream it happened to: OBS still sending into
+    /// the empty piece that opened when the video ended (or, with no piece
+    /// open, nothing having happened to tonight's pieces since). Forgotten
+    /// when OBS says it has stopped streaming; when the open piece has
+    /// another video (Go live made a new broadcast); when the open piece is
+    /// a new one that did not start at the ended time; when no piece is
+    /// open and the last one did not end at the ended time (a Stop here
+    /// ended the empty piece later) or a new race night has begun.
+    /// Never forgotten by time alone while OBS still sends into that piece:
+    /// that is still what viewers and phones see.
+    /// </summary>
+    /// <param name="obsSaysNotStreaming">OBS is connected and has said, on this connection, that it isn't streaming. Not a lost link: that says nothing.</param>
+    /// <param name="openVideo">The open piece's video (empty for none yet); ignored with no piece open.</param>
+    /// <param name="openSinceUtc">When the open piece started, or null with no piece open.</param>
+    /// <param name="lastPieceEndedUtc">When tonight's last piece ended; null when it is open or there are no pieces.</param>
+    /// <param name="newRaceNight">The end was in an earlier race night (6am to 6am) than now.</param>
+    internal static (string Video, DateTime EndedUtc)? EndedToRemember(
+        (string Video, DateTime EndedUtc)? ended, bool obsSaysNotStreaming, string? openVideo, DateTime? openSinceUtc, DateTime? lastPieceEndedUtc, bool newRaceNight)
+    {
+        if (ended is not { } e || obsSaysNotStreaming)
+        {
+            return null;
+        }
+
+        if (openSinceUtc is { } since)
+        {
+            return string.IsNullOrEmpty(openVideo)
+                ? SameMoment(since, e.EndedUtc) ? ended : null
+                : openVideo == e.Video ? ended : null;
+        }
+
+        return !newRaceNight && lastPieceEndedUtc is { } last && SameMoment(last, e.EndedUtc) ? ended : null;
+    }
+
+    /// <summary>The same moment, give or take what saving a time to the second could round off.</summary>
+    private static bool SameMoment(DateTime a, DateTime b) => (a - b).Duration() < TimeSpan.FromSeconds(1);
 
     internal static Status YouTube(Input i)
     {
@@ -550,6 +776,14 @@ public static class StreamChain
         if (i.OpenPieceSinceUtc is { } since)
         {
             var when = AppTime.TimeOfDay(since.ToLocalTime());
+
+            // Bug hunt 26 #31: the Drivers' phones row shows this line while
+            // the phones light is off, so a hidden piece is said here too.
+            if (i.OpenPieceHidden)
+            {
+                return new(LinkId.HeatCaller, name, Light.Green, $"Tonight's stream since {when} · hidden from phones (Hide is ticked in this row)");
+            }
+
             return new(LinkId.HeatCaller, name, Light.Green,
                 i.SignedInToYouTube && i.BroadcastState == "live"
                     ? $"Tonight's stream since {when} · races line up from YouTube's own start"
@@ -586,6 +820,17 @@ public static class StreamChain
             return new(LinkId.Phones, name, Light.Off, "Phones show video once tonight's link is in.");
         }
 
+        // WHY (30 Nov 2026, bug hunt 26 #31): with the live piece ticked
+        // Hide, the relay leaves it out of live, so phones never show it -
+        // and this light said "Phones will see it within a minute" in amber
+        // all night, with the fix guide open on a step nothing could clear.
+        // Hiding it was the director's own choice: off, not a problem, and
+        // the words say how to bring it back.
+        if (i.OpenPieceHidden)
+        {
+            return new(LinkId.Phones, name, Light.Off, HiddenPieceWords);
+        }
+
         if (i.RelayLiveVideo is null || i.RelayAskedUtc is null)
         {
             return new(LinkId.Phones, name, Light.Amber, "Phones will see it within a minute...");
@@ -597,11 +842,34 @@ public static class StreamChain
         // S4.3 (28 Nov 2026): phones have the stream, as a link to YouTube.
         if (i.RelayLiveVideo == i.OpenPieceVideoId && i.RelayLiveOpenOnly)
         {
-            return new(LinkId.Phones, name, Light.Amber, $"Phones show Open in YouTube, not the player · checked {agoWords}");
+            return new(LinkId.Phones, name, Light.Amber, $"Phones show Open in YouTube, not the player{CheckedMark}{agoWords}");
         }
 
         return i.RelayLiveVideo == i.OpenPieceVideoId
-            ? new(LinkId.Phones, name, Light.Green, $"Watch live is showing · checked {agoWords}")
-            : new(LinkId.Phones, name, Light.Amber, $"Phones will see it within a minute · checked {agoWords}");
+            ? new(LinkId.Phones, name, Light.Green, $"Watch live is showing{CheckedMark}{agoWords}")
+            : new(LinkId.Phones, name, Light.Amber, $"Phones will see it within a minute{CheckedMark}{agoWords}");
+    }
+
+    /// <summary>What the Drivers' phones light says while the live piece is ticked Hide.</summary>
+    internal const string HiddenPieceWords =
+        "Tonight's stream is hidden, so phones don't show it. Untick Hide beside it in this row to show it.";
+
+    /// <summary>What comes before "20 s ago" on a light whose words say when it was last checked.</summary>
+    internal const string CheckedMark = " · checked ";
+
+    /// <summary>
+    /// A light's words without "checked 20 s ago": what it says, less the
+    /// part that counts.
+    /// WHY (30 Nov 2026, bug hunt 26 #31): the Stream page drew the whole
+    /// page again whenever a problem's words changed, and an amber Drivers'
+    /// phones light carries "checked N s ago" - so the page was drawn again
+    /// every second for as long as that light stayed amber. The row's own
+    /// line still counts; what decides a full drawing, and the fix guide's
+    /// list, use these.
+    /// </summary>
+    internal static string SteadyWords(string words)
+    {
+        var at = words.IndexOf(CheckedMark, StringComparison.Ordinal);
+        return at < 0 ? words : words[..at];
     }
 }

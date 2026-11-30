@@ -64,6 +64,27 @@ internal sealed class YouTubeException : Exception
 }
 
 /// <summary>
+/// One press of Go live or Stop by the director (30 Nov 2026, bug hunt 26
+/// #19). Handed down to GoogleHttp.SendAsync so the first send of each call
+/// name in that press goes out even while the name is backing off after an
+/// outage (QuotaGuard.MayForAPress). Make a new one for each press; never
+/// keep one, and never make one for anything HeatCaller does by itself.
+/// </summary>
+internal sealed class DirectorsPress
+{
+    private readonly HashSet<string> _used = new(StringComparer.Ordinal);
+
+    /// <summary>True the first time <paramref name="call"/> asks in this press.</summary>
+    internal bool Take(string call)
+    {
+        lock (_used)
+        {
+            return _used.Add(call);
+        }
+    }
+}
+
+/// <summary>
 /// THE ONE WAY HEATCALLER TALKS TO GOOGLE (28 Nov 2026, stream setup plan
 /// S5.11, S5.12, N1, N3).
 ///
@@ -153,34 +174,58 @@ internal sealed class GoogleHttp
     /// retried insert can make two broadcasts (S5.12).
     /// Returns the answer's JSON, or null for an empty answer.
     /// </summary>
-    public async Task<JsonNode?> SendAsync(string call, Func<HttpRequestMessage> make, bool mayRetry, CancellationToken ct)
+    /// <param name="press">
+    /// A director's own press (Go live, Stop), or null for anything HeatCaller
+    /// does by itself: the first send of each call name in the press goes out
+    /// even while that name is backing off (bug hunt 26 #19).
+    /// </param>
+    public async Task<JsonNode?> SendAsync(string call, Func<HttpRequestMessage> make, bool mayRetry, CancellationToken ct, DirectorsPress? press = null)
     {
         YouTubeException? last = null;
+        var sent = false;
 
         for (var attempt = 0; ; attempt++)
         {
             ct.ThrowIfCancellationRequested();
 
-            switch (Guard.May(call, _monotonic()))
+            var now = _monotonic();
+            var verdict = Guard.May(call, now);
+
+            // WHY (30 Nov 2026, bug hunt 26 #19): see QuotaGuard.MayForAPress.
+            // Only before anything has been sent here, so a call that then
+            // fails is retried under the usual rules, and only once for each
+            // call name in one press.
+            if (!sent && verdict is QuotaVerdict.Wait or QuotaVerdict.TooManyRetries && press is not null && press.Take(call))
+            {
+                verdict = Guard.MayForAPress(call, now);
+            }
+
+            switch (verdict)
             {
                 case QuotaVerdict.QuotaGone:
                     throw new YouTubeException(YouTubeFailure.Quota, "quotaExceeded");
 
                 case QuotaVerdict.TooManyRetries:
-                    throw last ?? new YouTubeException(YouTubeFailure.TryLater, "rateLimitExceeded");
+                    // WHY (30 Nov 2026, bug hunt 26 #19): with nothing sent
+                    // this said "rateLimitExceeded", so the page read "YouTube
+                    // asked HeatCaller to slow down" when the wait was
+                    // HeatCaller's own. Its own reason, with true words.
+                    throw last ?? new YouTubeException(YouTubeFailure.TryLater, "waitingToAskAgain");
 
                 case QuotaVerdict.Wait:
                     var wait = Guard.WaitUntil(call) - _monotonic();
 
                     if ((attempt > 0 && !mayRetry) || wait > LongestInlineWait)
                     {
-                        throw last ?? new YouTubeException(YouTubeFailure.TryLater, "rateLimitExceeded");
+                        throw last ?? new YouTubeException(YouTubeFailure.TryLater, "waitingToAskAgain");
                     }
 
                     await _delay(wait, ct).ConfigureAwait(false);
                     attempt--;
                     continue;
             }
+
+            sent = true;
 
             try
             {

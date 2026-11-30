@@ -41,8 +41,32 @@ internal sealed class StreamViewersPlayer : Panel
         Controls.Add(_words);
     }
 
-    /// <summary>True while it is open.</summary>
-    public bool Open => Visible;
+    /// <summary>
+    /// Whether it was opened and not closed since.
+    /// WHY (30 Nov 2026, bug hunt 26 #35): "open" used to be read from
+    /// Visible, and a control's Visible reads false while anything above it
+    /// is hidden - the YouTube row closing, or the director leaving the
+    /// Stream page. If that happened in the second or two the engine takes
+    /// to start, the player took itself for closed and made no video: the
+    /// button read Hide and the panel said "Opening the video..." until Hide
+    /// then Show. Its own flag now, set by the press and cleared by Close.
+    /// </summary>
+    private bool _opened;
+
+    /// <summary>True while it is open, whether or not its row or page is showing.</summary>
+    public bool Open => _opened;
+
+    /// <summary>Whether the player being made is still wanted: not closed (or thrown away) while the engine started.</summary>
+    internal bool StillWanted => !IsDisposed && _opened;
+
+    /// <summary>The panel put up with "Opening the video...", before the engine starts.</summary>
+    internal void MarkOpen()
+    {
+        Size = new Size(UiLayout.AtTextSize(PlayerWidth), UiLayout.AtTextSize(PlayerWidth) * 9 / 16);
+        Say("Opening the video...");
+        _opened = true;
+        Visible = true;
+    }
 
     /// <summary>
     /// Opens the player on <paramref name="pageUrl"/> (the laptop's viewers
@@ -57,16 +81,16 @@ internal sealed class StreamViewersPlayer : Panel
         }
 
         _origin = page.GetLeftPart(UriPartial.Authority);
-        Size = new Size(UiLayout.AtTextSize(PlayerWidth), UiLayout.AtTextSize(PlayerWidth) * 9 / 16);
-        Say("Opening the video...");
-        Visible = true;
+        MarkOpen();
 
         try
         {
             var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeatCaller", "WebView2");
             var env = await CoreWebView2Environment.CreateAsync(null, folder);
 
-            if (IsDisposed || !Visible)
+            // Bug hunt 26 #35: closed while the engine started, by its own
+            // flag - never Visible, which a hidden row or page turns false.
+            if (!StillWanted)
             {
                 return true;
             }
@@ -146,6 +170,7 @@ internal sealed class StreamViewersPlayer : Panel
     {
         var web = _web;
         _web = null;
+        _opened = false;
         Visible = false;
 
         if (web is not null)

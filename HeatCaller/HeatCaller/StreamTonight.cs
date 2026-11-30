@@ -59,7 +59,29 @@ public sealed class StreamTonight
 
         /// <summary>Tonight's test token (L23): made with the night's first test piece, let go with the night.</summary>
         [JsonPropertyName("testToken")] public string TestToken { get; set; } = string.Empty;
+
+        /// <summary>
+        /// When the last change to the pieces was put into a document for the
+        /// relay, on this laptop's clock; null in a file from before this.
+        /// WHY (30 Nov 2026, bug hunt 26 #11, lookback): the half hour a
+        /// finished night is held for (EndedGrace) was counted from the
+        /// piece's END TIME. When YouTube says a broadcast ended hours ago,
+        /// that half hour was over before it began: the document with the end
+        /// was built and the night let go in the same call, and the empty
+        /// document two seconds later replaced it if it had not gone yet.
+        /// The half hour now runs from this time when it is the later one.
+        /// Kept in the file, not just in memory: what is waiting to be sent
+        /// is lost when HeatCaller closes, so after a restart inside the half
+        /// hour the night must still be here to be sent again, and loading
+        /// would otherwise let it go at once. Let go with the night.
+        /// </summary>
+        [JsonPropertyName("changed")] public DateTime? ChangedUtc { get; set; }
     }
+
+    // True from any change being saved until that change has been put into a
+    // document for the relay (ForgetEarlierNight with documentBuilt), which
+    // is when ChangedUtc is set. Only touched inside _gate.
+    private bool _changeNotStamped;
 
     private long _version;
 
@@ -124,23 +146,56 @@ public sealed class StreamTonight
     }
 
     /// <summary>
-    /// Only tonight's: when every piece started more than 20 hours ago they
-    /// are another night's, and so are their hidden races. At load, and while
+    /// Only tonight's: when every piece is an earlier race night's
+    /// (EarlierNights) they are let go, and so are their hidden races. At load, and while
     /// the app runs (bug hunt 19, #10 and #32: a laptop left on overnight, or
     /// a two-day meeting), so last night's pieces never fill tonight's cap or
     /// tonight's closing checklist. The relay keeps last night's own copy.
     /// </summary>
-    public void ForgetEarlierNight(DateTime nowUtc)
+    public void ForgetEarlierNight(DateTime nowUtc) => ForgetEarlierNight(nowUtc, documentBuilt: false);
+
+    /// <summary>
+    /// As above, for the one caller that has just built the document for the
+    /// relay (MainForm.StreamDocument, <paramref name="documentBuilt"/> true):
+    /// any change saved since the last document is first noted as recorded
+    /// at <paramref name="nowUtc"/>, so the night is held half an hour from
+    /// now, however long ago the piece is said to have ended.
+    /// WHY (30 Nov 2026, bug hunt 26 #11, lookback): see Saved.ChangedUtc.
+    /// Done here, in the same lock as the letting go, so a change that lands
+    /// between the document being built and this call holds the night too
+    /// (its own send follows on the next tick). The time comes from the
+    /// caller, never from the clock in here, and noting it does not count as
+    /// a change: that would send the document again, note again, and never
+    /// let the night go.
+    /// </summary>
+    public void ForgetEarlierNight(DateTime nowUtc, bool documentBuilt)
     {
         bool letGo;
 
         lock (_gate)
         {
+            if (documentBuilt && _changeNotStamped)
+            {
+                if (_saved.Pieces.Count > 0)
+                {
+                    _saved.ChangedUtc = nowUtc;
+                    Save();
+                }
+
+                _changeNotStamped = false;
+            }
+
             letGo = LetGoOfEarlierNight(nowUtc);
 
             if (letGo)
             {
                 Save();
+
+                // An empty night has nothing to hold.
+                if (_saved.Pieces.Count == 0)
+                {
+                    _changeNotStamped = false;
+                }
             }
         }
 
@@ -179,11 +234,182 @@ public sealed class StreamTonight
     /// piece instead. A race night is 6am to 6am. A piece still open counts
     /// as tonight's while it started inside 20 hours (a stream running past
     /// 6am isn't cut off), and one left open longer is an earlier night's.
+    ///
+    /// WHY (30 Nov 2026, bug hunt 26 #11): an ended piece was judged by when
+    /// it STARTED, so a stream that began before 6am and stopped after it
+    /// became an earlier night's the moment it stopped. The next send to the
+    /// relay forgot the night first, so the relay never heard the piece had
+    /// ended (it kept it open, and "Videos from tonight are up" never went);
+    /// and OBS stopping and starting again after 6am wiped the night's
+    /// pieces, hidden races and test link, so the new piece stood alone and
+    /// was never joined back onto its broadcast. An ended piece that started
+    /// in an earlier race night now stays tonight's for half an hour after
+    /// it ended (EndedGrace), and is let go after that as it always was.
+    /// Not until the next 6am: a lid closed while live on Saturday and opened
+    /// on Sunday morning would then hold Saturday's pieces all Sunday, and
+    /// Sunday's stream would get Saturday's night, its ten pieces and its
+    /// link - what the 6am rule above was written to stop. Yesterday's
+    /// pieces ended hours ago, so they still go at 6am; the 20 hours are
+    /// still only for a piece left open.
+    ///
+    /// WHY (30 Nov 2026, bug hunt 26 #11, lookback): that half hour did two
+    /// jobs and was wrong for both. It also decided whether a NEW stream
+    /// joined the earlier night (see StartsItsOwnNight), and it was counted
+    /// from the piece's end time even when the end was only heard of hours
+    /// later (see the overload below). It is now only for getting the end
+    /// sent.
     /// </summary>
-    internal static bool EarlierNights(Piece p, DateTime nowUtc) =>
-        NightOf(p.StartedUtc) < NightOf(nowUtc) && !(p.EndedUtc is null && nowUtc - p.StartedUtc < TimeSpan.FromHours(20));
+    internal static bool EarlierNights(Piece p, DateTime nowUtc) => EarlierNights(p, nowUtc, null);
 
-    private bool LetGoOfEarlierNight(DateTime nowUtc)
+    /// <summary>
+    /// As above, with when the last change was put into a document for the
+    /// relay (Saved.ChangedUtc): the half hour runs from the later of that
+    /// and the piece's end.
+    /// WHY (30 Nov 2026, bug hunt 26 #11, lookback): YouTube can say a
+    /// broadcast ended hours ago. Counted from that end time, the half hour
+    /// was already over, so the night was let go in the same call that built
+    /// the document with the end in it, and the empty document that followed
+    /// could replace it before it was sent.
+    /// </summary>
+    internal static bool EarlierNights(Piece p, DateTime nowUtc, DateTime? changedUtc) =>
+        NightOf(p.StartedUtc) < NightOf(nowUtc)
+        && (p.EndedUtc is { } ended
+            ? nowUtc - (changedUtc is { } changed && changed > ended ? changed : ended) >= EndedGrace
+            : nowUtc - p.StartedUtc >= TimeSpan.FromHours(20));
+
+    /// <summary>
+    /// How long a piece from an earlier race night is kept after its end was
+    /// recorded, so the end reaches the relay (30 Nov 2026, bug hunt 26 #11).
+    /// Half an hour: the end goes on the next 2-second tick and everything is
+    /// sent again every ten minutes, so that is three sends even over a poor
+    /// connection. Far shorter than a race night. Whether a NEW stream joins
+    /// these pieces is not decided by this (lookback): see JoinWindow.
+    /// </summary>
+    internal static readonly TimeSpan EndedGrace = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// How soon after an earlier race night's last piece ended a new piece
+    /// still belongs with it (30 Nov 2026, bug hunt 26 #11, lookback). Five
+    /// minutes: a wrong click on Stop Streaming is put right in seconds,
+    /// restarting OBS takes under a minute and restarting the streaming PC a
+    /// few. Nobody ends one day's racing and starts the next day's stream
+    /// inside five minutes.
+    /// </summary>
+    internal static readonly TimeSpan JoinWindow = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Whether a stream starting at <paramref name="atUtc"/> gets a night of
+    /// its own, so the pieces held are let go first: every piece held began
+    /// in an earlier race night (and one still open has been open 20 hours),
+    /// and the last one did not end inside JoinWindow before the start.
+    /// A start at or before the last end counts as inside it: OBS's own
+    /// account of a drop ends one piece and starts the next at one moment.
+    /// Counted from the piece's END, never from when the end was recorded:
+    /// a broadcast YouTube says ended hours ago is not one to join.
+    /// WHY (30 Nov 2026, bug hunt 26 #11, lookback): the first fix let the
+    /// half hour for sending the end (EndedGrace) decide this too. A lid
+    /// closed live on Saturday and opened at 9:00 on Sunday ended Saturday's
+    /// last piece at 9:00, and Sunday's stream at 9:10 was added to
+    /// Saturday's night. With today's piece among them the pieces were never
+    /// all an earlier night's again, so Saturday's were held all Sunday:
+    /// with ten of them the new stream got no piece and no link at all, and
+    /// the relay kept Sunday's video under Saturday's night. The same from
+    /// "Stream stopped" then "Stream went live" on Sunday morning. Outside
+    /// the five minutes the earlier night now goes first, as it did before
+    /// that fix.
+    /// </summary>
+    internal static bool StartsItsOwnNight(IReadOnlyList<Piece> pieces, DateTime atUtc) =>
+        pieces.Count > 0
+        && !(pieces[^1].EndedUtc is { } lastEnded && atUtc - lastEnded < JoinWindow)
+        && pieces.All(p => NightOf(p.StartedUtc) < NightOf(atUtc)
+            && (p.EndedUtc is not null || atUtc - p.StartedUtc >= TimeSpan.FromHours(20)));
+
+    /// <summary>
+    /// Tonight's pieces as they stand at <paramref name="nowUtc"/>: none when
+    /// every piece held is an earlier night's, without letting anything go.
+    /// WHY (30 Nov 2026, bug hunt 26 #11): the closing checklist called
+    /// ForgetEarlierNight to get this, which could let a night go before its
+    /// last piece's end had been sent to the relay. Letting go is now done in
+    /// one place, after the document is built (MainForm.StreamDocument).
+    /// </summary>
+    public IReadOnlyList<Piece> PiecesTonight(DateTime nowUtc)
+    {
+        lock (_gate)
+        {
+            if (_saved.Pieces.Count > 0 && _saved.Pieces.All(p => EarlierNights(p, nowUtc, _saved.ChangedUtc)))
+            {
+                return Array.Empty<Piece>();
+            }
+
+            return _saved.Pieces.Select(Copy).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Whether an ended piece still needs its YouTube link pasted: it has
+    /// ended, has no video, isn't hidden, and isn't the director's test.
+    /// WHY (30 Nov 2026, bug hunt 26 #7): the Stream page and the closing
+    /// checklist each counted "pieces with no link" their own way, and both
+    /// counted the piece a failed Test the stream left behind, so the page
+    /// said "One piece of tonight's stream has no YouTube link" and offered
+    /// Paste the link for the rest of the night, for a video nobody was meant
+    /// to see. A test piece the director carried on as the real stream is
+    /// marked real again (Test is false), so it still counts.
+    /// </summary>
+    internal static bool StillNeedsLink(Piece p) =>
+        p.EndedUtc is not null && !p.Hidden && !p.Test && string.IsNullOrEmpty(p.VideoId);
+
+    /// <summary>
+    /// The closing checklist's "paste the YouTube link for N stream pieces"
+    /// (bug hunt 26 #7): the ended pieces that still need a link, and, as the
+    /// checklist always has, a piece still streaming with no link yet - but
+    /// never the director's test, running or left behind.
+    /// </summary>
+    internal static int UnlinkedAtClose(IEnumerable<Piece> pieces) =>
+        pieces.Count(p => StillNeedsLink(p) || (p.EndedUtc is null && !p.Hidden && !p.Test && string.IsNullOrEmpty(p.VideoId)));
+
+    /// <summary>
+    /// Marks every piece that started at or after <paramref name="sinceUtc"/>
+    /// as the director's test, open or ended. For Test the stream when it
+    /// started OBS's stream itself and the test finished before its piece
+    /// was marked. False when there was nothing to mark.
+    /// WHY (30 Nov 2026, bug hunt 26 #7): a test that failed on its first
+    /// look ended before the piece was marked, so its leftover piece looked
+    /// like a real one with no link.
+    /// </summary>
+    public bool MarkTestSince(DateTime sinceUtc)
+    {
+        lock (_gate)
+        {
+            var changed = false;
+
+            foreach (var p in _saved.Pieces)
+            {
+                if (p.StartedUtc >= sinceUtc && !p.Test)
+                {
+                    p.Test = true;
+                    changed = true;
+                }
+            }
+
+            if (!changed)
+            {
+                return false;
+            }
+
+            if ((_saved.TestToken ?? string.Empty).Length == 0)
+            {
+                _saved.TestToken = NewTestToken();
+            }
+
+            Save();
+        }
+
+        Raise();
+        return true;
+    }
+
+    private bool LetGoOfEarlierNight(DateTime nowUtc, bool forNewPiece = false)
     {
         // A piece that ended before it started (the link put into an ended
         // piece, 29-30 Nov 2026) is mended to its end: it's that night's.
@@ -198,7 +424,15 @@ public sealed class StreamTonight
             }
         }
 
-        if (_saved.Pieces.Count > 0 && _saved.Pieces.All(p => EarlierNights(p, nowUtc)))
+        // WHY (30 Nov 2026, bug hunt 26 #11, lookback): a new piece asked the
+        // same question as everything else, "is the half hour for sending
+        // the end over?", so a stream started inside that half hour joined
+        // yesterday's night. A new piece now asks its own (StartsItsOwnNight).
+        var over = forNewPiece
+            ? StartsItsOwnNight(_saved.Pieces, nowUtc)
+            : _saved.Pieces.Count > 0 && _saved.Pieces.All(p => EarlierNights(p, nowUtc, _saved.ChangedUtc));
+
+        if (over)
         {
             _saved = new Saved();
             return true;
@@ -232,7 +466,9 @@ public sealed class StreamTonight
         lock (_gate)
         {
             // A new night's stream never waits behind last night's pieces.
-            LetGoOfEarlierNight(atUtc);
+            // WHY (30 Nov 2026, bug hunt 26 #11, lookback): it did, for half
+            // an hour after last night's last piece ended (StartsItsOwnNight).
+            LetGoOfEarlierNight(atUtc, forNewPiece: true);
 
             if (_saved.Pieces.Count > 0 && _saved.Pieces[^1].EndedUtc is null)
             {
@@ -703,6 +939,10 @@ public sealed class StreamTonight
 
     private void Save()
     {
+        // Every change comes through here, inside _gate (bug hunt 26 #11,
+        // lookback): not yet put into a document for the relay.
+        _changeNotStamped = true;
+
         if (_path is null || _holdWrites)
         {
             return;

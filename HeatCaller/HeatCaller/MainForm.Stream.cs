@@ -88,7 +88,11 @@ public sealed partial class MainForm
     /// <summary>When the open piece's video was last asked about with videos.list (ended or not).</summary>
     private DateTime _endCheckNextUtc;
 
-    /// <summary>The video YouTube ended while OBS kept sending, and when.</summary>
+    /// <summary>
+    /// The video YouTube ended while OBS kept sending, and when. Only while
+    /// that is still how things stand: YouTubeEndedRemembered says, the
+    /// one-second tick and a Stop here clear it (bug hunt 26 #17).
+    /// </summary>
     private (string Video, DateTime EndedUtc)? _ytEnded;
 
     /// <summary>
@@ -360,6 +364,13 @@ public sealed partial class MainForm
             // HeatCaller's own scene collection is in OBS, as the once-a-minute
             // look found; until the first look, the scene switching tick.
             ObsSetUp = _obsCollectionKnown ? _obsHasCollection : _settings.ObsSwitchScenes,
+
+            // WHY (30 Nov 2026, bug hunt 26 #2 and #3, lookback): a part
+            // missing from HeatCaller's scenes read as "not set up" and the
+            // light said OBS had none of HeatCaller's scenes, camera or
+            // graphics. What the once-a-minute look found missing is passed
+            // on, so the light names it.
+            ObsMissing = _obsMissingWords,
             CameraName = _cameraName,
             Picture = (StreamChain.Picture)_cameraPicture,
             SkippedFramesPercent = _skippedPercent,
@@ -392,7 +403,8 @@ public sealed partial class MainForm
             SignedInToYouTube = signedIn,
             BroadcastState = signedIn ? night?.Broadcast?.LifeCycleStatus ?? string.Empty : string.Empty,
             QuotaGone = night?.State == YouTubeNightState.QuotaGone || _ytHttp.Guard.QuotaGone,
-            YouTubeEndedUtc = StreamWiring.EndedWhileStreaming(_ytEnded, _obsLink?.Status.Streaming == true, _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null)?.VideoId),
+            // Bug hunt 26 #17: only what is still remembered of it, as things stand now.
+            YouTubeEndedUtc = StreamWiring.EndedWhileStreaming(YouTubeEndedRemembered(), _obsLink?.Status.Streaming == true, _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null)?.VideoId),
             Viewers = signedIn ? night?.CurrentViewers : null,
             TierTwoLight = night?.Light switch
             {
@@ -402,9 +414,25 @@ public sealed partial class MainForm
                 _ => StreamChain.Light.Off,
             },
             TierTwoWords = night?.Words ?? string.Empty,
+
+            // WHY (30 Nov 2026, bug hunt 26 #12, lookback): the page was
+            // never told that yesterday's broadcast is still on YouTube, so
+            // "Press Stop to end it" pointed at a Stop that only shows while
+            // OBS streams or a piece is open. Only while signed in: that is
+            // when the light says it, and when Stop can end it.
+            YesterdaysStillLive = signedIn && _streamFlow?.YesterdaysStillLive == true,
             OpenPieceSinceUtc = open?.StartedUtc,
             OpenPieceVideoId = open?.VideoId ?? string.Empty,
-            PiecesWithoutLink = pieces.Count(p => p.EndedUtc is not null && string.IsNullOrEmpty(p.VideoId) && !p.Hidden),
+
+            // Bug hunt 26 #31: a live piece ticked Hide is left out of live by the relay.
+            OpenPieceHidden = open?.Hidden == true,
+
+            // WHY (30 Nov 2026, bug hunt 26 #7): this counted every ended
+            // piece with no link, the director's own Test the stream piece
+            // included, so one test left "One piece of tonight's stream has
+            // no YouTube link" up all night. StreamTonight's rule leaves
+            // the test out.
+            PiecesWithoutLink = pieces.Count(StreamTonight.StillNeedsLink),
             LinkCheck = LinkCheckFor(open?.VideoId ?? string.Empty),
             OpenPieceWatchOnYouTube = open?.WatchOnYouTube == true,
             RelayLiveOpenOnly = _relayLiveOpenOnly,
@@ -416,8 +444,22 @@ public sealed partial class MainForm
             // Sound (S9): HeatCaller's own stream mix, and the songs it leaves off.
             StreamMixOn = _settings.StreamMixEnabled && StreamMix.Current?.Running == true,
 
+            // WHY (30 Nov 2026, bug hunt 26 #3, lookback): the lights only
+            // had "ticked and running", so a ticked box whose sound had not
+            // started yet was told to turn on Stream sound. The tick itself.
+            StreamSoundTicked = _settings.StreamMixEnabled,
+
             // Bug hunt 25 #19: whether anything (OBS) is taking that sound.
             SoundListeners = SoundListenersNow(now),
+
+            // WHY (30 Nov 2026, bug hunt 26 #3): OBS's own sound muted (Set
+            // up OBS does that with Stream sound ticked) and Stream sound
+            // then unticked was a silent stream under a grey Sound light.
+            // From the once-a-minute look; only with OBS there, and only
+            // while Stream sound is unticked - the look can be a minute
+            // behind a tick, and the light must not go on asking for one
+            // that has been made.
+            NoSoundOnStream = _obsNoSoundOnStream && obs.Connected && !_settings.StreamMixEnabled,
             SilentSeconds = StreamMix.Current?.Running == true ? StreamMix.Current.Reading().SilentSeconds : 0,
             UnsafeSongs = StreamMusic.LeftOffCount(_musicStore.Current.Tracks),
         };
@@ -477,9 +519,37 @@ public sealed partial class MainForm
                 break;
             default:
                 // Set up OBS, Restart camera, the club's stream key, Paste the
-                // link, Sign in with YouTube, Lower the quality (StreamSetup).
+                // link, Sign in with YouTube, Lower the quality, Turn on Stream
+                // sound (StreamSetup).
                 OnStreamSetupFix(fix);
                 break;
         }
+    }
+
+    /// <summary>
+    /// What is still remembered of YouTube ending tonight's broadcast, as
+    /// OBS and tonight's pieces stand now (StreamChain.EndedToRemember has
+    /// the rule and the why). Reads only: the one-second tick
+    /// (StreamPageTick) writes the answer back, so once forgotten it stays
+    /// forgotten.
+    /// </summary>
+    private (string Video, DateTime EndedUtc)? YouTubeEndedRemembered()
+    {
+        if (_ytEnded is not { } ended)
+        {
+            return null;
+        }
+
+        var pieces = _streamTonight?.Pieces ?? Array.Empty<StreamTonight.Piece>();
+        var open = pieces.LastOrDefault(p => p.EndedUtc is null);
+        var obs = _obsLink?.Status ?? ObsStatus.Off;
+
+        return StreamChain.EndedToRemember(
+            ended,
+            obs.Connected && obs.StreamKnown && !obs.Streaming,
+            open?.VideoId,
+            open?.StartedUtc,
+            pieces.LastOrDefault()?.EndedUtc,
+            StreamTonight.NightOf(ended.EndedUtc) < StreamTonight.NightOf(DateTime.UtcNow));
     }
 }

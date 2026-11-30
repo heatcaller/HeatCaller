@@ -127,10 +127,41 @@ public sealed partial class MainForm
     private void ShowLookWords()
     {
         var look = PickedLook();
-        _lookWords.Text = look is null ? string.Empty
+        var words = look is null ? string.Empty
             : look.Id == OverlayLayouts.AutoId ? "Follows the race by itself. Picking another look puts it on the stream now."
             : $"{look.Elements.Count(e => e.On)} of {look.Elements.Count} graphics showing. Picking another look puts it on the stream now.";
+
+        // Bug hunt 26 #29, lookback: a look OBS didn't take while Set up OBS or Go live had the other line.
+        _lookWords.Text = LookWordsWith(words, _lookNotOnStreamWords);
     }
+
+    /// <summary>
+    /// What Look:'s own line was last told about a look that didn't go on
+    /// the stream while long work had the Camera and OBS row's line; empty
+    /// when nothing.
+    /// </summary>
+    private string _lookNotOnStreamWords = string.Empty;
+
+    /// <summary>
+    /// What Look:'s own line is told after OBS was asked to show a look:
+    /// empty unless it did NOT go on while Set up OBS, Go live or other long
+    /// work was running. Pure.
+    /// WHY (30 Nov 2026, bug hunt 26 #29, lookback): while long work runs
+    /// the Camera and OBS row's line is theirs, so a look that didn't go on
+    /// the stream then said nothing anywhere: the picker showed the new look
+    /// and the stream kept the old one. It is said under Look: instead,
+    /// which the long work never writes to, and stays until a later pick is
+    /// answered. With no long work running the Camera and OBS row says it,
+    /// as before.
+    /// </summary>
+    internal static string LookNotOnStreamWords(bool done, string failedWords, bool longWorkRunning) =>
+        !done && longWorkRunning ? $"This look isn't on the stream: {failedWords}" : string.Empty;
+
+    /// <summary>Look:'s own line with what didn't go on the stream after it, when there is any. Pure.</summary>
+    internal static string LookWordsWith(string words, string notOnStreamWords) =>
+        notOnStreamWords.Length == 0 ? words
+        : words.Length == 0 ? notOnStreamWords
+        : words + " " + notOnStreamWords;
 
     /// <summary>
     /// G2: the picked look onto the stream now - HeatCaller's overlay source
@@ -151,12 +182,59 @@ public sealed partial class MainForm
         _ = StreamBackground(async ct =>
         {
             var moved = await ObsSetup.FollowOverlayAsync(obs, url, ct, ObsSetupPlan.OverlayInput);
-            StreamPost(() => _obsSays.Text = moved.Words);
+
+            // WHY (30 Nov 2026, bug hunt 26 #29): whatever OBS answered was
+            // written on the Camera and OBS row, so picking a look said
+            // "OBS's overlay has the laptop's new address." though no
+            // address had moved, and wrote over whatever a Set up OBS or a
+            // Go live still running had on that line. A look that went on
+            // says nothing there (Look:'s own line already says picking
+            // one puts it on the stream); one that didn't still says why,
+            // and that is taken off again once a later pick works. Asked
+            // here, after OBS has answered: the long work may have started
+            // or finished meanwhile.
+            StreamPost(() =>
+            {
+                // Bug hunt 26 #29, lookback: one that didn't go on while
+                // long work runs is said under Look: (LookNotOnStreamWords).
+                if (!_obsSays.IsDisposed && !_lookWords.IsDisposed
+                    && LookNotOnStreamWords(moved.Done, moved.Words, _streamMainRunning) is var waiting
+                    && waiting != _lookNotOnStreamWords)
+                {
+                    _lookNotOnStreamWords = waiting;
+                    ShowLookWords();
+                }
+
+                if (_obsSays.IsDisposed || LookLineAfter(moved.Done, moved.Words, _streamMainRunning, _obsSays.Text, _lookFailedWords) is not { } line)
+                {
+                    return;
+                }
+
+                _lookFailedWords = moved.Done ? string.Empty : line;
+                _obsSays.Text = line;
+            });
         });
 
         // Bug hunt 25 #4: whether OBS was asked, so the Studio only says "the stream shows your copy" when it was.
         return true;
     }
+
+    /// <summary>What the Camera and OBS row was last told about a look that didn't go on the stream; empty when nothing.</summary>
+    private string _lookFailedWords = string.Empty;
+
+    /// <summary>
+    /// What the Camera and OBS row's line says after OBS was asked to show
+    /// a look, or null to leave it as it is (bug hunt 26 #29). Pure.
+    /// While Set up OBS, Go live or other long work runs, the line is
+    /// theirs. A look that went on says nothing new, and only takes off
+    /// this method's own earlier "didn't work" when that is still what
+    /// the line says. One that didn't go on says OBS's own words.
+    /// </summary>
+    internal static string? LookLineAfter(bool done, string failedWords, bool longWorkRunning, string lineNow, string ourFailedWords) =>
+        longWorkRunning ? null
+        : !done ? failedWords
+        : ourFailedWords.Length > 0 && lineNow == ourFailedWords ? string.Empty
+        : null;
 
     /// <summary>G3, G4: the Studio inside the Stream page, the header (Be right back, Stop) kept above it.</summary>
     private void OpenStudio(bool copyFirst, string? layoutId = null)
@@ -319,7 +397,15 @@ public sealed partial class MainForm
         if (_stopAsked && StreamPageLayout.EndedAfterStop(streaming, _streamTonight?.Pieces.LastOrDefault()?.EndedUtc, DateTime.UtcNow) is { } endedUtc)
         {
             _stopAsked = false;
-            _streamEndedWords = StreamWiring.EndedWords(_stopAskedSince, endedUtc, _streamFlow?.PeakViewersTonight(DateTime.Now), _chaptersBlock.Length > 0);
+            _streamEndedWords = StreamWiring.EndedWords(_stopAskedSince, endedUtc, _streamFlow?.PeakViewersTonight(DateTime.Now),
+
+                // WHY (30 Nov 2026, bug hunt 26 #26): this was "any chapters
+                // were ever made this run", so the line pointed at Copy
+                // chapters when the chapters had gone into the description
+                // (no button), and when the button still held an earlier
+                // piece's chapters. Only while the button is showing the
+                // chapters of the stream that just ended.
+                CopyChaptersOffered);
         }
         else if (streaming && !_stopAsked && _streamEndedWords.Length > 0)
         {
@@ -564,6 +650,11 @@ public sealed partial class MainForm
                     {
                         _stopAskedSince = since;
                         _stopAsked = true;
+
+                        // Bug hunt 26 #17: a Stop here ends the stream YouTube
+                        // had ended; "YouTube ended tonight's broadcast" is
+                        // not said of whatever streams next.
+                        _ytEnded = null;
                     }
                 });
                 break;
@@ -575,6 +666,9 @@ public sealed partial class MainForm
     {
         StreamChain.Fix.SignInToYouTube or StreamChain.Fix.UseClubStreamKey => StreamPageLayout.Row.YouTube,
         StreamChain.Fix.LowerQuality => StreamPageLayout.Row.Upload,
+
+        // Bug hunt 26 #3: the Sound light's own fix belongs to the Sound row, not Camera and OBS.
+        StreamChain.Fix.TurnOnStreamSound => StreamPageLayout.Row.Sound,
         StreamChain.Fix.PasteLink or StreamChain.Fix.CheckLinkAgain or StreamChain.Fix.TurnOnPublishing => StreamPageLayout.Row.Phones,
         _ => StreamPageLayout.Row.CameraAndObs,
     };
@@ -628,6 +722,10 @@ public sealed partial class MainForm
     /// <summary>The Stream tick's part for the new page: the program picture, and F5's back to the race.</summary>
     private void StreamPageTick(ObsLink? obs, bool connected, StreamChain.Picture picture, DateTime now)
     {
+        // Bug hunt 26 #17: "YouTube ended tonight's broadcast" is forgotten once
+        // it is no longer how things stand (StreamChain.EndedToRemember).
+        _ytEnded = YouTubeEndedRemembered();
+
         // F5: back to the race by itself only after HeatCaller's own Be right back.
         if (StreamPageLayout.BackToTheRaceByItself(Flow.BeRightBack, _autoBrbOn, picture))
         {
@@ -647,10 +745,7 @@ public sealed partial class MainForm
         {
             // WHY (29 Nov 2026, look-back 1): a picture kept after OBS went
             // looked like a live one - the camera's used to hide itself.
-            _onAirScene = string.Empty;
-            ClearPicture(_streamPage?.OnAirPicture);
-            ClearPicture(_cameraPreview);
-            _cameraStill = null;
+            ClearStreamPictures();
         }
 
         if (!showing)
@@ -681,6 +776,16 @@ public sealed partial class MainForm
         {
             var token = _streamWatchStop.Token;
             var (scene, shot) = await Task.Run(() => ObsSetup.ProgramShotAsync(obs, token, 420), token);
+
+            // WHY (30 Nov 2026, bug hunt 26 #27): a picture asked for just
+            // before Race video was turned off, or OBS went, came back after
+            // the page was cleared and put the scene and the picture up
+            // again - "OBS is showing: Racing" under "Race video is off".
+            if (!StreamPicturesWanted())
+            {
+                return;
+            }
+
             _onAirScene = scene ?? string.Empty;
 
             if (ObsFrameCheck.ImageBytes(shot) is { } bytes && !IsDisposed && _streamPage is { } page)
@@ -709,4 +814,29 @@ public sealed partial class MainForm
             Interlocked.Exchange(ref _programBusy, 0);
         }
     }
+
+    /// <summary>
+    /// Takes what OBS was showing off the page: the scene on air, the What
+    /// people see picture, the camera preview, and the camera's last
+    /// picture kept for the Studio and the overlay page.
+    /// WHY (30 Nov 2026, bug hunt 26 #27): this was only done in the
+    /// one-second tick when OBS went. Turning Race video off returns from
+    /// the tick before that, so the header said "Race video is off" over a
+    /// last frame captioned "OBS is showing: Racing", and the camera's
+    /// last picture was still handed to the Studio and the phone pages
+    /// server. Its own method, so the tick can call it there too.
+    /// </summary>
+    private void ClearStreamPictures()
+    {
+        _onAirScene = string.Empty;
+        ClearPicture(_streamPage?.OnAirPicture);
+        ClearPicture(_cameraPreview);
+        _cameraStill = null;
+    }
+
+    /// <summary>Whether a picture from OBS that has just come back is still wanted on the page (bug hunt 26 #27).</summary>
+    private bool StreamPicturesWanted() => StreamPicturesWanted(_settings.VideoEnabled, _obsLink?.Status.Connected == true);
+
+    /// <summary>Pictures from OBS are only put up with Race video on and OBS there: both are when ClearStreamPictures is not being called.</summary>
+    internal static bool StreamPicturesWanted(bool videoOn, bool obsConnected) => videoOn && obsConnected;
 }

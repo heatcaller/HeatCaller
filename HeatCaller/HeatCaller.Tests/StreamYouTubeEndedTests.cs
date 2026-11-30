@@ -68,11 +68,11 @@ public class StreamYouTubeEndedTests
     {
         var struggling = new List<StreamPageLayout.FixStep> { new(StreamPageLayout.Row.CameraAndObs, "OBS skipped 10% of frames", StreamChain.Fix.LowerQuality, false, null) };
 
-        Assert.False(StreamPageLayout.ViewersSeeIt(struggling, StreamChain.Picture.Moving));
-        Assert.Equal(StreamPageLayout.MainAction.Stop, StreamPageLayout.Main(true, true, false, struggling, StreamPageLayout.ViewersSeeIt(struggling, StreamChain.Picture.Moving)).Action);
+        Assert.False(StreamPageLayout.ViewersSeeIt(struggling, StreamChain.Picture.Moving, racing: true));
+        Assert.Equal(StreamPageLayout.MainAction.Stop, StreamPageLayout.Main(true, true, false, struggling, StreamPageLayout.ViewersSeeIt(struggling, StreamChain.Picture.Moving, racing: true)).Action);
 
-        // A black or frozen picture, or the stream to YouTube in trouble, still is.
-        Assert.True(StreamPageLayout.ViewersSeeIt(struggling, StreamChain.Picture.Black));
-        Assert.True(StreamPageLayout.ViewersSeeIt([new(StreamPageLayout.Row.Upload, "lost YouTube", StreamChain.Fix.None, false, null)], StreamChain.Picture.Moving));
+        // A black or frozen picture while racing (bug hunt 26 #8), or the stream to YouTube in trouble, still is.
+        Assert.True(StreamPageLayout.ViewersSeeIt(struggling, StreamChain.Picture.Black, racing: true));
+        Assert.True(StreamPageLayout.ViewersSeeIt([new(StreamPageLayout.Row.Upload, "lost YouTube", StreamChain.Fix.None, false, null)], StreamChain.Picture.Moving, racing: true));
     }
 }

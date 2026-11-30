@@ -296,6 +296,7 @@ internal sealed class StreamPageControl : UserControl
 
             if (!_rowsAsked)
             {
+                ForgetOutsideRow();
                 _open = null;
                 _openedByPerson = false;
             }
@@ -508,6 +509,7 @@ internal sealed class StreamPageControl : UserControl
         StreamChain.Fix.TurnOnPublishing => "Open Club Website",
         StreamChain.Fix.LowerQuality => "Lower the quality",
         StreamChain.Fix.GoLiveAgain => "Go live",
+        StreamChain.Fix.TurnOnStreamSound => "Turn on Stream sound",
         _ => string.Empty,
     };
 
@@ -541,6 +543,7 @@ internal sealed class StreamPageControl : UserControl
 
         if (StreamPageLayout.RowFor(step) is { } row)
         {
+            ForgetOutsideRow();
             _open = row;
             _openedByPerson = true;
         }
@@ -591,8 +594,179 @@ internal sealed class StreamPageControl : UserControl
         }
     }
 
+    // A row opened from outside the page (Paste the link), and what was open before it.
+    private StreamPageLayout.Row? _outside;
+    private Func<bool>? _outsideWhile;
+    private (StreamPageLayout.Row? Open, bool ByPerson) _beforeOutside;
+    private DateTime? _outsideUnheldSinceUtc;
+
+    /// <summary>How long a borrowed row waits for the keyboard to come back from another program or a box.</summary>
+    internal static readonly TimeSpan BorrowedRowAwayLimit = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long a borrowed row the keyboard never went into stays open.</summary>
+    internal static readonly TimeSpan BorrowedRowUnusedLimit = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Whether a row borrowed for something outside the page (Paste the
+    /// link) is still kept open. Handed back when it got what it came for
+    /// (the piece has its link); when the keyboard, having been in the row,
+    /// is on another control of the Stream page; or when the time is up -
+    /// <see cref="BorrowedRowAwayLimit"/> since the keyboard was last in it,
+    /// or <see cref="BorrowedRowUnusedLimit"/> if it never was.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #5, lookback): the row was kept only
+    /// while the keyboard was inside it. The keyboard is also "not inside
+    /// it" while another program is in front or a box is up, so going to the
+    /// browser to copy the link shut the row within a second, and the paste
+    /// on coming back went nowhere. The keyboard being nowhere on the page
+    /// hands nothing back now; only the time limit does. And a row whose box
+    /// never took the keyboard is not kept for good: it has the short limit,
+    /// and is not shut merely because the keyboard is still on the button
+    /// that was pressed (Paste the link is on this page too).
+    /// </remarks>
+    internal static bool BorrowedRowKept(bool keyboardInIt, bool keyboardElsewhereOnPage, bool gotWhatItCameFor, bool keyboardWasInIt, TimeSpan sinceKeyboardInIt)
+    {
+        if (gotWhatItCameFor)
+        {
+            return false;
+        }
+
+        if (keyboardInIt)
+        {
+            return true;
+        }
+
+        if (keyboardWasInIt && keyboardElsewhereOnPage)
+        {
+            return false;
+        }
+
+        return sinceKeyboardInIt <= (keyboardWasInIt ? BorrowedRowAwayLimit : BorrowedRowUnusedLimit);
+    }
+
+    /// <summary>
+    /// One borrowed row being held: remembers whether the keyboard has been
+    /// in it and when it last was, and asks <see cref="BorrowedRowKept"/>.
+    /// No window in it, so the tests can drive it.
+    /// </summary>
+    internal sealed class BorrowedRowHold
+    {
+        private bool _keyboardWasInIt;
+        private DateTime _lastInItUtc;
+
+        /// <param name="tookKeyboard">Whether the box took the keyboard when the row was opened.</param>
+        /// <param name="nowUtc">When the row was opened.</param>
+        public BorrowedRowHold(bool tookKeyboard, DateTime nowUtc)
+        {
+            _keyboardWasInIt = tookKeyboard;
+            _lastInItUtc = nowUtc;
+        }
+
+        /// <summary>Asked once a second by the page: false hands the row back.</summary>
+        public bool StillNeeded(bool keyboardInIt, bool keyboardElsewhereOnPage, bool gotWhatItCameFor, DateTime nowUtc)
+        {
+            if (keyboardInIt)
+            {
+                _keyboardWasInIt = true;
+                _lastInItUtc = nowUtc;
+            }
+
+            return BorrowedRowKept(keyboardInIt, keyboardElsewhereOnPage, gotWhatItCameFor, _keyboardWasInIt, nowUtc - _lastInItUtc);
+        }
+    }
+
+    /// <summary>
+    /// Whether the scene buttons under What people see can be pressed: race
+    /// video on, OBS connected, and HeatCaller's scenes the ones in use -
+    /// whole, or with a part missing (<paramref name="obsMissing"/> names it).
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #3, lookback): "set up" came to mean
+    /// whole, so one missing part (HeatCaller's sound, after Stream sound
+    /// was ticked mid-stream) greyed every scene button for the rest of the
+    /// stream, though the scenes were all there to switch to. Only OBS not
+    /// set up at all, or HeatCaller's collection not the one in use, greys
+    /// them now.
+    /// </remarks>
+    internal static bool SceneButtonsOn(bool videoOn, StreamChain.ObsState obs, bool obsSetUp, string? obsMissing) =>
+        videoOn
+        && obs is StreamChain.ObsState.Connected or StreamChain.ObsState.Streaming
+        && (obsSetUp || !string.IsNullOrEmpty(obsMissing));
+
+    /// <summary>The row opened from outside the page, if one is (the tests).</summary>
+    internal StreamPageLayout.Row? RowOpenedFromOutside => _outside;
+
+    /// <summary>
+    /// Opens a row for something outside the page that needs what is in it:
+    /// Paste the link needs the link boxes in the Drivers' phones row.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #5): nothing outside the page could open
+    /// a row, so Paste the link put the keyboard in a link box inside a
+    /// closed row - a hidden box takes no keyboard, and the press did nothing
+    /// at all. The row is only borrowed: a row the person opened by hand is
+    /// remembered and comes back when <see cref="HoldOutsideRowWhile"/>'s
+    /// answer turns false, and any row the person opens or closes meanwhile
+    /// is theirs, as it always was.
+    /// WHY (30 Nov 2026, bug hunt 26 #5, lookback): a row borrowed with no
+    /// hold set after it stayed borrowed until a row was opened or closed by
+    /// hand, and the page stopped opening the row that was wrong by itself.
+    /// With no hold it is handed back after <see cref="BorrowedRowUnusedLimit"/>.
+    /// </remarks>
+    internal void OpenRowFromOutside(StreamPageLayout.Row row)
+    {
+        if (_outside is null)
+        {
+            _beforeOutside = (_open, _openedByPerson);
+        }
+
+        _outside = row;
+        _outsideWhile = null;
+        _outsideUnheldSinceUtc = null;
+        _open = row;
+        _openedByPerson = false;
+        Redraw(force: true);
+    }
+
+    /// <summary>
+    /// How long the row opened from outside is kept: until <paramref name="stillNeeded"/>
+    /// says no (asked once a second). Without it the row stays for
+    /// <see cref="BorrowedRowUnusedLimit"/>, or until the person opens or
+    /// closes a row.
+    /// </summary>
+    internal void HoldOutsideRowWhile(Func<bool> stillNeeded)
+    {
+        if (_outside is not null)
+        {
+            _outsideWhile = stillNeeded;
+        }
+    }
+
+    /// <summary>The borrowed row given back: what the person had open by hand is open again, else the page picks as usual.</summary>
+    private void HandBackOutsideRow()
+    {
+        _outside = null;
+        _outsideWhile = null;
+        _outsideUnheldSinceUtc = null;
+        var before = _beforeOutside;
+        _open = before.ByPerson ? before.Open : null;
+        _openedByPerson = before.ByPerson && before.Open is not null;
+        _beforeOutside = default;
+    }
+
+    /// <summary>The person opened or closed a row themselves: nothing is borrowed any more.</summary>
+    private void ForgetOutsideRow()
+    {
+        _outside = null;
+        _outsideWhile = null;
+        _outsideUnheldSinceUtc = null;
+        _beforeOutside = default;
+    }
+
     private void ToggleRow(StreamPageLayout.Row row)
     {
+        ForgetOutsideRow();
         _open = _open == row ? null : row;
 
         // A row closed again hands the page back: the guide may open its step's row, and live folds into the lights.
@@ -664,6 +838,7 @@ internal sealed class StreamPageControl : UserControl
         // guide and the Stream ended line away for the rest of the run.
         // Going live, the stream ending, or a problem while live ends it.
         _changing = StreamPageLayout.StillChanging(_changing, live, _wasLive, steps.Count);
+        var wasLive = _wasLive;
         _wasLive = live;
         var setUp = StreamPageLayout.SetUp(done) && !_changing;
 
@@ -673,21 +848,58 @@ internal sealed class StreamPageControl : UserControl
         }
 
         // "Fixed" for ten seconds after the last problem clears (F4).
-        if (_lastFixCount > 0 && steps.Count == 0)
+        // WHY (30 Nov 2026, bug hunt 26 #34): any drop to no problems set
+        // this, so turning race video off, or the stream stopping, said
+        // "Fixed: everything's working again. Go live when you're ready."
+        // Only a real fix does now, and a "Fixed" already up comes down when
+        // race video goes off or the stream starts or stops under it.
+        if (StreamPageLayout.JustFixed(_lastFixCount, steps.Count, input.VideoOn, wasLive, live))
         {
             _fixedUntilUtc = now.AddSeconds(10);
+        }
+        else if (!StreamPageLayout.FixedStillTrue(input.VideoOn, wasLive, live))
+        {
+            _fixedUntilUtc = null;
         }
 
         _lastFixCount = steps.Count;
         var fixedShowing = _fixedUntilUtc is { } until && now < until;
 
+        // Bug hunt 26 #8: a frozen picture is what viewers see only while racing.
+        // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): this
+        // passed the picture alone, so a camera that isn't plugged in, or
+        // one OBS gives no picture of, was a red light that "viewers don't
+        // see". It is given the same facts the Camera and OBS light reads.
         var picture = input.Picture;
-        var main = StreamPageLayout.Main(input.VideoOn, live, facts.BeRightBackOn, steps, StreamPageLayout.ViewersSeeIt(steps, picture));
+        var viewersSeeIt = StreamPageLayout.ViewersSeeIt(steps, picture, input.Racing, input.CameraUnplugged, input.CameraShotsFailing);
+        var main = StreamPageLayout.Main(input.VideoOn, live, facts.BeRightBackOn, steps, viewersSeeIt);
         _mainShown = main;
         HoldMain();
 
-        // The row that's open: the person's pick, else the guide's step, else the first problem.
-        if (!_openedByPerson)
+        // WHY (30 Nov 2026, bug hunt 26 #5): a row opened from outside
+        // (Paste the link) is handed back once what opened it is done with
+        // it (BorrowedRowKept has the rule).
+        // WHY (30 Nov 2026, bug hunt 26 #5, lookback): with no hold set the
+        // row was never handed back; it has the short limit now.
+        if (_outside is not null && _outsideWhile is { } stillNeeded)
+        {
+            if (!stillNeeded())
+            {
+                HandBackOutsideRow();
+            }
+        }
+        else if (_outside is not null)
+        {
+            _outsideUnheldSinceUtc ??= now;
+
+            if (now - _outsideUnheldSinceUtc.Value > BorrowedRowUnusedLimit)
+            {
+                HandBackOutsideRow();
+            }
+        }
+
+        // The row that's open: the person's pick, else one opened from outside, else the guide's step, else the first problem.
+        if (!_openedByPerson && _outside is null)
         {
             _open = !setUp && _focus is { } f && StreamPageLayout.RowFor(f) is { } stepRow ? stepRow
                 : steps.Count > 0 ? steps[0].Row
@@ -702,7 +914,7 @@ internal sealed class StreamPageControl : UserControl
         SetText(_headerLine, StreamPageLayout.HeaderLine(input.VideoOn, live, liveFor, facts.Watching ?? input.Viewers, facts.UploadMbps, facts.Quality));
 
         // Only the fix guide's live line ("went black 20 seconds ago") counts the seconds itself.
-        var counting = live && steps.Count > 0 && StreamPageLayout.ViewersSeeIt(steps, picture) ? (int)(now - (Problems.BadSince(steps[0].Row) ?? now)).TotalSeconds : 0;
+        var counting = live && steps.Count > 0 && viewersSeeIt ? (int)(now - (Problems.BadSince(steps[0].Row) ?? now)).TotalSeconds : 0;
         // A row's own words can count too ("checked 20 s ago"): they're the
         // row's alone, set every tick; only lights, fixes and the guide's state
         // draw the page again.
@@ -711,9 +923,20 @@ internal sealed class StreamPageControl : UserControl
             _rows[r.Row].Show(r, open: _open == r.Row);
         }
 
+        // WHY (30 Nov 2026, bug hunt 26 #31): a problem's words went into
+        // this key whole, and an amber Drivers' phones light carries
+        // "checked N s ago" - so the whole page was drawn again every second
+        // for as long as it stayed amber. The part that counts is left out
+        // (StreamChain.SteadyWords); the row's own line, set above, has it.
+        var scenesOn = SceneButtonsOn(input.VideoOn, input.Obs, input.ObsSetUp, input.ObsMissing);
         var key = string.Join("|", rows.Select(r => $"{r.Light}:{r.Fix}"))
-                  + "|" + string.Join(",", steps.Select(s => s.Words))
+                  + "|" + string.Join(",", steps.Select(s => StreamChain.SteadyWords(s.Words)))
                   + $"|{main}|{live}|{setUp}|{_focus}|{_open}|{fixedShowing}|{_guideHidden}|{string.Join(",", steps.Select(s => s.Row))}"
+                  + $"|{viewersSeeIt}"
+                  // Lookback, #3: the scene buttons are set only on a full draw, so what turns them on or off is part of the key.
+                  + $"|{scenesOn}"
+                  // Bug hunt 26 #12, lookback: Stop is shown only on a full draw, and with race video off nothing else here changes.
+                  + $"|{input.YesterdaysStillLive}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{counting}"
                   + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}";
 
@@ -733,7 +956,8 @@ internal sealed class StreamPageControl : UserControl
         Show(GoLiveButton, input.VideoOn && !live && main.Action is StreamPageLayout.MainAction.Fix or StreamPageLayout.MainAction.FixAll);
         Show(TestButton, input.VideoOn && !live);
         Show(BeRightBackButton, live && main.Action != StreamPageLayout.MainAction.BeRightBack);
-        Show(StopButton, live && main.Action != StreamPageLayout.MainAction.Stop);
+        // Bug hunt 26 #12, lookback: and while yesterday's broadcast is still on YouTube, live or not (StopShown).
+        Show(StopButton, StreamPageLayout.StopShown(live, input.YesterdaysStillLive, main.Action));
 
         SetText(_onAirScene, facts.OnAirScene.Length > 0
             ? (live ? "On air now: " : "OBS is showing: ") + facts.OnAirScene + (facts.OnAirScene == ObsSetupPlan.StartingSoon ? " (until the first heat is staged)" : string.Empty)
@@ -741,13 +965,14 @@ internal sealed class StreamPageControl : UserControl
 
         foreach (var b in _scenes)
         {
-            b.Enabled = input.VideoOn && input.Obs is StreamChain.ObsState.Connected or StreamChain.ObsState.Streaming && input.ObsSetUp;
+            // Bug hunt 26 #3, lookback: a missing part does not grey them (SceneButtonsOn).
+            b.Enabled = scenesOn;
             // The scene on air is ticked, not a second main button (rule 4).
             var name = (string)b.Tag!;
             SetText(b, (name == facts.OnAirScene ? "✓ " : string.Empty) + name);
         }
 
-        DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture);
+        DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture, viewersSeeIt, input.Racing, input.CameraUnplugged);
         Show(_guideButtons, new Control[] { _guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange }.Any(c => _next.TryGetValue(c, out var on) && on));
 
         // While live, the rows fold into the line of lights, unless one is wrong (it opens with its fix).
@@ -820,7 +1045,7 @@ internal sealed class StreamPageControl : UserControl
     internal string DrawnKey => _drawn;
 
     private void DrawGuide(bool videoOn, bool live, bool setUp, IReadOnlySet<StreamPageLayout.Step> done, IReadOnlyList<StreamPageLayout.FixStep> steps,
-        IReadOnlyList<StreamPageLayout.RowLook> rows, bool fixedShowing, PageFacts facts, DateTime now, StreamChain.Picture picture)
+        IReadOnlyList<StreamPageLayout.RowLook> rows, bool fixedShowing, PageFacts facts, DateTime now, StreamChain.Picture picture, bool viewersSeeIt, bool racing, bool cameraUnplugged)
     {
         _guideVisible = true;
         _stepAction = null;
@@ -897,11 +1122,22 @@ internal sealed class StreamPageControl : UserControl
         if (fixMode)
         {
             var lead = steps[0];
-            SetText(_guideTitle, live && StreamPageLayout.ViewersSeeIt(steps, picture)
-                ? StreamPageLayout.LiveProblemWords(picture, now - (Problems.BadSince(lead.Row) ?? now), lead.Words)
+            // Bug hunt 26 #8: "went black" and "froze" are said only while the
+            // picture is what counted (racing); an Upload problem between
+            // races is said in its own words.
+            // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch):
+            // this named the picture only while racing, though a black
+            // picture now counts whenever live; and with the cord pulled an
+            // old picture could still read frozen, so the line said "froze"
+            // under a light saying the camera isn't plugged in. The one rule
+            // (StreamPageLayout.PictureViewersSee): black at any time,
+            // frozen only while racing, neither with the camera unplugged.
+            var pictureSeen = StreamPageLayout.PictureViewersSee(picture, racing, cameraUnplugged);
+            SetText(_guideTitle, live && viewersSeeIt
+                ? StreamPageLayout.LiveProblemWords(pictureSeen, now - (Problems.BadSince(lead.Row) ?? now), StreamChain.SteadyWords(lead.Words))
                 : StreamPageLayout.FixTitle(steps.Count, live));
             _guideTitle.ForeColor = steps.Any(s => rows.Single(x => x.Row == s.Row).Light == StreamChain.Light.Red) ? AppTheme.Danger : AppTheme.Warning;
-            SetText(_guideSub, live && StreamPageLayout.ViewersSeeIt(steps, picture) && !facts.BeRightBackOn
+            SetText(_guideSub, live && viewersSeeIt && !facts.BeRightBackOn
                 ? "Viewers see it now. Put Be right back on while you fix it."
                 : steps.All(s => s.ByItself) && steps.Count > 1
                     ? $"{_mainShown.Text} does them in order and stops only if one needs you."
@@ -923,7 +1159,8 @@ internal sealed class StreamPageControl : UserControl
 
                 var s = steps[i];
                 SetText(_fixNumbers[i], (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
-                SetText(_fixWords[i], StreamPageLayout.RowName(s.Row) + ": " + s.Words
+                // Bug hunt 26 #31: without "checked N s ago", which this list (drawn only when something changes) would leave standing at an old count.
+                SetText(_fixWords[i], StreamPageLayout.RowName(s.Row) + ": " + StreamChain.SteadyWords(s.Words)
                                     + (s.WaitsFor is { } w ? $" (checked once {StreamPageLayout.RowName(w)} is fixed)" : s.ByItself ? " HeatCaller can do this itself." : string.Empty));
                 _fixShown[i] = s.Fix;
                 SetText(_fixButtons[i], FixWords(s.Fix));

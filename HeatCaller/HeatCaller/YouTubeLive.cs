@@ -7,7 +7,8 @@ namespace HeatCaller;
 /// <summary>Hands YouTubeLive a sign-in for each call. YouTubeAuth is the real one; tests give a fake.</summary>
 internal interface IYouTubeAccess
 {
-    Task<string> GetAccessTokenAsync(CancellationToken ct);
+    /// <param name="press">A director's own press, so a sign-in that ran out during an outage is renewed past the backoff too (bug hunt 26 #19).</param>
+    Task<string> GetAccessTokenAsync(CancellationToken ct, DirectorsPress? press = null);
 
     /// <summary>YouTube said 401: the cached access token is no good, so the next call gets a fresh one.</summary>
     void ForgetAccessToken();
@@ -182,7 +183,7 @@ internal sealed class YouTubeLive
     // ---- The club's stream (S5.2) ----
 
     /// <summary>Makes the club's one reusable stream, at a variable resolution so OBS's own settings decide.</summary>
-    public async Task<YouTubeStream> InsertReusableStreamAsync(string title, CancellationToken ct)
+    public async Task<YouTubeStream> InsertReusableStreamAsync(string title, CancellationToken ct, DirectorsPress? press = null)
     {
         var body = new JsonObject
         {
@@ -196,14 +197,20 @@ internal sealed class YouTubeLive
             ["contentDetails"] = new JsonObject { ["isReusable"] = true },
         };
 
-        var json = await SendJsonAsync("liveStreams.insert", HttpMethod.Post, "liveStreams?part=id,snippet,cdn,contentDetails,status", body, mayRetry: false, ct).ConfigureAwait(false);
+        var json = await SendJsonAsync("liveStreams.insert", HttpMethod.Post, "liveStreams?part=id,snippet,cdn,contentDetails,status", body, mayRetry: false, ct, press).ConfigureAwait(false);
         return ReadStream(json as JsonObject) ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
     }
 
     /// <summary>The stream by id, or null when it isn't there any more (deleted in YouTube Studio).</summary>
-    public async Task<YouTubeStream?> GetStreamAsync(string streamId, CancellationToken ct)
+    /// <param name="press">
+    /// Go live's press, or null for the once-a-night look at the picture.
+    /// WHY (30 Nov 2026, bug hunt 26 #19, lookback): this is Go live's first
+    /// YouTube call and it took no press, so after an outage Go live was
+    /// refused unsent here before the calls that did take one were reached.
+    /// </param>
+    public async Task<YouTubeStream?> GetStreamAsync(string streamId, CancellationToken ct, DirectorsPress? press = null)
     {
-        var json = await GetAsync("liveStreams.list", $"liveStreams?part=id,snippet,cdn,status&id={Uri.EscapeDataString(streamId)}", ct).ConfigureAwait(false);
+        var json = await GetAsync("liveStreams.list", $"liveStreams?part=id,snippet,cdn,status&id={Uri.EscapeDataString(streamId)}", ct, press).ConfigureAwait(false);
         return ReadStream((json?["items"] as JsonArray)?.FirstOrDefault() as JsonObject);
     }
 
@@ -215,7 +222,7 @@ internal sealed class YouTubeLive
     /// without it, and the result says which was dropped. A refusal made
     /// nothing, so that second try can't make two.
     /// </summary>
-    public async Task<BroadcastInsertResult> InsertBroadcastAsync(BroadcastRequest request, CancellationToken ct)
+    public async Task<BroadcastInsertResult> InsertBroadcastAsync(BroadcastRequest request, CancellationToken ct, DirectorsPress? press = null)
     {
         var dropped = new List<string>();
 
@@ -225,7 +232,7 @@ internal sealed class YouTubeLive
 
             try
             {
-                var json = await SendJsonAsync("liveBroadcasts.insert", HttpMethod.Post, "liveBroadcasts?part=id,snippet,status,contentDetails", body, mayRetry: false, ct).ConfigureAwait(false);
+                var json = await SendJsonAsync("liveBroadcasts.insert", HttpMethod.Post, "liveBroadcasts?part=id,snippet,status,contentDetails", body, mayRetry: false, ct, press).ConfigureAwait(false);
                 var made = ReadBroadcast(json as JsonObject) ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
                 return new BroadcastInsertResult(made, dropped);
             }
@@ -285,17 +292,17 @@ internal sealed class YouTubeLive
         };
     }
 
-    public async Task<YouTubeBroadcast> BindAsync(string broadcastId, string streamId, CancellationToken ct)
+    public async Task<YouTubeBroadcast> BindAsync(string broadcastId, string streamId, CancellationToken ct, DirectorsPress? press = null)
     {
         var path = $"liveBroadcasts/bind?id={Uri.EscapeDataString(broadcastId)}&streamId={Uri.EscapeDataString(streamId)}&part=id,snippet,status,contentDetails";
-        var json = await SendJsonAsync("liveBroadcasts.bind", HttpMethod.Post, path, null, mayRetry: true, ct).ConfigureAwait(false);
+        var json = await SendJsonAsync("liveBroadcasts.bind", HttpMethod.Post, path, null, mayRetry: true, ct, press).ConfigureAwait(false);
         return ReadBroadcast(json as JsonObject) ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
     }
 
     /// <summary>The broadcast by id, or null when it isn't there any more.</summary>
-    public async Task<YouTubeBroadcast?> GetBroadcastAsync(string broadcastId, CancellationToken ct)
+    public async Task<YouTubeBroadcast?> GetBroadcastAsync(string broadcastId, CancellationToken ct, DirectorsPress? press = null)
     {
-        var json = await GetAsync("liveBroadcasts.list", $"liveBroadcasts?part=id,snippet,status,contentDetails&id={Uri.EscapeDataString(broadcastId)}", ct).ConfigureAwait(false);
+        var json = await GetAsync("liveBroadcasts.list", $"liveBroadcasts?part=id,snippet,status,contentDetails&id={Uri.EscapeDataString(broadcastId)}", ct, press).ConfigureAwait(false);
         return ReadBroadcast((json?["items"] as JsonArray)?.FirstOrDefault() as JsonObject);
     }
 
@@ -304,9 +311,9 @@ internal sealed class YouTubeLive
     /// as mine=true and sorted out here, because id, mine and broadcastStatus
     /// may not be combined (to prove, S0).
     /// </summary>
-    public async Task<IReadOnlyList<YouTubeBroadcast>> ListMyOpenBroadcastsAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<YouTubeBroadcast>> ListMyOpenBroadcastsAsync(CancellationToken ct, DirectorsPress? press = null)
     {
-        var json = await GetAsync("liveBroadcasts.list", "liveBroadcasts?part=id,snippet,status,contentDetails&mine=true&maxResults=50", ct).ConfigureAwait(false);
+        var json = await GetAsync("liveBroadcasts.list", "liveBroadcasts?part=id,snippet,status,contentDetails&mine=true&maxResults=50", ct, press).ConfigureAwait(false);
         return (json?["items"] as JsonArray ?? new JsonArray())
             .OfType<JsonObject>()
             .Select(ReadBroadcast)
@@ -320,18 +327,18 @@ internal sealed class YouTubeLive
     /// YouTube had already ended it (enableAutoStop), which it reports as a
     /// redundant or invalid transition.
     /// </summary>
-    public async Task<bool> CompleteAsync(string broadcastId, CancellationToken ct)
+    public async Task<bool> CompleteAsync(string broadcastId, CancellationToken ct, DirectorsPress? press = null)
     {
         var path = $"liveBroadcasts/transition?broadcastStatus=complete&id={Uri.EscapeDataString(broadcastId)}&part=id,snippet,status,contentDetails";
 
         try
         {
-            await SendJsonAsync("liveBroadcasts.transition", HttpMethod.Post, path, null, mayRetry: true, ct).ConfigureAwait(false);
+            await SendJsonAsync("liveBroadcasts.transition", HttpMethod.Post, path, null, mayRetry: true, ct, press).ConfigureAwait(false);
             return true;
         }
         catch (YouTubeException ex) when (ex.Reason is "redundantTransition" or "invalidTransition" || ex.Failure == YouTubeFailure.NotFound)
         {
-            var now = ex.Failure == YouTubeFailure.NotFound ? null : await GetBroadcastAsync(broadcastId, ct).ConfigureAwait(false);
+            var now = ex.Failure == YouTubeFailure.NotFound ? null : await GetBroadcastAsync(broadcastId, ct, press).ConfigureAwait(false);
             return now is null || now.IsOver;
         }
     }
@@ -425,16 +432,16 @@ internal sealed class YouTubeLive
 
     // ---- Plumbing ----
 
-    private Task<JsonNode?> GetAsync(string call, string path, CancellationToken ct) =>
-        SendJsonAsync(call, HttpMethod.Get, path, null, mayRetry: true, ct);
+    private Task<JsonNode?> GetAsync(string call, string path, CancellationToken ct, DirectorsPress? press = null) =>
+        SendJsonAsync(call, HttpMethod.Get, path, null, mayRetry: true, ct, press);
 
-    private async Task<JsonNode?> SendJsonAsync(string call, HttpMethod method, string path, JsonObject? body, bool mayRetry, CancellationToken ct)
+    private async Task<JsonNode?> SendJsonAsync(string call, HttpMethod method, string path, JsonObject? body, bool mayRetry, CancellationToken ct, DirectorsPress? press = null)
     {
         // One fresh sign-in if YouTube says the cached one is no good: an
         // access token can expire between our check and Google's.
         for (var attempt = 0; ; attempt++)
         {
-            var token = await _access.GetAccessTokenAsync(ct).ConfigureAwait(false);
+            var token = await _access.GetAccessTokenAsync(ct, press).ConfigureAwait(false);
 
             try
             {
@@ -449,7 +456,7 @@ internal sealed class YouTubeLive
                     }
 
                     return request;
-                }, mayRetry, ct).ConfigureAwait(false);
+                }, mayRetry, ct, press).ConfigureAwait(false);
             }
             catch (YouTubeException ex) when (attempt == 0 && ex.Status == 401)
             {

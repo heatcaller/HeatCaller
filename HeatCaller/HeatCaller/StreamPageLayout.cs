@@ -313,15 +313,87 @@ internal static class StreamPageLayout
     }
 
     /// <summary>
+    /// Whether the Stop button beside the main button shows: while live
+    /// (unless the main button is Stop itself), and while YouTube is still
+    /// live with a broadcast left on since yesterday.
+    /// WHY (30 Nov 2026, bug hunt 26 #12, lookback): Stop only showed while
+    /// the page counted as live - OBS streaming, or a piece open. A
+    /// broadcast left on since yesterday is neither: with OBS closed or out
+    /// of reach, the YouTube light said "Press Stop to end it, then Go live
+    /// for tonight's" and there was no Stop anywhere on the page. It shows
+    /// now for as long as that is true, with race video on or off.
+    /// </summary>
+    public static bool StopShown(bool live, bool yesterdaysStillLive, MainAction main) =>
+        (live || yesterdaysStillLive) && main != MainAction.Stop;
+
+    /// <summary>
     /// F5: a problem viewers are looking at right now - the picture black or
     /// frozen, or the stream to YouTube in trouble. WHY (29 Nov 2026, Asher's
     /// screen): any Camera and OBS problem counted, so "OBS skipped 10% of
     /// frames" made Be right back the main button with "Viewers see it now",
     /// while viewers were watching the race.
     /// </summary>
-    public static bool ViewersSeeIt(IReadOnlyList<FixStep> steps, StreamChain.Picture picture) =>
-        picture is StreamChain.Picture.Black or StreamChain.Picture.Frozen
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #8): a black or frozen picture counted
+    /// at any time, though the Camera and OBS light and the automatic Be
+    /// right back only count it while racing. Between races, a camera on an
+    /// empty track is a still picture: the main button turned from Stop to
+    /// Be right back with every light green, and with any other row amber
+    /// the guide said "The camera picture froze N seconds ago. Viewers see
+    /// it now." Now the picture counts only while racing; the Upload row
+    /// counts at any time, as before.
+    /// </remarks>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): #8
+    /// rested on the Camera and OBS light counting the picture only while
+    /// racing. The camera watch then made that light red for an unplugged
+    /// camera, a black picture, and OBS giving no picture of the camera,
+    /// whenever the stream is on - and this still said viewers did not see
+    /// it: a red light, with Stop as the main button and no "Viewers see it
+    /// now". This also knew nothing of the plug or the failing pictures. A
+    /// camera that isn't plugged in, a black picture and failing pictures
+    /// now count at any time (the page asks only while live); a FROZEN
+    /// picture still counts only while racing, since a camera on an empty
+    /// track between races is a still picture.
+    /// </remarks>
+    /// <param name="cameraUnplugged">StreamChain.Input.CameraUnplugged, as the light reads it.</param>
+    /// <param name="cameraShotsFailing">StreamChain.Input.CameraShotsFailing, as the light reads it.</param>
+    public static bool ViewersSeeIt(IReadOnlyList<FixStep> steps, StreamChain.Picture picture, bool racing, bool cameraUnplugged = false, bool cameraShotsFailing = false) =>
+        cameraUnplugged
+        || cameraShotsFailing
+        || picture is StreamChain.Picture.Black
+        || (racing && picture is StreamChain.Picture.Frozen)
         || steps.Any(s => s.Row is Row.Upload);
+
+    /// <summary>
+    /// The picture the fix guide's first line may name ("went black", "froze")
+    /// by the same rule as ViewersSeeIt (bug hunt 26 #8, merged with the
+    /// camera watch): none while the camera isn't plugged in (the light's
+    /// own words say that, and an old picture may still read frozen); black
+    /// at any time; frozen only while racing. Pure.
+    /// </summary>
+    public static StreamChain.Picture PictureViewersSee(StreamChain.Picture picture, bool racing, bool cameraUnplugged) =>
+        cameraUnplugged ? StreamChain.Picture.Unknown
+        : picture is StreamChain.Picture.Black ? picture
+        : racing && picture is StreamChain.Picture.Frozen ? picture
+        : StreamChain.Picture.Unknown;
+
+    /// <summary>
+    /// F4: whether the last problem has just been fixed, so the guide says
+    /// "Fixed: everything's working again" for ten seconds.
+    /// WHY (30 Nov 2026, bug hunt 26 #34): the count of problems dropping to
+    /// none was taken for a fix whatever emptied it. Turning race video off
+    /// (every light goes off) and the stream stopping or starting (lights
+    /// that only matter one side of it go off) both showed "Fixed:
+    /// everything's working again. Go live when you're ready." with nothing
+    /// fixed. Only a drop with race video still on, and the stream neither
+    /// started nor stopped at that moment, is a fix.
+    /// </summary>
+    public static bool JustFixed(int problemsBefore, int problemsNow, bool videoOn, bool wasLive, bool live) =>
+        problemsBefore > 0 && problemsNow == 0 && videoOn && wasLive == live;
+
+    /// <summary>Whether a "Fixed" line already showing stays up: not once race video is off or the stream has started or stopped under it.</summary>
+    public static bool FixedStillTrue(bool videoOn, bool wasLive, bool live) => videoOn && wasLive == live;
 
     /// <summary>F5's first line while live: what viewers see, and for how long.</summary>
     public static string LiveProblemWords(StreamChain.Picture picture, TimeSpan forHowLong, string words)

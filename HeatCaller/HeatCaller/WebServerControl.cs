@@ -1167,8 +1167,29 @@ public sealed partial class WebServerControl : UserControl
 
         // Any loopback address, the laptop's name or its own address is this PC (ObsHost, 28 Nov 2026).
         var elsewhere = !ObsHost.IsThisPc(_settings.VideoObsHost);
-        return (elsewhere ? _server.LocalUrl() : $"http://localhost:{_server.Port}/") + "overlay/" + id;
+
+        // WHY (30 Nov 2026, bug hunt 26 #23, lookback): for an OBS on
+        // another PC this still gave the best guess for phones, which is
+        // "localhost" when the laptop has no private address (a cable
+        // straight to the OBS PC) - and on the OBS PC that is the OBS PC.
+        // It is now the address Set up OBS itself gives OBS: the laptop's
+        // own end of the connection already talking to OBS, then the guess,
+        // and never localhost. With none to give the box is blank.
+        return StreamAddressFor(elsewhere, _server.Port, elsewhere ? _server.UrlForAnotherPc(RelaySettingsControl.Obs?.LocalAddress) : null, id);
     }
+
+    /// <summary>
+    /// A layout's address for OBS (bug hunt 26 #23, lookback): localhost
+    /// when OBS is on this laptop; else the laptop's address for another PC
+    /// (WebServerService.UrlForAnotherPc, ending in "/"), or empty when
+    /// there is none to give - never localhost for another PC. Pure.
+    /// </summary>
+    internal static string StreamAddressFor(bool obsElsewhere, int port, string? forAnotherPc, string id) =>
+        !obsElsewhere
+            ? $"http://localhost:{port}/overlay/{id}"
+            : forAnotherPc is { Length: > 0 }
+                ? forAnotherPc + "overlay/" + id
+                : string.Empty;
 
     /// <summary>The presets, then the club's own layouts, keeping the one picked if it is still there.</summary>
     internal void FillStreamOverlays()

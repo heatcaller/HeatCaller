@@ -34,7 +34,14 @@ public static class StreamAlert
         var shows = worst.Light == StreamChain.Light.Red ? live || wentLiveThisRun
             : worst.Light == StreamChain.Light.Amber && live;
 
-        return shows ? new Alert(worst.Light, $"Stream · {worst.Name}: {worst.Words}") : null;
+        // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): the
+        // strip is only touched when what it says changes, but an amber
+        // Drivers' phones light carries "checked 20 s ago", so its words
+        // changed every second and the strip's text and tooltip were set
+        // again every second for as long as it showed. The part that counts
+        // is left out here, as on the Stream page (bug hunt 26 #31); the
+        // Stream page's own row still has it.
+        return shows ? new Alert(worst.Light, $"Stream · {worst.Name}: {StreamChain.SteadyWords(worst.Words)}") : null;
     }
 
     /// <summary>Whether the strip has just gone red (it flashes the taskbar once then).</summary>

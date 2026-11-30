@@ -803,6 +803,18 @@ public sealed partial class WebServerService
     }
 
     /// <summary>
+    /// The address an OBS on ANOTHER PC should use for this laptop's pages,
+    /// or null when there is none to give. <paramref name="seenFrom"/> is the
+    /// laptop's own end of the connection talking to that OBS
+    /// (ObsLink.LocalAddress), or null while the link is down.
+    /// WHY (30 Nov 2026, bug hunt 26 #23): LocalUrl is a best guess for
+    /// phones, and falls back to "localhost", which another PC can't use
+    /// (ObsHost.HostForAnotherPc has the rule). Never "localhost".
+    /// </summary>
+    public string? UrlForAnotherPc(IPAddress? seenFrom) =>
+        ObsHost.HostForAnotherPc(seenFrom, GetLocalIPv4()) is { } host ? $"http://{host}:{Port}/" : null;
+
+    /// <summary>
     /// The address phones on the same Wi-Fi should use.
     ///
     /// The network adapters are asked first. The old way - a UDP socket

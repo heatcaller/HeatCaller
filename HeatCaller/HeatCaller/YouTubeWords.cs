@@ -46,6 +46,43 @@ internal static class YouTubeWords
 
     internal const string SlowDown = "YouTube asked HeatCaller to slow down; it will try again in a moment.";
 
+    /// <summary>
+    /// HeatCaller itself is holding a call back after ones that didn't work
+    /// (QuotaGuard's backoff): nothing was sent this time.
+    /// WHY (30 Nov 2026, bug hunt 26 #19): this said SlowDown, "YouTube asked
+    /// HeatCaller to slow down", when YouTube had asked nothing - the wait
+    /// was HeatCaller's own, usually after the internet dropped. The longest
+    /// wait is five minutes (QuotaGuard.LongestWait).
+    /// WHY (30 Nov 2026, bug hunt 26 #19, lookback): "before it asks again"
+    /// is only true where HeatCaller does ask again by itself: the watch
+    /// for live and going back onto tonight's broadcast after a restart.
+    /// Those two say this (YouTubeNight.Said). Everything a person pressed
+    /// says HoldingOff below.
+    /// </summary>
+    internal const string WaitingToAskAgain =
+        "YouTube didn't answer or asked HeatCaller to slow down, so HeatCaller is waiting up to five minutes before it asks again. Check the laptop's internet.";
+
+    /// <summary>
+    /// The same wait, said where nothing asks again by itself: Go live, Stop,
+    /// the chapters, Schedule and sign-in.
+    /// WHY (30 Nov 2026, bug hunt 26 #19, lookback): those said "HeatCaller
+    /// is waiting... before it asks again", and it never did. A director who
+    /// pressed Go live and read that waited for something that wasn't coming.
+    /// </summary>
+    internal const string HoldingOff =
+        "YouTube didn't answer or asked HeatCaller to slow down, so HeatCaller is holding off for up to five minutes. Check the laptop's internet, then try again in a few minutes.";
+
+    /// <summary>
+    /// A broadcast left on since yesterday is still on air (bug hunt 26 #12,
+    /// lookback): it is not taken as tonight's stream.
+    /// </summary>
+    internal const string YesterdaysStillLive =
+        "YouTube is still live with yesterday's broadcast. Press Stop to end it, then Go live for tonight's.";
+
+    /// <summary>What Stop says once it has ended that one.</summary>
+    internal const string YesterdaysEnded =
+        "Yesterday's YouTube broadcast has ended. Press Go live for tonight's.";
+
     internal const string NotGettingPicture = "YouTube isn't getting anything from OBS.";
 
     internal const string PoorPicture = "YouTube is getting a poor picture; lower the quality.";
@@ -85,6 +122,8 @@ internal static class YouTubeWords
         "invalid_grant" or "unauthorized_client" or "authError" or "unauthorized" => SignInAgain,
         "quotaExceeded" or "dailyLimitExceeded" => QuotaGone,
         "rateLimitExceeded" or "userRateLimitExceeded" => SlowDown,
+        "waitingToAskAgain" => HoldingOff,
+        "yesterdayStillLive" => YesterdaysStillLive,
         "noClientConfig" => NoClientConfig,
         "noChannel" => NoChannel,
         "access_denied" => SignInCancelled,

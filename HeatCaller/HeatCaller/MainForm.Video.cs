@@ -80,8 +80,29 @@ public sealed partial class MainForm
     private string StreamDocument()
     {
         var stream = _streamTonight ?? new StreamTonight();
-        stream.ForgetEarlierNight(DateTime.UtcNow);
-        return stream.Document(_settings, JuniorRacesToday());
+
+        // WHY (30 Nov 2026, bug hunt 26 #11): the night was let go BEFORE the
+        // document was built, so when the last piece's end and the night
+        // being over fell between two sends (a stream stopped just before
+        // 6am, or one that ended in a later race night than it began), the
+        // relay got an empty document and never heard the piece had ended:
+        // it kept the piece open, later races could get a Watch button into
+        // the old video, and "Videos from tonight are up" never went. Now the
+        // document is built first, with the end in it, and the night is let
+        // go after; that raises the stream's version, so the empty document
+        // follows on the next tick.
+        //
+        // WHY (30 Nov 2026, bug hunt 26 #11, lookback): the night is held
+        // half an hour so the end is sent, and that was counted from the
+        // piece's end time. YouTube can say a broadcast ended hours ago, so
+        // the half hour was over already: this very call built the document
+        // with the end and let the night go, and the empty document on the
+        // next tick replaced the first if it had not gone yet. Saying the
+        // document has just been built counts the half hour from now for
+        // anything changed since the last one.
+        var document = stream.Document(_settings, JuniorRacesToday());
+        stream.ForgetEarlierNight(DateTime.UtcNow, documentBuilt: true);
+        return document;
     }
 
     /// <summary>
@@ -91,8 +112,16 @@ public sealed partial class MainForm
     /// </summary>
     private NightClose.VideoLeft? VideoLeftTonight()
     {
-        _streamTonight?.ForgetEarlierNight(DateTime.UtcNow);
-        var pieces = _streamTonight?.Pieces ?? Array.Empty<StreamTonight.Piece>();
+        // WHY (30 Nov 2026, bug hunt 26 #11): this called ForgetEarlierNight,
+        // which could let a night go before its last piece's end had been
+        // sent to the relay. It now only looks; StreamDocument lets go. With
+        // publishing off nothing is ever sent, so it lets go here as before.
+        if (!_settings.RelayEnabled)
+        {
+            _streamTonight?.ForgetEarlierNight(DateTime.UtcNow);
+        }
+
+        var pieces = _streamTonight?.PiecesTonight(DateTime.UtcNow) ?? Array.Empty<StreamTonight.Piece>();
 
         if (!_settings.VideoEnabled || pieces.Count == 0)
         {
@@ -101,7 +130,7 @@ public sealed partial class MainForm
 
         var dead = _relayPublisher.DeadVideos;
         return new NightClose.VideoLeft(
-            pieces.Count(p => !p.Hidden && p.VideoId.Length == 0),
+            StreamTonight.UnlinkedAtClose(pieces),
             pieces.Count(p => !p.Hidden && p.VideoId.Length > 0 && dead.Contains(p.VideoId)));
     }
 
