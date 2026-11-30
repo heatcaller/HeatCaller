@@ -959,6 +959,30 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         // switches (stream overlay plan 6.1), requests and the heartbeat all
         // queue for it, so a switch never waits on OBS saying something.
         var send = Task.Run(() => SendLoopAsync(socket, live, connection.Token), CancellationToken.None);
+        // Bug hunt 24's open item, closed 30 Nov 2026: a scene missed while
+        // the link was down is made up for now - see SwitchTo.
+        var missed = _sceneMissed;
+        _sceneMissed = false;
+
+        if (missed)
+        {
+            string? sceneNow = null;
+
+            try
+            {
+                sceneNow = SceneOnReconnect?.Invoke();
+            }
+            catch (Exception)
+            {
+                // The window is closing; OBS is left as it is.
+            }
+
+            if (SceneAfterReconnect(missed, sceneNow) is { Length: > 0 } scene)
+            {
+                _scenes.Writer.TryWrite(scene);
+            }
+        }
+
         var scenes = Task.Run(() => PumpScenesAsync(live, connection.Token), CancellationToken.None);
         var listen = Task.Run(() => ListenAsync(socket, live, connection.Token), CancellationToken.None);
         var mind = Task.Run(() => MindAsync(live, connection.Token), CancellationToken.None);
@@ -1131,11 +1155,47 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     /// </summary>
     public void SwitchTo(string scene)
     {
-        if (!string.IsNullOrWhiteSpace(scene) && State is "connected" or "streaming")
+        if (string.IsNullOrWhiteSpace(scene))
+        {
+            return;
+        }
+
+        if (State is "connected" or "streaming")
         {
             _scenes.Writer.TryWrite(scene.Trim());
         }
+        else
+        {
+            // WHY (30 Nov 2026, asked by Asher after bug hunt 26; bug hunt 24
+            // left it open): a scene asked for while the link was down was
+            // thrown away and nothing set the scene when the link came back.
+            // With OBS on a second PC and the Wi-Fi dropping across the
+            // start, viewers sat on Starting soon's card through the racing
+            // until the next change of race state. It is noted here, and the
+            // scene for the race as it then stands is asked for once the
+            // link is back (SceneAfterReconnect).
+            _sceneMissed = true;
+        }
     }
+
+    /// <summary>True when a scene was asked for while the link was down and has not been made up for yet.</summary>
+    private volatile bool _sceneMissed;
+
+    /// <summary>
+    /// Asked once the link is back after a scene was missed: the scene for
+    /// the race as it stands NOW (not the one that was missed), or blank to
+    /// leave OBS alone. Set by the main window; called on the link's thread.
+    /// </summary>
+    public Func<string?>? SceneOnReconnect { get; set; }
+
+    /// <summary>
+    /// The scene to ask for as the link comes back: only when one was missed
+    /// while it was down, and then the one for the race as it stands now. A
+    /// link that comes back with nothing missed leaves OBS on whatever it is
+    /// showing - Starting soon, or a scene the director picked.
+    /// </summary>
+    internal static string SceneAfterReconnect(bool missed, string? sceneNow) =>
+        missed && !string.IsNullOrWhiteSpace(sceneNow) ? sceneNow.Trim() : string.Empty;
 
     private int _sceneCount;
 

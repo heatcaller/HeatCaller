@@ -28,12 +28,19 @@ public sealed partial class MainForm
             // WHY (28 Nov 2026, stream setup plan P8): not while the Stream
             // page holds OBS on Be right back - the next race state used to
             // take the stream straight back to a frozen camera.
-            if (_settings.ObsSwitchScenes && !_race.IsPracticeMode && !_race.IsDemoMode && _streamFlow?.BeRightBack != true
-                && ObsScenes.For(_settings, state) is { Length: > 0 } scene)
+            if (ObsScenes.ToSend(_settings, state, _race.IsPracticeMode, _race.IsDemoMode, _streamFlow?.BeRightBack == true) is { Length: > 0 } scene)
             {
                 _obsLink?.SwitchTo(scene);
             }
         };
+
+        // WHY (30 Nov 2026, asked by Asher after bug hunt 26): a scene asked
+        // for while the OBS link was down was lost, and OBS stayed on the old
+        // one until the next change of race state. When the link comes back
+        // after missing one, OBS is asked for the scene the race is at now,
+        // by the same rule - so never while Be right back is held.
+        _obsLink.SceneOnReconnect = () =>
+            ObsScenes.ToSend(_settings, _race.State, _race.IsPracticeMode, _race.IsDemoMode, _streamFlow?.BeRightBack == true);
         RelaySettingsControl.Stream = _streamTonight;
         RelaySettingsControl.Obs = _obsLink;
         RelaySettingsControl.DeadVideos = () => _relayPublisher.DeadVideos;
