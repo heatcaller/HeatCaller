@@ -100,6 +100,15 @@ public static class StreamChain
         /// (<see cref="SoundListenersToSay"/>).
         /// </summary>
         public int? SoundListeners { get; init; }
+        /// <summary>
+        /// OBS is using HeatCaller's scenes with its own sound (Desktop Audio,
+        /// the mic) muted, and Stream sound is unticked - so neither OBS's
+        /// sound nor HeatCaller's goes out (bug hunt 26 #3). From the
+        /// once-a-minute look; false when not known. It can't see sound a
+        /// camera or another source carries by itself, so the light says the
+        /// stream MAY have no sound.
+        /// </summary>
+        public bool NoSoundOnStream { get; init; }
 
         // --- OBS to YouTube ---
         public bool ObsReconnecting { get; init; }
@@ -319,6 +328,12 @@ public static class StreamChain
         : noneSinceUtc is { } since && nowUtc - since >= SoundUntakenGrace ? 0
         : (int?)null;
 
+    /// <summary>What the Sound light says when OBS's own sound is muted and Stream sound is off (bug hunt 26 #3).</summary>
+    internal const string NoSoundOnStreamWords =
+        "The stream may have no sound: OBS's own sound is muted and HeatCaller's Stream sound is off. "
+        + "Turn on Stream sound in this row to send the announcer, the effects and music that's safe to stream. "
+        + "Or unmute Desktop Audio or the mic in OBS: that sends everything in the room, music not marked safe to stream included.";
+
     /// <summary>What every "OBS takes the laptop's whole sound" line starts with.</summary>
     internal const string WholeSoundWords = "OBS takes this laptop's whole sound, so every Windows ding goes on the stream.";
 
@@ -377,6 +392,22 @@ public static class StreamChain
         {
             return new(LinkId.Sound, name, Light.Red,
                 $"The stream has had no sound for {i.SilentSeconds:0} seconds while racing.");
+        }
+
+        // WHY (30 Nov 2026, bug hunt 26 #3): Set up OBS with Stream sound
+        // ticked mutes OBS's own sound (Desktop Audio and the mic), so only
+        // HeatCaller's goes out. Stream sound unticked afterwards left both
+        // off - a silent stream - while this light was grey and said only
+        // "HeatCaller's stream sound is off." Amber now, with the two ways
+        // out. HeatCaller never unmutes OBS's sound itself: that would put
+        // the room's music, not marked safe to stream, on the stream unasked.
+        // After the whole-sound and the 30-seconds-silent states (neither can
+        // be true with this one: one needs Desktop Audio unmuted, the other
+        // the stream sound running), and before "is off", which it replaces.
+        // The tick works while OBS streams, so the button is there then too.
+        if (i.NoSoundOnStream && !i.StreamMixOn && i.Obs is ObsState.Connected or ObsState.Streaming)
+        {
+            return new(LinkId.Sound, name, Light.Amber, NoSoundOnStreamWords, Fix.TurnOnStreamSound);
         }
 
         if (!i.StreamMixOn)
@@ -444,6 +475,55 @@ public static class StreamChain
     /// <summary>What the YouTube light says when YouTube ended the broadcast but OBS still sends.</summary>
     internal static string EndedWhileStreamingWords(DateTime endedUtc) =>
         $"YouTube ended tonight's broadcast at {AppTime.TimeOfDay(endedUtc.ToLocalTime())}, though OBS is still sending, so viewers and phones see the ended video. Press Go live to start a new one.";
+
+    /// <summary>
+    /// What is still remembered of "YouTube ended tonight's broadcast"
+    /// (<paramref name="ended"/>: the video and when), given how things
+    /// stand now; null once it is over and done with.
+    /// WHY (30 Nov 2026, bug hunt 26 #17): the main window set this when
+    /// YouTube ended a broadcast and never cleared it. So for the rest of
+    /// the run - the next night too, with HeatCaller left open - the
+    /// YouTube light went red with the old end time and "Press Go live"
+    /// whenever OBS was streaming with no video on the open piece, or with
+    /// no piece open: the seconds between OBS starting and YouTube going
+    /// live on every later Go live, the whole time after a Stop that leaves
+    /// OBS streaming, and any later stream started in OBS by hand.
+    /// It is true only of the stream it happened to: OBS still sending into
+    /// the empty piece that opened when the video ended (or, with no piece
+    /// open, nothing having happened to tonight's pieces since). Forgotten
+    /// when OBS says it has stopped streaming; when the open piece has
+    /// another video (Go live made a new broadcast); when the open piece is
+    /// a new one that did not start at the ended time; when no piece is
+    /// open and the last one did not end at the ended time (a Stop here
+    /// ended the empty piece later) or a new race night has begun.
+    /// Never forgotten by time alone while OBS still sends into that piece:
+    /// that is still what viewers and phones see.
+    /// </summary>
+    /// <param name="obsSaysNotStreaming">OBS is connected and has said, on this connection, that it isn't streaming. Not a lost link: that says nothing.</param>
+    /// <param name="openVideo">The open piece's video (empty for none yet); ignored with no piece open.</param>
+    /// <param name="openSinceUtc">When the open piece started, or null with no piece open.</param>
+    /// <param name="lastPieceEndedUtc">When tonight's last piece ended; null when it is open or there are no pieces.</param>
+    /// <param name="newRaceNight">The end was in an earlier race night (6am to 6am) than now.</param>
+    internal static (string Video, DateTime EndedUtc)? EndedToRemember(
+        (string Video, DateTime EndedUtc)? ended, bool obsSaysNotStreaming, string? openVideo, DateTime? openSinceUtc, DateTime? lastPieceEndedUtc, bool newRaceNight)
+    {
+        if (ended is not { } e || obsSaysNotStreaming)
+        {
+            return null;
+        }
+
+        if (openSinceUtc is { } since)
+        {
+            return string.IsNullOrEmpty(openVideo)
+                ? SameMoment(since, e.EndedUtc) ? ended : null
+                : openVideo == e.Video ? ended : null;
+        }
+
+        return !newRaceNight && lastPieceEndedUtc is { } last && SameMoment(last, e.EndedUtc) ? ended : null;
+    }
+
+    /// <summary>The same moment, give or take what saving a time to the second could round off.</summary>
+    private static bool SameMoment(DateTime a, DateTime b) => (a - b).Duration() < TimeSpan.FromSeconds(1);
 
     internal static Status YouTube(Input i)
     {

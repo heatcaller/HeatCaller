@@ -30,6 +30,68 @@ public sealed partial class MainForm
     private readonly Button _copyChapters = new() { Text = "Copy chapters", AutoSize = true, Visible = false };
     private string _chaptersBlock = string.Empty;
 
+    // WHY (30 Nov 2026, bug hunt 26 #26): the Stream ended line said "Copy
+    // chapters is in the strip above" whenever any chapters had ever been
+    // made this run: also when they went straight into the video's
+    // description (no button), and after a later Stop with no chapters, when
+    // the button still held an earlier piece's. Kept here now: whether the
+    // button is showing (the control's own Visible reads false whenever the
+    // page is on another tab), and which piece its chapters are for.
+    private bool _copyChaptersShown;
+    private DateTime? _chaptersForPieceUtc;
+
+    /// <summary>
+    /// True only while the Copy chapters button is showing chapters for the
+    /// stream that just ended (bug hunt 26 #26). The Stream ended line reads this.
+    /// </summary>
+    private bool CopyChaptersOffered
+    {
+        get
+        {
+            var last = LastRealPiece();
+            return ChaptersOfferedFor(_copyChaptersShown, _chaptersBlock, _chaptersForPieceUtc, last?.StartedUtc);
+        }
+    }
+
+    private StreamTonight.Piece? LastRealPiece() => _streamTonight?.Pieces.LastOrDefault(p => !p.Test);
+
+    /// <summary>
+    /// Whether Copy chapters is on offer for the stream that just ended:
+    /// the button shows, it holds chapters, and they were made for the last
+    /// piece of tonight's stream - not an earlier one. Pure.
+    /// </summary>
+    internal static bool ChaptersOfferedFor(bool buttonShown, string? block, DateTime? chaptersForPieceUtc, DateTime? lastPieceStartedUtc) =>
+        buttonShown && !string.IsNullOrEmpty(block) && chaptersForPieceUtc is { } made && lastPieceStartedUtc is { } last && made == last;
+
+    /// <summary>
+    /// Whether the Copy chapters button stays on the page: while its chapters
+    /// are for the last piece, or a newer piece is still running (the
+    /// director may not have pasted the earlier ones yet). Once a newer piece
+    /// has ended and brought no chapters of its own, the earlier piece's come
+    /// off the page. Pure.
+    /// </summary>
+    internal static bool ChaptersButtonStays(bool buttonShown, DateTime? chaptersForPieceUtc, DateTime? lastPieceStartedUtc, bool lastPieceEnded) =>
+        buttonShown && chaptersForPieceUtc is { } made && lastPieceStartedUtc is { } last && (made == last || !lastPieceEnded);
+
+    /// <summary>Once a second: an earlier piece's chapters come off the page when a later piece has ended without any (bug hunt 26 #26).</summary>
+    private void KeepChaptersHonest()
+    {
+        if (!_copyChaptersShown)
+        {
+            return;
+        }
+
+        var last = LastRealPiece();
+
+        if (!ChaptersButtonStays(_copyChaptersShown, _chaptersForPieceUtc, last?.StartedUtc, last?.EndedUtc is not null))
+        {
+            _copyChaptersShown = false;
+            _copyChapters.Visible = false;
+            _chaptersBlock = string.Empty;
+            _chaptersForPieceUtc = null;
+        }
+    }
+
     // Test the stream (S6).
     private readonly Label _testLines = StreamLine(string.Empty);
     private readonly CheckBox _testYouTubeShows = new ThemedCheckBox { Text = "YouTube Studio shows the picture", AutoSize = true, Visible = false };
@@ -107,6 +169,16 @@ public sealed partial class MainForm
     private volatile bool _obsHasCollection;
     private volatile bool _obsCollectionCurrent;
     private volatile bool _obsTakesDesktopAudio;
+
+    /// <summary>
+    /// OBS's own sound is muted in HeatCaller's scenes and HeatCaller's
+    /// sound isn't playing into them either: the stream may have no sound
+    /// (bug hunt 26 #3; StreamObsLook.NoSoundOnStream). The Sound light reads it.
+    /// </summary>
+    private volatile bool _obsNoSoundOnStream;
+
+    /// <summary>The laptop's address the last look would have given OBS, or null before the first look of a run (bug hunt 26 #23; ObsHost.FollowIsDue).</summary>
+    private volatile string? _followBaseBefore;
     private volatile bool _obsOwnYouTube;
     private volatile int _cameraPicture;
     private volatile bool _cameraWatchClear;
@@ -138,6 +210,18 @@ public sealed partial class MainForm
     private int _ytTickBusy;
     private volatile bool _ytResumeDue;
 
+    // Bug hunt 26 #14: how many tries in a row YouTube didn't answer, and
+    // when the next is due. Only touched on the window's thread.
+    private int _ytResumeTries;
+    private DateTime _ytResumeNextUtc;
+
+    // Bug hunt 26 #28: the sign-in that is waiting for the browser (null
+    // when none is), and a press that asked for it to be started again.
+    // Only touched on the window's thread.
+    private CancellationTokenSource? _signInWait;
+    private bool _signInAgain;
+    private bool _signInAgainChoose;
+
     private readonly HttpClient _testHttp = new() { Timeout = TimeSpan.FromSeconds(5) };
 
     private static Label StreamLine(string text) => new() { Text = text, AutoSize = true, UseMnemonic = false };
@@ -163,10 +247,23 @@ public sealed partial class MainForm
             Tonight = () => _streamTonight,
             YouTube = () => _ytApi,
             SignedIn = () => _ytSignedIn is not null,
-            Plan = () => YouTubeNightPlan.For(_settings, PinMailer.ClubName(_settings), DateTime.Now),
+            // WHY (30 Nov 2026, bug hunt 26 #1): the plan didn't say whose
+            // channel it was for, so a broadcast saved under one channel
+            // could be asked about, taken or thrown away as another. With
+            // the signed-in channel's id in it, the same channel signing in
+            // again goes back onto tonight's broadcast and another doesn't.
+            Plan = () => YouTubeNightPlan.For(_settings, PinMailer.ClubName(_settings), DateTime.Now, _ytSignedIn?.ChannelId),
             ObsCollectionCurrent = () => _obsCollectionCurrent,
+
+            // Bug hunt 26 #2: whether OBS holds everything Set up OBS makes, as the last look read it.
+            ObsSetUpWhole = () => SetUpWholeNow(_obsCollectionKnown, _obsHasCollection),
             RaceScene = () => ObsScenes.For(_settings, _race.State),
             LaptopAddress = OverlayBase,
+            // WHY (30 Nov 2026, bug hunt 26 #23): with OBS on another PC the
+            // laptop can have no address to give it while the server runs.
+            // The flow took "no address" for "the server is off" and said to
+            // start a server that was already running.
+            ServerRunning = () => _webServer.IsRunning,
             CameraDeviceId = () => (_cmbCamera.SelectedItem as CameraItem)?.Camera.DeviceId,
             Races = () => _sessionHistory.SavedView().Saved.Select(s => new StreamNightFlow.SavedRace(s.Id, s.Label, s.StartedAtUtc)),
             LinkCheck = LinkCheckFor,
@@ -269,8 +366,14 @@ public sealed partial class MainForm
         var card = new Section { Padding = Padding.Empty };
         card.Add(_ytWho);
 
-        _btnSignIn.Click += (_, _) => StreamRun(_btnSignIn, ct => SignInToYouTubeAsync(chooseAccount: false, ct));
-        _btnSwitchChannel.Click += (_, _) => StreamRun(_btnSwitchChannel, ct => SignInToYouTubeAsync(chooseAccount: true, ct));
+        // WHY (30 Nov 2026, bug hunt 26 #28): each of these was turned off
+        // while its sign-in waited for the browser - five minutes when the
+        // browser tab had been closed - and a press in that time, here or on
+        // the YouTube row's own Sign in, was dropped without a word. They
+        // stay on now, and a press while one is waiting is answered
+        // (SignInToYouTubeAsync holds it to one sign-in at a time itself).
+        _btnSignIn.Click += (_, _) => StreamRun(null, ct => SignInToYouTubeAsync(chooseAccount: false, ct));
+        _btnSwitchChannel.Click += (_, _) => StreamRun(null, ct => SignInToYouTubeAsync(chooseAccount: true, ct));
         _btnSignOut.Click += (_, _) => StreamRun(_btnSignOut, SignOutOfYouTubeAsync);
         _btnSchedule.Click += (_, _) => StreamRun(_btnSchedule, ScheduleTonightAsync);
         AppTheme.StyleButton(_btnSignIn, AppTheme.ButtonKind.Primary);
@@ -475,7 +578,10 @@ public sealed partial class MainForm
     private Section BuildSoundCard()
     {
         var card = new Section { Padding = Padding.Empty };
-        _chkStreamSound.CheckedChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamMixEnabled = _chkStreamSound.Checked; _settings.Save(); } };
+        // Bug hunt 26 #3: OBS is looked at again at once, so the Sound light
+        // ("the stream may have no sound") and "set up" don't lag up to a
+        // minute behind the tick.
+        _chkStreamSound.CheckedChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamMixEnabled = _chkStreamSound.Checked; _settings.Save(); _obsLookNextUtc = DateTime.MinValue; } };
         card.Add(_chkStreamSound, stretch: false);
         card.Add(_soundLevel);
         card.Add(_soundLeftOff);
@@ -546,11 +652,26 @@ public sealed partial class MainForm
             var videoOn = _settings.VideoEnabled;
 
             ShowStreamCardWords(status, videoOn);
+            KeepChaptersHonest();
 
             if (!videoOn)
             {
                 _bitrateKbps = 0;
                 _bytesAt = null;
+
+                // WHY (30 Nov 2026, bug hunt 26 #27): this returned before
+                // the only place the last pictures were cleared, and that
+                // place only cleared them when OBS went away. With Race
+                // video turned off the header said so while What people see
+                // kept its last frame, captioned "OBS is showing: Racing",
+                // and the camera's last picture went on being handed to the
+                // graphics editor and the web server. Cleared here every
+                // second while it is off (a picture that was already on its
+                // way from OBS is cleared the second after it lands); still
+                // nothing is asked of OBS while Race video is off.
+                // (ClearStreamPictures is beside StreamPageTick, which
+                // clears the same things when OBS goes away.)
+                ClearStreamPictures();
                 return;
             }
 
@@ -562,7 +683,9 @@ public sealed partial class MainForm
             // HeatCaller left open from a night the allowance ran out, the
             // YouTube row stayed amber ("too many requests today") and the
             // background watch skipped its calls all the next night, until
-            // that press. Started here when the race night changes (6am).
+            // that press. Asked here every tick: backoff left over is cleared
+            // when the race night changes, and a used-up allowance is let go
+            // when YouTube's own day turns (bug hunt 26 #20), not at 6am.
             Flow.NewNightStartsAgain(DateTime.Now);
 
             // The upload between two distinct answers, the last value held.
@@ -589,9 +712,29 @@ public sealed partial class MainForm
             }
 
             // S11.2: a copy on disk, started with the stream.
-            if (obs is not null && status.Connected)
+            // WHY (30 Nov 2026, bug hunt 26 #22): for a moment after every
+            // reconnect OBS's status reads "connected, not streaming, not
+            // recording" until each of the two answers arrives. A tick
+            // landing between them read a stream still running as stopped:
+            // HeatCaller stopped its own recording mid-stream and started a
+            // second file, or asked for a recording OBS already had and
+            // left "Starting the recording didn't work" on the card. The
+            // rule waits now until both answers are in on this connection.
+            if (obs is not null && status.Connected && status.StreamAndRecordKnown)
             {
                 var step = StreamWiring.RecordStepFor(_settings.StreamRecordLocally, _wasStreaming, status.Streaming, status.Recording, _weStartedRecording);
+                // WHY (30 Nov 2026, bug hunt 26 #16): Be right back stayed "on"
+                // in HeatCaller when the stream ended from OBS's own Stop
+                // Streaming, OBS closing, or YouTube ending it. The button
+                // went on reading "Back to the race" with nothing streaming,
+                // and the next stream sat on Starting soon through the racing
+                // because scene switching was still held. A stream seen to
+                // stop takes it off.
+                if (StreamStoppedTakesBeRightBackOff(_wasStreaming, status.Streaming, Flow.BeRightBack))
+                {
+                    Flow.SetBeRightBack(false);
+                }
+
                 _wasStreaming = status.Streaming;
 
                 if (step == StreamWiring.RecordStep.Start)
@@ -641,13 +784,27 @@ public sealed partial class MainForm
 
             if (obs is not null && StreamWiring.ShouldGoBeRightBack(_settings.StreamAutoBeRightBack, _race.State is RaceState.Racing, picture, _autoBrbDone))
             {
+                // Once per freeze, whoever put Be right back on.
                 _autoBrbDone = true;
-                obs.SwitchTo(ObsSetupPlan.BeRightBack);
 
-                // F5 (29 Nov 2026, the fix guide): HeatCaller put it on, so it takes it off when the picture's back.
-                _autoBrbOn = true;
-                SayLive("The camera picture stopped, so OBS shows Be right back. HeatCaller puts the race back on when the picture's back.");
-                Flow.SetBeRightBack(true);
+                // WHY (30 Nov 2026, bug hunt 26 #25): a Be right back the
+                // director had put on by hand was taken over here as
+                // HeatCaller's own when the camera froze, so when the
+                // picture came back HeatCaller put the race on air by
+                // itself - in the middle of whatever the director had gone
+                // to Be right back to fix. One already on is the director's
+                // and is left alone: only they take it off. The freeze still
+                // counts as dealt with, so pressing Back to the race while
+                // the picture is still stopped isn't undone at once.
+                if (AutoBeRightBackGoesOn(ruleSaysGo: true, onAlready: Flow.BeRightBack))
+                {
+                    obs.SwitchTo(ObsSetupPlan.BeRightBack);
+
+                    // F5 (29 Nov 2026, the fix guide): HeatCaller put it on, so it takes it off when the picture's back.
+                    _autoBrbOn = true;
+                    SayLive("The camera picture stopped, so OBS shows Be right back. HeatCaller puts the race back on when the picture's back.");
+                    Flow.SetBeRightBack(true);
+                }
             }
 
             StreamPageTick(obs, status.Connected, picture, now);
@@ -665,7 +822,13 @@ public sealed partial class MainForm
                     }
                     else
                     {
-                        _cameraSourceEmpty = false;
+                        // WHY (30 Nov 2026, bug hunt 26 #4): "nothing to do"
+                        // also comes back when OBS didn't answer, or didn't
+                        // give its camera list, and this took it for "has a
+                        // camera" and cleared the missing flag on no
+                        // evidence. The look reads the source and the list
+                        // itself and decides; it is asked to look now.
+                        _obsLookNextUtc = DateTime.MinValue;
                     }
                 });
             }
@@ -693,13 +856,41 @@ public sealed partial class MainForm
             else if (!status.Connected)
             {
                 _obsLookNextUtc = DateTime.MinValue;
+
+                // Nothing is known about OBS's sound while it can't be asked.
+                _obsNoSoundOnStream = false;
             }
 
             // S5.12: after a restart, back onto tonight's broadcast rather than a new one.
-            if (_ytResumeDue && _ytSignedIn is not null && Flow.NightFor() is { } resumed)
+            // WHY (30 Nov 2026, bug hunt 26 #14): this was tried once. With
+            // HeatCaller restarted mid-stream before the internet was back,
+            // YouTube didn't answer and nothing asked again: no viewer
+            // count, Stop never reached YouTube and no chapters, all night,
+            // under the words "HeatCaller will try again". It does now:
+            // when YouTube didn't answer, again after a minute and a half,
+            // then two minutes, then every five (YouTubeNight.ResumeAgainAfter).
+            // A refusal (sign in again, the day's allowance gone) is not
+            // asked again by the clock, only after the next sign-in.
+            if (_ytResumeDue && now >= _ytResumeNextUtc && _ytSignedIn is not null && Flow.NightFor() is { } resumed)
             {
                 _ytResumeDue = false;
-                _ = StreamBackground(ct => resumed.ResumeAsync(ct));
+                _ = StreamBackground(async ct =>
+                {
+                    YouTubeResume how;
+
+                    try
+                    {
+                        how = await resumed.TryResumeAsync(ct);
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException
+                        || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+                    {
+                        // Nothing came back at all: the same as YouTube not answering.
+                        how = YouTubeResume.NoAnswer;
+                    }
+
+                    StreamPost(() => AfterResumeTry(resumed, how));
+                });
             }
 
             TickYouTube();
@@ -709,6 +900,67 @@ public sealed partial class MainForm
             // A part not built yet, or closing, or anything else: the next
             // tick tries again. Never thrown into the window's message loop.
         }
+    }
+
+    /// <summary>
+    /// Whether HeatCaller's own Be right back goes on now (bug hunt 26 #25):
+    /// the camera rule says go (StreamWiring.ShouldGoBeRightBack) and Be
+    /// right back isn't on already. One that is on already was put there by
+    /// the director, and is theirs to take off. Pure.
+    /// </summary>
+    internal static bool AutoBeRightBackGoesOn(bool ruleSaysGo, bool onAlready) => ruleSaysGo && !onAlready;
+
+    /// <summary>
+    /// What to do after a try at going back onto tonight's broadcast (bug
+    /// hunt 26 #14): ask again only when YouTube didn't answer, after
+    /// YouTubeNight.ResumeAgainAfter; any other answer ends the asking and
+    /// starts the count again. Pure.
+    /// </summary>
+    /// <param name="triesBefore">How many tries in a row had gone unanswered before this one.</param>
+    internal static (bool Again, int Tries, TimeSpan Wait) ResumeNext(YouTubeResume how, int triesBefore)
+    {
+        if (how != YouTubeResume.NoAnswer)
+        {
+            return (false, 0, TimeSpan.Zero);
+        }
+
+        var tries = Math.Max(0, triesBefore) + 1;
+        return (true, tries, YouTubeNight.ResumeAgainAfter(tries));
+    }
+
+    /// <summary>On the window's thread: how the try went, and when the next is due if YouTube didn't answer.</summary>
+    private void AfterResumeTry(YouTubeNight asked, YouTubeResume how)
+    {
+        // A sign-in, a sign-out or new sign-in details since: that try was
+        // for a broadcast object HeatCaller no longer uses, and whatever
+        // replaced it has asked (or will ask) for itself.
+        if (_streamFlow is not { } flow || !ReferenceEquals(flow.Night, asked))
+        {
+            // Unanswered, and nothing has asked for the new one yet: the next tick does, once.
+            if (how == YouTubeResume.NoAnswer)
+            {
+                _ytResumeDue = true;
+            }
+
+            return;
+        }
+
+        var next = ResumeNext(how, _ytResumeTries);
+        _ytResumeTries = next.Tries;
+
+        if (next.Again)
+        {
+            _ytResumeNextUtc = DateTime.UtcNow + next.Wait;
+            _ytResumeDue = true;
+        }
+    }
+
+    /// <summary>Asks for a try at going back onto tonight's broadcast on the next tick, the count started again (bug hunt 26 #1, #14).</summary>
+    private void AskForResumeNow()
+    {
+        _ytResumeTries = 0;
+        _ytResumeNextUtc = DateTime.MinValue;
+        _ytResumeDue = true;
     }
 
     private void ShowStreamCardWords(ObsStatus status, bool videoOn)
@@ -844,13 +1096,46 @@ public sealed partial class MainForm
             return;
         }
 
-        _obsHasCollection = look.HasCollection;
+        // WHY (30 Nov 2026, bug hunt 26 #2): "set up" was HeatCaller's scene
+        // collection being in OBS by name. A Set up OBS that stopped
+        // half-way leaves the collection there with scenes or sources
+        // missing; this look then read it as set up, the Camera and OBS
+        // light went green and Go live skipped Set up OBS and went out on
+        // half-built scenes. Set up now means the collection is in use and
+        // holds everything Set up OBS makes (StreamObsLook.SetUpFor). When
+        // OBS didn't say what the collection holds, what was known before
+        // stands: a club that is set up isn't called "not set up" for one
+        // slow answer.
+        if (SetUpAfterLook(StreamObsLook.SetUpFor(look, _settings.StreamMixEnabled)) is { } whole)
+        {
+            _obsHasCollection = whole;
+            _obsCollectionKnown = true;
+        }
+
         _obsCollectionCurrent = look.CollectionCurrent;
-        _obsCollectionKnown = true;
 
         // C5: an empty camera source is a missing picture, not a green light.
-        _cameraSourceEmpty = look.CollectionCurrent && await ObsSetup.CameraSourceDeviceAsync(obs, token) is { Length: 0 };
+        // WHY (30 Nov 2026, bug hunt 26 #4): only a camera source naming no
+        // camera at all counted as missing. One naming a camera OBS no
+        // longer lists (unplugged, another USB port, OBS moved to another
+        // PC) kept the light green, and viewers got the graphics on black.
+        // Missing now also means OBS's list was read and the camera isn't in
+        // it, or is greyed out. When the source or the list couldn't be
+        // read, the flag stays as it was: an answer that didn't arrive says
+        // nothing against a good camera.
+        if (!look.CollectionCurrent)
+        {
+            _cameraSourceEmpty = false;
+        }
+        else if (CameraMissingFor((await ObsSetup.CameraStateAsync(obs, token)).State) is { } missing)
+        {
+            _cameraSourceEmpty = missing;
+        }
+
         _obsTakesDesktopAudio = look.TakesDesktopAudio;
+
+        // Bug hunt 26 #3: OBS's own sound muted and HeatCaller's not playing into it.
+        _obsNoSoundOnStream = NoSoundAfterLook(look, _settings.StreamMixEnabled && StreamMix.Current?.Running == true, _obsNoSoundOnStream);
 
         if (obs.ObsIsThisPc)
         {
@@ -865,9 +1150,30 @@ public sealed partial class MainForm
         // S3.3: the overlay and the opening and closing card follow the
         // laptop - only in HeatCaller's own collection, and only when the
         // address OBS has is really out of date.
-        foreach (var (input, wanted) in StreamWiring.FollowedSources(look, OverlayBase(obs.ObsIsThisPc)))
+        // WHY (30 Nov 2026, bug hunt 26 #23): with OBS on a second PC, every
+        // look wrote HeatCaller's guess at the laptop's address back over
+        // whatever the source held. A director who had put the right
+        // address into OBS by hand (the laptop's address on the cable, say)
+        // had it undone within a minute, every minute. A source is only
+        // rewritten now when the address it holds no longer reaches this
+        // laptop, or the address HeatCaller would give has itself changed
+        // since the last look (ObsHost.FollowIsDue). On the same PC it
+        // follows as before.
+        var samePc = obs.ObsIsThisPc;
+        var wantedBase = OverlayBase(samePc);
+        var baseBefore = _followBaseBefore;
+        var port = _webServer.Port;
+        var allFollowed = true;
+
+        foreach (var (input, wanted) in StreamWiring.FollowedSources(look, wantedBase))
         {
+            if (!FollowDue(samePc, input == ObsSetupPlan.CardInput ? look.CardUrl : look.OverlayUrl, wantedBase, baseBefore, port))
+            {
+                continue;
+            }
+
             var moved = await ObsSetup.FollowOverlayAsync(obs, wanted, token, input);
+            allFollowed &= moved.Done;
             StreamPost(() => _obsSays.Text = moved.Words);
         }
 
@@ -876,10 +1182,99 @@ public sealed partial class MainForm
         // source did not - nothing here looked at it. With OBS on a second
         // PC the graphics came back by themselves and the stream went out
         // with no HeatCaller sound. It follows now, in the same look.
-        if (await StreamWiring.FollowSoundAsync(obs, look, OverlayBase(obs.ObsIsThisPc), token) is { } sound)
+        // Bug hunt 26 #23: and is left alone like the other two when a
+        // person put one of the laptop's own addresses in it.
+        if (await SoundFollowDueAsync(obs, look, samePc, wantedBase, baseBefore, port, token)
+            && await StreamWiring.FollowSoundAsync(obs, look, OverlayBase(obs.ObsIsThisPc), token) is { } sound)
         {
+            allFollowed &= sound.Done;
             StreamPost(() => _obsSays.Text = sound.Words);
         }
+
+        // Kept only once every source due has taken it: a write OBS didn't
+        // answer is tried again at the next look, not taken for a hand-correction.
+        if (wantedBase is not null && allFollowed)
+        {
+            _followBaseBefore = wantedBase;
+        }
+    }
+
+    /// <summary>
+    /// What the look's answer makes of "set up" (bug hunt 26 #2): true only
+    /// when HeatCaller's collection is in use and whole; false when it isn't
+    /// there, isn't the one in use, or has parts missing; null when OBS
+    /// didn't say, so the caller keeps what it knew. Pure.
+    /// </summary>
+    internal static bool? SetUpAfterLook(ObsSetUpState state) => state switch
+    {
+        ObsSetUpState.Whole => true,
+        ObsSetUpState.NotKnown => null,
+        _ => false,
+    };
+
+    /// <summary>What Go live is told (StreamNightParts.ObsSetUpWhole): the last known answer, or null before any look has said. Pure.</summary>
+    internal static bool? SetUpWholeNow(bool known, bool whole) => known ? whole : null;
+
+    /// <summary>
+    /// Whether the camera counts as missing (bug hunt 26 #4): yes when the
+    /// source names no camera, or names one OBS's list (really read) doesn't
+    /// offer; no when OBS lists it; null when the source or the list wasn't
+    /// read, so the caller keeps what it knew. Pure.
+    /// </summary>
+    internal static bool? CameraMissingFor(ObsCameraState state) => state switch
+    {
+        ObsCameraState.NoDevice or ObsCameraState.NotListed => true,
+        ObsCameraState.Listed => false,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The "stream may have no sound" flag after a look (bug hunt 26 #3):
+    /// StreamObsLook.NoSoundOnStream's answer, except that when HeatCaller's
+    /// collection is in use and OBS didn't say whether its own sound is
+    /// muted, the flag stays as it was. Pure.
+    /// </summary>
+    /// <param name="streamSound">Stream sound is ticked and the mix is running.</param>
+    internal static bool NoSoundAfterLook(ObsLookResult look, bool streamSound, bool before) =>
+        look.CollectionCurrent && look.OwnSoundMuted is null ? before : StreamObsLook.NoSoundOnStream(look, streamSound);
+
+    /// <summary>
+    /// Whether the once-a-minute look may rewrite one of OBS's HeatCaller
+    /// sources (bug hunt 26 #23). OBS on this laptop: always, as before
+    /// (localhost is never a hand-correction). OBS on another PC: only when
+    /// ObsHost.FollowIsDue says so. Pure, given the laptop's own addresses.
+    /// </summary>
+    internal static bool FollowDue(bool samePc, string? obsHas, string? wantedBase, string? baseBefore, int port, IEnumerable<System.Net.IPAddress>? ownAddresses = null) =>
+        samePc
+        || wantedBase is null
+        || (ownAddresses is null
+            ? ObsHost.FollowIsDue(obsHas, wantedBase, baseBefore, port)
+            : ObsHost.FollowIsDue(obsHas, wantedBase, baseBefore, port, ownAddresses));
+
+    /// <summary>True when the laptop's address HeatCaller would give OBS isn't the one it would have given at the last look (none yet counts as changed). Pure.</summary>
+    internal static bool FollowBaseChanged(string wantedBase, string? baseBefore) =>
+        !string.Equals((baseBefore ?? string.Empty).Trim().TrimEnd('/'), wantedBase.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// FollowDue for OBS's HeatCaller sound source, whose address the look
+    /// doesn't carry: read here (one Get) only when OBS is on another PC and
+    /// the address HeatCaller would give hasn't changed, which is the one
+    /// case where what the source holds decides it.
+    /// </summary>
+    private static async Task<bool> SoundFollowDueAsync(IObsRequests obs, ObsLookResult look, bool samePc, string? wantedBase, string? baseBefore, int port, CancellationToken token)
+    {
+        if (samePc || wantedBase is null || !look.CollectionCurrent || FollowBaseChanged(wantedBase, baseBefore))
+        {
+            // Same PC, nothing to give, or the wanted address changed: FollowSoundAsync decides as it always did.
+            return true;
+        }
+
+        var settings = ObsJson.Data(await obs.RequestAsync("GetInputSettings", new { inputName = ObsSetupPlan.SoundInput }, ObsAsk, token));
+        var has = settings.ValueKind == JsonValueKind.Object && settings.TryGetProperty("inputSettings", out var inside)
+            ? ObsJson.Text(inside, "input")
+            : string.Empty;
+
+        return FollowDue(samePc, has, wantedBase, baseBefore, port);
     }
 
     /// <summary>C6: a 320-wide picture of the camera source onto the OBS card. Never throws.</summary>
@@ -890,11 +1285,21 @@ public sealed partial class MainForm
             var token = _streamWatchStop.Token;
             var shot = await Task.Run(() => ObsSetup.CameraScreenshotAsync(obs, token, 320), token);
 
-            if (ObsFrameCheck.ImageBytes(shot) is { } bytes && !IsDisposed)
+            // Bug hunt 26 #27: a picture that lands after Race video was turned off, or after OBS went, isn't shown.
+            if (ObsFrameCheck.ImageBytes(shot) is { } bytes && !IsDisposed && StreamPicturesWanted())
             {
                 _cameraStill = bytes;
+
+                // WHY (30 Nov 2026, bug hunt 26 #30): the picture box was
+                // handed a Bitmap still reading from a stream that was
+                // closed as this method ended. Windows wants that stream
+                // open for as long as the picture lives, and a picture
+                // drawn after it has gone can fail with a "generic error"
+                // (the track pictures hit exactly this). The picture is
+                // copied into one of its own first, as What people see does.
                 using var stream = new MemoryStream(bytes);
-                var image = new Bitmap(stream);
+                using var decoded = new Bitmap(stream);
+                var image = new Bitmap(decoded);
                 var old = _cameraPreview.Image;
                 _cameraPreview.Image = image;
                 old?.Dispose();
@@ -929,8 +1334,24 @@ public sealed partial class MainForm
     }
 
     /// <summary>The laptop's address for OBS: localhost when OBS is on this PC, the network address otherwise. Null with the server off.</summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #23): an OBS on a second PC was given
+    /// the laptop's best-guess address. With two networks up the guess could
+    /// name the one the OBS PC isn't on, and with no private address at all
+    /// (a direct cable) it was "localhost", which on the other PC is the
+    /// other PC: OBS showed nothing and nothing said why. It is now the
+    /// laptop's own end of the connection already talking to OBS, then the
+    /// guess, and never localhost - so it can be null with the server
+    /// running (NoAddressForObsPc says so in words).
+    /// </remarks>
     private string? OverlayBase(bool samePc) =>
-        !_webServer.IsRunning ? null : samePc ? $"http://localhost:{_webServer.Port}/" : _webServer.LocalUrl();
+        !_webServer.IsRunning ? null : samePc ? $"http://localhost:{_webServer.Port}/" : _webServer.UrlForAnotherPc(_obsLink?.LocalAddress);
+
+    /// <summary>What Set up OBS says when the phone pages server is running but the laptop has no address to give an OBS on another PC (bug hunt 26 #23).</summary>
+    internal const string NoAddressForObsPc = "This laptop has no network address the OBS PC can reach it at. Put this laptop and the OBS PC on the same network (the same Wi-Fi, or a cable between them), then press Set up OBS again.";
+
+    /// <summary>True when OBS is on another PC, the phone pages server is running, and there is still no address to give that PC (bug hunt 26 #23). Pure.</summary>
+    internal static bool NoAddressToGive(bool samePc, bool serverRunning, string? laptopBase) => !samePc && serverRunning && laptopBase is null;
 
     // ---------------------------------------------------------------- OBS card buttons
 
@@ -1164,8 +1585,76 @@ public sealed partial class MainForm
         }, token);
     }
 
+    /// <summary>What a press says while a sign-in is still waiting for the browser (bug hunt 26 #28).</summary>
+    internal const string SignInStillWaitingAsk = "HeatCaller is still waiting for your browser to finish signing in to YouTube.\n\nIf that browser tab was closed, press Yes and the sign-in opens again. Press No to keep waiting.";
+
+    /// <summary>The YouTube row's line after No.</summary>
+    internal const string SignInStillWaiting = "Still waiting for the browser to finish signing in to YouTube...";
+
+    /// <summary>What a Sign in with YouTube (or Switch channel) press does.</summary>
+    internal enum SignInPress
+    {
+        /// <summary>No sign-in is waiting: start one.</summary>
+        Start,
+
+        /// <summary>One is waiting: say so and ask whether to start again.</summary>
+        AskToStartAgain,
+    }
+
+    /// <summary>What comes of the "still waiting" question.</summary>
+    internal enum SignInWaitAnswer
+    {
+        /// <summary>No: the waiting sign-in goes on, with its full five minutes.</summary>
+        KeepWaiting,
+
+        /// <summary>Yes: the waiting sign-in is stopped and, once it has let go of its listener, one new one starts.</summary>
+        StopItAndStartAgain,
+
+        /// <summary>It finished (or gave up) while the question was up: nothing more to do.</summary>
+        Nothing,
+    }
+
+    /// <summary>
+    /// A press is never dropped (bug hunt 26 #28) and never starts a second
+    /// sign-in beside one that is waiting: it starts one, or asks. Pure.
+    /// </summary>
+    internal static SignInPress SignInPressFor(bool oneIsWaiting) => oneIsWaiting ? SignInPress.AskToStartAgain : SignInPress.Start;
+
+    /// <summary>Pure: what the answer to the "still waiting" question does, given whether that sign-in is still waiting once it is answered.</summary>
+    internal static SignInWaitAnswer SignInWaitAnswerFor(bool saidYes, bool stillWaiting) =>
+        !stillWaiting ? SignInWaitAnswer.Nothing : saidYes ? SignInWaitAnswer.StopItAndStartAgain : SignInWaitAnswer.KeepWaiting;
+
     private async Task SignInToYouTubeAsync(bool chooseAccount, CancellationToken token)
     {
+        // WHY (30 Nov 2026, bug hunt 26 #28): a sign-in whose browser tab
+        // was closed goes on waiting for five minutes, and every press in
+        // that time was dropped without a word (its button was off, and the
+        // YouTube row's own Sign in went through the same held button).
+        // A press now says HeatCaller is still waiting and offers to start
+        // again. Yes stops the waiting sign-in; the new one is started by
+        // the SAME call that was waiting, after the old one has let go of
+        // its listener, so there are never two listening at once. A slow
+        // real sign-in keeps its five minutes unless the director says Yes.
+        if (SignInPressFor(_signInWait is not null) == SignInPress.AskToStartAgain)
+        {
+            var waiting = _signInWait;
+            var yes = AppDialog.Show(this, SignInStillWaitingAsk, "Sign in with YouTube", MessageBoxButtons.YesNo) == DialogResult.Yes;
+
+            switch (SignInWaitAnswerFor(yes, _signInWait is not null && ReferenceEquals(_signInWait, waiting)))
+            {
+                case SignInWaitAnswer.StopItAndStartAgain:
+                    _signInAgain = true;
+                    _signInAgainChoose = chooseAccount;
+                    waiting!.Cancel();
+                    break;
+                case SignInWaitAnswer.KeepWaiting:
+                    _ytSays.Text = SignInStillWaiting;
+                    break;
+            }
+
+            return;
+        }
+
         if (_ytAuth is not { } auth)
         {
             // WHY (28 Nov 2026, Asher: "SIGN IN to youtube button doesn't do
@@ -1191,17 +1680,53 @@ public sealed partial class MainForm
             return;
         }
 
-        try
+        // One sign-in at a time; again only when a press asked for it (bug hunt 26 #28).
+        while (true)
         {
-            _ytSays.Text = "Waiting for the browser...";
-            var channel = await auth.SignInAsync(chooseAccount, token);
-            _ytSignedIn = await Task.Run(() => auth.SignedIn, token);
-            Flow.ForgetNight();
-            _ytSays.Text = $"Signed in. Tonight streams to {channel.Title}.";
-        }
-        catch (YouTubeException ex)
-        {
-            _ytSays.Text = YouTubeWords.For(ex.Reason);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+            _signInWait = wait;
+            _signInAgain = false;
+
+            try
+            {
+                _ytSays.Text = "Waiting for the browser...";
+                var channel = await auth.SignInAsync(chooseAccount, wait.Token);
+                _ytSignedIn = await Task.Run(() => auth.SignedIn, token);
+                Flow.ForgetNight();
+
+                // WHY (30 Nov 2026, bug hunt 26 #1): the broadcast object
+                // was dropped here and nothing went back for tonight's
+                // broadcast. A sign-in that ran out mid-stream ("Sign in to
+                // YouTube again") was put right as told, and HeatCaller then
+                // forgot the live broadcast for the rest of the night: no
+                // viewer count, Stop never reached YouTube, no chapters.
+                // The fresh object is now asked to go back onto a saved,
+                // unfinished broadcast. It only takes one saved under this
+                // same channel (the plan carries the channel's id), so a
+                // real switch of channel still starts clean.
+                AskForResumeNow();
+                _ytSays.Text = $"Signed in. Tonight streams to {channel.Title}.";
+                return;
+            }
+            catch (YouTubeException ex)
+            {
+                _ytSays.Text = YouTubeWords.For(ex.Reason);
+                return;
+            }
+            catch (OperationCanceledException) when (_signInAgain && !token.IsCancellationRequested)
+            {
+                // The director asked for it to be started again. The old
+                // sign-in has ended, so its listener is closed; round again
+                // for the new one, as the last press asked for it.
+                chooseAccount = _signInAgainChoose;
+            }
+            finally
+            {
+                if (ReferenceEquals(_signInWait, wait))
+                {
+                    _signInWait = null;
+                }
+            }
         }
     }
 
@@ -1261,6 +1786,11 @@ public sealed partial class MainForm
         await auth.SignOutAsync(token);
         _ytSignedIn = null;
         Flow.ForgetNight();
+
+        // Bug hunt 26 #1, #14: nobody is signed in, so nothing goes back onto a broadcast until the next sign-in asks.
+        _ytResumeDue = false;
+        _ytResumeTries = 0;
+        _ytResumeNextUtc = DateTime.MinValue;
         _ytSays.Text = "Signed out: the sign-in is gone from this laptop.";
     }
 
@@ -1308,7 +1838,22 @@ public sealed partial class MainForm
         _settings.Save();
         Flow.ForgetNight();
         _ytSays.Text = "Saved. HeatCaller reads the sign-in details again.";
-        _ = Task.Run(() => RebuildYouTubeAuth(resume: false));
+
+        // WHY (30 Nov 2026, bug hunt 26 #1): Save dropped the broadcast
+        // object like a sign-in did, and nothing went back for tonight's
+        // broadcast. Pressed with the details unchanged while the YouTube
+        // row was red, it lost the live broadcast for the night. The fresh
+        // object is asked to go back onto it once the details are read: it
+        // only takes a broadcast saved under the channel still signed in,
+        // and with details that no longer work YouTube refuses and nothing
+        // is asked again until the next sign-in.
+        // Not asked until the details have been read again (RebuildYouTubeAuth
+        // asks then): a try left waiting from before must not run against
+        // the old details in between.
+        _ytResumeDue = false;
+        _ytResumeTries = 0;
+        _ytResumeNextUtc = DateTime.MinValue;
+        _ = Task.Run(() => RebuildYouTubeAuth(resume: true));
     }
 
     // ---------------------------------------------------------------- Go live, Stop, Be right back (S5.3-S5.7, S7, P8)
@@ -1361,7 +1906,18 @@ public sealed partial class MainForm
 
                 return true;
             case StreamChain.Fix.SignInToYouTube:
-                StreamRun(_btnSignIn, ct => SignInToYouTubeAsync(chooseAccount: false, ct));
+                // Bug hunt 26 #28: never turned away without a word while a sign-in waits for the browser.
+                StreamRun(null, ct => SignInToYouTubeAsync(chooseAccount: false, ct));
+                return true;
+
+            // WHY (30 Nov 2026, bug hunt 26 #3): with Stream sound unticked
+            // the Sound light offered Set up OBS, which changes nothing
+            // about the sound then. Its button is now this: Stream sound
+            // ticked (the tick's own handler saves it), and OBS looked at
+            // again straight away, so the row says what is still to do.
+            case StreamChain.Fix.TurnOnStreamSound:
+                _chkStreamSound.Checked = true;
+                _obsLookNextUtc = DateTime.MinValue;
                 return true;
             case StreamChain.Fix.LowerQuality:
                 StreamRunMain(LowerQualityAsync, what: StreamPageLayout.LongRun.LowerQuality);
@@ -1442,7 +1998,33 @@ public sealed partial class MainForm
             return;
         }
 
+        if (SaysNoAddressForObsPc())
+        {
+            return;
+        }
+
         await Flow.SetUpObsAsync(askFirst: true, token);
+    }
+
+    /// <summary>
+    /// WHY (30 Nov 2026, bug hunt 26 #23): with OBS on another PC and no
+    /// address to give it, Set up OBS would refuse with "Start the phone
+    /// pages server on Local Screens first", which isn't true - the server
+    /// is running; it is the network that's missing. Said in its own words,
+    /// on the card and in a box. True when it was said (so nothing is set up).
+    /// </summary>
+    private bool SaysNoAddressForObsPc()
+    {
+        if (_obsLink is not { Status.Connected: true } obs
+            || !_settings.VideoEnabled
+            || !NoAddressToGive(obs.ObsIsThisPc, _webServer.IsRunning, OverlayBase(obs.ObsIsThisPc)))
+        {
+            return false;
+        }
+
+        _obsSays.Text = NoAddressForObsPc;
+        AppDialog.Show(this, NoAddressForObsPc, "Set up OBS");
+        return true;
     }
 
     /// <summary>For Go live's own checks: one client, kept (NetCheck asks Google once a Go live).</summary>
@@ -1542,6 +2124,12 @@ public sealed partial class MainForm
         if (status.Streaming || _streamTonight?.Live == true)
         {
             _obsSays.Text = $"Picked {lower.Name} at {lower.VideoKbps} Kbps. It goes in when the stream next stops: then press Set up OBS.";
+            return;
+        }
+
+        // Bug hunt 26 #23: OBS on another PC with no address to give it has its own words.
+        if (SaysNoAddressForObsPc())
+        {
             return;
         }
 
@@ -1677,12 +2265,17 @@ public sealed partial class MainForm
 
         public void SetChapters(string block, bool showCopyButton)
         {
+            // WHY (30 Nov 2026, bug hunt 26 #26): the button was only ever
+            // turned on here, never off, and nothing noted which piece the
+            // chapters were for. Chapters that went into the video's
+            // description left an earlier piece's button (and the "Copy
+            // chapters is in the strip above" line) behind. The button now
+            // shows only when it is needed for these chapters, and they are
+            // tied to the piece just ended (CopyChaptersOffered).
             form._chaptersBlock = block;
-
-            if (showCopyButton)
-            {
-                form._copyChapters.Visible = true;
-            }
+            form._chaptersForPieceUtc = form.LastRealPiece()?.StartedUtc;
+            form._copyChaptersShown = showCopyButton && block.Length > 0;
+            form._copyChapters.Visible = form._copyChaptersShown;
         }
 
         public void ShowTesting(bool on)
@@ -1808,4 +2401,8 @@ public sealed partial class MainForm
             // Closing.
         }
     }
+
+    /// <summary>Whether a stream just seen to stop takes Be right back off - only on the tick the stream stops, and only when it is on (bug hunt 26 #16).</summary>
+    internal static bool StreamStoppedTakesBeRightBackOff(bool wasStreaming, bool streamingNow, bool beRightBackOn) =>
+        wasStreaming && !streamingNow && beRightBackOn;
 }

@@ -257,18 +257,32 @@ public sealed class BugHunt25_StreamEndStatesTests
     [Fact]
     public void BugHunt25_43_A_new_night_starts_the_allowance_again_and_the_same_night_does_not()
     {
+        // Bug hunt 26 #20 (30 Nov 2026): a used-up allowance is no longer let
+        // go by the race night but by YouTube's own day turning (midnight
+        // Pacific time). This is the case hunt 25 #43 was found on - left
+        // open from the night it ran out, pressed the next evening - on
+        // those terms; the rest is in BugHunt26_StreamNightFlowTests.
         var guard = new QuotaGuard(() => 0);
         var held = "2026-11-28";
+        DateTime? seen = null;
         guard.QuotaUsedUp();
 
-        // Still the night it ran out: it stays gone.
-        Assert.False(StreamNightRules.NewNightStartsTheGuard(ref held, "2026-11-28", guard));
+        // Still the night it ran out (9pm Eastern on the 28th): it stays gone.
+        Assert.False(StreamNightRules.NewNightStartsTheGuard(ref held, ref seen, "2026-11-28", new DateTime(2026, 11, 29, 2, 0, 0, DateTimeKind.Utc), guard));
         Assert.True(guard.QuotaGone);
 
-        // The next race night: everything may be tried again.
-        Assert.True(StreamNightRules.NewNightStartsTheGuard(ref held, "2026-11-29", guard));
+        // The next race night (6pm Eastern on the 29th): everything may be tried again.
+        Assert.True(StreamNightRules.NewNightStartsTheGuard(ref held, ref seen, "2026-11-29", new DateTime(2026, 11, 29, 23, 0, 0, DateTimeKind.Utc), guard));
         Assert.False(guard.QuotaGone);
         Assert.Equal("2026-11-29", held);
+
+        // With the allowance not used up, a new race night still clears the waits left from last night's errors.
+        guard.Failed("liveBroadcasts.list", TimeSpan.FromSeconds(10));
+        Assert.Equal(QuotaVerdict.Wait, guard.May("liveBroadcasts.list", TimeSpan.FromSeconds(10)));
+        Assert.False(StreamNightRules.NewNightStartsTheGuard(ref held, ref seen, "2026-11-29", new DateTime(2026, 11, 30, 2, 0, 0, DateTimeKind.Utc), guard));
+        Assert.Equal(QuotaVerdict.Wait, guard.May("liveBroadcasts.list", TimeSpan.FromSeconds(10)));
+        Assert.True(StreamNightRules.NewNightStartsTheGuard(ref held, ref seen, "2026-11-30", new DateTime(2026, 11, 30, 23, 0, 0, DateTimeKind.Utc), guard));
+        Assert.Equal(QuotaVerdict.Go, guard.May("liveBroadcasts.list", TimeSpan.FromSeconds(10)));
     }
 
     [Fact]
@@ -303,7 +317,13 @@ public sealed class BugHunt25_StreamEndStatesTests
         var clock = new FakeClock();
         var api = new YouTubeLive(clock.Http(new FakeGoogle(clock)), new FakeAccess());
         var settings = new AppSettings { VideoEnabled = true, YouTubeReusableStreamId = "stream-1" };
-        var when = new DateTime(2026, 11, 28, 20, 0, 0, DateTimeKind.Local);
+
+        // Bug hunt 26 #20 (30 Nov 2026): the allowance is let go when
+        // YouTube's day turns (midnight Pacific time), not by the race
+        // night, so the times here are fixed moments (they were this PC's
+        // own evening hours, which only fell right in some time zones).
+        // 8pm Eastern on Saturday the 28th.
+        var when = new DateTime(2026, 11, 29, 1, 0, 0, DateTimeKind.Utc);
         var screen = new YesScreen();
         var flow = new StreamNightFlow(new StreamNightParts
         {
@@ -312,26 +332,29 @@ public sealed class BugHunt25_StreamEndStatesTests
             Tonight = () => null,
             YouTube = () => api,
             SignedIn = () => true,
-            Plan = () => YouTubeNightPlan.For(settings, "Thunder Valley RC", when),
+            Plan = () => YouTubeNightPlan.For(settings, "Thunder Valley RC", when.ToLocalTime()),
             NightStore = () => new MemoryNightStore(),
+            UtcNow = () => when,
         }, screen);
 
         // The night the allowance runs out: Go live is refused before anything is sent.
-        flow.NewNightStartsAgain(when);
+        flow.NewNightStartsAgain(when.ToLocalTime());
         var night = flow.NightFor();
         Assert.NotNull(night);
         api.Http.Guard.QuotaUsedUp();
         Assert.False(await night!.GoLiveAsync(CancellationToken.None));
         Assert.Equal(YouTubeNightState.QuotaGone, night.State);
+        flow.NewNightStartsAgain(when.ToLocalTime());
 
-        // Later the same night (after midnight is still that night): nothing changes.
-        flow.NewNightStartsAgain(new DateTime(2026, 11, 29, 2, 0, 0, DateTimeKind.Local));
+        // Later the same night (2am Eastern): nothing changes.
+        when = new DateTime(2026, 11, 29, 7, 0, 0, DateTimeKind.Utc);
+        flow.NewNightStartsAgain(when.ToLocalTime());
         Assert.True(api.Http.Guard.QuotaGone);
         Assert.Same(night, flow.Night);
 
-        // The next race night, with no button pressed: the allowance is new and the old night is let go.
-        when = new DateTime(2026, 11, 29, 18, 0, 0, DateTimeKind.Local);
-        flow.NewNightStartsAgain(when);
+        // The next evening (6pm Eastern), with no button pressed: the allowance is new and the old night is let go.
+        when = new DateTime(2026, 11, 29, 23, 0, 0, DateTimeKind.Utc);
+        flow.NewNightStartsAgain(when.ToLocalTime());
         Assert.False(api.Http.Guard.QuotaGone);
         Assert.Null(flow.Night);
         Assert.Equal(StreamNightFlow.NewNightWords, screen.YouTubeSaid);
