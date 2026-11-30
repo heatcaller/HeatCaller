@@ -168,7 +168,7 @@ public sealed class BugHunt25_StreamPageTests
 
         Assert.Contains("if (StreamPageLayout.MainHeld(_streamMainRunning, main))", main);
         Assert.Contains("StreamRunMain(Flow.GoLiveAsync);", main);
-        Assert.Contains("StreamRunMain(async ct => await Flow.FixWhatItCanAsync(ct));", main);
+        Assert.Contains("StreamRunMain(async ct => await Flow.FixWhatItCanAsync(ct), what: StreamPageLayout.LongRun.FixAll);", main);
         Assert.DoesNotContain("StreamRun(null, Flow.GoLiveAsync)", main);
 
         // And the run lets go whatever happens in the work.
@@ -377,6 +377,172 @@ public sealed class BugHunt25_StreamPageTests
         var turnedAway = run.IndexOf("if (_streamMainRunning || button is { Enabled: false })", StringComparison.Ordinal);
         Assert.True(turnedAway >= 0 && turnedAway < run.IndexOf("_streamMainRunning = true;", StringComparison.Ordinal));
         Assert.Contains("StreamRun(button, async ct =>", run);
+    }
+
+    // ---------------------------------------------------------------- #15, open items: Set up OBS, Test the stream and the rest
+
+    [Theory]
+    [InlineData("GoLiveAgain", "GoLive")]
+    [InlineData("SetUpObs", "SetUpObs")]
+    [InlineData("LowerQuality", "LowerQuality")]
+    [InlineData("UseClubStreamKey", "ClubStreamKey")]
+    // Quick fixes, and the ones that only open something: never held.
+    [InlineData("FindCameras", "None")]
+    [InlineData("RestartCamera", "None")]
+    [InlineData("StartObs", "None")]
+    [InlineData("SignInToYouTube", "None")]
+    [InlineData("StartWebServer", "None")]
+    [InlineData("CheckLinkAgain", "None")]
+    [InlineData("PasteLink", "None")]
+    [InlineData("None", "None")]
+    public void Hunt25_15_Open_A_fix_that_is_long_work_is_held_while_long_work_runs_and_a_quick_fix_never_is(string fixName, string longRun)
+    {
+        var fix = Enum.Parse<StreamChain.Fix>(fixName);
+        var what = Enum.Parse<StreamPageLayout.LongRun>(longRun);
+        var isLong = what != StreamPageLayout.LongRun.None;
+
+        Assert.Equal(what, StreamPageLayout.LongRunFor(fix));
+        Assert.Equal(isLong, StreamPageLayout.FixHeld(true, fix));
+        Assert.False(StreamPageLayout.FixHeld(false, fix));
+
+        // The main button showing that fix is held the same way.
+        var main = new StreamPageLayout.MainButton("x", StreamPageLayout.MainAction.Fix, fix);
+        Assert.Equal(isLong, StreamPageLayout.MainHeld(true, main));
+        Assert.False(StreamPageLayout.MainHeld(false, main));
+    }
+
+    [Fact]
+    public void Hunt25_15_Open_Every_long_run_holds_every_other_and_says_what_to_wait_for_in_plain_words()
+    {
+        var all = Enum.GetValues<StreamPageLayout.LongRun>().Where(r => r != StreamPageLayout.LongRun.None).ToList();
+
+        foreach (var running in all)
+        {
+            foreach (var asked in all)
+            {
+                Assert.True(StreamPageLayout.LongRunHeld(running, asked), $"{asked} on top of {running}");
+            }
+
+            Assert.False(StreamPageLayout.LongRunHeld(StreamPageLayout.LongRun.None, running));
+
+            var words = StreamPageLayout.WaitWords(running);
+            Assert.StartsWith("Wait for ", words);
+            Assert.EndsWith(".", words);
+            Assert.DoesNotContain(running.ToString(), words);
+        }
+
+        Assert.Equal("Wait for Go live to finish.", StreamPageLayout.WaitWords(StreamPageLayout.LongRun.GoLive));
+        Assert.Equal("Wait for Set up OBS to finish.", StreamPageLayout.WaitWords(StreamPageLayout.LongRun.SetUpObs));
+        Assert.Equal("Wait for Test the stream to finish.", StreamPageLayout.WaitWords(StreamPageLayout.LongRun.TestTheStream));
+        Assert.Equal(string.Empty, StreamPageLayout.WaitWords(StreamPageLayout.LongRun.None));
+
+        // Stop and Be right back are not long runs at all: nothing here can hold them.
+        Assert.DoesNotContain(all, r => r.ToString().Contains("Stop") || r.ToString().Contains("BeRightBack"));
+        Assert.False(StreamPageLayout.MainHeld(true, new StreamPageLayout.MainButton("Stop", StreamPageLayout.MainAction.Stop)));
+        Assert.False(StreamPageLayout.MainHeld(true, new StreamPageLayout.MainButton("Be right back", StreamPageLayout.MainAction.BeRightBack)));
+    }
+
+    [Fact]
+    public void Hunt25_15_Open_Test_the_stream_and_the_small_go_live_are_off_while_long_work_runs_and_stop_never_is()
+    {
+        OnPage((page, tick) =>
+        {
+            tick(TimeSpan.Zero);
+            Assert.True(page.LongButtonsEnabled);
+
+            page.MainRunning = true;
+            Assert.False(page.TestButton.Enabled);
+            Assert.False(page.GoLiveButton.Enabled);
+            tick(TimeSpan.FromSeconds(1));
+            Assert.False(page.LongButtonsEnabled);
+            Assert.True(page.StopButton.Enabled);
+            Assert.True(page.BeRightBackButton.Enabled);
+
+            page.MainRunning = false;
+            Assert.True(page.TestButton.Enabled);
+            Assert.True(page.GoLiveButton.Enabled);
+        }, Ready);
+    }
+
+    [Fact]
+    public void Hunt25_15_Open_Set_up_obs_test_the_stream_and_the_long_fixes_go_through_the_one_at_a_time_run()
+    {
+        var setup = Source("MainForm.StreamSetup.cs");
+
+        Assert.Contains("StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream)", setup);
+        Assert.DoesNotContain("StreamRun(page.TestButton", setup);
+
+        // Set up OBS: its own button and the row's fix.
+        Assert.Equal(2, Count(setup, "StreamRunMain(SetUpObsStartingItFirstAsync, _btnSetUpObs, StreamPageLayout.LongRun.SetUpObs)"));
+        Assert.DoesNotContain("StreamRun(_btnSetUpObs", setup);
+
+        // The club's stream key: its own button and the row's fix.
+        Assert.Equal(2, Count(setup, "StreamRunMain(Flow.UseClubStreamKeyAsync, _btnClubKey, StreamPageLayout.LongRun.ClubStreamKey)"));
+        Assert.DoesNotContain("StreamRun(_btnClubKey", setup);
+
+        // Lower the quality runs Set up OBS; Measure shares the line with Go live's measurement.
+        Assert.Contains("StreamRunMain(LowerQualityAsync, what: StreamPageLayout.LongRun.LowerQuality)", setup);
+        Assert.DoesNotContain("StreamRun(null, LowerQualityAsync)", setup);
+        Assert.Contains("measure, StreamPageLayout.LongRun.MeasureUpload)", setup);
+        Assert.DoesNotContain("StreamRun(measure", setup);
+
+        // Stop is never held: both ways to it stay on the plain run.
+        Assert.Contains("StreamRun(page.StopButton, Flow.StopStreamAsync)", setup);
+        var stop = Between(Source("MainForm.StreamPage.cs"), "case StreamPageLayout.MainAction.Stop:", "private static StreamPageLayout.Row RowOf(");
+        Assert.Contains("StreamRun(null, async ct =>", stop);
+        Assert.DoesNotContain("StreamRunMain(", stop);
+        Assert.DoesNotContain("StreamRunMain(", Between(Source("MainForm.StreamPage.cs"), "private void OnSceneRequested(", "obs.SwitchTo("));
+    }
+
+    [Fact]
+    public void Hunt25_15_Open_The_hold_is_let_go_whatever_happens_and_a_press_turned_away_starts_nothing()
+    {
+        var run = Between(Source("MainForm.StreamPage.cs"), "private void StreamRunMain(", "private void OnStreamMain(");
+        var turnedAway = run.IndexOf("if (_streamMainRunning || button is { Enabled: false })", StringComparison.Ordinal);
+        var taken = run.IndexOf("_streamMainRunning = true;", StringComparison.Ordinal);
+        var started = run.IndexOf("StreamRun(button, async ct =>", StringComparison.Ordinal);
+        var tried = run.IndexOf("try", started, StringComparison.Ordinal);
+        var work = run.IndexOf("await work(ct);", StringComparison.Ordinal);
+        var last = run.IndexOf("finally", StringComparison.Ordinal);
+
+        // Turned away (and told what to wait for) before anything is taken or started.
+        Assert.True(turnedAway >= 0 && turnedAway < taken && taken < started);
+        Assert.Contains("StreamSayWait(what);", run[turnedAway..taken]);
+        Assert.Contains("return;", run[turnedAway..taken]);
+
+        // The other buttons go off inside the try, after StreamRun has turned the pressed one off:
+        // turned off before it, StreamRun would run nothing and the hold would stick.
+        var othersOff = run.IndexOf("other.Enabled = false;", StringComparison.Ordinal);
+        var pageHeld = run.IndexOf("page.MainRunning = true;", StringComparison.Ordinal);
+        Assert.True(started < tried && tried < othersOff && othersOff < work && work < last);
+        Assert.True(tried < pageHeld && pageHeld < work);
+        Assert.DoesNotContain("page.MainRunning = true", run[..started]);
+
+        // And everything is let go in the finally.
+        var after = run[last..];
+        Assert.Contains("_streamMainRunning = false;", after);
+        Assert.Contains("_streamLongRun = StreamPageLayout.LongRun.None;", after);
+        Assert.Contains("other.Enabled = true;", after);
+        Assert.Contains("shown.MainRunning = false;", after);
+        Assert.Contains("StreamWaitOver();", after);
+
+        // A row's fix that is turned away is not written down as a fix tried.
+        var asked = Between(Source("MainForm.Stream.cs"), "page.FixRequested += fix =>", "_streamPage = page;");
+        var held = asked.IndexOf("if (!StreamPageLayout.FixHeld(_streamMainRunning, fix))", StringComparison.Ordinal);
+        Assert.True(held >= 0 && held < asked.IndexOf("page.Problems.Fixing(", StringComparison.Ordinal));
+        Assert.Contains("OnStreamFix(fix);", asked);
+    }
+
+    private static int Count(string source, string text)
+    {
+        var count = 0;
+
+        for (var at = source.IndexOf(text, StringComparison.Ordinal); at >= 0; at = source.IndexOf(text, at + text.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
     }
 
     // ---------------------------------------------------------------- #19: the Sound light and who is listening

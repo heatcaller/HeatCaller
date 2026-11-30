@@ -25,7 +25,16 @@ public sealed partial class MainForm
         var page = new StreamPageControl { InputSource = StreamInput };
         page.FixRequested += fix =>
         {
-            page.Problems.Fixing(RowOf(fix), StreamPageControl.FixWords(fix));
+            // WHY (30 Nov 2026, bug hunt 25 #15, open items): a row's Set up
+            // OBS, Lower the quality, club's stream key or Go live pressed
+            // while Go live (or other long work) still ran was written down
+            // as a fix tried, though it is turned away now and nothing is
+            // tried. OnStreamFix still gets the press, and says what to wait for.
+            if (!StreamPageLayout.FixHeld(_streamMainRunning, fix))
+            {
+                page.Problems.Fixing(RowOf(fix), StreamPageControl.FixWords(fix));
+            }
+
             OnStreamFix(fix);
         };
         _streamPage = page;

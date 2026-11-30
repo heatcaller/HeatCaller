@@ -355,7 +355,54 @@ internal static class StreamPageLayout
 
     /// <summary>The same for the button as drawn: its Go live after YouTube ended the broadcast is a fix by name, and Go live all the same.</summary>
     public static bool MainHeld(bool running, MainButton main) =>
-        MainHeld(running, main.Action) || (running && main.Action == MainAction.Fix && main.Fix == StreamChain.Fix.GoLiveAgain);
+        MainHeld(running, main.Action) || (main.Action == MainAction.Fix && FixHeld(running, main.Fix));
+
+    /// <summary>
+    /// The Stream page's long work that drives OBS, YouTube or the upload
+    /// line, and so runs one at a time whichever button or row starts it.
+    /// WHY (30 Nov 2026, bug hunt 25 #15, open items): only Go live and Fix
+    /// all were held against each other. Set up OBS and Test the stream held
+    /// only their own button, so either could be started on top of a Go live
+    /// still running (OBS set up again while Go live started its stream, a
+    /// test stream started while tonight's broadcast was being made), and Go
+    /// live on top of either. Lower the quality runs Set up OBS, the club's
+    /// stream key goes into the same place in OBS as Go live's, and Measure
+    /// shares the upload line with Go live's own measurement, so they wait
+    /// their turn too. Stop, Be right back and the scene buttons are not
+    /// here and are never held.
+    /// </summary>
+    public enum LongRun { None, GoLive, FixAll, SetUpObs, TestTheStream, LowerQuality, ClubStreamKey, MeasureUpload }
+
+    /// <summary>The long work a fix button starts, or None for a quick fix (Find cameras, Restart camera, Sign in, Start OBS...).</summary>
+    public static LongRun LongRunFor(StreamChain.Fix fix) => fix switch
+    {
+        StreamChain.Fix.GoLiveAgain => LongRun.GoLive,
+        StreamChain.Fix.SetUpObs => LongRun.SetUpObs,
+        StreamChain.Fix.LowerQuality => LongRun.LowerQuality,
+        StreamChain.Fix.UseClubStreamKey => LongRun.ClubStreamKey,
+        _ => LongRun.None,
+    };
+
+    /// <summary>Whether a fix button is held: long work is running and this fix would start more of it.</summary>
+    public static bool FixHeld(bool running, StreamChain.Fix fix) =>
+        running && LongRunFor(fix) != LongRun.None;
+
+    /// <summary>Whether a press that asks for <paramref name="asked"/> is turned away because <paramref name="running"/> has not finished.</summary>
+    public static bool LongRunHeld(LongRun running, LongRun asked) =>
+        running != LongRun.None && asked != LongRun.None;
+
+    /// <summary>What a turned-away press is told, by the name on the button that started what is running. Empty when nothing is.</summary>
+    public static string WaitWords(LongRun running) => running switch
+    {
+        LongRun.GoLive => "Wait for Go live to finish.",
+        LongRun.FixAll => "Wait for the fixes to finish.",
+        LongRun.SetUpObs => "Wait for Set up OBS to finish.",
+        LongRun.TestTheStream => "Wait for Test the stream to finish.",
+        LongRun.LowerQuality => "Wait for Lower the quality to finish.",
+        LongRun.ClubStreamKey => "Wait for the club's stream key to go into OBS.",
+        LongRun.MeasureUpload => "Wait for the upload speed to be measured.",
+        _ => string.Empty,
+    };
 
     /// <summary>
     /// Whether the guide is still open for Change the setup.

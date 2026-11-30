@@ -1355,8 +1355,19 @@ public sealed partial class AnnouncementService
         SpeechTail tail = SpeechTail.Normal, SpeechLead lead = SpeechLead.Normal, string? onAir = null, Action? dequeued = null, bool forListeners = true,
         RaceFactsStamp? facts = null, Action? finished = null)
     {
+        // WHY (30 Nov 2026, bug hunt 25 #32, open items): nobody was told
+        // what became of a line handed over here, so a round intro written
+        // with a driver's goal in it counted the goal as said even when the
+        // line was dropped unsaid - muted, cleared from the queue by a flag,
+        // cut by the countdown, gone stale. The line's owner is now asked
+        // (LineWatch) and told: spoken at the one point the line is certain
+        // to be heard, lost on every other way out - the way a sponsor's
+        // mention is counted and given back (see SponsorTag).
+        var watch = WatchFor(text);
+
         if (Muted || string.IsNullOrWhiteSpace(text))
         {
+            Dequeued(watch?.Lost);
             return;
         }
 
@@ -1364,7 +1375,8 @@ public sealed partial class AnnouncementService
         // Bug Hunt 8, A06-10) - like SpeakTest, they are not the race and
         // must not go out on the public listen-along page.
         var spoken = SpellOutTimesForSpeech(text);
-        EnqueueVoiceWork(AnnouncementEventType.Reminder, null,
+        var said = false;
+        var accepted = EnqueueVoiceWork(AnnouncementEventType.Reminder, null,
             async () =>
             {
                 // WHY (26 Oct 2026): told the moment the queue takes this
@@ -1374,16 +1386,58 @@ public sealed partial class AnnouncementService
 
                 try
                 {
-                    await SynthesizeAndPlayAsync(spoken, "[voice] Reminder", deliveryOverride: deliveryOverride, voice: voice, tail: tail, lead: lead, forListeners: forListeners);
+                    await SynthesizeAndPlayAsync(spoken, "[voice] Reminder", deliveryOverride: deliveryOverride, voice: voice, tail: tail, lead: lead, forListeners: forListeners,
+                        spoken: watch is null ? null : () =>
+                        {
+                            said = true;
+                            Dequeued(watch?.Spoken);
+                        });
                 }
                 finally
                 {
+                    if (!said)
+                    {
+                        Dequeued(watch?.Lost);
+                    }
+
                     Dequeued(finished);
                 }
             },
             displayText: showOnScreens ? text : null,
             onAir: onAir,
-            facts: facts);
+            facts: facts,
+            lost: watch?.Lost);
+
+        if (!accepted)
+        {
+            Dequeued(watch?.Lost);
+        }
+    }
+
+    /// <summary>
+    /// Asked of every line handed to SpeakReminder or SpeakPrepared, with the
+    /// line as written: whoever wants to know what became of that line
+    /// answers with what to run once it is spoken and what to run if it is
+    /// dropped unsaid; null for a line nobody is watching (30 Nov 2026, bug
+    /// hunt 25 #32 - the commentary's CommentaryService.GoalCarriedBy).
+    /// Spoken runs on the voice loop's thread, Lost on whichever thread
+    /// dropped the line; neither may block, and each must be safe to run
+    /// more than once.
+    /// </summary>
+    public Func<string, (Action Spoken, Action Lost)?>? LineWatch { get; set; }
+
+    /// <summary>What <see cref="LineWatch"/> says about this line; null when nobody is watching it. Never throws.</summary>
+    private (Action Spoken, Action Lost)? WatchFor(string? text)
+    {
+        try
+        {
+            return string.IsNullOrWhiteSpace(text) ? null : LineWatch?.Invoke(text);
+        }
+        catch
+        {
+            // A watcher is never worth the line.
+            return null;
+        }
     }
 
     /// <summary>Tells a caller its line has been taken off the queue - see SpeakPrepared's dequeued. A throwing caller never stops the line.</summary>
@@ -1601,11 +1655,19 @@ public sealed partial class AnnouncementService
     /// <param name="facts">For an AI turn written during a race, the race it was written against - see AnnouncementService.Freshness.</param>
     public void SpeakPrepared(PreparedSpeech prepared, SpeechTail tail = SpeechTail.Normal, SpeechLead lead = SpeechLead.Normal, string? onAir = null, Action? dequeued = null, RaceFactsStamp? facts = null)
     {
+        // WHY (30 Nov 2026, bug hunt 25 #32, open items): as SpeakReminder -
+        // the line's owner is told whether it was spoken or dropped unsaid.
+        // A line rendered ahead (On Air's opening, the Team Principal's
+        // answers) has more ways out than most: each early return below.
+        var watch = WatchFor(prepared.DisplayText);
+
         if (Muted)
         {
+            Dequeued(watch?.Lost);
             return;
         }
 
+        var said = false;
         var volume = AnnouncementGain(_voiceStore.Current.Volume);
         var trailing = TailSecondsFor(tail);
 
@@ -1617,7 +1679,7 @@ public sealed partial class AnnouncementService
 
         // The text goes up only if the line is accepted - see
         // EnqueueVoiceWork, which raises it once nothing will drop it.
-        EnqueueVoiceWork(AnnouncementEventType.Reminder, null, onAir: onAir, work: async () =>
+        Func<Task> play = async () =>
         {
             Dequeued(dequeued);
 
@@ -1710,6 +1772,11 @@ public sealed partial class AnnouncementService
                     timing.GotTheSpeaker(TimingClock.NowMs);
                 }
 
+                // Past every check that drops the line: it is heard from
+                // here, so its owner is told now (bug hunt 25 #32).
+                said = true;
+                Dequeued(watch?.Spoken);
+
                 // The next line renders while this one plays - see RenderAhead.
                 RenderTheNextLineAhead();
 
@@ -1739,7 +1806,28 @@ public sealed partial class AnnouncementService
             {
                 _audioPlaybackLock.Release();
             }
-        }, displayText: prepared.DisplayText, facts: facts);
+        };
+
+        // Dropped on any of the ways out above, or failed: handed back.
+        var accepted = EnqueueVoiceWork(AnnouncementEventType.Reminder, null, onAir: onAir, work: watch is null ? play : async () =>
+        {
+            try
+            {
+                await play();
+            }
+            finally
+            {
+                if (!said)
+                {
+                    Dequeued(watch?.Lost);
+                }
+            }
+        }, displayText: prepared.DisplayText, facts: facts, lost: watch?.Lost);
+
+        if (!accepted)
+        {
+            Dequeued(watch?.Lost);
+        }
     }
 
     /// <summary>

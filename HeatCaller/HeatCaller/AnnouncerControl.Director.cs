@@ -371,6 +371,19 @@ public partial class AnnouncerControl
             // UI thread, and the recap marks from the post-race task.
             _commentary.HistoryMarked = () => RunOnUiThread(() => _director?.Save());
 
+            // WHY (30 Nov 2026, bug hunt 25 #32, open items): a driver's goal
+            // counted as said once a line was WRITTEN with it in, and a
+            // written intro or Team Principal answer can still be dropped at
+            // the speaker - a flag, a mute, the countdown - so the goal was
+            // used up unheard. The announcer now asks the commentary about
+            // each line it is handed and tells it spoken or lost. Joined
+            // here for the reason above: this is the place that holds both.
+            // The commentary is told second, so it never waits on an
+            // announcer that is not yet asking.
+            var commentary = _commentary;
+            _announcer.LineWatch = text => commentary.GoalCarriedBy(text);
+            _commentary.AnnouncerReportsLines = true;
+
             // AND TONIGHT'S MOMENTS, which is what a promise is paid off
             // with - see NightPromises.
             //
