@@ -2599,6 +2599,24 @@ function hcVideoAutoplay(frame, under, o) {
   const startListen = () => { try { if (hasListen() && typeof window.hcStartListen === 'function') window.hcStartListen(); } catch (e) { /* no Listen here */ } };
   let handOver = o.handOver === true;
   let blocked = false, gaveUp = false, loadedAt = 0;
+  // WHY (30 Nov 2026, bug hunt 26 #10, lookback): the video was told to mute
+  // once. Listen live (or the switch's Listen or Off) tapped in the second or
+  // two after Watch live, before YouTube's player had loaded and answered,
+  // sent that word to nobody; the player then started with sound, and its own
+  // "not muted" put Video back on the switch: the announcer twice. What the
+  // driver chose is now remembered (wantQuiet) and said again when the frame
+  // loads and at the player's first answer, and the player's "not muted"
+  // counts as the driver choosing its sound only once it has said "muted"
+  // since we asked (quietHeard); until then it is told to mute again. The
+  // Video pick, the only thing here that gives the video its sound, clears
+  // it, and so does the driver turning the sound on in the player itself.
+  let wantQuiet = false, quietHeard = false;
+  const quieten = () => {
+    wantQuiet = true;
+    quietHeard = false;
+    say('mute');
+    muted = true;
+  };
   // Asks the player to say when the phone blocks it (bug hunt 25 #10, open
   // items). Asked with every hello and again at its first answer, as
   // playVideo is, since an ask made before it could hear is lost.
@@ -2629,6 +2647,7 @@ function hcVideoAutoplay(frame, under, o) {
   sound.appendChild(hcVel('span', 'hcvslabel', 'Sound:'));
   const onVideo = choice('Video', 'Sound from the video', () => {
     handOver = false;
+    wantQuiet = false;
     stopListen();
     say('unMute'); say('setVolume', [100]); say('playVideo');
     muted = false;
@@ -2636,15 +2655,13 @@ function hcVideoAutoplay(frame, under, o) {
   });
   const onListen = o.listen === true ? choice('Listen', 'Sound from Listen, live', () => {
     handOver = false;
-    say('mute');
-    muted = true;
+    quieten();
     startListen();
     drawSound();
   }) : null;
   const onOff = choice('Off', 'No sound', () => {
     handOver = false;
-    say('mute');
-    muted = true;
+    quieten();
     stopListen();
     drawSound();
   });
@@ -2674,8 +2691,7 @@ function hcVideoAutoplay(frame, under, o) {
     window.hcVideoQuiet = () => {
       if (!frame.isConnected) return;
       handOver = false;
-      say('mute');
-      muted = true;
+      quieten();
       drawSound();
     };
   }
@@ -2703,11 +2719,19 @@ function hcVideoAutoplay(frame, under, o) {
       answered = true;
       stillAt = Date.now();
       askBlocked();
+      // Quiet was chosen before it could hear (bug hunt 26 #10, lookback).
+      if (wantQuiet) say('mute');
       if (state !== 1 && state !== 3) say('playVideo');
     }
     if (state === 3) stillAt = Date.now();
     if (info.playerState === 1) playing = true;
-    if (typeof info.muted === 'boolean') muted = info.muted;
+    // Asked to be quiet and not yet heard to be: its "not muted" is the
+    // player starting up, not the driver's choice (bug hunt 26 #10, lookback).
+    if (wantQuiet && info.muted === true) quietHeard = true;
+    if (wantQuiet && info.muted === false) {
+      if (quietHeard) wantQuiet = false; else say('mute');
+    }
+    if (typeof info.muted === 'boolean' && (info.muted || !wantQuiet)) muted = info.muted;
     // The video's own sound has started: now Listen can stop (o.handOver).
     if (handOver && playing && !muted) {
       handOver = false;
@@ -2727,7 +2751,9 @@ function hcVideoAutoplay(frame, under, o) {
     };
     hello();
     askBlocked();
-    if (o.startMuted === true) say('mute');
+    // A new player has not heard a mute said before it loaded.
+    if (wantQuiet) quietHeard = false;
+    if (o.startMuted === true || wantQuiet) say('mute');
     say('playVideo');
     loadedAt = Date.now();
     // A frame loaded again is a new player: nothing is known of it yet.

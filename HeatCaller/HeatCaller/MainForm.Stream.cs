@@ -364,6 +364,13 @@ public sealed partial class MainForm
             // HeatCaller's own scene collection is in OBS, as the once-a-minute
             // look found; until the first look, the scene switching tick.
             ObsSetUp = _obsCollectionKnown ? _obsHasCollection : _settings.ObsSwitchScenes,
+
+            // WHY (30 Nov 2026, bug hunt 26 #2 and #3, lookback): a part
+            // missing from HeatCaller's scenes read as "not set up" and the
+            // light said OBS had none of HeatCaller's scenes, camera or
+            // graphics. What the once-a-minute look found missing is passed
+            // on, so the light names it.
+            ObsMissing = _obsMissingWords,
             CameraName = _cameraName,
             Picture = (StreamChain.Picture)_cameraPicture,
             SkippedFramesPercent = _skippedPercent,
@@ -424,6 +431,11 @@ public sealed partial class MainForm
 
             // Sound (S9): HeatCaller's own stream mix, and the songs it leaves off.
             StreamMixOn = _settings.StreamMixEnabled && StreamMix.Current?.Running == true,
+
+            // WHY (30 Nov 2026, bug hunt 26 #3, lookback): the lights only
+            // had "ticked and running", so a ticked box whose sound had not
+            // started yet was told to turn on Stream sound. The tick itself.
+            StreamSoundTicked = _settings.StreamMixEnabled,
 
             // Bug hunt 25 #19: whether anything (OBS) is taking that sound.
             SoundListeners = SoundListenersNow(now),

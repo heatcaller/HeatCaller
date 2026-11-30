@@ -667,7 +667,8 @@ public sealed class BugHunt26_YouTubeNightTests
         Assert.Empty(_google.Calls);
         Assert.Equal(YouTubeFailure.TryLater, ex.Failure);
         Assert.Equal("waitingToAskAgain", ex.Reason);
-        Assert.Equal(YouTubeWords.WaitingToAskAgain, ex.Message);
+        // (Lookback: a call says the words for something pressed; the tick and the resume put their own on the night.)
+        Assert.Equal(YouTubeWords.HoldingOff, ex.Message);
     }
 
     [Fact]
@@ -740,13 +741,216 @@ public sealed class BugHunt26_YouTubeNightTests
     [Fact]
     public void The_words_for_heatcallers_own_wait_do_not_blame_youtube_alone()
     {
-        Assert.Equal(YouTubeWords.WaitingToAskAgain, YouTubeWords.For("waitingToAskAgain"));
+        // CHANGED in the lookback (#19): the reason's own sentence is now the one for something a person
+        // pressed (Go live, Stop, the chapters, Schedule, sign-in), where nothing asks again by itself.
+        // The tick and the resume, which do ask again, keep the sentence below (YouTubeNight.Said).
+        Assert.Equal(YouTubeWords.HoldingOff, YouTubeWords.For("waitingToAskAgain"));
+        Assert.Contains("try again in a few minutes", YouTubeWords.HoldingOff);
+        Assert.DoesNotContain("asks again", YouTubeWords.HoldingOff);
+        Assert.DoesNotContain("will try again", YouTubeWords.HoldingOff);
+        Assert.StartsWith("YouTube didn't answer or asked HeatCaller to slow down, so HeatCaller is", YouTubeWords.HoldingOff);
+
         Assert.Contains("HeatCaller is waiting up to five minutes before it asks again", YouTubeWords.WaitingToAskAgain);
         Assert.DoesNotContain("try again", YouTubeWords.WaitingToAskAgain);
 
         // What YouTube really says is unchanged.
         Assert.Equal(YouTubeWords.SlowDown, YouTubeWords.For("rateLimitExceeded"));
         Assert.Equal(YouTubeWords.NoAnswer, YouTubeWords.For("network"));
+    }
+
+    // ---------------------------------------------------------------- #19, lookback
+
+    [Fact]
+    public async Task Lookback_Schedule_held_back_by_heatcallers_own_wait_says_try_again_because_nothing_asks_again()
+    {
+        BackingOff(8);
+
+        var night = Night();
+        Assert.False(await night.ScheduleAsync(_clock.Utc.AddHours(1), CancellationToken.None));
+
+        // Before: "HeatCaller is waiting up to five minutes before it asks again", and it never did.
+        Assert.Empty(_google.Calls);
+        Assert.Equal(YouTubeWords.HoldingOff, night.Words);
+    }
+
+    [Fact]
+    public async Task Lookback_Go_lives_first_call_for_the_clubs_stream_gets_the_press_and_the_same_press_carries_on()
+    {
+        const string streamsCall = "liveStreams.list";
+
+        for (var i = 0; i < 8; i++)
+        {
+            _http.Guard.Failed(streamsCall, _clock.Mono);
+        }
+
+        _google.On(HttpMethod.Get, "/liveStreams", Items(StreamJson));
+        var live = new YouTubeLive(_http, new FakeAccess());
+
+        // Without a press (as Go live's first call was): refused unsent, behind the backoff an outage left.
+        var ex = await Assert.ThrowsAsync<YouTubeException>(() => YouTubeNight.EnsureStreamAsync(live, "stream-1", "HeatCaller", CancellationToken.None));
+        Assert.Equal("waitingToAskAgain", ex.Reason);
+        Assert.Empty(_google.Calls);
+
+        // With Go live's press: sent.
+        var press = new DirectorsPress();
+        var stream = await YouTubeNight.EnsureStreamAsync(live, "stream-1", "HeatCaller", CancellationToken.None, press);
+        Assert.Equal("stream-1", stream.Id);
+        Assert.Single(_google.Calls);
+
+        // The same press goes on into the night's own calls, each name still fresh once.
+        BackingOff(8);
+        _google.On(IsListMine, _ => FakeGoogle.Json(Items()));
+        _google.On(HttpMethod.Post, "/liveBroadcasts", BroadcastJson("b1", "created", Title));
+        _google.On(HttpMethod.Post, "/liveBroadcasts/bind", BroadcastJson("b1", "ready", Title, "stream-1"));
+
+        var night = Night();
+        Assert.True(await night.GoLiveAsync(CancellationToken.None, press));
+        Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
+        Assert.Equal(1, Inserts);
+    }
+
+    [Fact]
+    public async Task Lookback_A_press_never_gets_the_clubs_stream_past_a_used_up_allowance()
+    {
+        _http.Guard.QuotaUsedUp();
+        var live = new YouTubeLive(_http, new FakeAccess());
+
+        var ex = await Assert.ThrowsAsync<YouTubeException>(
+            () => YouTubeNight.EnsureStreamAsync(live, "stream-1", "HeatCaller", CancellationToken.None, new DirectorsPress()));
+
+        Assert.Equal(YouTubeFailure.Quota, ex.Failure);
+        Assert.Empty(_google.Calls);
+    }
+
+    // ---------------------------------------------------------------- #12, lookback: left on since yesterday
+
+    /// <summary>b1, live, having gone live this long ago on the pretend clock.</summary>
+    private string LiveSince(TimeSpan ago) =>
+        BroadcastJson("b1", "live", Title, "stream-1",
+            actualStart: (_clock.Utc - ago).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture));
+
+    [Theory]
+    // Last night's, on air, 20 hours or more: left on since yesterday.
+    [InlineData(false, true, 20.0, true)]
+    [InlineData(false, true, 27.5, true)]
+    // A stream running past 6am that began under 20 hours ago: still taken (the first fix for #12).
+    [InlineData(false, true, 19.9, false)]
+    [InlineData(false, true, 2.0, false)]
+    // This race night's own, however long it has run: never.
+    [InlineData(true, true, 21.0, false)]
+    // Not on air: the other rules deal with it.
+    [InlineData(false, false, 21.0, false)]
+    public void Lookback_Only_last_nights_broadcast_on_air_twenty_hours_or_more_is_left_on_from_yesterday(bool tonights, bool onAir, double hours, bool leftOn)
+    {
+        var now = new DateTime(2026, 11, 30, 15, 0, 0, DateTimeKind.Utc);
+
+        Assert.Equal(leftOn, YouTubeNight.LeftOnFromYesterday(tonights, onAir, now.AddHours(-hours), now));
+
+        // With no start known nothing says it was left on.
+        Assert.False(YouTubeNight.LeftOnFromYesterday(tonights, onAir, null, now));
+    }
+
+    [Fact]
+    public async Task Lookback_A_restart_does_not_take_a_broadcast_left_on_since_yesterday_and_stop_can_end_it()
+    {
+        Saved(LastNight);
+        _google.On(s => IsGet(s, "b1"), _ => FakeGoogle.Json(Items(LiveSince(TimeSpan.FromHours(21)))));
+        _google.On(IsTransition, _ => FakeGoogle.Json(BroadcastJson("b1", "complete", Title, "stream-1")));
+
+        var night = Night();
+        var wentLive = 0;
+        night.WentLive += () => wentLive++;
+
+        Assert.Equal(YouTubeResume.Refused, await night.TryResumeAsync(CancellationToken.None));
+
+        // Before: Live with b1's video, and a piece the 20-hour rule threw away, so phones got nothing.
+        Assert.Equal(YouTubeNightState.Failed, night.State);
+        Assert.Equal(YouTubeLight.Red, night.Light);
+        Assert.Equal(YouTubeWords.YesterdaysStillLive, night.Words);
+        Assert.Null(night.Broadcast);
+        Assert.Null(night.VideoId);
+        Assert.Equal(0, wentLive);
+        Assert.Equal("b1", night.Yesterdays!.Id);
+        Assert.Equal("b1", _store.Record!.BroadcastId);
+        Assert.Single(_google.Calls);
+
+        // "Press Stop to end it": Stop ends it.
+        Assert.True(await night.StopAsync(CancellationToken.None));
+        Assert.Equal(1, Transitions);
+        Assert.Null(night.Yesterdays);
+        Assert.Null(_store.Record);
+        Assert.Equal(YouTubeNightState.Ended, night.State);
+        Assert.Equal(YouTubeWords.YesterdaysEnded, night.Words);
+
+        // "...then Go live for tonight's": a new broadcast, under tonight's night.
+        _google.On(IsListMine, _ => FakeGoogle.Json(Items()));
+        _google.On(HttpMethod.Post, "/liveBroadcasts", BroadcastJson("b2", "created", Title));
+        _google.On(HttpMethod.Post, "/liveBroadcasts/bind", BroadcastJson("b2", "ready", Title, "stream-1"));
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+        Assert.Equal("b2", night.Broadcast!.Id);
+        Assert.Equal(Tonight, _store.Record!.NightId);
+    }
+
+    [Fact]
+    public async Task Lookback_Go_live_and_schedule_do_not_take_or_make_anything_beside_a_broadcast_left_on_since_yesterday()
+    {
+        Saved(LastNight);
+        _google.On(s => IsGet(s, "b1"), _ => FakeGoogle.Json(Items(LiveSince(TimeSpan.FromHours(21)))));
+
+        var night = Night();
+        var wentLive = 0;
+        night.WentLive += () => wentLive++;
+
+        Assert.False(await night.GoLiveAsync(CancellationToken.None));
+
+        Assert.Equal(0, Inserts);
+        Assert.DoesNotContain(_google.Calls, c => IsListMine(c));
+        Assert.Equal(YouTubeNightState.Failed, night.State);
+        Assert.Equal(YouTubeWords.YesterdaysStillLive, night.Words);
+        Assert.Equal("b1", night.Yesterdays!.Id);
+        Assert.Null(night.Broadcast);
+        Assert.Null(night.VideoId);
+        Assert.Equal(0, wentLive);
+        Assert.Equal(LastNight, _store.Record!.NightId);
+
+        // Pressed again, or Schedule: the same answer, and still nothing made.
+        Assert.False(await night.GoLiveAsync(CancellationToken.None));
+        Assert.False(await night.ScheduleAsync(_clock.Utc.AddHours(1), CancellationToken.None));
+        Assert.Equal(0, Inserts);
+        Assert.Equal(YouTubeWords.YesterdaysStillLive, night.Words);
+    }
+
+    [Fact]
+    public async Task Lookback_A_stream_past_6am_that_began_under_twenty_hours_ago_is_still_taken()
+    {
+        Saved(LastNight);
+        _google.On(s => IsGet(s, "b1"), _ => FakeGoogle.Json(Items(LiveSince(TimeSpan.FromHours(19)))));
+
+        var night = Night();
+        Assert.Equal(YouTubeResume.Attached, await night.TryResumeAsync(CancellationToken.None));
+
+        Assert.Equal(YouTubeNightState.Live, night.State);
+        Assert.Equal("b1", night.VideoId);
+        Assert.Null(night.Yesterdays);
+
+        // And Go live on a fresh object takes it too, making nothing.
+        var fresh = Night();
+        Assert.True(await fresh.GoLiveAsync(CancellationToken.None));
+        Assert.Equal("b1", fresh.VideoId);
+        Assert.Equal(0, Inserts);
+    }
+
+    [Fact]
+    public async Task Lookback_This_race_nights_own_broadcast_is_never_yesterdays_however_long_it_has_run()
+    {
+        Saved(Tonight);
+        _google.On(s => IsGet(s, "b1"), _ => FakeGoogle.Json(Items(LiveSince(TimeSpan.FromHours(21)))));
+
+        var night = Night();
+        Assert.Equal(YouTubeResume.Attached, await night.TryResumeAsync(CancellationToken.None));
+
+        Assert.Equal(YouTubeNightState.Live, night.State);
+        Assert.Null(night.Yesterdays);
     }
 
     [Fact]

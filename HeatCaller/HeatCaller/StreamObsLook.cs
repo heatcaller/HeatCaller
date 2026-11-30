@@ -120,9 +120,11 @@ internal static class StreamObsLook
                     }
                 }
 
+                var mics = SpecialNames(special, "mic").Except(desktops).ToList();
+
                 if (current && !anyUnmuted)
                 {
-                    foreach (var name in SpecialNames(special, "mic").Except(desktops))
+                    foreach (var name in mics)
                     {
                         switch (await MutedAsync(obs, name, token))
                         {
@@ -139,7 +141,13 @@ internal static class StreamObsLook
                 if (current)
                 {
                     // One unmuted settles it; otherwise an answer that didn't arrive leaves it not known.
-                    ownSoundMuted = anyUnmuted ? false : anyUnknown ? (bool?)null : true;
+                    // WHY (30 Nov 2026, bug hunt 26 #3, lookback): with no
+                    // Desktop Audio and no mic set in OBS at all, nothing was
+                    // found unmuted, so this said "muted" - a standing amber
+                    // "OBS's own sound is muted" for a club whose camera
+                    // carries the sound and never had either. Nothing to ask
+                    // about is not known, not muted.
+                    ownSoundMuted = OwnSoundMutedFor(anyUnmuted, anyUnknown, desktops.Count + mics.Count);
                 }
             }
         }
@@ -164,6 +172,18 @@ internal static class StreamObsLook
 
         return new ObsLookResult(names.Contains(ObsSetupPlan.Collection), current, takes, overlay, card, contents, ownSoundMuted);
     }
+
+    /// <summary>
+    /// Whether OBS's own sound (Desktop Audio and the mic) is muted, from
+    /// what was asked: false as soon as one is unmuted; null (not known)
+    /// when an answer didn't arrive, or when OBS has neither set at all
+    /// (<paramref name="inputs"/> is 0), so there was nothing to ask about;
+    /// true only when there is at least one and every one is muted. Pure.
+    /// </summary>
+    internal static bool? OwnSoundMutedFor(bool anyUnmuted, bool anyUnknown, int inputs) =>
+        anyUnmuted ? false
+        : anyUnknown || inputs == 0 ? (bool?)null
+        : true;
 
     /// <summary>
     /// WHETHER OBS IS SET UP FOR HEATCALLER (30 Nov 2026, bug hunt 26 #2).

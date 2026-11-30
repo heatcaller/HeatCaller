@@ -183,7 +183,7 @@ internal sealed class YouTubeLive
     // ---- The club's stream (S5.2) ----
 
     /// <summary>Makes the club's one reusable stream, at a variable resolution so OBS's own settings decide.</summary>
-    public async Task<YouTubeStream> InsertReusableStreamAsync(string title, CancellationToken ct)
+    public async Task<YouTubeStream> InsertReusableStreamAsync(string title, CancellationToken ct, DirectorsPress? press = null)
     {
         var body = new JsonObject
         {
@@ -197,14 +197,20 @@ internal sealed class YouTubeLive
             ["contentDetails"] = new JsonObject { ["isReusable"] = true },
         };
 
-        var json = await SendJsonAsync("liveStreams.insert", HttpMethod.Post, "liveStreams?part=id,snippet,cdn,contentDetails,status", body, mayRetry: false, ct).ConfigureAwait(false);
+        var json = await SendJsonAsync("liveStreams.insert", HttpMethod.Post, "liveStreams?part=id,snippet,cdn,contentDetails,status", body, mayRetry: false, ct, press).ConfigureAwait(false);
         return ReadStream(json as JsonObject) ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
     }
 
     /// <summary>The stream by id, or null when it isn't there any more (deleted in YouTube Studio).</summary>
-    public async Task<YouTubeStream?> GetStreamAsync(string streamId, CancellationToken ct)
+    /// <param name="press">
+    /// Go live's press, or null for the once-a-night look at the picture.
+    /// WHY (30 Nov 2026, bug hunt 26 #19, lookback): this is Go live's first
+    /// YouTube call and it took no press, so after an outage Go live was
+    /// refused unsent here before the calls that did take one were reached.
+    /// </param>
+    public async Task<YouTubeStream?> GetStreamAsync(string streamId, CancellationToken ct, DirectorsPress? press = null)
     {
-        var json = await GetAsync("liveStreams.list", $"liveStreams?part=id,snippet,cdn,status&id={Uri.EscapeDataString(streamId)}", ct).ConfigureAwait(false);
+        var json = await GetAsync("liveStreams.list", $"liveStreams?part=id,snippet,cdn,status&id={Uri.EscapeDataString(streamId)}", ct, press).ConfigureAwait(false);
         return ReadStream((json?["items"] as JsonArray)?.FirstOrDefault() as JsonObject);
     }
 

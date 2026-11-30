@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace HeatCaller.Tests;
 
 /// <summary>
@@ -82,6 +84,96 @@ public sealed class BugHunt26_ObsSetupTests
         Assert.Equal("Set the picture to 1080p60 didn't work. " + ObsSetupPlan.SomethingStillRunning, report.Words);
         Assert.DoesNotContain("OBS is set up", report.Words);
         Assert.DoesNotContain("SetCurrentProgramScene", obs.RequestTypes);
+    }
+
+    // ---------------------------------------------------------------- #2, lookback: a camera put back goes behind the graphics
+
+    /// <summary>HeatCaller's collection in use with every scene, each holding <paramref name="inEach"/>.</summary>
+    private static ObsSetupInputs SetUpWith(Func<string, IReadOnlyList<string>> inEach) => Inputs() with
+    {
+        CurrentCollection = ObsSetupPlan.Collection,
+        Collections = ["Untitled", ObsSetupPlan.Collection],
+        Scenes = ObsSetupPlan.AllScenes,
+        SceneItems = ObsSetupPlan.AllScenes.ToDictionary(s => s, inEach),
+        Inputs = [ObsSetupPlan.CameraInput, ObsSetupPlan.OverlayInput, ObsSetupPlan.CardInput],
+    };
+
+    [Fact]
+    public void BugHunt26_2_Lookback_A_camera_put_back_is_sent_behind_in_every_scene_that_already_held_something()
+    {
+        // The camera was deleted from every scene; the overlay and the card are still there.
+        var noCamera = SetUpWith(scene => new[] { ObsSetupPlan.RaceScenes.Contains(scene) ? ObsSetupPlan.OverlayInput : ObsSetupPlan.CardInput });
+
+        // Only Starting soon used to be done, so in a race scene the camera went on top of the overlay.
+        Assert.Equal(ObsSetupPlan.CameraScenes, ObsSetupPlan.CameraGoesBehindIn(noCamera));
+
+        // Missing from one race scene only.
+        var oneGone = SetUpWith(scene => scene == ObsSetupPlan.Racing
+            ? new[] { ObsSetupPlan.OverlayInput }
+            : new[] { ObsSetupPlan.CameraInput, ObsSetupPlan.OverlayInput });
+        Assert.Equal([ObsSetupPlan.Racing], ObsSetupPlan.CameraGoesBehindIn(oneGone));
+
+        // The plan really adds it there (and nowhere it already is).
+        Assert.Single(ObsSetupPlan.Build(oneGone).Steps, s => s.RequestType == "CreateSceneItem" && s.Words == "Add the camera to Racing");
+    }
+
+    [Fact]
+    public void BugHunt26_2_Lookback_Nothing_is_moved_where_the_camera_goes_in_first_or_is_there_already()
+    {
+        // Whole: nothing added, nothing moved.
+        Assert.Empty(ObsSetupPlan.CameraGoesBehindIn(SetUpWith(_ => [ObsSetupPlan.CameraInput, ObsSetupPlan.OverlayInput, ObsSetupPlan.CardInput])));
+
+        // Empty scenes (a set-up that stopped after making them): the camera goes in first, so it is at the back.
+        Assert.Empty(ObsSetupPlan.CameraGoesBehindIn(SetUpWith(_ => [])));
+
+        // Another collection in use, or a new one: its scenes are made new.
+        Assert.Empty(ObsSetupPlan.CameraGoesBehindIn(Inputs()));
+
+        // A scene that isn't there is made new too.
+        var noRacing = SetUpWith(_ => [ObsSetupPlan.OverlayInput]) with { Scenes = ObsSetupPlan.AllScenes.Where(s => s != ObsSetupPlan.Racing).ToList() };
+        Assert.DoesNotContain(ObsSetupPlan.Racing, ObsSetupPlan.CameraGoesBehindIn(noRacing));
+
+        // Be right back and That's it never hold the camera.
+        var all = ObsSetupPlan.CameraGoesBehindIn(SetUpWith(_ => [ObsSetupPlan.CardInput]));
+        Assert.DoesNotContain(ObsSetupPlan.BeRightBack, all);
+        Assert.DoesNotContain(ObsSetupPlan.ThatsIt, all);
+    }
+
+    [Fact]
+    public async Task BugHunt26_2_Lookback_Set_up_obs_sends_a_camera_it_put_back_behind_the_graphics_in_the_race_scenes()
+    {
+        // HeatCaller's collection in use, every scene there with something in it, and no camera in any.
+        using var obs = new FakeObs();
+        obs.Answers["GetSceneCollectionList"] = (true, 100, "", new { currentSceneCollectionName = ObsSetupPlan.Collection, sceneCollections = new[] { "Untitled", ObsSetupPlan.Collection } });
+        obs.Answers["GetSceneList"] = (true, 100, "", new { scenes = ObsSetupPlan.AllScenes.Select(s => new { sceneName = s }).ToArray() });
+        obs.Answers["GetInputList"] = (true, 100, "", new { inputs = new[] { new { inputName = ObsSetupPlan.CameraInput }, new { inputName = ObsSetupPlan.OverlayInput }, new { inputName = ObsSetupPlan.CardInput } } });
+        obs.Answers["GetSceneItemList"] = (true, 100, "", new { sceneItems = new[] { new { sourceName = ObsSetupPlan.OverlayInput }, new { sourceName = ObsSetupPlan.CardInput } } });
+        obs.Answers["GetSpecialInputs"] = (true, 100, "", new { desktop1 = "Desktop Audio", mic1 = "Mic/Aux" });
+        obs.Answers["GetProfileParameter"] = (true, 100, "", new { parameterValue = "Simple", defaultParameterValue = "Simple" });
+        obs.Answers["GetSceneItemId"] = (true, 100, "", new { sceneItemId = 7 });
+        using var link = TestLinks.Make(TestLinks.Settings(obs.Port));
+        link.Start();
+        Assert.True(await TestLinks.Within(Wait, () => link.Status.Connected), link.State);
+
+        var report = await ObsSetup.RunAsync(link, Choices(null), null, CancellationToken.None);
+
+        Assert.True(report.Done, report.Words);
+
+        var requests = obs.Requests.ToList();
+        string SceneOf((string Type, string Data) r) => JsonDocument.Parse(r.Data).RootElement.GetProperty("sceneName").GetString() ?? string.Empty;
+        var added = requests.Where(r => r.Type == "CreateSceneItem").Select(SceneOf).ToList();
+        var sentBack = requests.Where(r => r.Type == "SetSceneItemIndex").Select(SceneOf).ToList();
+
+        Assert.Equal(ObsSetupPlan.CameraScenes.OrderBy(s => s), added.OrderBy(s => s));
+
+        // Every scene the camera was added to, not Starting soon alone.
+        Assert.Equal(ObsSetupPlan.CameraScenes.OrderBy(s => s), sentBack.OrderBy(s => s));
+        Assert.All(requests.Where(r => r.Type == "SetSceneItemIndex"), r => Assert.Equal(0, JsonDocument.Parse(r.Data).RootElement.GetProperty("sceneItemIndex").GetInt32()));
+
+        // After the adding, and said in words that are true of a race scene.
+        Assert.True(requests.FindLastIndex(r => r.Type == "CreateSceneItem") < requests.FindIndex(r => r.Type == "SetSceneItemIndex"));
+        Assert.Contains(report.Steps, s => s.Words == "Put the camera behind the graphics in Racing: done.");
+        Assert.Contains(report.Steps, s => s.Words == "Put the camera behind the card in Starting soon: done.");
     }
 
     // ---------------------------------------------------------------- #4

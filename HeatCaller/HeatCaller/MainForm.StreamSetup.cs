@@ -177,6 +177,18 @@ public sealed partial class MainForm
     /// </summary>
     private volatile bool _obsNoSoundOnStream;
 
+    // WHY (30 Nov 2026, bug hunt 26 #2 and #3, lookback): "set up" came to
+    // mean whole, so one part missing from HeatCaller's scenes (HeatCaller's
+    // sound, after Stream sound was ticked mid-stream) read the same as no
+    // scenes at all: the light said OBS was "streaming without HeatCaller's
+    // scenes, camera and graphics", which was untrue, and the scene buttons
+    // went grey for the rest of the stream. The look now also keeps what is
+    // missing, in plain words, for the light to name (StreamInput reads it
+    // into StreamChain.Input.ObsMissing). Empty when the collection is
+    // whole, not there, or not the one in use; left as it was when OBS
+    // didn't say (MissingWordsAfterLook).
+    private volatile string _obsMissingWords = string.Empty;
+
     /// <summary>The laptop's address the last look would have given OBS, or null before the first look of a run (bug hunt 26 #23; ObsHost.FollowIsDue).</summary>
     private volatile string? _followBaseBefore;
     private volatile bool _obsOwnYouTube;
@@ -730,9 +742,35 @@ public sealed partial class MainForm
                 // and the next stream sat on Starting soon through the racing
                 // because scene switching was still held. A stream seen to
                 // stop takes it off.
-                if (StreamStoppedTakesBeRightBackOff(_wasStreaming, status.Streaming, Flow.BeRightBack))
+                // WHY (30 Nov 2026, bug hunt 26 #16, lookback): it was taken
+                // off on every stop, also while OBS was still showing the Be
+                // right back scene (the stream dropped, a wrong click on
+                // Stop Streaming, OBS restarted). When that stream started
+                // again HeatCaller's own Be right back never put the race
+                // back as the camera moved again (the flag it needs had
+                // gone), so viewers stayed on Be right back; the page
+                // offered "Be right back" as if it were off; and a
+                // director's own was switched away by the next race state
+                // while they were still fixing. OBS is asked now what it is
+                // showing (asked fresh: the page's own note of the scene is
+                // only kept up while the Stream page is on screen), and Be
+                // right back comes off only when OBS says it is showing
+                // something else. No answer leaves it on: Go live's own
+                // clear, Stop and Back to the race still take it off.
+                if (StreamStopAsksObsItsScene(_wasStreaming, status.Streaming, Flow.BeRightBack))
                 {
-                    Flow.SetBeRightBack(false);
+                    var stopped = obs;
+                    _ = StreamBackground(async ct =>
+                    {
+                        var scene = await ProgramSceneAsync(stopped, ct);
+                        StreamPost(() =>
+                        {
+                            if (StreamStoppedTakesBeRightBackOff(wasStreaming: true, streamingNow: false, Flow.BeRightBack, scene))
+                            {
+                                Flow.SetBeRightBack(false);
+                            }
+                        });
+                    });
                 }
 
                 _wasStreaming = status.Streaming;
@@ -816,7 +854,17 @@ public sealed partial class MainForm
                 _camerasListed = true;
                 StreamRun(null, async ct =>
                 {
-                    if (await Flow.FillCameraAsync(obs, ct) is { } doubt)
+                    // WHY (30 Nov 2026, bug hunt 26 #4, lookback): this fill
+                    // is nobody's press. With HeatCaller and OBS opened
+                    // before the club's camera was plugged in, it put the
+                    // only camera OBS listed - the laptop's own webcam - in
+                    // the source and remembered it over the club's camera:
+                    // a green light, and viewers got the desk. Unasked, a
+                    // saved camera OBS doesn't list is now left alone and
+                    // said to be not plugged in (the fill is told not to pick). A
+                    // press by the director (Find cameras, the Camera box,
+                    // Go live) still picks.
+                    if (await Flow.FillCameraAsync(obs, ct, pickIfMissing: false) is { } doubt)
                     {
                         _obsSays.Text = doubt;
                     }
@@ -850,8 +898,15 @@ public sealed partial class MainForm
             // Once a minute: what OBS has (Gets only), and the overlay following the laptop.
             if (obs is not null && status.Connected && now >= _obsLookNextUtc)
             {
-                _obsLookNextUtc = now.AddMinutes(1);
-                ObsChore(obs, LookAtObsAsync);
+                // WHY (30 Nov 2026, bug hunt 26 #2 and #21, lookback): the
+                // next look was put a minute on even when this one never
+                // started because an OBS chore was still running. A "look
+                // now" asked for in that moment (Set up OBS finishing, the
+                // Stream sound tick) was lost, and the card said "not set up
+                // yet" for up to a minute after "OBS is set up for
+                // HeatCaller." The minute is only counted from a look that
+                // really started; one that didn't is tried again next second.
+                _obsLookNextUtc = NextLookAfter(ObsChore(obs, LookAtObsAsync), now, _obsLookNextUtc);
             }
             else if (!status.Connected)
             {
@@ -909,6 +964,22 @@ public sealed partial class MainForm
     /// the director, and is theirs to take off. Pure.
     /// </summary>
     internal static bool AutoBeRightBackGoesOn(bool ruleSaysGo, bool onAlready) => ruleSaysGo && !onAlready;
+
+    /// <summary>
+    /// When the once-a-minute look is next due (bug hunt 26 #2/#21,
+    /// lookback): a minute on from a look that really started; unchanged
+    /// when it didn't start, so it is tried again on the next tick and a
+    /// "look now" asked for meanwhile is not lost. Pure.
+    /// </summary>
+    internal static DateTime NextLookAfter(bool lookStarted, DateTime now, DateTime dueBefore) =>
+        lookStarted ? now.AddMinutes(1) : dueBefore;
+
+    /// <summary>OBS's program scene as it is now, or null when OBS didn't say. One Get.</summary>
+    private static async Task<string?> ProgramSceneAsync(IObsRequests obs, CancellationToken token)
+    {
+        var current = await obs.RequestAsync("GetCurrentProgramScene", null, ObsAsk, token);
+        return ObsJson.Succeeded(current) && ObsJson.Text(ObsJson.Data(current), "currentProgramSceneName") is { Length: > 0 } scene ? scene : null;
+    }
 
     /// <summary>
     /// What to do after a try at going back onto tonight's broadcast (bug
@@ -1057,12 +1128,17 @@ public sealed partial class MainForm
 
     // ---------------------------------------------------------------- OBS chores (off the UI thread)
 
-    /// <summary>One OBS chore at a time, off the UI thread; a chore still running skips the next.</summary>
-    private void ObsChore(IObsRequests obs, Func<IObsRequests, CancellationToken, Task> chore)
+    /// <summary>
+    /// One OBS chore at a time, off the UI thread; a chore still running
+    /// skips the next. True when this one was started, false when it was
+    /// skipped (bug hunt 26 #2/#21, lookback: the look's next time is only
+    /// put on when the look really started).
+    /// </summary>
+    private bool ObsChore(IObsRequests obs, Func<IObsRequests, CancellationToken, Task> chore)
     {
         if (Interlocked.Exchange(ref _obsChoreBusy, 1) == 1)
         {
-            return;
+            return false;
         }
 
         var token = _streamWatchStop.Token;
@@ -1081,6 +1157,7 @@ public sealed partial class MainForm
                 Volatile.Write(ref _obsChoreBusy, 0);
             }
         }, token);
+        return true;
     }
 
     /// <summary>
@@ -1111,6 +1188,12 @@ public sealed partial class MainForm
             _obsHasCollection = whole;
             _obsCollectionKnown = true;
         }
+
+        // Bug hunt 26 #2/#3, lookback: what is missing, in words, for the light to name (see _obsMissingWords).
+        _obsMissingWords = MissingWordsAfterLook(
+            StreamObsLook.SetUpFor(look, _settings.StreamMixEnabled),
+            StreamObsLook.MissingFor(look, _settings.StreamMixEnabled),
+            _obsMissingWords);
 
         _obsCollectionCurrent = look.CollectionCurrent;
 
@@ -1211,6 +1294,67 @@ public sealed partial class MainForm
         ObsSetUpState.NotKnown => null,
         _ => false,
     };
+
+    /// <summary>
+    /// What HeatCaller's collection is missing, in words, after a look (bug
+    /// hunt 26 #2/#3, lookback): the parts when it is in use with a part
+    /// missing; empty when it is whole, not there, or not the one in use;
+    /// as it was when OBS didn't say. Pure.
+    /// </summary>
+    internal static string MissingWordsAfterLook(ObsSetUpState state, IReadOnlyList<string> missing, string before) => state switch
+    {
+        ObsSetUpState.PartMissing => MissingInWords(missing),
+        ObsSetUpState.NotKnown => before,
+        _ => string.Empty,
+    };
+
+    /// <summary>
+    /// ObsSetupPlan.Missing's list as a few words to go inside a sentence,
+    /// with no full stop: a part missing from one scene keeps its scene
+    /// ("the overlay in Grid"), a part missing from several is said once
+    /// ("HeatCaller's sound", not once for each of seven scenes), and past
+    /// three things the rest are counted ("... and 2 more"). Pure.
+    /// </summary>
+    internal static string MissingInWords(IReadOnlyList<string> missing)
+    {
+        const string In = " in ";
+        var said = new List<string>();
+
+        foreach (var item in missing)
+        {
+            var at = item.IndexOf(In, StringComparison.Ordinal);
+            var words = item;
+
+            if (at > 0)
+            {
+                var part = item[..at];
+
+                if (missing.Count(m => m.StartsWith(part + In, StringComparison.Ordinal)) > 1)
+                {
+                    words = part;
+                }
+            }
+
+            if (!said.Contains(words))
+            {
+                said.Add(words);
+            }
+        }
+
+        const int Most = 3;
+
+        if (said.Count > Most)
+        {
+            return $"{string.Join(", ", said.Take(Most))} and {said.Count - Most} more";
+        }
+
+        return said.Count switch
+        {
+            0 => string.Empty,
+            1 => said[0],
+            _ => $"{string.Join(", ", said.Take(said.Count - 1))} and {said[^1]}",
+        };
+    }
 
     /// <summary>What Go live is told (StreamNightParts.ObsSetUpWhole): the last known answer, or null before any look has said. Pure.</summary>
     internal static bool? SetUpWholeNow(bool known, bool whole) => known ? whole : null;
@@ -2402,7 +2546,26 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>Whether a stream just seen to stop takes Be right back off - only on the tick the stream stops, and only when it is on (bug hunt 26 #16).</summary>
-    internal static bool StreamStoppedTakesBeRightBackOff(bool wasStreaming, bool streamingNow, bool beRightBackOn) =>
+    /// <summary>
+    /// Whether the tick asks OBS what it is showing: only on the tick the
+    /// stream is seen to stop, and only when Be right back is on (bug hunt
+    /// 26 #16). The answer goes to StreamStoppedTakesBeRightBackOff. Pure.
+    /// </summary>
+    internal static bool StreamStopAsksObsItsScene(bool wasStreaming, bool streamingNow, bool beRightBackOn) =>
         wasStreaming && !streamingNow && beRightBackOn;
+
+    /// <summary>
+    /// Whether a stream just seen to stop takes Be right back off (bug hunt
+    /// 26 #16): only for the stop itself, only when it is on, and - the
+    /// lookback - only when OBS says it is showing some other scene. While
+    /// OBS still shows Be right back it stays on, so when the stream starts
+    /// again HeatCaller's own still puts the race back by itself and a
+    /// director's own still holds the race's scene switches. A scene OBS
+    /// didn't give (<paramref name="programScene"/> null or empty) proves
+    /// nothing and leaves it on. Pure.
+    /// </summary>
+    internal static bool StreamStoppedTakesBeRightBackOff(bool wasStreaming, bool streamingNow, bool beRightBackOn, string? programScene) =>
+        wasStreaming && !streamingNow && beRightBackOn
+        && programScene is { Length: > 0 }
+        && !string.Equals(programScene, ObsSetupPlan.BeRightBack, StringComparison.Ordinal);
 }

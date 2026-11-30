@@ -9,12 +9,13 @@ public sealed class BugHunt26_RaceVideoCardTests
 {
     private static readonly DateTime Start = new(2026, 11, 30, 19, 0, 0, DateTimeKind.Utc);
 
-    private static StreamTonight.Piece Piece(int startMinute, int? endMinute, string videoId = "", bool hidden = false) => new()
+    private static StreamTonight.Piece Piece(int startMinute, int? endMinute, string videoId = "", bool hidden = false, bool test = false) => new()
     {
         StartedUtc = Start.AddMinutes(startMinute),
         EndedUtc = endMinute is { } end ? Start.AddMinutes(end) : null,
         VideoId = videoId,
         Hidden = hidden,
+        Test = test,
     };
 
     // ---------------------------------------------------------------- #6: which link box
@@ -53,6 +54,24 @@ public sealed class BugHunt26_RaceVideoCardTests
         Assert.Equal((0, false), RelaySettingsControl.LinkBoxFor([Piece(0, 30, hidden: true)]));
     }
 
+    [Fact]
+    public void Hunt26_6_Lookback_A_leftover_test_piece_is_never_the_box_chosen()
+    {
+        // The lookback's path: a failed Test the stream left piece 1 as a test, and the night ran as piece 2.
+        // The light counts piece 2 (StillNeedsLink); the box was piece 1's.
+        Assert.Equal((1, true), RelaySettingsControl.LinkBoxFor([Piece(0, 5, test: true), Piece(40, 90)]));
+        Assert.Equal((2, true), RelaySettingsControl.LinkBoxFor([Piece(0, 5, test: true), Piece(40, 90, "bbbbbbbbbbb"), Piece(95, 120)]));
+
+        // The box chosen is always one the light counts, when it counts any.
+        StreamTonight.Piece[] pieces = [Piece(0, 5, test: true), Piece(10, 30, hidden: true), Piece(40, 90), Piece(95, 120)];
+        var pick = RelaySettingsControl.LinkBoxFor(pieces);
+        Assert.NotNull(pick);
+        Assert.True(StreamTonight.StillNeedsLink(pieces[pick!.Value.Index]));
+
+        // A test piece the director carried on as the real stream is real again, and still chosen.
+        Assert.Equal((0, true), RelaySettingsControl.LinkBoxFor([Piece(0, 30, test: false), Piece(40, 90, "bbbbbbbbbbb")]));
+    }
+
     // ---------------------------------------------------------------- #5: the row is opened first
 
     [Fact]
@@ -65,6 +84,23 @@ public sealed class BugHunt26_RaceVideoCardTests
         Assert.True(opened >= 0 && focused > opened);
         Assert.Contains("LinkBoxFor(", focus);
         Assert.Contains("HoldOutsideRowWhile(", focus);
+    }
+
+    [Fact]
+    public void Hunt26_5_Lookback_The_row_is_held_whether_or_not_the_box_took_the_keyboard_and_by_the_pages_rule()
+    {
+        var focus = Between(Source("RelaySettingsControl.Video.cs"), "internal bool FocusOpenPieceLink()", "private static string LinkOf(");
+
+        // The hold used to be set only inside "if (box.Focus())": a box that could not take the keyboard left the row borrowed for good.
+        Assert.DoesNotContain("if (box.Focus())", focus);
+        Assert.Contains("var tookKeyboard = box.Focus();", focus);
+        Assert.Contains("new StreamPageControl.BorrowedRowHold(tookKeyboard, DateTime.UtcNow)", focus);
+
+        // And it used to be the card's ContainsFocus alone, false the moment the browser is in front.
+        Assert.DoesNotContain("HoldOutsideRowWhile(() => card is { IsDisposed: false } && card.ContainsFocus)", focus);
+        Assert.Contains("hold.StillNeeded(", focus);
+        Assert.Contains("keyboardElsewhereOnPage: !inCard && onPage.ContainsFocus", focus);
+        Assert.Contains("gotWhatItCameFor: linkNow.Length > 0 && linkNow != linkBefore", focus);
     }
 
     // ---------------------------------------------------------------- #32: Race video can't be turned off under a stream

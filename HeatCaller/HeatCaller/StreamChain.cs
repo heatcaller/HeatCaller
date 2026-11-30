@@ -75,6 +75,14 @@ public static class StreamChain
         public bool ObsOnThisPc { get; init; }
         public string ObsVersion { get; init; } = string.Empty;
         public bool ObsSetUp { get; init; }
+        /// <summary>
+        /// The plain words for what HeatCaller's collection is missing when
+        /// it is the one in use but a part Set up OBS makes isn't there
+        /// ("HeatCaller's sound", "the overlay in Grid"); empty when it is
+        /// whole, not known, or not the collection in use (bug hunt 26 #2
+        /// and #3, lookback). Only read while <see cref="ObsSetUp"/> is false.
+        /// </summary>
+        public string ObsMissing { get; init; } = string.Empty;
         public string CameraName { get; init; } = string.Empty;
         public Picture Picture { get; init; }
         public bool WebServerRunning { get; init; }
@@ -90,6 +98,12 @@ public static class StreamChain
 
         // --- Sound ---
         public bool StreamMixOn { get; init; }
+        /// <summary>
+        /// The Stream sound setting itself is ticked (AppSettings.StreamMixEnabled),
+        /// whether or not the mix has started running yet (bug hunt 26 #3,
+        /// lookback). <see cref="StreamMixOn"/> true says it is ticked too.
+        /// </summary>
+        public bool StreamSoundTicked { get; init; }
         public bool ObsTakesDesktopAudio { get; init; }
         public int UnsafeSongs { get; init; }
         public double SilentSeconds { get; init; }
@@ -275,6 +289,22 @@ public static class StreamChain
 
         var obs = i.ObsVersion.Length > 0 ? "OBS " + i.ObsVersion : "OBS";
 
+        // WHY (30 Nov 2026, bug hunt 26 #2 and #3, lookback): "set up" now
+        // means whole, so the two "not set up" lights below also showed when
+        // HeatCaller's scenes were all there and one part was missing -
+        // ticking Stream sound while live, as the Sound light itself says to,
+        // leaves HeatCaller's sound owed - and they said OBS "is streaming
+        // without HeatCaller's scenes, camera and graphics", which was not
+        // true. With the part known, the light says the scenes are there and
+        // names what is missing. Still amber; the button only while Set up
+        // OBS can run (it is refused while OBS streams, bug hunt 26 #33).
+        if (!i.ObsSetUp && i.ObsMissing.Length > 0)
+        {
+            return i.Obs == ObsState.Streaming
+                ? new(LinkId.CameraAndObs, name, Light.Amber, PartMissingWords(obs, where, i.ObsMissing, streaming: true))
+                : new(LinkId.CameraAndObs, name, Light.Amber, PartMissingWords(obs, where, i.ObsMissing, streaming: false), Fix.SetUpObs);
+        }
+
         // WHY (30 Nov 2026, bug hunt 26 #33): while OBS streamed, this light
         // still said "Press Set up OBS" with the button beside it, and the fix
         // guide added "HeatCaller can do this itself" - but Set up OBS is
@@ -307,6 +337,22 @@ public static class StreamChain
         return new(LinkId.CameraAndObs, name, Light.Green, $"{obs} on {where} · HeatCaller scenes set up{camera}{moving}");
     }
 
+    /// <summary>
+    /// What the Camera and OBS light says when HeatCaller's scenes are in use
+    /// and a part Set up OBS makes is missing (bug hunt 26 #2, lookback).
+    /// <paramref name="obs"/> is "OBS 32.0.2", <paramref name="where"/> "this
+    /// laptop" or the address, <paramref name="missing"/> the part in plain
+    /// words. While OBS streams it says when, not "Press": Set up OBS is
+    /// refused then.
+    /// </summary>
+    internal static string PartMissingWords(string obs, string where, string missing, bool streaming)
+    {
+        var part = missing.Trim().TrimEnd('.');
+        return streaming
+            ? $"{obs} on {where} is streaming with HeatCaller's scenes, but something Set up OBS makes is missing: {part}. Once the stream has stopped, Set up OBS adds it."
+            : $"{obs} on {where} has HeatCaller's scenes, but something Set up OBS makes is missing: {part}. Press Set up OBS to add it.";
+    }
+
     /// <summary>What the Sound light says when OBS is streaming and nothing takes HeatCaller's stream sound (bug hunt 25 #19).</summary>
     internal const string NobodyTakingSoundWords =
         "OBS isn't taking HeatCaller's sound, so the stream is going out without it. In OBS, check the HeatCaller sound source; once the stream has stopped, Set up OBS puts it right.";
@@ -328,11 +374,30 @@ public static class StreamChain
         : noneSinceUtc is { } since && nowUtc - since >= SoundUntakenGrace ? 0
         : (int?)null;
 
-    /// <summary>What the Sound light says when OBS's own sound is muted and Stream sound is off (bug hunt 26 #3).</summary>
+    /// <summary>
+    /// What the Sound light says when OBS's own sound is muted and Stream sound is off (bug hunt 26 #3).
+    /// WHY (30 Nov 2026, bug hunt 26 #3, lookback): it said "in this row",
+    /// and the same words show in Ready to race and Race Control's STREAM
+    /// block, where there is no row. The row is named, so it is true anywhere.
+    /// </summary>
     internal const string NoSoundOnStreamWords =
         "The stream may have no sound: OBS's own sound is muted and HeatCaller's Stream sound is off. "
-        + "Turn on Stream sound in this row to send the announcer, the effects and music that's safe to stream. "
+        + "Turn on Stream sound in the Stream page's Sound row to send the announcer, the effects and music that's safe to stream. "
         + "Or unmute Desktop Audio or the mic in OBS: that sends everything in the room, music not marked safe to stream included.";
+
+    /// <summary>Stream sound is ticked: the setting itself, or the mix running (which only a ticked box does).</summary>
+    private static bool SoundTicked(Input i) => i.StreamSoundTicked || i.StreamMixOn;
+
+    /// <summary>What follows WholeSoundWords while Stream sound is ticked and the stream sound hasn't started yet (bug hunt 26 #3, lookback).</summary>
+    internal const string SoundStartingWords =
+        "HeatCaller's stream sound is starting. Once it has, Set up OBS takes HeatCaller's sound only.";
+
+    /// <summary>The same while OBS streams, when Set up OBS has to wait for the stream to stop.</summary>
+    internal const string SoundStartingWhileStreamingWords =
+        "HeatCaller's stream sound is starting. Once the stream has stopped, Set up OBS takes HeatCaller's sound only.";
+
+    /// <summary>What the Sound light says by itself while Stream sound is ticked and the stream sound hasn't started yet.</summary>
+    internal const string SoundStartingAloneWords = "HeatCaller's stream sound is starting.";
 
     /// <summary>What every "OBS takes the laptop's whole sound" line starts with.</summary>
     internal const string WholeSoundWords = "OBS takes this laptop's whole sound, so every Windows ding goes on the stream.";
@@ -356,14 +421,27 @@ public static class StreamChain
         const string name = "Sound";
         var streaming = i.Obs == ObsState.Streaming;
 
-        if (!i.StreamMixOn)
+        // WHY (30 Nov 2026, bug hunt 26 #3, lookback): this asked whether
+        // the stream sound was RUNNING, not whether Stream sound was ticked.
+        // Ticked and not yet running it said "turn on Stream sound"
+        // beside a ticked box, with a button that did nothing. The button
+        // and those words are now only for an unticked box. "In this row"
+        // also became the row's name: these words show in Ready to race and
+        // Race Control's STREAM block too, where there is no row.
+        if (!SoundTicked(i))
         {
             return streaming
                 ? new(LinkId.Sound, name, Light.Amber,
-                    WholeSoundWords + " To send HeatCaller's sound only, turn on Stream sound in this row, then press Set up OBS once the stream has stopped.")
+                    WholeSoundWords + " To send HeatCaller's sound only, turn on Stream sound in the Stream page's Sound row, then press Set up OBS once the stream has stopped.")
                 : new(LinkId.Sound, name, Light.Amber,
                     WholeSoundWords + " To send HeatCaller's sound only, turn on Stream sound, then press Set up OBS.",
                     Fix.TurnOnStreamSound);
+        }
+
+        // Ticked, and the stream sound hasn't started yet: nothing to press.
+        if (!i.StreamMixOn)
+        {
+            return new(LinkId.Sound, name, Light.Amber, WholeSoundWords + " " + (streaming ? SoundStartingWhileStreamingWords : SoundStartingWords));
         }
 
         return streaming
@@ -405,14 +483,18 @@ public static class StreamChain
         // be true with this one: one needs Desktop Audio unmuted, the other
         // the stream sound running), and before "is off", which it replaces.
         // The tick works while OBS streams, so the button is there then too.
-        if (i.NoSoundOnStream && !i.StreamMixOn && i.Obs is ObsState.Connected or ObsState.Streaming)
+        // Bug hunt 26 #3, lookback: asked of the tick itself, so a ticked box
+        // whose sound hasn't started is never told to "turn on Stream sound".
+        if (i.NoSoundOnStream && !SoundTicked(i) && i.Obs is ObsState.Connected or ObsState.Streaming)
         {
             return new(LinkId.Sound, name, Light.Amber, NoSoundOnStreamWords, Fix.TurnOnStreamSound);
         }
 
         if (!i.StreamMixOn)
         {
-            return new(LinkId.Sound, name, Light.Off, "HeatCaller's stream sound is off.");
+            // WHY (30 Nov 2026, bug hunt 26 #3, lookback): ticked and not
+            // yet running said "is off" beside a ticked box.
+            return new(LinkId.Sound, name, Light.Off, SoundTicked(i) ? SoundStartingAloneWords : "HeatCaller's stream sound is off.");
         }
 
         // WHY (29 Nov 2026, bug hunt 25 #19): this light never looked at

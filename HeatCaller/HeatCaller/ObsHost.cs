@@ -119,12 +119,37 @@ internal static class ObsHost
     /// is left alone; one that is no longer the laptop's (another venue, a
     /// new lease) still follows, which is what the follow is for (S3.3).
     /// </summary>
-    public static bool ReachesThisLaptop(string? obsHasUrl, int port, IEnumerable<IPAddress> ownAddresses)
+    public static bool ReachesThisLaptop(string? obsHasUrl, int port, IEnumerable<IPAddress> ownAddresses) =>
+        ReachesThisLaptop(obsHasUrl, port, string.Empty, ownAddresses);
+
+    /// <summary>
+    /// ReachesThisLaptop, with the laptop's own name counted as well.
+    /// WHY (30 Nov 2026, bug hunt 26 #23, lookback): only a number counted,
+    /// so a source a director had corrected to the laptop's name
+    /// (http://race-laptop:8080/overlay/...), which goes on working when the
+    /// laptop's address changes, was written over every minute. The laptop's
+    /// name and name.local reach it, as IsThisPc already says. "localhost"
+    /// still does not: on the other PC that is the other PC.
+    /// </summary>
+    /// <param name="machineName">This laptop's name; empty counts no name.</param>
+    public static bool ReachesThisLaptop(string? obsHasUrl, int port, string machineName, IEnumerable<IPAddress> ownAddresses)
     {
-        if (!Uri.TryCreate((obsHasUrl ?? string.Empty).Trim(), UriKind.Absolute, out var has)
-            || has.Port != port
-            || !IPAddress.TryParse(has.Host.Trim('[', ']'), out var address)
-            || IPAddress.IsLoopback(address))
+        if (!Uri.TryCreate((obsHasUrl ?? string.Empty).Trim(), UriKind.Absolute, out var has) || has.Port != port)
+        {
+            return false;
+        }
+
+        var host = has.Host.Trim('[', ']').TrimEnd('.');
+
+        if (!IPAddress.TryParse(host, out var address))
+        {
+            return machineName.Length > 0
+                && !string.Equals(machineName, "localhost", StringComparison.OrdinalIgnoreCase)
+                && (string.Equals(host, machineName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(host, machineName + ".local", StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (IPAddress.IsLoopback(address))
         {
             return false;
         }
@@ -133,8 +158,8 @@ internal static class ObsHost
         return ownAddresses.Any(a => (a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a).Equals(plain));
     }
 
-    /// <summary>ReachesThisLaptop against this laptop's real addresses.</summary>
-    public static bool ReachesThisLaptop(string? obsHasUrl, int port) => ReachesThisLaptop(obsHasUrl, port, OwnAddresses());
+    /// <summary>ReachesThisLaptop against this laptop's real name and addresses.</summary>
+    public static bool ReachesThisLaptop(string? obsHasUrl, int port) => ReachesThisLaptop(obsHasUrl, port, Environment.MachineName, OwnAddresses());
 
     /// <summary>
     /// Whether the once-a-minute look may give one of OBS's HeatCaller
@@ -152,12 +177,16 @@ internal static class ObsHost
     /// <param name="lastWantedBase">What it would have given at the last look, or null when there was none this run.</param>
     /// <param name="port">The web server's port.</param>
     public static bool FollowIsDue(string? obsHasUrl, string wantedBase, string? lastWantedBase, int port, IEnumerable<IPAddress> ownAddresses) =>
-        !ReachesThisLaptop(obsHasUrl, port, ownAddresses)
+        FollowIsDue(obsHasUrl, wantedBase, lastWantedBase, port, string.Empty, ownAddresses);
+
+    /// <summary>FollowIsDue, with the laptop's own name counted as reaching it (bug hunt 26 #23, lookback).</summary>
+    public static bool FollowIsDue(string? obsHasUrl, string wantedBase, string? lastWantedBase, int port, string machineName, IEnumerable<IPAddress> ownAddresses) =>
+        !ReachesThisLaptop(obsHasUrl, port, machineName, ownAddresses)
         || !string.Equals((lastWantedBase ?? string.Empty).Trim().TrimEnd('/'), wantedBase.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>FollowIsDue against this laptop's real addresses.</summary>
+    /// <summary>FollowIsDue against this laptop's real name and addresses.</summary>
     public static bool FollowIsDue(string? obsHasUrl, string wantedBase, string? lastWantedBase, int port) =>
-        FollowIsDue(obsHasUrl, wantedBase, lastWantedBase, port, OwnAddresses());
+        FollowIsDue(obsHasUrl, wantedBase, lastWantedBase, port, Environment.MachineName, OwnAddresses());
 
     /// <summary>Every address on this laptop's network adapters (an empty list if they can't be read).</summary>
     private static IEnumerable<IPAddress> OwnAddresses()

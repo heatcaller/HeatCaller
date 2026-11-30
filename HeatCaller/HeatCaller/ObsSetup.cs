@@ -192,6 +192,35 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     }
 
     /// <summary>
+    /// THE SCENES WHERE THE CAMERA, ONCE ADDED, HAS TO BE SENT TO THE BACK
+    /// (30 Nov 2026, bug hunt 26 #2, lookback). Pure, over what OBS held
+    /// when the steps were planned: every camera scene of HeatCaller's
+    /// collection that is there, already holds something, and has no camera.
+    ///
+    /// WHY: Set up OBS now also runs to put back a missing part. OBS puts a
+    /// source added to a scene on top of what the scene already holds, and
+    /// only Starting soon had its camera sent to the back afterwards. A
+    /// camera put back into Grid, Racing, Result or Between races sat over
+    /// the overlay, so the stream showed the camera with no graphics while
+    /// the light said all was set up. A scene made new, or one with nothing
+    /// in it, gets the camera first and needs nothing.
+    /// </summary>
+    public static IReadOnlyList<string> CameraGoesBehindIn(ObsSetupInputs inputs)
+    {
+        if (!string.Equals(inputs.CurrentCollection, Collection, StringComparison.Ordinal))
+        {
+            return [];
+        }
+
+        return CameraScenes
+            .Where(scene => inputs.Scenes.Contains(scene)
+                && inputs.SceneItems.TryGetValue(scene, out var list)
+                && list.Count > 0
+                && !list.Contains(CameraInput))
+            .ToList();
+    }
+
+    /// <summary>
     /// THE REQUESTS THAT SET OBS UP FOR HEATCALLER (28 Nov 2026, stream setup
     /// plan S3, S9.3, S11.3, P8). Pure: the same inputs give the same steps,
     /// so the whole sequence is tested without an OBS.
@@ -573,6 +602,9 @@ public static class ObsSetup
 
         var results = new List<ObsStepResult>();
 
+        // What OBS held when the steps that run below were planned (bug hunt 26 #2, lookback).
+        var planned = inputs;
+
         if (plan.LookAgainAfterFirstStep)
         {
             var switched = await RunStepAsync(obs, plan.Steps[0], CollectionWait, token);
@@ -605,6 +637,7 @@ public static class ObsSetup
             }
 
             plan = ObsSetupPlan.Build(after);
+            planned = after;
 
             if (plan.Refusal is { } late)
             {
@@ -630,6 +663,19 @@ public static class ObsSetup
             progress?.Report(back);
         }
 
+        // WHY (30 Nov 2026, bug hunt 26 #2, lookback): only Starting soon
+        // was done. A camera this run put back into a race scene that
+        // already held the overlay went on top of it and hid the graphics.
+        // Every other scene the camera was added to, behind what was there.
+        foreach (var scene in ObsSetupPlan.CameraGoesBehindIn(planned).Where(s => s != ObsSetupPlan.StartingSoon))
+        {
+            if (await CameraToTheBackAsync(obs, scene, token) is { } behind)
+            {
+                results.Add(behind);
+                progress?.Report(behind);
+            }
+        }
+
         return new ObsSetupReport(true, null, results);
     }
 
@@ -652,8 +698,10 @@ public static class ObsSetup
             return null;
         }
 
+        // Bug hunt 26 #2, lookback: a race scene has the graphics over the camera, not the card.
+        var over = ObsSetupPlan.RaceScenes.Contains(scene) ? "graphics" : "card";
         var step = new ObsStep("SetSceneItemIndex", new { sceneName = scene, sceneItemId = id.GetInt32(), sceneItemIndex = 0 },
-            $"Put the camera behind the card in {scene}", Optional: true);
+            $"Put the camera behind the {over} in {scene}", Optional: true);
         return await RunStepAsync(obs, step, StepWait, token);
     }
 

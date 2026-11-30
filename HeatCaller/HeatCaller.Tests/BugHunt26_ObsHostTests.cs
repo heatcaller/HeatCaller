@@ -76,6 +76,40 @@ public sealed class BugHunt26_ObsHostTests
         Assert.False(ObsHost.ReachesThisLaptop("http://127.0.0.1:8080/overlay/auto", 8080, Own));
     }
 
+    [Theory]
+    [InlineData("http://race-laptop:8080/overlay/auto")]
+    [InlineData("http://RACE-LAPTOP:8080/overlay/auto")]
+    [InlineData("http://race-laptop.local:8080/stream-audio")]
+    [InlineData(" http://race-laptop:8080/overlay/auto ")]
+    public void BugHunt26_23_Lookback_The_laptops_own_name_reaches_it_as_its_own_address_does(string obsHas)
+    {
+        // A name typed into OBS by hand was not a number, so it never "reached" and was written over every minute.
+        Assert.True(ObsHost.ReachesThisLaptop(obsHas, 8080, "RACE-LAPTOP", Own));
+
+        // So the once-a-minute follow leaves it alone while what HeatCaller wants hasn't moved.
+        const string wanted = "http://192.168.1.142:8080/";
+        Assert.False(ObsHost.FollowIsDue(obsHas, wanted, wanted, 8080, "RACE-LAPTOP", Own));
+        Assert.True(ObsHost.FollowIsDue(obsHas, "http://169.254.20.7:8080/", wanted, 8080, "RACE-LAPTOP", Own));
+    }
+
+    [Fact]
+    public void BugHunt26_23_Lookback_Another_pcs_name_the_wrong_port_and_localhost_still_do_not_reach_it()
+    {
+        Assert.False(ObsHost.ReachesThisLaptop("http://stream-pc:8080/overlay/auto", 8080, "RACE-LAPTOP", Own));
+        Assert.False(ObsHost.ReachesThisLaptop("http://race-laptop:8081/overlay/auto", 8080, "RACE-LAPTOP", Own));
+        Assert.False(ObsHost.ReachesThisLaptop("http://race-laptop.example.com:8080/overlay/auto", 8080, "RACE-LAPTOP", Own));
+
+        // On another PC "localhost" is the other PC, whatever this laptop is called.
+        Assert.False(ObsHost.ReachesThisLaptop("http://localhost:8080/overlay/auto", 8080, "RACE-LAPTOP", Own));
+        Assert.False(ObsHost.ReachesThisLaptop("http://localhost:8080/overlay/auto", 8080, "localhost", Own));
+        Assert.False(ObsHost.ReachesThisLaptop("http://127.0.0.1:8080/overlay/auto", 8080, "RACE-LAPTOP", Own));
+
+        // No name known counts no name; the laptop's own addresses still reach it.
+        Assert.False(ObsHost.ReachesThisLaptop("http://race-laptop:8080/overlay/auto", 8080, string.Empty, Own));
+        Assert.True(ObsHost.ReachesThisLaptop("http://169.254.20.7:8080/overlay/auto", 8080, "RACE-LAPTOP", Own));
+        Assert.True(ObsHost.FollowIsDue("http://stream-pc:8080/overlay/auto", "http://192.168.1.142:8080/", "http://192.168.1.142:8080/", 8080, "RACE-LAPTOP", Own));
+    }
+
     [Fact]
     public void BugHunt26_23_A_hand_corrected_address_is_left_alone_and_a_stale_one_still_follows()
     {

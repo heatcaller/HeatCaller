@@ -28,6 +28,9 @@ public sealed class BugHunt26_StreamObsLookTests
         /// <summary>Muted or not, by input name. A name not here gets an answer with no mute in it.</summary>
         public Dictionary<string, bool> Muted { get; } = new() { ["Desktop Audio"] = true, ["Mic/Aux"] = true };
 
+        /// <summary>What GetSpecialInputs answers: OBS's Desktop Audio and mic names, null for one that isn't set.</summary>
+        public object Special { get; set; } = new { desktop1 = "Desktop Audio", desktop2 = (string?)null, mic1 = "Mic/Aux" };
+
         public HashSet<string> Silent { get; } = [];
 
         public List<(string Type, string Data)> Asked { get; } = [];
@@ -45,7 +48,7 @@ public sealed class BugHunt26_StreamObsLookTests
             object? answer = type switch
             {
                 "GetSceneCollectionList" => new { currentSceneCollectionName = Current, sceneCollections = Collections.ToArray() },
-                "GetSpecialInputs" => new { desktop1 = "Desktop Audio", desktop2 = (string?)null, mic1 = "Mic/Aux" },
+                "GetSpecialInputs" => Special,
                 "GetInputMute" => MuteOf(JsonDocument.Parse(json).RootElement.GetProperty("inputName").GetString() ?? string.Empty),
                 "GetInputSettings" => new { inputSettings = new { url = "http://localhost:8080/overlay/auto" } },
                 "GetSceneList" => new { scenes = Scenes.Select(s => new { sceneName = s }).ToArray() },
@@ -284,6 +287,31 @@ public sealed class BugHunt26_StreamObsLookTests
         var noSpecial = SetUp(withSound: false);
         noSpecial.Silent.Add("GetSpecialInputs");
         Assert.Null((await LookAt(noSpecial)).OwnSoundMuted);
+    }
+
+    [Fact]
+    public async Task BugHunt26_3_Lookback_With_no_desktop_audio_and_no_mic_set_in_obs_muted_is_not_known()
+    {
+        // A club whose camera carries the sound: OBS has neither set. Nothing unmuted used to read as "muted".
+        var obs = SetUp(withSound: false);
+        obs.Special = new { desktop1 = (string?)null, desktop2 = (string?)null, mic1 = (string?)null, mic2 = (string?)null };
+
+        var look = await LookAt(obs);
+
+        Assert.Null(look.OwnSoundMuted);
+        Assert.False(StreamObsLook.NoSoundOnStream(look, streamSound: false));
+        Assert.DoesNotContain(obs.Asked, a => a.Type == "GetInputMute");
+
+        // Only a mic set, and muted: that is known, and it is muted.
+        var micOnly = SetUp(withSound: false);
+        micOnly.Special = new { desktop1 = (string?)null, mic1 = "Mic/Aux" };
+        Assert.True((await LookAt(micOnly)).OwnSoundMuted);
+
+        // The rule by itself.
+        Assert.Null(StreamObsLook.OwnSoundMutedFor(anyUnmuted: false, anyUnknown: false, inputs: 0));
+        Assert.True(StreamObsLook.OwnSoundMutedFor(false, false, inputs: 1));
+        Assert.Null(StreamObsLook.OwnSoundMutedFor(false, anyUnknown: true, inputs: 2));
+        Assert.False(StreamObsLook.OwnSoundMutedFor(anyUnmuted: true, true, 2));
     }
 
     [Fact]

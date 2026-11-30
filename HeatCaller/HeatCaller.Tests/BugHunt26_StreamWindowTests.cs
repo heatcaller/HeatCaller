@@ -273,6 +273,152 @@ public sealed class BugHunt26_StreamWindowTests
         Assert.Contains("has the laptop's new address.", Source("ObsSetup.cs"));
     }
 
+    // ---------------------------------------------------------------- lookback: a look that didn't go on during long work
+
+    [Fact]
+    public void Hunt26_29_Lookback_A_look_that_did_not_go_on_while_long_work_runs_is_said_under_look()
+    {
+        const string failed = "Updating the overlay's address didn't work: OBS didn't answer.";
+
+        // The Camera and OBS row's line is still the long work's (as pinned above)...
+        Assert.Null(MainForm.LookLineAfter(false, failed, longWorkRunning: true, "Setting up OBS...", string.Empty));
+
+        // ...so it is said under Look: instead. Before, nothing said it anywhere.
+        var waiting = MainForm.LookNotOnStreamWords(done: false, failed, longWorkRunning: true);
+        Assert.Equal("This look isn't on the stream: " + failed, waiting);
+
+        // With no long work running the Camera and OBS row says it, so it is not said twice.
+        Assert.Equal(string.Empty, MainForm.LookNotOnStreamWords(false, failed, longWorkRunning: false));
+
+        // A look that went on says nothing, and so takes an earlier one off.
+        Assert.Equal(string.Empty, MainForm.LookNotOnStreamWords(true, "OBS's overlay has the laptop's new address.", true));
+        Assert.Equal(string.Empty, MainForm.LookNotOnStreamWords(true, "OBS's overlay has the laptop's new address.", false));
+
+        // Look:'s own words stay, with it after them.
+        const string own = "Follows the race by itself. Picking another look puts it on the stream now.";
+        Assert.Equal(own, MainForm.LookWordsWith(own, string.Empty));
+        Assert.Equal(own + " " + waiting, MainForm.LookWordsWith(own, waiting));
+        Assert.Equal(waiting, MainForm.LookWordsWith(string.Empty, waiting));
+    }
+
+    [Fact]
+    public void Hunt26_29_Lookback_The_window_keeps_it_under_look_and_asks_after_obs_has_answered()
+    {
+        var source = Source("MainForm.StreamPage.cs");
+        var put = Between(source, "private bool PutLookOnTheStream()", "private string _lookFailedWords");
+
+        var answered = put.IndexOf("await ObsSetup.FollowOverlayAsync(", StringComparison.Ordinal);
+        var asked = put.IndexOf("LookNotOnStreamWords(moved.Done, moved.Words, _streamMainRunning)", StringComparison.Ordinal);
+        Assert.True(answered >= 0 && asked > answered, "Whether the look went on during long work is asked once OBS has answered.");
+        Assert.Contains("_lookNotOnStreamWords = waiting;", put);
+
+        // Look:'s line is drawn with it, every time it is drawn.
+        Assert.Contains("_lookWords.Text = LookWordsWith(words, _lookNotOnStreamWords);", Between(source, "private void ShowLookWords()", "private string _lookNotOnStreamWords"));
+    }
+
+    // ---------------------------------------------------------------- lookback: a part missing from HeatCaller's scenes (P3 / O2)
+
+    [Fact]
+    public void Hunt26_Lookback_A_missing_part_is_named_and_the_light_does_not_say_obs_has_no_heatcaller_scenes()
+    {
+        var part = Ready(Now) with { ObsSetUp = false, ObsMissing = "HeatCaller's sound" };
+
+        // Not streaming: the scenes are there, the part is named, and Set up OBS adds it.
+        var before = Link(part, StreamChain.LinkId.CameraAndObs);
+        Assert.Equal(StreamChain.Light.Amber, before.Light);
+        Assert.Equal(StreamChain.Fix.SetUpObs, before.Fix);
+        Assert.Equal(
+            "OBS 32.0.2 on this laptop has HeatCaller's scenes, but something Set up OBS makes is missing: HeatCaller's sound. Press Set up OBS to add it.",
+            before.Words);
+
+        // Streaming (Stream sound ticked while live, as the Sound light says to): no button, and nothing untrue.
+        var streaming = Link(part with { Obs = StreamChain.ObsState.Streaming, OpenPieceSinceUtc = Now.AddMinutes(-5) }, StreamChain.LinkId.CameraAndObs);
+        Assert.Equal(StreamChain.Light.Amber, streaming.Light);
+        Assert.Equal(StreamChain.Fix.None, streaming.Fix);
+        Assert.Equal(
+            "OBS 32.0.2 on this laptop is streaming with HeatCaller's scenes, but something Set up OBS makes is missing: HeatCaller's sound. Once the stream has stopped, Set up OBS adds it.",
+            streaming.Words);
+        Assert.DoesNotContain("without HeatCaller's scenes", streaming.Words);
+        Assert.DoesNotContain("Press Set up OBS", streaming.Words);
+
+        // A full stop the window's words may end with is not doubled.
+        Assert.Contains("is missing: the overlay in Grid. Press", StreamChain.PartMissingWords("OBS", "this laptop", "the overlay in Grid.", streaming: false));
+    }
+
+    [Fact]
+    public void Hunt26_Lookback_Not_set_up_at_all_keeps_its_words_and_a_whole_set_up_is_never_called_missing()
+    {
+        // Nothing named: not set up at all, or not the collection in use. As before.
+        var none = Ready(Now) with { ObsSetUp = false };
+        Assert.Contains("Press Set up OBS to add HeatCaller's scenes, camera and graphics.", Link(none, StreamChain.LinkId.CameraAndObs).Words);
+        Assert.Contains(
+            "is streaming without HeatCaller's scenes, camera and graphics. Once the stream has stopped, Set up OBS adds them.",
+            Link(none with { Obs = StreamChain.ObsState.Streaming }, StreamChain.LinkId.CameraAndObs).Words);
+
+        // Words left over from an earlier look never amber a set-up that is whole.
+        Assert.Equal(StreamChain.Light.Green, Link(Ready(Now) with { ObsMissing = "HeatCaller's sound" }, StreamChain.LinkId.CameraAndObs).Light);
+
+        // The states said before it still are: the phone pages server off is red, whatever is missing.
+        Assert.Equal(StreamChain.Fix.StartWebServer, Link(none with { ObsMissing = "HeatCaller's sound", WebServerRunning = false }, StreamChain.LinkId.CameraAndObs).Fix);
+
+        // The window passes on what the once-a-minute look found.
+        var input = Between(Source("MainForm.Stream.cs"), "private StreamChain.Input StreamInput()", "internal static (string Words, StreamChain.Light Light) StreamBarWords(");
+        Assert.Contains("ObsMissing = _obsMissingWords,", input);
+    }
+
+    // ---------------------------------------------------------------- lookback: Stream sound ticked but not running yet (P4)
+
+    [Fact]
+    public void Hunt26_3_Lookback_Turn_on_stream_sound_is_only_offered_while_the_box_is_unticked()
+    {
+        var whole = Ready(Now) with { ObsTakesDesktopAudio = true, StreamMixOn = false };
+
+        // Unticked: the button, as before.
+        Assert.Equal(StreamChain.Fix.TurnOnStreamSound, Link(whole, StreamChain.LinkId.Sound).Fix);
+
+        // Ticked, the stream sound not running yet: it said "turn on Stream sound" with a button that did nothing.
+        var starting = Link(whole with { StreamSoundTicked = true }, StreamChain.LinkId.Sound);
+        Assert.Equal(StreamChain.Light.Amber, starting.Light);
+        Assert.Equal(StreamChain.Fix.None, starting.Fix);
+        Assert.Equal(StreamChain.WholeSoundWords + " " + StreamChain.SoundStartingWords, starting.Words);
+        Assert.Contains("stream sound is starting", starting.Words);
+        Assert.DoesNotContain("turn on Stream sound", starting.Words, StringComparison.OrdinalIgnoreCase);
+
+        // The same while OBS streams, where Set up OBS waits for the stream to stop.
+        var live = Link(whole with { StreamSoundTicked = true, Obs = StreamChain.ObsState.Streaming }, StreamChain.LinkId.Sound);
+        Assert.Equal(StreamChain.Fix.None, live.Fix);
+        Assert.Equal(StreamChain.WholeSoundWords + " " + StreamChain.SoundStartingWhileStreamingWords, live.Words);
+        Assert.DoesNotContain("turn on Stream sound", live.Words, StringComparison.OrdinalIgnoreCase);
+
+        // Running: Set up OBS, as before.
+        Assert.Equal(StreamChain.Fix.SetUpObs, Link(whole with { StreamSoundTicked = true, StreamMixOn = true }, StreamChain.LinkId.Sound).Fix);
+
+        // The other sound lights ask the tick too: never "is off", or "Turn on Stream sound", beside a ticked box.
+        var quiet = Link(Ready(Now) with { StreamMixOn = false, StreamSoundTicked = true, NoSoundOnStream = true }, StreamChain.LinkId.Sound);
+        Assert.Equal(StreamChain.Light.Off, quiet.Light);
+        Assert.Equal(StreamChain.Fix.None, quiet.Fix);
+        Assert.Equal(StreamChain.SoundStartingAloneWords, quiet.Words);
+
+        // The window gives the lights the setting itself, beside "ticked and running".
+        var input = Between(Source("MainForm.Stream.cs"), "private StreamChain.Input StreamInput()", "internal static (string Words, StreamChain.Light Light) StreamBarWords(");
+        Assert.Contains("StreamSoundTicked = _settings.StreamMixEnabled,", input);
+        Assert.Contains("StreamMixOn = _settings.StreamMixEnabled && StreamMix.Current?.Running == true,", input);
+    }
+
+    // ---------------------------------------------------------------- lookback: words that are true where there is no row
+
+    [Fact]
+    public void Hunt26_3_Lookback_The_sound_lights_words_name_the_row_because_they_also_show_where_there_is_none()
+    {
+        // Ready to race and Race Control's STREAM block show these too.
+        Assert.DoesNotContain("in this row", StreamChain.NoSoundOnStreamWords);
+        Assert.Contains("Turn on Stream sound in the Stream page's Sound row", StreamChain.NoSoundOnStreamWords);
+
+        var live = Link(Ready(Now) with { ObsTakesDesktopAudio = true, StreamMixOn = false, Obs = StreamChain.ObsState.Streaming }, StreamChain.LinkId.Sound);
+        Assert.DoesNotContain("in this row", live.Words);
+        Assert.Contains("turn on Stream sound in the Stream page's Sound row, then press Set up OBS once the stream has stopped.", live.Words);
+    }
+
     // ---------------------------------------------------------------- #27: the last pictures
 
     [Fact]

@@ -408,16 +408,58 @@ internal sealed class YouTubeNight
     /// else a new one. The caller saves its Id in YouTubeReusableStreamId and
     /// gives OBS its RtmpsAddress and StreamKey (over loopback only - N4).
     /// </summary>
-    internal static async Task<YouTubeStream> EnsureStreamAsync(YouTubeLive api, string? savedStreamId, string title, CancellationToken ct)
+    /// <param name="press">Go live's press (bug hunt 26 #19, lookback): this is its first YouTube call, so it gets the press's fresh send too.</param>
+    internal static async Task<YouTubeStream> EnsureStreamAsync(YouTubeLive api, string? savedStreamId, string title, CancellationToken ct, DirectorsPress? press = null)
     {
         if (!string.IsNullOrWhiteSpace(savedStreamId)
-            && await api.GetStreamAsync(savedStreamId.Trim(), ct).ConfigureAwait(false) is { } kept)
+            && await api.GetStreamAsync(savedStreamId.Trim(), ct, press).ConfigureAwait(false) is { } kept)
         {
             return kept;
         }
 
-        return await api.InsertReusableStreamAsync(title, ct).ConfigureAwait(false);
+        return await api.InsertReusableStreamAsync(title, ct, press).ConfigureAwait(false);
     }
+
+    // ---- A broadcast left on since yesterday (bug hunt 26 #12, lookback) ----
+
+    /// <summary>
+    /// How long a broadcast from the race night before can have been on air
+    /// and still be taken as tonight's stream. The same 20 hours after which
+    /// StreamTonight lets go of a piece left open from an earlier night
+    /// (StreamTonight.EarlierNights).
+    /// </summary>
+    internal static readonly TimeSpan LeftOnAfter = TimeSpan.FromHours(20);
+
+    /// <summary>
+    /// True when a saved broadcast is one left on since yesterday: it is the
+    /// race night before's, it is on air, and it started LeftOnAfter ago or
+    /// more. Both times on the laptop's clock. Pure.
+    /// WHY (30 Nov 2026, bug hunt 26 #12, lookback): the fix for a stream
+    /// running past 6am took any broadcast from the night before that was
+    /// still on air. One left on since yesterday afternoon was taken too,
+    /// but the piece made for it is over 20 hours old, which StreamTonight
+    /// throws away as an earlier night's: the page said "YouTube is live"
+    /// and phones got no Watch live and no Watch buttons. A stream that
+    /// began under 20 hours ago is still taken, as before.
+    /// </summary>
+    /// <param name="tonights">The saved record is this race night's own.</param>
+    internal static bool LeftOnFromYesterday(bool tonights, bool onAir, DateTime? startedLaptopUtc, DateTime nowUtc) =>
+        !tonights && onAir && startedLaptopUtc is { } started && nowUtc - started >= LeftOnAfter;
+
+    private bool IsLeftOnFromYesterday(bool tonights, YouTubeBroadcast broadcast) =>
+        LeftOnFromYesterday(
+            tonights,
+            broadcast.IsOnAir,
+            broadcast.ActualStartUtc is { } start ? _api.Http.ToLaptopUtc(start) : null,
+            _api.Http.UtcNow);
+
+    /// <summary>
+    /// Yesterday's broadcast, still on air, that was NOT taken as tonight's
+    /// (LeftOnFromYesterday); null when there is none. Kept apart from
+    /// Broadcast so nothing reads it as tonight's stream, and held so Stop
+    /// can end it (StopAsync).
+    /// </summary>
+    public YouTubeBroadcast? Yesterdays { get; private set; }
 
     // ---- Start-up ----
 
@@ -502,6 +544,19 @@ internal sealed class YouTubeNight
                 return YouTubeResume.NothingToResume;
             }
 
+            // WHY (30 Nov 2026, bug hunt 26 #12, lookback): see
+            // LeftOnFromYesterday. Not taken as tonight's: no video, no
+            // "went live", no piece. The record stays and the broadcast is
+            // held so Stop can end it, and the page says what to do. Refused,
+            // not NoAnswer: asking again by the clock would change nothing.
+            if (IsLeftOnFromYesterday(tonights, broadcast))
+            {
+                Yesterdays = broadcast;
+                Set(YouTubeNightState.Failed, YouTubeLight.Red, YouTubeWords.YesterdaysStillLive);
+                return YouTubeResume.Refused;
+            }
+
+            Yesterdays = null;
             Broadcast = broadcast;
 
             if (broadcast.LifeCycleStatus == "live")
@@ -522,7 +577,7 @@ internal sealed class YouTubeNight
         catch (YouTubeException ex)
         {
             // The record stays, so a later try can still re-attach.
-            Said(ex);
+            Said(ex, asksAgain: true);
             return ex.Failure == YouTubeFailure.TryLater ? YouTubeResume.NoAnswer : YouTubeResume.Refused;
         }
         finally
@@ -622,7 +677,12 @@ internal sealed class YouTubeNight
     /// one, and binds the club's stream to it. Then the caller starts OBS;
     /// TickAsync watches for live. True when it's ready for OBS.
     /// </summary>
-    public async Task<bool> GoLiveAsync(CancellationToken ct)
+    /// <param name="press">
+    /// The director's press this is part of, when the caller made one for
+    /// calls of its own before this (the Stream page's Go live asks for the
+    /// club's stream first); null makes one here.
+    /// </param>
+    public async Task<bool> GoLiveAsync(CancellationToken ct, DirectorsPress? press = null)
     {
         if (string.IsNullOrWhiteSpace(_plan.StreamId))
         {
@@ -634,7 +694,11 @@ internal sealed class YouTubeNight
         // WHY (30 Nov 2026, bug hunt 26 #19): the director's own press. After
         // an outage the calls below were refused unsent for up to five
         // minutes, behind the backoff the unattended asking had run up.
-        var press = new DirectorsPress();
+        // WHY (30 Nov 2026, bug hunt 26 #19, lookback): a press was made
+        // here, after Go live's first YouTube call had already gone without
+        // one. The caller's is used now, so the whole of one Go live is one
+        // press: still one fresh send for each call name, and no more.
+        press ??= new DirectorsPress();
 
         try
         {
@@ -746,6 +810,7 @@ internal sealed class YouTubeNight
         // happened does not make a second broadcast beside one still live
         // from before 6am, and never takes one saved under another channel.
         var record = _store.Load();
+        Yesterdays = null;
 
         if (record is { BroadcastId.Length: > 0 } && !AnotherChannels(record.ChannelId, _plan.ChannelId))
         {
@@ -755,6 +820,16 @@ internal sealed class YouTubeNight
                 && await _api.GetBroadcastAsync(record.BroadcastId, ct, press).ConfigureAwait(false) is { IsOver: false } saved
                 && (tonights || saved.IsOnAir))
             {
+                // WHY (30 Nov 2026, bug hunt 26 #12, lookback): see
+                // LeftOnFromYesterday. It is held so Stop can end it, and
+                // nothing is made beside it: OBS is still sending to the
+                // club's one stream, which a second broadcast would take.
+                if (IsLeftOnFromYesterday(tonights, saved))
+                {
+                    Yesterdays = saved;
+                    throw new YouTubeException(YouTubeFailure.Refused, "yesterdayStillLive");
+                }
+
                 Keep(saved, goLive || record.GoLivePressed);
                 return saved;
             }
@@ -934,7 +1009,7 @@ internal sealed class YouTubeNight
         }
         catch (YouTubeException ex)
         {
-            Said(ex);
+            Said(ex, asksAgain: true);
         }
         finally
         {
@@ -961,14 +1036,21 @@ internal sealed class YouTubeNight
 
         try
         {
-            if (Broadcast is null)
+            // WHY (30 Nov 2026, bug hunt 26 #12, lookback): a broadcast left
+            // on since yesterday is not tonight's (it is never in Broadcast),
+            // and the page tells the director to press Stop to end it. Stop
+            // ends it.
+            var yesterdays = Yesterdays is not null;
+            var held = Yesterdays ?? Broadcast;
+
+            if (held is null)
             {
                 Set(YouTubeNightState.Off, YouTubeLight.None, null);
                 return true;
             }
 
-            var now = await _api.GetBroadcastAsync(Broadcast.Id, ct, press).ConfigureAwait(false);
-            string? words = null;
+            var now = await _api.GetBroadcastAsync(held.Id, ct, press).ConfigureAwait(false);
+            string? words = yesterdays ? YouTubeWords.YesterdaysEnded : null;
 
             if (now is not null && !now.IsOver)
             {
@@ -987,6 +1069,7 @@ internal sealed class YouTubeNight
             }
 
             _store.Clear();
+            Yesterdays = null;
             Set(YouTubeNightState.Ended, YouTubeLight.None, words);
             return true;
         }
@@ -1103,7 +1186,14 @@ internal sealed class YouTubeNight
         WentLive?.Invoke();
     }
 
-    private void Said(YouTubeException ex)
+    /// <param name="asksAgain">
+    /// HeatCaller asks again by itself after this (the tick, and going back
+    /// onto tonight's broadcast). False for anything a person pressed.
+    /// WHY (30 Nov 2026, bug hunt 26 #19, lookback): a call held back by
+    /// HeatCaller's own wait said "waiting... before it asks again" after Go
+    /// live, Stop and Schedule too, where nothing asks again.
+    /// </param>
+    private void Said(YouTubeException ex, bool asksAgain = false)
     {
         switch (ex.Failure)
         {
@@ -1113,7 +1203,10 @@ internal sealed class YouTubeNight
 
             case YouTubeFailure.TryLater:
                 // Keep where it was: the next tick tries again.
-                Set(State == YouTubeNightState.Preparing ? YouTubeNightState.Off : State, YouTubeLight.Amber, ex.Message);
+                Set(
+                    State == YouTubeNightState.Preparing ? YouTubeNightState.Off : State,
+                    YouTubeLight.Amber,
+                    asksAgain && ex.Reason == "waitingToAskAgain" ? YouTubeWords.WaitingToAskAgain : ex.Message);
                 _saidTryLater = true;
                 break;
 

@@ -183,6 +183,120 @@ public sealed class BugHunt26_StreamPageTests
         }, Ready);
     }
 
+    // ---------------------------------------------------------------- #5, lookback: when the borrowed row is handed back
+
+    [Theory]
+    // In the browser copying the link, or a box up: the keyboard is nowhere on the page. Kept.
+    [InlineData(false, false, false, true, 1, true)]
+    [InlineData(false, false, false, true, 240, true)]
+    // The keyboard in the row: kept, however long.
+    [InlineData(true, false, false, true, 0, true)]
+    // The keyboard moved to another control on the Stream page: handed back.
+    [InlineData(false, true, false, true, 1, false)]
+    // The piece got its link: handed back, wherever the keyboard is.
+    [InlineData(false, false, true, true, 1, false)]
+    [InlineData(true, false, true, true, 0, false)]
+    // Away for longer than the limit: handed back.
+    [InlineData(false, false, false, true, 301, false)]
+    // The box never took the keyboard: a short while, not for good - and not shut because the keyboard is still on Paste the link.
+    [InlineData(false, true, false, false, 5, true)]
+    [InlineData(false, false, false, false, 5, true)]
+    [InlineData(false, true, false, false, 21, false)]
+    [InlineData(false, false, false, false, 21, false)]
+    public void Hunt26_5_Lookback_The_borrowed_row_is_kept_while_the_director_is_away_and_handed_back_when_done(
+        bool inIt, bool elsewhereOnPage, bool gotIt, bool wasInIt, int secondsSince, bool kept) =>
+        Assert.Equal(kept, StreamPageControl.BorrowedRowKept(inIt, elsewhereOnPage, gotIt, wasInIt, TimeSpan.FromSeconds(secondsSince)));
+
+    [Fact]
+    public void Hunt26_5_Lookback_A_trip_to_the_browser_and_back_keeps_the_row_until_the_link_is_in()
+    {
+        // The box took the keyboard.
+        var hold = new StreamPageControl.BorrowedRowHold(tookKeyboard: true, Now);
+
+        // A second later the browser is in front (the old rule handed the row back here), for two minutes.
+        Assert.True(hold.StillNeeded(keyboardInIt: false, keyboardElsewhereOnPage: false, gotWhatItCameFor: false, Now.AddSeconds(1)));
+        Assert.True(hold.StillNeeded(false, false, false, Now.AddMinutes(2)));
+
+        // Back in the box: the time starts again from here.
+        Assert.True(hold.StillNeeded(true, false, false, Now.AddMinutes(2).AddSeconds(5)));
+
+        // The "That isn't a YouTube link" box is up, then away again for four minutes more.
+        Assert.True(hold.StillNeeded(false, false, false, Now.AddMinutes(6)));
+
+        // The link goes in: handed back.
+        Assert.False(hold.StillNeeded(true, false, true, Now.AddMinutes(6).AddSeconds(10)));
+    }
+
+    [Fact]
+    public void Hunt26_5_Lookback_A_box_that_could_not_take_the_keyboard_does_not_keep_the_row_for_good()
+    {
+        var hold = new StreamPageControl.BorrowedRowHold(tookKeyboard: false, Now);
+
+        // The keyboard is still on Paste the link, on the page: not shut at once...
+        Assert.True(hold.StillNeeded(false, true, false, Now.AddSeconds(1)));
+        // ...but not kept for good either.
+        Assert.False(hold.StillNeeded(false, true, false, Now + StreamPageControl.BorrowedRowUnusedLimit + TimeSpan.FromSeconds(1)));
+
+        // Clicked into within the short while, it is held like any other.
+        var clicked = new StreamPageControl.BorrowedRowHold(tookKeyboard: false, Now);
+        Assert.True(clicked.StillNeeded(true, false, false, Now.AddSeconds(10)));
+        Assert.True(clicked.StillNeeded(false, false, false, Now.AddMinutes(3)));
+        Assert.False(clicked.StillNeeded(false, true, false, Now.AddMinutes(3).AddSeconds(1)));
+    }
+
+    [Fact]
+    public void Hunt26_5_Lookback_A_row_borrowed_with_no_hold_is_handed_back_after_a_short_while()
+    {
+        OnPage((page, tick) =>
+        {
+            tick(TimeSpan.Zero);
+            page.OpenRowFromOutside(StreamPageLayout.Row.Phones);
+
+            // No hold was ever set (the old way out when the box could not take the keyboard).
+            tick(TimeSpan.FromSeconds(1));
+            Assert.Equal(StreamPageLayout.Row.Phones, page.OpenRow);
+
+            tick(StreamPageControl.BorrowedRowUnusedLimit + TimeSpan.FromSeconds(1));
+            Assert.Null(page.RowOpenedFromOutside);
+            Assert.Null(page.OpenRow);
+        }, Ready);
+    }
+
+    // ---------------------------------------------------------------- #3, lookback: a missing part does not grey the scene buttons
+
+    [Fact]
+    public void Hunt26_3_Lookback_A_missing_part_does_not_grey_the_scene_buttons_only_not_set_up_does()
+    {
+        const StreamChain.ObsState streaming = StreamChain.ObsState.Streaming;
+        const StreamChain.ObsState connected = StreamChain.ObsState.Connected;
+
+        // Whole: on, as before.
+        Assert.True(StreamPageControl.SceneButtonsOn(true, streaming, obsSetUp: true, obsMissing: ""));
+        Assert.True(StreamPageControl.SceneButtonsOn(true, connected, obsSetUp: true, obsMissing: ""));
+
+        // The lookback's path: Stream sound ticked mid-stream, so HeatCaller's sound is the part missing. These went grey.
+        Assert.True(StreamPageControl.SceneButtonsOn(true, streaming, obsSetUp: false, obsMissing: "HeatCaller's sound"));
+        Assert.True(StreamPageControl.SceneButtonsOn(true, connected, obsSetUp: false, obsMissing: "the overlay in Grid"));
+
+        // Not set up at all, or HeatCaller's collection not the one in use: grey, as before.
+        Assert.False(StreamPageControl.SceneButtonsOn(true, streaming, obsSetUp: false, obsMissing: ""));
+        Assert.False(StreamPageControl.SceneButtonsOn(true, connected, obsSetUp: false, obsMissing: null));
+
+        // Race video off or OBS not connected: grey whatever is missing.
+        Assert.False(StreamPageControl.SceneButtonsOn(false, streaming, true, "HeatCaller's sound"));
+        Assert.False(StreamPageControl.SceneButtonsOn(true, StreamChain.ObsState.Off, false, "HeatCaller's sound"));
+    }
+
+    [Fact]
+    public void Hunt26_3_Lookback_The_page_asks_the_rule_with_what_is_missing()
+    {
+        var draw = Between(Source("StreamPageControl.cs"), "internal void Redraw(bool force = false)", "DrawGuide(");
+        Assert.Contains("var scenesOn = SceneButtonsOn(input.VideoOn, input.Obs, input.ObsSetUp, input.ObsMissing);", draw);
+        Assert.Contains("b.Enabled = scenesOn;", draw);
+        // Set only on a full draw, so it is part of what makes one.
+        Assert.Contains("+ $\"|{scenesOn}\"", draw);
+    }
+
     // ---------------------------------------------------------------- #8: viewers see a black or frozen picture only while racing
 
     [Fact]

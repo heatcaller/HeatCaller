@@ -56,7 +56,7 @@ public sealed partial class RelaySettingsControl
     /// Which piece's link box Paste the link goes to, and whether what is in
     /// it is selected for typing over; null when there is no piece.
     /// While live, the open (last) piece, selected: that is tonight's link.
-    /// Not live, the first piece that isn't hidden and has no link. With no
+    /// Not live, the first piece that isn't hidden, isn't a test and has no link. With no
     /// such piece, the last one with nothing selected, so a paste can never
     /// replace a good link in one go.
     /// </summary>
@@ -81,9 +81,15 @@ public sealed partial class RelaySettingsControl
             return (last, true);
         }
 
+        // WHY (30 Nov 2026, bug hunt 26 #6, lookback): this loop skipped
+        // hidden pieces but not test ones, while the light's count
+        // (StreamTonight.StillNeedsLink) skips both. After a failed Test the
+        // stream left piece 1 as a test and the night ran as piece 2, the
+        // light said piece 2 had no link and Paste the link went to piece
+        // 1's box - a link pasted there fixed nothing. One rule for both now.
         for (var i = 0; i < pieces.Count; i++)
         {
-            if (!pieces[i].Hidden && string.IsNullOrEmpty(pieces[i].VideoId))
+            if (StreamTonight.StillNeedsLink(pieces[i]))
             {
                 return (i, true);
             }
@@ -334,7 +340,9 @@ public sealed partial class RelaySettingsControl
     /// is on the YouTube row and the main button, so the box was hidden when
     /// pressed: a hidden box takes no keyboard, this still answered true, and
     /// the press did nothing and said nothing. The row is opened first now,
-    /// and handed back once the keyboard has left it.
+    /// and handed back when <see cref="StreamPageControl.BorrowedRowHold"/>
+    /// says it is done with (lookback: not merely because the keyboard is
+    /// in another program or a box for a moment).
     /// </remarks>
     internal bool FocusOpenPieceLink()
     {
@@ -383,12 +391,39 @@ public sealed partial class RelaySettingsControl
             }
         }
 
-        if (box.Focus())
+        // WHY (30 Nov 2026, bug hunt 26 #5, lookback): the row was held only
+        // while the keyboard was in this card, asked once a second. But the
+        // keyboard also leaves the card when the director goes to the
+        // browser to copy the link, and when a box comes up (this card's own
+        // "That isn't a YouTube link" among them) - so the row shut within a
+        // second and Ctrl+V on coming back went nowhere. And when the box
+        // could not take the keyboard no hold was set at all, so the row
+        // stayed borrowed until a row was opened or closed by hand. The rule
+        // is StreamPageControl.BorrowedRowHold's now, and it is always set.
+        var tookKeyboard = box.Focus();
+
+        if (page is { } onPage)
         {
-            // The row stays open while the keyboard is anywhere in it (the
-            // box, a nudge, Hide), then goes back to what was open before.
             var card = VideoCard;
-            page?.HoldOutsideRowWhile(() => card is { IsDisposed: false } && card.ContainsFocus);
+            var stream = Stream;
+            var index = inStep ? chosen.Index : rows.Count - 1;
+            var linkBefore = LinkOf(stream, index);
+            var hold = new StreamPageControl.BorrowedRowHold(tookKeyboard, DateTime.UtcNow);
+            onPage.HoldOutsideRowWhile(() =>
+            {
+                if (card is not { IsDisposed: false } || onPage.IsDisposed)
+                {
+                    return false;
+                }
+
+                var inCard = card.ContainsFocus;
+                var linkNow = LinkOf(stream, index);
+                return hold.StillNeeded(
+                    keyboardInIt: inCard,
+                    keyboardElsewhereOnPage: !inCard && onPage.ContainsFocus,
+                    gotWhatItCameFor: linkNow.Length > 0 && linkNow != linkBefore,
+                    nowUtc: DateTime.UtcNow);
+            });
         }
 
         if (inStep && chosen.Select)
@@ -402,6 +437,13 @@ public sealed partial class RelaySettingsControl
         }
 
         return true;
+    }
+
+    /// <summary>The link piece <paramref name="index"/> holds now; empty when it has none or there is no such piece.</summary>
+    private static string LinkOf(StreamTonight? stream, int index)
+    {
+        var pieces = stream?.Pieces;
+        return pieces is not null && index >= 0 && index < pieces.Count ? pieces[index].VideoId ?? string.Empty : string.Empty;
     }
 
     private string ObsWords()

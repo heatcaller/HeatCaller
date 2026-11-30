@@ -91,8 +91,17 @@ public sealed partial class MainForm
         // document is built first, with the end in it, and the night is let
         // go after; that raises the stream's version, so the empty document
         // follows on the next tick.
+        //
+        // WHY (30 Nov 2026, bug hunt 26 #11, lookback): the night is held
+        // half an hour so the end is sent, and that was counted from the
+        // piece's end time. YouTube can say a broadcast ended hours ago, so
+        // the half hour was over already: this very call built the document
+        // with the end and let the night go, and the empty document on the
+        // next tick replaced the first if it had not gone yet. Saying the
+        // document has just been built counts the half hour from now for
+        // anything changed since the last one.
         var document = stream.Document(_settings, JuniorRacesToday());
-        stream.ForgetEarlierNight(DateTime.UtcNow);
+        stream.ForgetEarlierNight(DateTime.UtcNow, documentBuilt: true);
         return document;
     }
 

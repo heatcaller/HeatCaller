@@ -234,26 +234,104 @@ public sealed class BugHunt26_StreamNightFlowTests
 
     [Theory]
     // The same plan: always kept.
-    [InlineData(true, "Off", true, false, true)]
-    [InlineData(true, "Ended", true, false, true)]
+    [InlineData(true, "Off", true, false, false, true)]
+    [InlineData(true, "Ended", true, false, false, true)]
     // A setting changed while going live or live, the same race night: never swapped.
-    [InlineData(false, "Preparing", true, false, true)]
-    [InlineData(false, "WaitingForLive", true, false, true)]
-    [InlineData(false, "Live", true, false, true)]
+    [InlineData(false, "Preparing", true, false, false, true)]
+    [InlineData(false, "WaitingForLive", true, false, false, true)]
+    [InlineData(false, "Live", true, false, false, true)]
     // A new race night, nothing streaming: last night's is not used again.
-    [InlineData(false, "Preparing", false, false, false)]
-    [InlineData(false, "WaitingForLive", false, false, false)]
-    [InlineData(false, "Live", false, false, false)]
+    [InlineData(false, "Preparing", false, false, false, false)]
+    [InlineData(false, "WaitingForLive", false, false, false, false)]
+    [InlineData(false, "Live", false, false, false, false)]
     // Still streaming past 6am: Stop and the chapters need it.
-    [InlineData(false, "WaitingForLive", false, true, true)]
-    [InlineData(false, "Live", false, true, true)]
+    [InlineData(false, "WaitingForLive", false, true, false, true)]
+    [InlineData(false, "Live", false, true, false, true)]
+    // Lookback: live past 6am, OBS's stream stopped a moment ago and its piece still carries the video.
+    // Before, this was let go, and Go live opened a second piece that was never joined back.
+    [InlineData(false, "Live", false, false, true, true)]
+    // Only a Live night: one that never went live has no video for a piece to carry.
+    [InlineData(false, "WaitingForLive", false, false, true, false)]
+    [InlineData(false, "Preparing", false, false, true, false)]
+    [InlineData(false, "Ended", false, false, true, false)]
     // Not on its way: made again whenever the plan changed, as before.
-    [InlineData(false, "Off", true, false, false)]
-    [InlineData(false, "Ended", true, true, false)]
-    [InlineData(false, "QuotaGone", true, false, false)]
+    [InlineData(false, "Off", true, false, false, false)]
+    [InlineData(false, "Ended", true, true, false, false)]
+    [InlineData(false, "QuotaGone", true, false, false, false)]
     public void BugHunt26_13_A_night_on_its_way_is_kept_through_a_change_only_on_its_own_race_night(
-        bool samePlan, string state, bool sameRaceNight, bool pieceOpen, bool kept) =>
-        Assert.Equal(kept, StreamNightRules.KeepsTheNight(samePlan, Enum.Parse<YouTubeNightState>(state), sameRaceNight, pieceOpen));
+        bool samePlan, string state, bool sameRaceNight, bool pieceOpen, bool endedPieceStillCarries, bool kept) =>
+        Assert.Equal(kept, StreamNightRules.KeepsTheNight(samePlan, Enum.Parse<YouTubeNightState>(state), sameRaceNight, pieceOpen, endedPieceStillCarries));
+
+    [Fact]
+    public void BugHunt26_13_Lookback_An_ended_piece_carries_the_night_only_inside_the_five_minutes_a_new_piece_would_join_it()
+    {
+        var began = Utc(2026, 11, 28, 22);
+        var ended = Utc(2026, 11, 29, 14, 10);
+
+        IReadOnlyList<StreamTonight.Piece> Pieces(string video = Video, DateTime? endedUtc = null, bool test = false, bool open = false) =>
+            [new StreamTonight.Piece { StartedUtc = began, EndedUtc = open ? null : endedUtc ?? ended, VideoId = video, Test = test }];
+
+        // Stopped a moment ago: Go live carries on in the same broadcast.
+        Assert.True(StreamNightRules.EndedPieceStillCarries(Pieces(), Video, began, ended.AddSeconds(20)));
+        Assert.True(StreamNightRules.EndedPieceStillCarries(Pieces(), Video, began, ended + StreamTonight.JoinWindow - TimeSpan.FromSeconds(1)));
+
+        // Five minutes on a new piece lets the earlier night go and stands alone, so the night is not kept for it
+        // (the half hour the ended piece is held for sending does not count).
+        Assert.False(StreamNightRules.EndedPieceStillCarries(Pieces(), Video, began, ended + StreamTonight.JoinWindow));
+        Assert.False(StreamNightRules.EndedPieceStillCarries(Pieces(), Video, began, ended.AddMinutes(10)));
+        Assert.True(StreamTonight.JoinWindow < StreamTonight.EndedGrace);
+
+        // Not this night's video, no video, a test piece, a piece still open, or nothing held: not kept by this.
+        Assert.False(StreamNightRules.EndedPieceStillCarries(Pieces("otherVid123"), Video, began, ended.AddSeconds(20)));
+        Assert.False(StreamNightRules.EndedPieceStillCarries(Pieces(string.Empty), string.Empty, began, ended.AddSeconds(20)));
+        Assert.False(StreamNightRules.EndedPieceStillCarries(Pieces(), null, began, ended.AddSeconds(20)));
+        Assert.False(StreamNightRules.EndedPieceStillCarries(Pieces(test: true), Video, began, ended.AddSeconds(20)));
+        Assert.False(StreamNightRules.EndedPieceStillCarries(Pieces(open: true), Video, began, ended.AddSeconds(20)));
+        Assert.False(StreamNightRules.EndedPieceStillCarries([], Video, began, ended.AddSeconds(20)));
+        Assert.False(StreamNightRules.EndedPieceStillCarries(null, Video, began, ended.AddSeconds(20)));
+
+        // A broadcast on air 20 hours or more: its piece is an earlier night's and is thrown away, so never kept.
+        Assert.False(StreamNightRules.EndedPieceStillCarries(Pieces(endedUtc: began.AddHours(21)), Video, began, began.AddHours(21).AddSeconds(20)));
+        Assert.True(StreamNightRules.EndedPieceStillCarries(Pieces(endedUtc: began.AddHours(19)), Video, began, began.AddHours(19).AddSeconds(20)));
+    }
+
+    [Fact]
+    public async Task BugHunt26_13_Lookback_Go_live_after_a_brief_obs_stop_past_6am_keeps_the_live_night_and_not_five_minutes_on()
+    {
+        var tonight = new StreamTonight();
+        var rig = new YouTubeOnly { Tonight = tonight };
+        var since = rig.Clock.Utc.AddMinutes(-10).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
+
+        // Tonight's broadcast is already live on YouTube when Go live finds it by its title.
+        rig.Google.On(IsListMine, _ => FakeGoogle.Json(Items(BroadcastJson(Video, "live", rig.Title, "stream-1", actualStart: since))));
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        var night = rig.Flow.Night!;
+        Assert.True(night.State == YouTubeNightState.Live, rig.Flow.LiveWords);
+        var piece = Assert.Single(tonight.Pieces);
+        Assert.Equal(Video, piece.VideoId);
+
+        // Past 6am the next morning (a new race night for the plan), OBS's stream stops for a moment.
+        rig.When = new DateTime(2026, 11, 29, 7, 0, 0, DateTimeKind.Local);
+        tonight.Stopped(rig.Clock.Utc);
+        Assert.False(tonight.Live);
+
+        // Go live is pressed within the minute: the same night object, so the same broadcast carries on.
+        // Before: a new object took the broadcast again and opened a second piece at the first one's end.
+        rig.Clock.Advance(TimeSpan.FromSeconds(40));
+        Assert.Same(night, rig.Flow.NightFor());
+
+        // Just inside the five minutes a new piece would still join: kept.
+        rig.Clock.Advance(StreamTonight.JoinWindow - TimeSpan.FromSeconds(50));
+        Assert.Same(night, rig.Flow.NightFor());
+
+        // Past them a new piece stands alone, and a kept night would never give it its video: let go.
+        rig.Clock.Advance(TimeSpan.FromSeconds(30));
+        var fresh = rig.Flow.NightFor();
+        Assert.NotSame(night, fresh);
+        Assert.NotEqual(YouTubeNightState.Live, fresh!.State);
+    }
 
     private static bool IsListMine(FakeGoogle.Sent s) => s.Method == HttpMethod.Get && s.Path.EndsWith("/liveBroadcasts") && s.Url.Contains("mine=true");
 
@@ -279,7 +357,7 @@ public sealed class BugHunt26_StreamNightFlowTests
             {
                 Settings = Settings,
                 Obs = () => null,
-                Tonight = () => null,
+                Tonight = () => Tonight,
                 YouTube = () => Api,
                 SignedIn = () => true,
                 Plan = () => YouTubeNightPlan.For(Settings, Club, When, Channel),
@@ -308,6 +386,9 @@ public sealed class BugHunt26_StreamNightFlowTests
 
         /// <summary>The signed-in channel's id, once the main window has read it.</summary>
         public string? Channel { get; set; }
+
+        /// <summary>Tonight's pieces, for the tests that need them; none otherwise, as before.</summary>
+        public StreamTonight? Tonight { get; set; }
 
         public string Title => YouTubeNightPlan.For(Settings, Club, When).Title;
 
@@ -410,8 +491,10 @@ public sealed class BugHunt26_StreamNightFlowTests
 
         // And the note is let go in Go live, only once YouTube has the broadcast ready.
         var goLive = Between(source, "public async Task GoLiveAsync(", "internal const string ServerDidNotStart");
-        Assert.True(
-            goLive.IndexOf("night.GoLiveAsync(token)", StringComparison.Ordinal) < goLive.IndexOf("StreamNightRules.StoppedVideoAfterGoLive(", StringComparison.Ordinal));
+        // (Lookback, #19: Go live's one press is handed in, so the pinned call has it.)
+        var asked = goLive.IndexOf("night.GoLiveAsync(token, press)", StringComparison.Ordinal);
+        Assert.True(asked >= 0, "Go live hands its press to night.GoLiveAsync.");
+        Assert.True(asked < goLive.IndexOf("StreamNightRules.StoppedVideoAfterGoLive(", StringComparison.Ordinal));
     }
 
     // ================================================================ OBS: a stand-in, a real link, and the flow
@@ -439,6 +522,7 @@ public sealed class BugHunt26_StreamNightFlowTests
                 ServerRunning = () => ServerUp,
                 StartServer = () => { ServerStarts++; return ServerUp; },
                 PageAnswers = (path, token) => PageAnswers(path, token),
+                MeasureUpload = _ => Task.FromResult(Upload),
                 UtcNow = () => Now(),
                 Delay = (_, _) => Task.CompletedTask,
             }, Screen);
@@ -455,6 +539,9 @@ public sealed class BugHunt26_StreamNightFlowTests
         public string? Laptop { get; set; } = "http://localhost:8080/";
         public bool ServerUp { get; set; } = true;
         public int ServerStarts { get; private set; }
+
+        /// <summary>What measuring the upload finds (null: it couldn't, as before).</summary>
+        public double? Upload { get; set; }
         public Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
         public Func<string, CancellationToken, Task<bool>> PageAnswers { get; set; } = (_, _) => Task.FromResult(true);
 
@@ -778,14 +865,256 @@ public sealed class BugHunt26_StreamNightFlowTests
         rig.Settings.StreamCameraDeviceId = stale;
         await rig.ConnectedAsync();
 
+        rig.Settings.StreamCameraName = "The club's camera";
+
         var doubt = await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None);
 
         // Before: "fine", nothing set, and viewers saw the graphics on black.
         Assert.Null(doubt);
         Assert.Equal(Facecam, rig.CameraSet());
-        Assert.Equal(Facecam, rig.Settings.StreamCameraDeviceId);
-        Assert.Equal("Elgato Facecam 4K", rig.Settings.StreamCameraName);
         Assert.Equal(Facecam, rig.Screen.CamerasShown?.Picked?.DeviceId);
+
+        // CHANGED in the lookback (#4): this test pinned the stand-in being remembered in the saved
+        // camera's place (StreamCameraDeviceId and StreamCameraName became the Facecam's). That forgot the
+        // club's camera for good. The stand-in goes into OBS so the stream has a picture, and the saved
+        // camera stays saved.
+        Assert.Equal(stale, rig.Settings.StreamCameraDeviceId);
+        Assert.Equal("The club's camera", rig.Settings.StreamCameraName);
+        Assert.Contains("Your camera (The club's camera) isn't plugged in", rig.Screen.Obs[^1]);
+        Assert.Contains("OBS is showing Elgato Facecam 4K until it's back", rig.Screen.Obs[^1]);
+    }
+
+    private static void CamerasNow(FakeObs obs, string inTheSource, params (string Name, string Id, bool Enabled)[] cameras)
+    {
+        obs.Answers["GetInputSettings"] = (true, 100, "", new { inputKind = "dshow_input", inputSettings = new { video_device_id = inTheSource } });
+        obs.Answers["GetInputPropertiesListPropertyItems"] = (true, 100, "", new
+        {
+            propertyItems = cameras.Select(c => new { itemEnabled = c.Enabled, itemName = c.Name, itemValue = c.Id }).ToArray(),
+        });
+    }
+
+    [Fact]
+    public async Task BugHunt26_4_Lookback_The_ticks_own_fill_never_puts_another_camera_in_the_saved_ones_place()
+    {
+        // HeatCaller and OBS opened before the club's camera was plugged in: OBS lists only the other one.
+        using var rig = new ObsRig(CameraObs("c920"));
+        rig.Settings.StreamCameraDeviceId = "c920";
+        rig.Settings.StreamCameraName = "Logitech C920";
+        await rig.ConnectedAsync();
+
+        var doubt = await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None, pickIfMissing: false);
+
+        // Before: the Facecam went into OBS and was saved as the club's camera, with nobody asking.
+        Assert.Null(rig.CameraSet());
+        Assert.Equal("c920", rig.Settings.StreamCameraDeviceId);
+        Assert.Equal("Logitech C920", rig.Settings.StreamCameraName);
+        Assert.Equal("Your camera (Logitech C920) isn't plugged in, or OBS was opened before it was. Plug it in, then press Find cameras in the Camera and OBS row.", doubt);
+        Assert.Null(rig.Screen.CamerasShown?.Picked);
+
+        // No saved camera at all (a first set-up): the tick still fills an empty source with the one there's no doubt about.
+        rig.Settings.StreamCameraDeviceId = string.Empty;
+        rig.Settings.StreamCameraName = string.Empty;
+        Assert.Null(await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None, pickIfMissing: false));
+        Assert.Equal(Facecam, rig.CameraSet());
+        Assert.Equal(Facecam, rig.Settings.StreamCameraDeviceId);
+    }
+
+    [Fact]
+    public async Task BugHunt26_4_Lookback_A_stand_in_is_not_remembered_and_the_saved_camera_goes_back_in_when_obs_lists_it_again()
+    {
+        using var rig = new ObsRig(CameraObs("c920"));
+        rig.Settings.StreamCameraDeviceId = "c920";
+        rig.Settings.StreamCameraName = "Logitech C920";
+        await rig.ConnectedAsync();
+
+        // Go live: the stream needs a picture, so the only other camera stands in.
+        Assert.Null(await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None));
+        Assert.Equal(Facecam, rig.CameraSet());
+        Assert.Equal("c920", rig.Settings.StreamCameraDeviceId);
+
+        // The stand-in is now what OBS's source names. Looked at again, by the tick or by Go live,
+        // it is still not remembered (before: this pass saved it over the club's camera).
+        CamerasNow(rig.Fake, Facecam, ("Elgato Facecam 4K", Facecam, true), ("Logitech C920", "c920", false));
+        var away = await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None, pickIfMissing: false);
+        Assert.Contains("Your camera (Logitech C920) isn't plugged in", away);
+        Assert.Contains("OBS is showing Elgato Facecam 4K until it's back", away);
+        Assert.Null(await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None));
+        Assert.Equal("c920", rig.Settings.StreamCameraDeviceId);
+        Assert.Equal("Logitech C920", rig.Settings.StreamCameraName);
+        Assert.Equal(Facecam, rig.CameraSet());
+
+        // The club's camera is plugged in: it goes back into OBS, even from the tick.
+        CamerasNow(rig.Fake, Facecam, ("Elgato Facecam 4K", Facecam, true), ("Logitech C920", "c920", true));
+        Assert.Null(await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None, pickIfMissing: false));
+        Assert.Equal("c920", rig.CameraSet());
+        Assert.Equal("c920", rig.Settings.StreamCameraDeviceId);
+        Assert.Equal("The camera is Logitech C920 again.", rig.Screen.Obs[^1]);
+        Assert.Equal("c920", rig.Screen.CamerasShown?.Picked?.DeviceId);
+    }
+
+    [Fact]
+    public void BugHunt26_4_Lookback_Which_camera_in_obs_gives_way_to_the_saved_one()
+    {
+        const string laptop = "Integrated Camera:\\\\?\\usb#vid_04f2";
+        IReadOnlyList<ObsCamera> seen = [new("Elgato Facecam 4K", Facecam, true), new("Integrated Camera", laptop, true), new("Logitech C920", "c920", true)];
+        IReadOnlyList<ObsCamera> unplugged = [new("Elgato Facecam 4K", Facecam, false), new("Integrated Camera", laptop, true)];
+
+        // The saved camera is away only when one is saved and OBS can't use it.
+        Assert.True(StreamNightRules.SavedCameraIsAway(Facecam, unplugged));
+        Assert.True(StreamNightRules.SavedCameraIsAway("left-at-the-old-venue", seen));
+        Assert.False(StreamNightRules.SavedCameraIsAway(Facecam, seen));
+        Assert.False(StreamNightRules.SavedCameraIsAway(string.Empty, seen));
+        Assert.False(StreamNightRules.SavedCameraIsAway(null, unplugged));
+
+        // The stand-in HeatCaller put in gives way once the saved one is listed again.
+        Assert.True(StreamNightRules.GoesBackToSavedCamera("c920", "c920", Facecam, seen));
+
+        // After a restart the stand-in isn't known: the laptop's own camera still gives way to a saved plug-in camera.
+        Assert.True(StreamNightRules.GoesBackToSavedCamera(laptop, null, Facecam, seen));
+
+        // Another plug-in camera in OBS was picked by a person: left alone.
+        Assert.False(StreamNightRules.GoesBackToSavedCamera("c920", null, Facecam, seen));
+
+        // Never while the saved one is still away, when it is already the one in OBS, or with none saved.
+        Assert.False(StreamNightRules.GoesBackToSavedCamera(laptop, laptop, Facecam, unplugged));
+        Assert.False(StreamNightRules.GoesBackToSavedCamera(Facecam, null, Facecam, seen));
+        Assert.False(StreamNightRules.GoesBackToSavedCamera(laptop, laptop, string.Empty, seen));
+
+        // The words read right with no name saved.
+        Assert.StartsWith("Your camera isn't plugged in, or OBS was opened before it was.", StreamNightRules.CameraAwayWords(string.Empty, null));
+        Assert.StartsWith("Your camera (Elgato Facecam 4K) isn't plugged in", StreamNightRules.CameraAwayWords("Elgato Facecam 4K", "Integrated Camera"));
+    }
+
+    // ================================================================ #23, lookback: Set up OBS refused inside Go live
+
+    [Fact]
+    public void BugHunt26_23_Lookback_Go_live_quotes_the_refusal_not_what_an_earlier_set_up_ended_on()
+    {
+        // Refused: said as it was, ending on the button that was pressed.
+        Assert.Equal(StreamNightRules.NoAddressForObsPcGoLive, StreamNightRules.SetUpStoppedGoLive(StreamNightRules.NoAddressForObsPc, string.Empty));
+        Assert.Equal(
+            "OBS isn't connected. Open OBS, and say where it is in the Camera and OBS row. Then press Go live again.",
+            StreamNightRules.SetUpStoppedGoLive("OBS isn't connected. Open OBS, and say where it is in the Camera and OBS row.", "OBS is set up for HeatCaller."));
+
+        // Began and did not finish: what it ended on, as before.
+        Assert.Equal(
+            "Set up OBS didn't finish: OBS didn't answer. Then press Go live again.",
+            StreamNightRules.SetUpStoppedGoLive(string.Empty, "OBS didn't answer."));
+        Assert.Equal(
+            "Set up OBS didn't finish: see the Camera and OBS row. Then press Go live again.",
+            StreamNightRules.SetUpStoppedGoLive(string.Empty, string.Empty));
+
+        // Never both buttons in one sentence.
+        Assert.DoesNotContain("Set up OBS again", StreamNightRules.SetUpStoppedGoLive(StreamNightRules.NoAddressForObsPc, string.Empty));
+    }
+
+    [Fact]
+    public async Task BugHunt26_23_Lookback_Set_up_obs_refused_inside_go_live_is_said_in_its_own_words()
+    {
+        // OBS on another PC, set up already, the server running, and no address that PC can reach.
+        using var rig = new ObsRig(new FakeObs(), samePc: false);
+        rig.Laptop = null;
+        rig.CollectionCurrent = true;
+        rig.Whole = true;
+        await rig.ConnectedAsync();
+
+        // The upload is measured, so Go live goes to put the new quality into OBS: Set up OBS, which is refused.
+        rig.Upload = 12;
+        Assert.False(await rig.Flow.FixWhatItCanAsync(CancellationToken.None));
+
+        // Before: "Set up OBS didn't finish: " and whatever the last Set up OBS had ended on.
+        Assert.Equal(StreamNightRules.NoAddressForObsPc, rig.Flow.LastSetUpRefusal);
+        Assert.Equal(string.Empty, rig.Flow.LastSetUpWords);
+        Assert.Equal(StreamNightRules.NoAddressForObsPcGoLive, rig.Flow.LiveWords);
+        Assert.Equal(StreamNightRules.NoAddressForObsPcGoLive, rig.Screen.Told[^1]);
+        Assert.DoesNotContain(rig.Screen.Told, w => w.StartsWith("Set up OBS didn't finish", StringComparison.Ordinal));
+    }
+
+    // ================================================================ #19, lookback: Go live's first YouTube call
+
+    [Fact]
+    public async Task BugHunt26_19_Lookback_Go_live_after_an_outage_is_not_refused_at_its_first_youtube_call()
+    {
+        var rig = new YouTubeOnly();
+        rig.Google.On(IsListMine, _ => FakeGoogle.Json(Items()));
+
+        // The race night is already known to the guard, so Go live does not start it again.
+        rig.Flow.NewNightStartsAgain(rig.When);
+
+        // An outage left "the club's stream" and "tonight's broadcast" backing off for minutes.
+        for (var i = 0; i < 8; i++)
+        {
+            rig.Api.Http.Guard.Failed("liveStreams.list", rig.Clock.Mono);
+            rig.Api.Http.Guard.Failed("liveBroadcasts.list", rig.Clock.Mono);
+        }
+
+        // Before: refused unsent at the club's stream, with "waiting... before it asks again".
+        await rig.GoLiveAsync();
+
+        Assert.Equal(1, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts"));
+
+        // One press for the whole Go live, made in the flow and handed on.
+        var goLive = Between(Source("StreamNightFlow.cs"), "public async Task GoLiveAsync(", "internal const string ServerDidNotStart");
+        Assert.Equal(1, goLive.Split("new DirectorsPress()").Length - 1);
+        Assert.Contains("YouTubeNight.EnsureStreamAsync(api, S.YouTubeReusableStreamId, title, token, press)", goLive);
+    }
+
+    // ================================================================ #12, lookback: yesterday's broadcast left on
+
+    [Fact]
+    public void BugHunt26_12_Lookback_A_start_that_is_not_today_is_said_with_its_day()
+    {
+        var now = new DateTime(2026, 11, 30, 9, 15, 0);
+        var today = new DateTime(2026, 11, 30, 0, 20, 0);
+        var lastNight = new DateTime(2026, 11, 29, 23, 40, 0);
+        var saturday = new DateTime(2026, 11, 28, 14, 0, 0);
+
+        Assert.Equal(AppTime.TimeOfDay(today), StreamNightRules.SinceWords(today, now));
+
+        // Before: the bare time, as if it were today.
+        Assert.Equal(AppTime.TimeOfDay(lastNight) + " yesterday", StreamNightRules.SinceWords(lastNight, now));
+        Assert.StartsWith(AppTime.TimeOfDay(saturday) + " on ", StreamNightRules.SinceWords(saturday, now));
+        Assert.Contains("28", StreamNightRules.SinceWords(saturday, now));
+
+        Assert.Contains("StreamNightRules.SinceWords(since.ToLocalTime(), _p.UtcNow().ToLocalTime())", Source("StreamNightFlow.cs"));
+    }
+
+    [Fact]
+    public async Task BugHunt26_12_Lookback_Go_live_does_not_take_yesterdays_broadcast_says_so_and_stop_ends_it()
+    {
+        var rig = new YouTubeOnly();
+
+        // Saved under the race night before, still on air, and it went live 21 hours ago.
+        rig.Store.Record = new YouTubeNightRecord { NightId = "2026-11-27", BroadcastId = Video, Title = "Yesterday", StreamId = "stream-1", GoLivePressed = true };
+        var since = rig.Clock.Utc.AddHours(-21).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
+        rig.Google.On(IsGetById, _ => FakeGoogle.Json(Items(BroadcastJson(Video, "live", "Yesterday", "stream-1", actualStart: since))));
+        rig.Google.On(HttpMethod.Post, "/liveBroadcasts/transition", BroadcastJson(Video, "complete", "Yesterday", "stream-1"));
+
+        // Twice: the first press shows the key for the second PC.
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        // Before: taken as tonight's stream ("YouTube is live, since 2:00 PM"), with a piece the 20-hour rule threw away.
+        Assert.Equal(YouTubeWords.YesterdaysStillLive, rig.Flow.LiveWords);
+        Assert.Equal("YouTube is still live with yesterday's broadcast. Press Stop to end it, then Go live for tonight's.", rig.Flow.LiveWords);
+        Assert.True(rig.Flow.YesterdaysStillLive);
+        Assert.False(rig.Flow.YouTubeBusy);
+        Assert.Null(rig.Flow.Night!.Broadcast);
+        Assert.Null(rig.Flow.Night.VideoId);
+        Assert.Equal(0, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts"));
+        Assert.Equal(Video, rig.Store.Record!.BroadcastId);
+
+        // Stop can end it.
+        Assert.True(await rig.Flow.StopStreamAsync(CancellationToken.None));
+        Assert.Equal(1, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts/transition"));
+        Assert.False(rig.Flow.YesterdaysStillLive);
+        Assert.Null(rig.Store.Record);
+        Assert.Contains(YouTubeWords.YesterdaysEnded, rig.Flow.LiveWords);
+
+        // And Go live then makes tonight's.
+        rig.Google.On(IsListMine, _ => FakeGoogle.Json(Items()));
+        await rig.GoLiveAsync();
+        Assert.Equal(1, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts"));
     }
 
     [Fact]

@@ -127,10 +127,41 @@ public sealed partial class MainForm
     private void ShowLookWords()
     {
         var look = PickedLook();
-        _lookWords.Text = look is null ? string.Empty
+        var words = look is null ? string.Empty
             : look.Id == OverlayLayouts.AutoId ? "Follows the race by itself. Picking another look puts it on the stream now."
             : $"{look.Elements.Count(e => e.On)} of {look.Elements.Count} graphics showing. Picking another look puts it on the stream now.";
+
+        // Bug hunt 26 #29, lookback: a look OBS didn't take while Set up OBS or Go live had the other line.
+        _lookWords.Text = LookWordsWith(words, _lookNotOnStreamWords);
     }
+
+    /// <summary>
+    /// What Look:'s own line was last told about a look that didn't go on
+    /// the stream while long work had the Camera and OBS row's line; empty
+    /// when nothing.
+    /// </summary>
+    private string _lookNotOnStreamWords = string.Empty;
+
+    /// <summary>
+    /// What Look:'s own line is told after OBS was asked to show a look:
+    /// empty unless it did NOT go on while Set up OBS, Go live or other long
+    /// work was running. Pure.
+    /// WHY (30 Nov 2026, bug hunt 26 #29, lookback): while long work runs
+    /// the Camera and OBS row's line is theirs, so a look that didn't go on
+    /// the stream then said nothing anywhere: the picker showed the new look
+    /// and the stream kept the old one. It is said under Look: instead,
+    /// which the long work never writes to, and stays until a later pick is
+    /// answered. With no long work running the Camera and OBS row says it,
+    /// as before.
+    /// </summary>
+    internal static string LookNotOnStreamWords(bool done, string failedWords, bool longWorkRunning) =>
+        !done && longWorkRunning ? $"This look isn't on the stream: {failedWords}" : string.Empty;
+
+    /// <summary>Look:'s own line with what didn't go on the stream after it, when there is any. Pure.</summary>
+    internal static string LookWordsWith(string words, string notOnStreamWords) =>
+        notOnStreamWords.Length == 0 ? words
+        : words.Length == 0 ? notOnStreamWords
+        : words + " " + notOnStreamWords;
 
     /// <summary>
     /// G2: the picked look onto the stream now - HeatCaller's overlay source
@@ -164,6 +195,16 @@ public sealed partial class MainForm
             // or finished meanwhile.
             StreamPost(() =>
             {
+                // Bug hunt 26 #29, lookback: one that didn't go on while
+                // long work runs is said under Look: (LookNotOnStreamWords).
+                if (!_obsSays.IsDisposed && !_lookWords.IsDisposed
+                    && LookNotOnStreamWords(moved.Done, moved.Words, _streamMainRunning) is var waiting
+                    && waiting != _lookNotOnStreamWords)
+                {
+                    _lookNotOnStreamWords = waiting;
+                    ShowLookWords();
+                }
+
                 if (_obsSays.IsDisposed || LookLineAfter(moved.Done, moved.Words, _streamMainRunning, _obsSays.Text, _lookFailedWords) is not { } line)
                 {
                     return;

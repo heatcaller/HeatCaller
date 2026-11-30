@@ -394,11 +394,11 @@ function fn(source: string, name: string): string {
 interface Posted { event?: string; func?: string; args?: unknown[] }
 
 /** hcVideoAutoplay against a stand-in for YouTube's frame, on a page with a Listen that can be on or off. */
-function player(options: string) {
+function player(options: string, loaded = true) {
   const posted: Posted[] = [];
   let onMessage: ((e: unknown) => void) | undefined;
   let onLoad: (() => void) | undefined;
-  const made: { className: string }[] = [];
+  const made: { className: string; textContent: string; click: (() => void) | undefined }[] = [];
   const listen = { on: false, stops: 0 };
   const contentWindow = { postMessage: (text: string) => { posted.push(JSON.parse(text) as Posted); } };
   const frame = {
@@ -415,7 +415,7 @@ function player(options: string) {
     HC_YT, frame, box: { appendChild() {} }, JSON, Date, window,
     document: {
       createElement: () => {
-        const e = { hidden: false, className: "", textContent: "", type: "", setAttribute() {}, addEventListener() {}, appendChild() {} };
+        const e = { hidden: false, className: "", textContent: "", type: "", click: undefined as (() => void) | undefined, setAttribute() {}, addEventListener(type: string, run: () => void) { if (type === "click") e.click = run; }, appendChild() {} };
         made.push(e);
         return e;
       },
@@ -427,10 +427,14 @@ function player(options: string) {
   });
   const consts = [...new Set([...HOME.matchAll(/^const HC_VIDEO_[A-Z_]+ = \d+;$/gm)].map((m) => m[0]))];
   runInContext([...consts, ...["hcVideoRefused", "hcVel", "hcVideoAutoplay"].map((n) => fn(HOME, n)), `hcVideoAutoplay(frame, box, ${options});`].join("\n"), context);
-  onLoad?.();
+  if (loaded) onLoad?.();
 
   return {
     window, frame, listen,
+    /** YouTube's frame finishes loading (for a player made with loaded = false). */
+    load(): void { onLoad!(); },
+    /** A tap on one of the Sound switch's buttons: Video, Listen or Off. */
+    pick(label: string): void { made.find((m) => m.textContent === label)!.click!(); },
     get sound(): string { return made[0]!.className; },
     says(info: Record<string, unknown>): void {
       onMessage!({ origin: HC_YT, source: contentWindow, data: JSON.stringify({ event: "infoDelivery", info }) });
@@ -540,6 +544,78 @@ describe("bug hunt 26 #10: a tap on Listen live mutes the docked video", () => {
     p.listen.on = true;
     p.says({ playerState: 1, muted: false });
     assert.equal(p.listen.stops, 1);
+  });
+
+  it("lookback: Listen live tapped before the frame has loaded is said again once it loads", () => {
+    const p = player("{ listen: true }", false);
+    p.listen.on = true;
+    p.window.hcVideoQuiet!();
+
+    p.forget();
+    p.load();
+    const said = p.commands();
+    assert.ok(said.includes("mute"), "the new player is told to mute");
+    assert.ok(said.indexOf("mute") < said.indexOf("playVideo"), "before it is asked to play");
+  });
+
+  it("lookback: Listen live tapped before the player's first answer is said again at that answer, and its own 'not muted' does not light Video", () => {
+    const p = player("{ listen: true }");
+    p.listen.on = true;
+    p.window.hcVideoQuiet!();
+
+    // The player wakes: it never heard the mute, and starts with its sound.
+    p.forget();
+    p.says({ playerState: -1, muted: false });
+    assert.deepEqual(p.commands().filter((c) => c === "mute" || c === "playVideo").slice(0, 2), ["mute", "playVideo"], "muted again, then asked to play");
+    p.forget();
+    p.says({ playerState: 1, muted: false });
+    assert.deepEqual(p.commands(), ["mute"], "and told again each time it says it has its sound");
+    assert.equal(p.sound, "hcvsound listen muted", "the switch still shows Listen");
+    assert.equal(p.listen.stops, 0, "and Listen plays on");
+
+    // Once it has said it is muted, a later 'not muted' is the driver's own doing.
+    p.says({ playerState: 1, muted: true });
+    p.says({ playerState: 1, muted: false });
+    assert.ok(p.sound.startsWith("hcvsound video"), "the driver turned the video's sound on in the player");
+    assert.equal(p.listen.stops, 0, "which never switches Listen off");
+    p.forget();
+    p.load();
+    assert.ok(!p.commands().includes("mute"), "and a frame loaded again is not muted against that choice");
+  });
+
+  it("lookback: the switch's own Listen and Off, picked before the first answer, are said again too", () => {
+    for (const label of ["Listen", "Off"]) {
+      const p = player("{ listen: true }");
+      p.pick(label);
+      p.forget();
+      p.says({ playerState: 1, muted: false });
+      assert.ok(p.commands().includes("mute"), label + ": muted again at the first answer");
+      assert.ok(p.sound.endsWith(" muted"), label + ": the video is not shown as having its sound");
+    }
+  });
+
+  it("lookback: the Video pick clears it, so the player is not muted again and its sound counts", () => {
+    const p = player("{ listen: true }", false);
+    p.listen.on = true;
+    p.window.hcVideoQuiet!();
+    p.pick("Video");
+    assert.equal(p.listen.on, false, "Video stops Listen, as before");
+
+    p.forget();
+    p.load();
+    p.says({ playerState: 1, muted: false });
+    assert.ok(!p.commands().includes("mute"), "no mute after the driver chose the video's sound");
+    assert.equal(p.sound, "hcvsound video", "Video is lit");
+  });
+
+  it("lookback: a player put back by itself, muted, still never switches Listen off", () => {
+    const p = player("{ listen: true, startMuted: true }");
+    p.listen.on = true;
+    p.window.hcVideoQuiet!();
+    p.says({ playerState: 1, muted: false });
+    p.says({ playerState: 1, muted: true });
+    assert.equal(p.listen.stops, 0);
+    assert.equal(p.sound, "hcvsound listen muted");
   });
 
   it("does nothing once the player has gone, and a race video's player offers no such thing", () => {

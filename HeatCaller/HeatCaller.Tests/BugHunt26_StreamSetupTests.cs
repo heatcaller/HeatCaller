@@ -420,7 +420,7 @@ public sealed class BugHunt26_StreamSetupTests
     public void Hunt26_4_A_camera_fill_that_found_nothing_to_do_no_longer_clears_the_missing_flag()
     {
         // "Nothing to do" also comes back when OBS didn't answer: the look decides, and is asked to look now.
-        var fill = Between(Tick, "if (await Flow.FillCameraAsync(obs, ct) is { } doubt)", "else if (!status.Connected)");
+        var fill = Between(Tick, "if (await Flow.FillCameraAsync(obs, ct, pickIfMissing: false) is { } doubt)", "else if (!status.Connected)");
         Assert.DoesNotContain("_cameraSourceEmpty = false;", fill);
         Assert.Contains("_obsLookNextUtc = DateTime.MinValue;", fill);
     }
@@ -531,25 +531,206 @@ public sealed class BugHunt26_StreamSetupTests
 
 // --- #16 (the window's half): a stream seen to stop takes Be right back off ---
 
+    // The lookback (F3): and only when OBS says it is showing some other scene.
+
+    [Theory]
+    [InlineData(true, false, true, "Racing", true)]           // the stream stopped with Be right back on, OBS showing the race
+    [InlineData(true, false, true, "Starting soon", true)]
+    [InlineData(true, false, true, "Be right back", false)]   // OBS still shows Be right back: it stays on
+    [InlineData(true, false, true, null, false)]              // OBS didn't say: nothing proves it is off
+    [InlineData(true, false, true, "", false)]
+    [InlineData(true, false, false, "Racing", false)]         // nothing to take off
+    [InlineData(true, true, true, "Racing", false)]           // still streaming: it stays the director's
+    [InlineData(false, false, true, "Racing", false)]         // not the tick it stopped on
+    [InlineData(false, true, true, "Racing", false)]          // a stream starting
+    public void Hunt26_16_Be_right_back_comes_off_only_for_a_stop_with_obs_showing_another_scene(bool was, bool now, bool on, string? scene, bool off)
+    {
+        Assert.Equal(off, MainForm.StreamStoppedTakesBeRightBackOff(was, now, on, scene));
+    }
+
+    [Fact]
+    public void Hunt26_16_Lookback_Be_right_back_kept_through_a_stop_still_goes_back_to_the_race_by_itself()
+    {
+        // The scene the rule knows is the one Set up OBS makes and Be right back switches to.
+        Assert.False(MainForm.StreamStoppedTakesBeRightBackOff(true, false, true, ObsSetupPlan.BeRightBack));
+
+        // Kept on, HeatCaller's own still comes back when the camera moves again; cleared, it never did.
+        Assert.True(StreamPageLayout.BackToTheRaceByItself(beRightBackOn: true, heatCallerPutItOn: true, StreamChain.Picture.Moving));
+        Assert.False(StreamPageLayout.BackToTheRaceByItself(beRightBackOn: false, heatCallerPutItOn: true, StreamChain.Picture.Moving));
+    }
+
     [Theory]
     [InlineData(true, false, true, true)]    // the stream stopped with Be right back on
-    [InlineData(true, false, false, false)]  // nothing to take off
-    [InlineData(true, true, true, false)]    // still streaming: it stays the director's
+    [InlineData(true, false, false, false)]  // nothing to take off: OBS isn't asked
+    [InlineData(true, true, true, false)]    // still streaming
     [InlineData(false, false, true, false)]  // not the tick it stopped on
     [InlineData(false, true, true, false)]   // a stream starting
-    public void Hunt26_16_Be_right_back_comes_off_only_on_the_tick_the_stream_stops(bool was, bool now, bool on, bool off)
+    public void Hunt26_16_Obs_is_asked_its_scene_only_on_the_tick_the_stream_stops_with_be_right_back_on(bool was, bool now, bool on, bool asks)
     {
-        Assert.Equal(off, MainForm.StreamStoppedTakesBeRightBackOff(was, now, on));
+        Assert.Equal(asks, MainForm.StreamStopAsksObsItsScene(was, now, on));
     }
 
     [Fact]
     public void Hunt26_16_The_tick_asks_before_it_forgets_that_obs_was_streaming()
     {
-        var asks = Tick.IndexOf("StreamStoppedTakesBeRightBackOff(_wasStreaming, status.Streaming, Flow.BeRightBack)", StringComparison.Ordinal);
+        var asks = Tick.IndexOf("if (StreamStopAsksObsItsScene(_wasStreaming, status.Streaming, Flow.BeRightBack))", StringComparison.Ordinal);
         var forgets = Tick.IndexOf("_wasStreaming = status.Streaming;", StringComparison.Ordinal);
 
         Assert.True(asks >= 0 && forgets > asks, "asked while _wasStreaming still says what OBS was doing");
-        Assert.Contains("Flow.SetBeRightBack(false);", Tick[asks..forgets], StringComparison.Ordinal);
+
+        // Lookback: OBS is asked what it shows now (not the page's own note, kept only while the page is on screen),
+        // off the window's thread, and the flag only comes off through the rule, back on the window's thread.
+        var stop = Tick[asks..forgets];
+        var scene = stop.IndexOf("var scene = await ProgramSceneAsync(stopped, ct);", StringComparison.Ordinal);
+        var posted = stop.IndexOf("StreamPost(() =>", StringComparison.Ordinal);
+        var rule = stop.IndexOf("if (StreamStoppedTakesBeRightBackOff(wasStreaming: true, streamingNow: false, Flow.BeRightBack, scene))", StringComparison.Ordinal);
+        var off = stop.IndexOf("Flow.SetBeRightBack(false);", StringComparison.Ordinal);
+
+        var background = stop.IndexOf("StreamBackground(async ct =>", StringComparison.Ordinal);
+
+        Assert.True(background >= 0 && scene > background && posted > scene && rule > posted && off > rule);
+        Assert.Equal(1, Count(stop, "Flow.SetBeRightBack(false);"));
+        Assert.DoesNotContain("_onAirScene", stop);
+
+        var ask = Between(Setup, "private static async Task<string?> ProgramSceneAsync(", "private void AfterResumeTry(");
+        Assert.Contains("\"GetCurrentProgramScene\"", ask);
+        Assert.Contains("\"currentProgramSceneName\"", ask);
+    }
+
+    // --- O5 (lookback): the minute to the next look is only counted from a look that started ---
+
+    [Fact]
+    public void Hunt26_Lookback_O5_A_look_that_did_not_start_keeps_its_due_time_so_a_look_soon_is_not_lost()
+    {
+        var now = new DateTime(2026, 11, 30, 23, 0, 0, DateTimeKind.Utc);
+
+        // Started: the next one is a minute on.
+        Assert.Equal(now.AddMinutes(1), MainForm.NextLookAfter(lookStarted: true, now, DateTime.MinValue));
+
+        // Skipped because an OBS chore was still running: "look now" (the earliest time there is) stands, and so does any other due time.
+        Assert.Equal(DateTime.MinValue, MainForm.NextLookAfter(lookStarted: false, now, DateTime.MinValue));
+        Assert.Equal(now.AddSeconds(-3), MainForm.NextLookAfter(lookStarted: false, now, now.AddSeconds(-3)));
+
+        // The tick takes the next time from whether the chore really started, and the chore says so.
+        Assert.Contains("_obsLookNextUtc = NextLookAfter(ObsChore(obs, LookAtObsAsync), now, _obsLookNextUtc);", Tick);
+        Assert.DoesNotContain("_obsLookNextUtc = now.AddMinutes(1);", Setup);
+
+        var chore = Between(Setup, "private bool ObsChore(IObsRequests obs, Func<IObsRequests, CancellationToken, Task> chore)", "private async Task LookAtObsAsync(");
+        var busy = chore.IndexOf("if (Interlocked.Exchange(ref _obsChoreBusy, 1) == 1)", StringComparison.Ordinal);
+        var skipped = chore.IndexOf("return false;", StringComparison.Ordinal);
+        var started = chore.IndexOf("return true;", StringComparison.Ordinal);
+        Assert.True(busy >= 0 && skipped > busy && started > chore.IndexOf("Task.Run(", StringComparison.Ordinal) && started > skipped);
+        Assert.Equal(1, Count(chore, "return false;"));
+
+        // The camera watch shares the one-at-a-time hold and is as it was.
+        Assert.Contains("ObsChore(obs, WatchCameraAsync);", Tick);
+    }
+
+    // --- P3/O2 (lookback), the window's half: what is missing, in words, for the light ---
+
+    [Fact]
+    public void Hunt26_Lookback_P3_The_missing_words_follow_the_look_and_stay_when_obs_did_not_say()
+    {
+        IReadOnlyList<string> sound = ["HeatCaller's sound in Starting soon", "HeatCaller's sound in Grid", "HeatCaller's sound in Racing"];
+
+        Assert.Equal("HeatCaller's sound", MainForm.MissingWordsAfterLook(ObsSetUpState.PartMissing, sound, before: string.Empty));
+
+        // Whole, not there at all, or not the collection in use: nothing to name.
+        Assert.Equal(string.Empty, MainForm.MissingWordsAfterLook(ObsSetUpState.Whole, [], before: "HeatCaller's sound"));
+        Assert.Equal(string.Empty, MainForm.MissingWordsAfterLook(ObsSetUpState.NotSetUp, [], before: "HeatCaller's sound"));
+        Assert.Equal(string.Empty, MainForm.MissingWordsAfterLook(ObsSetUpState.NotInUse, [], before: "HeatCaller's sound"));
+
+        // OBS didn't say: as it was.
+        Assert.Equal("HeatCaller's sound", MainForm.MissingWordsAfterLook(ObsSetUpState.NotKnown, [], before: "HeatCaller's sound"));
+        Assert.Equal(string.Empty, MainForm.MissingWordsAfterLook(ObsSetUpState.NotKnown, [], before: string.Empty));
+    }
+
+    [Fact]
+    public void Hunt26_Lookback_P3_The_missing_parts_are_said_as_a_few_words_for_inside_a_sentence()
+    {
+        // One part in one scene keeps its scene.
+        Assert.Equal("the overlay in Grid", MainForm.MissingInWords(["the overlay in Grid"]));
+
+        // The same part missing from several scenes is said once.
+        Assert.Equal("HeatCaller's sound", MainForm.MissingInWords(ObsSetupPlan.AllScenes.Select(s => "HeatCaller's sound in " + s).ToList()));
+
+        // Two and three things, as a person would list them; no full stop.
+        Assert.Equal("the Racing scene and the overlay in Grid", MainForm.MissingInWords(["the Racing scene", "the overlay in Grid"]));
+        Assert.Equal("the Racing scene, the camera and the overlay in Grid",
+            MainForm.MissingInWords(["the Racing scene", "the camera in Grid", "the camera in Result", "the overlay in Grid"]));
+
+        // Past three, the rest are counted.
+        Assert.Equal("the Grid scene, the Racing scene, the Result scene and 2 more",
+            MainForm.MissingInWords(["the Grid scene", "the Racing scene", "the Result scene", "the Between races scene", "the opening and closing card in Starting soon"]));
+
+        Assert.Equal(string.Empty, MainForm.MissingInWords([]));
+
+        // From a real look: Stream sound ticked after a set-up without it (the lookback's path).
+        var scenes = ObsSetupPlan.AllScenes;
+        IReadOnlyList<string> has = [ObsSetupPlan.CameraInput, ObsSetupPlan.OverlayInput, ObsSetupPlan.CardInput];
+        var items = scenes.ToDictionary(s => s, _ => has);
+        var look = new ObsLookResult(HasCollection: true, CollectionCurrent: true, TakesDesktopAudio: false, OverlayUrl: string.Empty)
+        {
+            Contents = new ObsContents(scenes, items),
+        };
+
+        Assert.Equal(ObsSetUpState.Whole, StreamObsLook.SetUpFor(look, streamSound: false));
+        Assert.Equal(ObsSetUpState.PartMissing, StreamObsLook.SetUpFor(look, streamSound: true));
+        Assert.Equal("HeatCaller's sound",
+            MainForm.MissingWordsAfterLook(StreamObsLook.SetUpFor(look, streamSound: true), StreamObsLook.MissingFor(look, streamSound: true), string.Empty));
+        Assert.Equal(string.Empty,
+            MainForm.MissingWordsAfterLook(StreamObsLook.SetUpFor(look, streamSound: false), StreamObsLook.MissingFor(look, streamSound: false), "HeatCaller's sound"));
+    }
+
+    [Fact]
+    public void Hunt26_Lookback_P3_The_look_keeps_the_missing_words_in_the_agreed_field()
+    {
+        Assert.Contains("private volatile string _obsMissingWords = string.Empty;", Setup);
+
+        var kept = Look.IndexOf("_obsMissingWords = MissingWordsAfterLook(", StringComparison.Ordinal);
+        Assert.True(kept >= 0);
+
+        var call = Look[kept..Look.IndexOf(';', kept)];
+        Assert.Contains("StreamObsLook.SetUpFor(look, _settings.StreamMixEnabled)", call);
+        Assert.Contains("StreamObsLook.MissingFor(look, _settings.StreamMixEnabled)", call);
+        Assert.Contains("_obsMissingWords)", call);
+    }
+
+    // --- O1 (lookback), the window's half: the unasked fill never swaps a camera that isn't plugged in ---
+
+    [Fact]
+    public void Hunt26_Lookback_O1_Only_the_ticks_unasked_fill_is_told_not_to_pick_another_camera()
+    {
+        Assert.Contains("if (await Flow.FillCameraAsync(obs, ct, pickIfMissing: false) is { } doubt)", Tick);
+        Assert.Equal(1, Count(Setup, "pickIfMissing: false"));
+
+        // Still only once a connection, and never while streaming.
+        Assert.Contains("if (obs is not null && status.Connected && !status.Streaming && !_camerasListed && (_obsCollectionCurrent || Flow.SetUpThisRun))", Tick);
+
+        // A press by the director (Find cameras, the Camera box) picks as before.
+        var find = Between(Setup, "private async Task FindCamerasAsync(", "private void FillCameraBox(");
+        Assert.Contains("CameraPick.Choose(cameras, _settings.StreamCameraDeviceId)", find);
+        Assert.DoesNotContain("pickIfMissing", find);
+    }
+
+    // --- #23 (lookback): Local Screens' own address for OBS ---
+
+    [Fact]
+    public void Hunt26_Lookback_23_Local_screens_never_gives_localhost_to_an_obs_on_another_pc()
+    {
+        // OBS on this laptop: localhost, as before.
+        Assert.Equal("http://localhost:8080/overlay/auto", WebServerControl.StreamAddressFor(obsElsewhere: false, 8080, forAnotherPc: null, "auto"));
+
+        // OBS on another PC: the address the laptop gives another PC.
+        Assert.Equal("http://169.254.20.7:8080/overlay/auto", WebServerControl.StreamAddressFor(obsElsewhere: true, 8080, "http://169.254.20.7:8080/", "auto"));
+
+        // None to give: blank, never localhost.
+        Assert.Equal(string.Empty, WebServerControl.StreamAddressFor(obsElsewhere: true, 8080, forAnotherPc: null, "auto"));
+        Assert.Equal(string.Empty, WebServerControl.StreamAddressFor(obsElsewhere: true, 8080, forAnotherPc: string.Empty, "auto"));
+
+        var address = Between(Source("WebServerControl.cs"), "private string StreamAddress(string id)", "internal void FillStreamOverlays()");
+        Assert.Contains("_server.UrlForAnotherPc(RelaySettingsControl.Obs?.LocalAddress)", address);
+        Assert.DoesNotContain("_server.LocalUrl()", address);
     }
 
     [Fact]

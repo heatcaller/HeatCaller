@@ -598,6 +598,101 @@ internal sealed class StreamPageControl : UserControl
     private StreamPageLayout.Row? _outside;
     private Func<bool>? _outsideWhile;
     private (StreamPageLayout.Row? Open, bool ByPerson) _beforeOutside;
+    private DateTime? _outsideUnheldSinceUtc;
+
+    /// <summary>How long a borrowed row waits for the keyboard to come back from another program or a box.</summary>
+    internal static readonly TimeSpan BorrowedRowAwayLimit = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long a borrowed row the keyboard never went into stays open.</summary>
+    internal static readonly TimeSpan BorrowedRowUnusedLimit = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Whether a row borrowed for something outside the page (Paste the
+    /// link) is still kept open. Handed back when it got what it came for
+    /// (the piece has its link); when the keyboard, having been in the row,
+    /// is on another control of the Stream page; or when the time is up -
+    /// <see cref="BorrowedRowAwayLimit"/> since the keyboard was last in it,
+    /// or <see cref="BorrowedRowUnusedLimit"/> if it never was.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #5, lookback): the row was kept only
+    /// while the keyboard was inside it. The keyboard is also "not inside
+    /// it" while another program is in front or a box is up, so going to the
+    /// browser to copy the link shut the row within a second, and the paste
+    /// on coming back went nowhere. The keyboard being nowhere on the page
+    /// hands nothing back now; only the time limit does. And a row whose box
+    /// never took the keyboard is not kept for good: it has the short limit,
+    /// and is not shut merely because the keyboard is still on the button
+    /// that was pressed (Paste the link is on this page too).
+    /// </remarks>
+    internal static bool BorrowedRowKept(bool keyboardInIt, bool keyboardElsewhereOnPage, bool gotWhatItCameFor, bool keyboardWasInIt, TimeSpan sinceKeyboardInIt)
+    {
+        if (gotWhatItCameFor)
+        {
+            return false;
+        }
+
+        if (keyboardInIt)
+        {
+            return true;
+        }
+
+        if (keyboardWasInIt && keyboardElsewhereOnPage)
+        {
+            return false;
+        }
+
+        return sinceKeyboardInIt <= (keyboardWasInIt ? BorrowedRowAwayLimit : BorrowedRowUnusedLimit);
+    }
+
+    /// <summary>
+    /// One borrowed row being held: remembers whether the keyboard has been
+    /// in it and when it last was, and asks <see cref="BorrowedRowKept"/>.
+    /// No window in it, so the tests can drive it.
+    /// </summary>
+    internal sealed class BorrowedRowHold
+    {
+        private bool _keyboardWasInIt;
+        private DateTime _lastInItUtc;
+
+        /// <param name="tookKeyboard">Whether the box took the keyboard when the row was opened.</param>
+        /// <param name="nowUtc">When the row was opened.</param>
+        public BorrowedRowHold(bool tookKeyboard, DateTime nowUtc)
+        {
+            _keyboardWasInIt = tookKeyboard;
+            _lastInItUtc = nowUtc;
+        }
+
+        /// <summary>Asked once a second by the page: false hands the row back.</summary>
+        public bool StillNeeded(bool keyboardInIt, bool keyboardElsewhereOnPage, bool gotWhatItCameFor, DateTime nowUtc)
+        {
+            if (keyboardInIt)
+            {
+                _keyboardWasInIt = true;
+                _lastInItUtc = nowUtc;
+            }
+
+            return BorrowedRowKept(keyboardInIt, keyboardElsewhereOnPage, gotWhatItCameFor, _keyboardWasInIt, nowUtc - _lastInItUtc);
+        }
+    }
+
+    /// <summary>
+    /// Whether the scene buttons under What people see can be pressed: race
+    /// video on, OBS connected, and HeatCaller's scenes the ones in use -
+    /// whole, or with a part missing (<paramref name="obsMissing"/> names it).
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #3, lookback): "set up" came to mean
+    /// whole, so one missing part (HeatCaller's sound, after Stream sound
+    /// was ticked mid-stream) greyed every scene button for the rest of the
+    /// stream, though the scenes were all there to switch to. Only OBS not
+    /// set up at all, or HeatCaller's collection not the one in use, greys
+    /// them now.
+    /// </remarks>
+    internal static bool SceneButtonsOn(bool videoOn, StreamChain.ObsState obs, bool obsSetUp, string? obsMissing) =>
+        videoOn
+        && obs is StreamChain.ObsState.Connected or StreamChain.ObsState.Streaming
+        && (obsSetUp || !string.IsNullOrEmpty(obsMissing));
 
     /// <summary>The row opened from outside the page, if one is (the tests).</summary>
     internal StreamPageLayout.Row? RowOpenedFromOutside => _outside;
@@ -614,6 +709,10 @@ internal sealed class StreamPageControl : UserControl
     /// remembered and comes back when <see cref="HoldOutsideRowWhile"/>'s
     /// answer turns false, and any row the person opens or closes meanwhile
     /// is theirs, as it always was.
+    /// WHY (30 Nov 2026, bug hunt 26 #5, lookback): a row borrowed with no
+    /// hold set after it stayed borrowed until a row was opened or closed by
+    /// hand, and the page stopped opening the row that was wrong by itself.
+    /// With no hold it is handed back after <see cref="BorrowedRowUnusedLimit"/>.
     /// </remarks>
     internal void OpenRowFromOutside(StreamPageLayout.Row row)
     {
@@ -624,6 +723,7 @@ internal sealed class StreamPageControl : UserControl
 
         _outside = row;
         _outsideWhile = null;
+        _outsideUnheldSinceUtc = null;
         _open = row;
         _openedByPerson = false;
         Redraw(force: true);
@@ -631,8 +731,9 @@ internal sealed class StreamPageControl : UserControl
 
     /// <summary>
     /// How long the row opened from outside is kept: until <paramref name="stillNeeded"/>
-    /// says no (asked once a second). Without it the row stays until the
-    /// person opens or closes a row.
+    /// says no (asked once a second). Without it the row stays for
+    /// <see cref="BorrowedRowUnusedLimit"/>, or until the person opens or
+    /// closes a row.
     /// </summary>
     internal void HoldOutsideRowWhile(Func<bool> stillNeeded)
     {
@@ -647,6 +748,7 @@ internal sealed class StreamPageControl : UserControl
     {
         _outside = null;
         _outsideWhile = null;
+        _outsideUnheldSinceUtc = null;
         var before = _beforeOutside;
         _open = before.ByPerson ? before.Open : null;
         _openedByPerson = before.ByPerson && before.Open is not null;
@@ -658,6 +760,7 @@ internal sealed class StreamPageControl : UserControl
     {
         _outside = null;
         _outsideWhile = null;
+        _outsideUnheldSinceUtc = null;
         _beforeOutside = default;
     }
 
@@ -771,10 +874,24 @@ internal sealed class StreamPageControl : UserControl
 
         // WHY (30 Nov 2026, bug hunt 26 #5): a row opened from outside
         // (Paste the link) is handed back once what opened it is done with
-        // it - the link box has lost the keyboard, or its rows were redrawn.
-        if (_outside is not null && _outsideWhile is { } stillNeeded && !stillNeeded())
+        // it (BorrowedRowKept has the rule).
+        // WHY (30 Nov 2026, bug hunt 26 #5, lookback): with no hold set the
+        // row was never handed back; it has the short limit now.
+        if (_outside is not null && _outsideWhile is { } stillNeeded)
         {
-            HandBackOutsideRow();
+            if (!stillNeeded())
+            {
+                HandBackOutsideRow();
+            }
+        }
+        else if (_outside is not null)
+        {
+            _outsideUnheldSinceUtc ??= now;
+
+            if (now - _outsideUnheldSinceUtc.Value > BorrowedRowUnusedLimit)
+            {
+                HandBackOutsideRow();
+            }
         }
 
         // The row that's open: the person's pick, else one opened from outside, else the guide's step, else the first problem.
@@ -807,10 +924,13 @@ internal sealed class StreamPageControl : UserControl
         // "checked N s ago" - so the whole page was drawn again every second
         // for as long as it stayed amber. The part that counts is left out
         // (StreamChain.SteadyWords); the row's own line, set above, has it.
+        var scenesOn = SceneButtonsOn(input.VideoOn, input.Obs, input.ObsSetUp, input.ObsMissing);
         var key = string.Join("|", rows.Select(r => $"{r.Light}:{r.Fix}"))
                   + "|" + string.Join(",", steps.Select(s => StreamChain.SteadyWords(s.Words)))
                   + $"|{main}|{live}|{setUp}|{_focus}|{_open}|{fixedShowing}|{_guideHidden}|{string.Join(",", steps.Select(s => s.Row))}"
                   + $"|{viewersSeeIt}"
+                  // Lookback, #3: the scene buttons are set only on a full draw, so what turns them on or off is part of the key.
+                  + $"|{scenesOn}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{counting}"
                   + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}";
 
@@ -838,7 +958,8 @@ internal sealed class StreamPageControl : UserControl
 
         foreach (var b in _scenes)
         {
-            b.Enabled = input.VideoOn && input.Obs is StreamChain.ObsState.Connected or StreamChain.ObsState.Streaming && input.ObsSetUp;
+            // Bug hunt 26 #3, lookback: a missing part does not grey them (SceneButtonsOn).
+            b.Enabled = scenesOn;
             // The scene on air is ticked, not a second main button (rule 4).
             var name = (string)b.Tag!;
             SetText(b, (name == facts.OnAirScene ? "✓ " : string.Empty) + name);
