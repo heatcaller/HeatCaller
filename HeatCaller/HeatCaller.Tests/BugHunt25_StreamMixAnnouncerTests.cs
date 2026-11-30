@@ -153,7 +153,7 @@ public sealed class BugHunt25_StreamMixAnnouncerTests : IDisposable
         var playback = Source("AnnouncementService.Playback.cs");
 
         // Both the whole line and the streamed one.
-        Assert.Equal(2, playback.Split("allowBoost: true, onStream: onStream, voice: true, offAir: !onAir);").Length - 1);
+        Assert.Equal(2, playback.Split("onStream: onStream, allowBoost: true, voice: true, offAir: !onAir);").Length - 1);
         Assert.Contains("stillWanted: stillWanted, onStream: onStream, onAir: onAir);", playback, StringComparison.Ordinal);
         Assert.Contains("stillWanted: stillWanted, onStream: onStream, onAir: onAir);", Source("AnnouncementService.TalkUp.cs"), StringComparison.Ordinal);
 

@@ -758,7 +758,7 @@ public sealed partial class AnnouncementService
             // WHY (29 Nov 2026, bug hunt 25 #2): onStream is the stream mix's
             // own answer. Off air took the line off the stream as well, so
             // with Listen Live off YouTube never heard the announcer.
-            await AudioBus.PlayAsync(source, (float)Math.Clamp(volume, 0.0, AudioBus.MaxBoost), stop.Token, allowBoost: true, onStream: onStream, voice: true, offAir: !onAir);
+            await AudioBus.PlayAsync(source, (float)Math.Clamp(volume, 0.0, AudioBus.MaxBoost), stop.Token, onStream: onStream, allowBoost: true, voice: true, offAir: !onAir);
 
             // Cancelling completes the bus's task exactly as a natural end
             // does (see _activeLine), so a line cut off is told apart here.
@@ -887,7 +887,7 @@ public sealed partial class AnnouncementService
             });
 
             // onStream: see PlayPcmAsync (29 Nov 2026, bug hunt 25 #2).
-            await AudioBus.PlayAsync(source, (float)Math.Clamp(volume, 0.0, AudioBus.MaxBoost), stop.Token, allowBoost: true, onStream: onStream, voice: true, offAir: !onAir);
+            await AudioBus.PlayAsync(source, (float)Math.Clamp(volume, 0.0, AudioBus.MaxBoost), stop.Token, onStream: onStream, allowBoost: true, voice: true, offAir: !onAir);
 
             heardToTheEnd = !stop.IsCancellationRequested;
         }
