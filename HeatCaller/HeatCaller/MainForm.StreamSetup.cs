@@ -203,7 +203,11 @@ public sealed partial class MainForm
         page.HostCamera(_cameraPreview, cameraWords);
         WireStreamPage(page);
 
-        page.GoLiveButton.Click += (_, _) => StreamRun(page.GoLiveButton, Flow.GoLiveAsync);
+        // WHY (29 Nov 2026, bug hunt 25 #15): this button only held itself,
+        // so it could start Go live on top of a Fix all (or the main Go
+        // live) still running. One at a time with the main button now; it
+        // still goes off while its own Go live runs.
+        page.GoLiveButton.Click += (_, _) => StreamRunMain(Flow.GoLiveAsync, page.GoLiveButton);
         page.StopButton.Click += (_, _) => StreamRun(page.StopButton, Flow.StopStreamAsync);
         page.BeRightBackButton.Click += (_, _) =>
         {
@@ -533,6 +537,17 @@ public sealed partial class MainForm
                 return;
             }
 
+            // Bug hunt 25 #19: since when OBS, streaming, has taken none of HeatCaller's sound.
+            NoteSoundListeners(status.Connected && status.Streaming, now);
+
+            // WHY (29 Nov 2026, bug hunt 25 #43): a new race night's YouTube
+            // allowance was only started again when Go live was pressed. With
+            // HeatCaller left open from a night the allowance ran out, the
+            // YouTube row stayed amber ("too many requests today") and the
+            // background watch skipped its calls all the next night, until
+            // that press. Started here when the race night changes (6am).
+            Flow.NewNightStartsAgain(DateTime.Now);
+
             // The upload between two distinct answers, the last value held.
             if (status.Streaming && status.Duration != _bytesAt)
             {
@@ -800,8 +815,8 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// Once a minute (Gets only, plus the overlay's address when the laptop's
-    /// has changed): whether HeatCaller's scene collection is there and in
+    /// Once a minute (Gets only, plus the overlay's, the card's and the sound
+    /// source's address when the laptop's has changed): whether HeatCaller's scene collection is there and in
     /// use, whether OBS takes the laptop's whole sound, whether OBS is signed
     /// in to YouTube with its own account (this laptop's OBS files, S4.1).
     /// </summary>
@@ -837,6 +852,16 @@ public sealed partial class MainForm
         {
             var moved = await ObsSetup.FollowOverlayAsync(obs, wanted, token, input);
             StreamPost(() => _obsSays.Text = moved.Words);
+        }
+
+        // WHY (29 Nov 2026, bug hunt 25 #19): the overlay and the card
+        // followed the laptop to a new address and OBS's HeatCaller sound
+        // source did not - nothing here looked at it. With OBS on a second
+        // PC the graphics came back by themselves and the stream went out
+        // with no HeatCaller sound. It follows now, in the same look.
+        if (await StreamWiring.FollowSoundAsync(obs, look, OverlayBase(obs.ObsIsThisPc), token) is { } sound)
+        {
+            StreamPost(() => _obsSays.Text = sound.Words);
         }
     }
 

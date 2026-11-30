@@ -180,7 +180,7 @@ public sealed class BugHunt24_AnnouncementService_3Tests : IDisposable
     {
         var winner = Source("AnnouncementService.Winner.cs");
         var start = winner.IndexOf("private bool TrySpeakTheFinishWithTheWinner(", StringComparison.Ordinal);
-        var end = winner.IndexOf("SpeakFlagTake(AnnouncementEventType.RaceCompleted, text, take, profile, config, how);", start, StringComparison.Ordinal);
+        var end = winner.IndexOf("SpeakFlagTake(AnnouncementEventType.RaceCompleted, text, take, profile, config, how, namesTheWinner: true);", start, StringComparison.Ordinal);
 
         Assert.True(start > 0 && end > start);
         Assert.Contains("MadeAgainIfItFailed(early, () => MakeItNow())", winner[start..end], StringComparison.Ordinal);

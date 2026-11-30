@@ -108,7 +108,7 @@ internal sealed class OverlayPreview : Panel
         }
     }
 
-    /// <summary>Starts the engine and opens the page asked for. Once only; the window calls it when it is first shown.</summary>
+    /// <summary>Starts the engine and opens the page asked for. Once only; the editor calls it when its window is first shown, or when the Stream page takes its page in (OverlayEditorForm.StartPicture).</summary>
     public async void Start()
     {
         if (_starting || IsDisposed)

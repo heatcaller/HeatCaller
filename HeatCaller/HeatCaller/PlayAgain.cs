@@ -44,6 +44,12 @@ public enum PlayAgainPhase
 /// <param name="Audio">The audio the room heard, when it was in hand (a streamed line's isn't).</param>
 /// <param name="Profile">The voice settings it was said in, for the voice library when <paramref name="Audio"/> is null.</param>
 /// <param name="Group">Lines of one commentary exchange share a group, and play together.</param>
+/// <param name="LibraryText">
+/// For a streamed line (no <paramref name="Audio"/>): the words its take was
+/// saved in the voice library under, which are not always <paramref name="Text"/>
+/// - names shortened, "the A-Main" respelled for the voice. Null when they are
+/// the same. See <see cref="PlayAgain.LibraryWords"/>.
+/// </param>
 internal sealed record SaidLine(
     long N,
     string Text,
@@ -56,7 +62,8 @@ internal sealed record SaidLine(
     byte[]? Audio,
     VoiceProfile? Profile,
     string? Label,
-    long Group);
+    long Group,
+    string? LibraryText = null);
 
 /// <summary>What one press of the bar's Play button would do now.</summary>
 /// <param name="Caption">The button's words: "Play winner", "Play call-up", "Play again", or why not.</param>
@@ -135,7 +142,67 @@ internal static class PlayAgain
     private static bool IsNotice(string label) =>
         label.Equals("Notice", StringComparison.OrdinalIgnoreCase)
         || label.Contains("meeting", StringComparison.OrdinalIgnoreCase)
-        || label.Contains("gap", StringComparison.OrdinalIgnoreCase);
+        || label.Contains("gap", StringComparison.OrdinalIgnoreCase)
+        || BetweenRaceCalls.Contains(label.Trim());
+
+    /// <summary>
+    /// The names Race Control's own between-race calls are queued under
+    /// (RaceControlControl's SayGapLine and the Call Up menu) - notices, not
+    /// commentary. "Call-up" is not here: it has a kind of its own.
+    /// </summary>
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #47): only "Notice", "...meeting" and
+    /// "...gap" were known, so every other named call - the marshals call, a
+    /// "5 minutes to the A-Main" mark, a break, a roll call - was kept as
+    /// Commentary. The On Air bar read "Last said · Commentary" for a
+    /// marshals call, and two of them inside twenty seconds were replayed
+    /// together as if one exchange.
+    private static readonly HashSet<string> BetweenRaceCalls = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Countdown", "Marshals", "Two races out", "Not checked in", "Break", "Long break", "Roll call", "Welcome",
+        "What's next", "Get ready", "To tech", "Hand-over", "Coming up next", "Club notice", "Club note",
+    };
+
+    /// <summary>
+    /// The words a kept line's take is found in the voice library under: the
+    /// ones it was saved under when those were kept, else the line's own.
+    /// </summary>
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #23): a streamed line is saved under the
+    /// words the cloud voice was sent (names shortened, round names
+    /// respelled) but was looked up under the words before that, so it could
+    /// not be played again. Kept as they were when it was said, not worked
+    /// out again at the replay - the club may have changed "Shorten published
+    /// names" since.
+    public static string LibraryWords(SaidLine line) =>
+        string.IsNullOrEmpty(line.LibraryText) ? line.Text : line.LibraryText;
+
+    /// <summary>
+    /// The log prefix a flag call's take is kept under - "[voice] Winner"
+    /// when the take names the winner, which is what <see cref="KindOf"/>
+    /// reads as a winner's line.
+    /// </summary>
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #24): since 24 Nov the winner is named
+    /// as the flag call itself, and that take was kept as "[voice]
+    /// RaceCompleted" - a Finish line. So after the flag the button never
+    /// said "Play winner": it replayed the finish call that names nobody, or
+    /// an old call-up still in the list.
+    public static string FlagTakePrefix(AnnouncementEventType type, bool namesTheWinner) =>
+        namesTheWinner ? "[voice] Winner" : $"[voice] {type}";
+
+    /// <summary>
+    /// The announcer level a line is played again at: its own voice's when
+    /// that was kept, else the Mixer's announcer level as it is now.
+    /// </summary>
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #46): flag calls, the winner and
+    /// prepared lines (a recap, a two-hander's turn) are kept without their
+    /// voice, and the replay fell back to full level - so with the Mixer's
+    /// announcer strip at 60 a replayed winner came out about 4 dB louder
+    /// than it was said and than every line around it. They were said at the
+    /// Mixer's level, so that is what they are played again at.
+    public static double ReplayLevel(double? linesOwn, double announcerNow) => linesOwn ?? announcerNow;
 
     /// <summary>The chip's word for a kind of line.</summary>
     public static string KindWords(SaidKind kind) => kind switch
@@ -179,6 +246,15 @@ internal static class PlayAgain
 
         return null;
     }
+
+    /// <summary>
+    /// The lines of <paramref name="lines"/> that can still be played now, in
+    /// the same order - see <see cref="WhyOutOfDate"/>. Asked again at the
+    /// press and as each line reaches the speaker (bug hunt 25 #45), not only
+    /// when the list was drawn.
+    /// </summary>
+    public static IReadOnlyList<SaidLine> StillTrue(IReadOnlyList<SaidLine> lines, RaceFactsStamp now, bool raceOverSince) =>
+        lines.Where(l => WhyOutOfDate(l, now, raceOverSince) is null).ToList();
 
     /// <summary>
     /// The log with <paramref name="line"/> added at the front: tonight's

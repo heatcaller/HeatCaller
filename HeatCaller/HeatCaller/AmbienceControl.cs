@@ -159,7 +159,7 @@ public sealed class AmbienceControl : UserControl
             // WHY (23 Nov 2026, bug hunt 24): the same tick notices a crowd
             // stopped from outside the page (Race Control's Reset, the end of
             // a session) - see ForgetPreviewIfCrowdStopped.
-            ForgetPreviewIfCrowdStopped();
+            ForgetPreviewIfCrowdStopped(stoppedFromOutside: true);
         };
         _monitorTimer.Start();
     }
@@ -265,6 +265,9 @@ public sealed class AmbienceControl : UserControl
             // bed that is already playing. See ApplyRunState.
             if (_chkEnabled.Checked)
             {
+                // A crowd the switch starts is the switch's, not an earlier
+                // preview's come back (bug hunt 25 #48).
+                _forgottenPreviewsCrowd = false;
                 ApplyRunState(startIfEnabled: true);
             }
             else
@@ -1365,6 +1368,35 @@ public sealed class AmbienceControl : UserControl
     private Button? _btnPreview;
 
     /// <summary>
+    /// True when a crowd this page's Preview started was stopped from outside
+    /// the page and the preview forgotten - so if that crowd comes back
+    /// untouched, the page can still stop it. See PreviewOwnsTheCrowd.
+    /// </summary>
+    private bool _forgottenPreviewsCrowd;
+
+    /// <summary>The crowd's count of moods asked for when that preview was forgotten.</summary>
+    private int _forgottenPreviewMoodsAsked;
+
+    /// <summary>
+    /// Whether the crowd is the Preview button's to stop: one the press is
+    /// about to start itself, or one an earlier preview started that has come
+    /// back since with nothing having asked it for a mood.
+    /// </summary>
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #48): Preview between races, then the
+    /// sidebar's Mute and Unmute. The mute stops the crowd, the page's timer
+    /// forgets the preview (bug hunt 24), and the unmute starts the crowd
+    /// again - now with the button saying "Preview" and nothing owning it.
+    /// Pressing Preview found a crowd already playing, so Stop Preview left
+    /// it alone, and it played on between races with no button on the page
+    /// that stopped it. A crowd that returns like that is still the
+    /// preview's. A race's crowd is not: starting a session hands the crowd
+    /// over (SessionAdoptedAmbience) and asks it for the race's mood, and
+    /// either one ends this.
+    internal static bool PreviewOwnsTheCrowd(bool crowdRunning, bool forgottenPreviewsCrowd, int moodsAskedNow, int moodsAskedWhenForgotten) =>
+        !crowdRunning || (forgottenPreviewsCrowd && moodsAskedNow == moodsAskedWhenForgotten);
+
+    /// <summary>
     /// Ends the page's preview when its crowd is no longer playing.
     ///
     /// WHY (23 Nov 2026, bug hunt 24): a crowd the preview started and that
@@ -1377,12 +1409,20 @@ public sealed class AmbienceControl : UserControl
     /// rest of the race. Now the preview is forgotten as soon as its crowd is
     /// gone, with the mood put back as Stop Preview would have.
     /// </summary>
-    private void ForgetPreviewIfCrowdStopped()
+    /// <param name="stoppedFromOutside">
+    /// True from the page's timer, which is what notices a stop the page did
+    /// not make (the sidebar's mute, Race Control's Reset). Only then is the
+    /// crowd remembered as the preview's in case it comes back (bug hunt 25
+    /// #48) - not when the page itself stopped it.
+    /// </param>
+    private void ForgetPreviewIfCrowdStopped(bool stoppedFromOutside = false)
     {
         if (!_pagePreviewing || _ambience.IsRunning)
         {
             return;
         }
+
+        var startedByThePage = _pagePreviewStartedAmbience && !_pagePreviewAdoptedBySession;
 
         // As in TogglePreview's stop: the preview's race level is not left on
         // a stopped crowd for the next start between races, unless something
@@ -1397,6 +1437,11 @@ public sealed class AmbienceControl : UserControl
         _pagePreviewing = false;
         _pagePreviewStartedAmbience = false;
         _pagePreviewAdoptedBySession = false;
+
+        // Read after the mood was put back just above, which counts as a
+        // mood asked for - see PreviewOwnsTheCrowd.
+        _forgottenPreviewsCrowd = stoppedFromOutside && startedByThePage;
+        _forgottenPreviewMoodsAsked = _ambience.MoodsAsked;
 
         if (_btnPreview is not null)
         {
@@ -1419,6 +1464,9 @@ public sealed class AmbienceControl : UserControl
     /// </summary>
     public void SessionAdoptedAmbience()
     {
+        // The crowd is the session's from here, whoever started it first
+        // (bug hunt 25 #48) - see PreviewOwnsTheCrowd.
+        _forgottenPreviewsCrowd = false;
         _pagePreviewStartedAmbience = false;
         _pagePreviewAdoptedBySession = _pagePreviewing;
         _openLayerForm?.SessionAdoptedAmbience();
@@ -1475,8 +1523,15 @@ public sealed class AmbienceControl : UserControl
 
             _pagePreviewStartedAmbience = false;
             _pagePreviewAdoptedBySession = false;
+            _forgottenPreviewsCrowd = false;
             return;
         }
+
+        // Read before anything below asks the crowd for a mood or stops it.
+        // WHY (29 Nov 2026, bug hunt 25 #48): see PreviewOwnsTheCrowd.
+        var ownsTheCrowd = PreviewOwnsTheCrowd(
+            _ambience.IsRunning && !_ambience.IsHeld, _forgottenPreviewsCrowd, _ambience.MoodsAsked, _forgottenPreviewMoodsAsked);
+        _forgottenPreviewsCrowd = false;
 
         _pagePreviewMoodBefore = _ambience.CurrentIntensity;
 
@@ -1502,9 +1557,10 @@ public sealed class AmbienceControl : UserControl
         // Read before the preview's Racing mood calls the fade off.
         var wasFadingOut = _ambience.IsFadingOut;
 
-        _pagePreviewStartedAmbience = !_ambience.IsRunning;
+        var startIt = !_ambience.IsRunning;
+        _pagePreviewStartedAmbience = startIt || ownsTheCrowd;
 
-        if (_pagePreviewStartedAmbience)
+        if (startIt)
         {
             _ambience.Settings = _store.Current;
 

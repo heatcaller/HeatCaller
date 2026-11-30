@@ -252,7 +252,13 @@ public partial class AnnouncerControl
             // WHERE WE ARE (28 Nov 2026): built from what Race Control
             // published, and the call-up waits while it is written. A write
             // that comes back with nothing lets the call-up go at once.
-            _director.WhereWeAreNow = GapState.Shared.PublishedNow;
+            //
+            // WHY (29 Nov 2026, bug hunt 25 #3, #8, #28): it was handed the
+            // bare facts (PublishedNow), so the check before it plays could
+            // not know which parts were ticked, which times were still ahead,
+            // or what the gap had said by then. The facts now carry all three
+            // - see GapState.ForWhereWeAre.
+            _director.WhereWeAreNow = () => GapState.Shared.ForWhereWeAre(DateTime.UtcNow);
             _director.WriteStarted = kind =>
             {
                 if (kind == SegmentKind.WhereWeAre)
@@ -2808,7 +2814,9 @@ public partial class AnnouncerControl
 
             // Booked with the gap Race Control keeps, so the director's line
             // and Race Control's calls count toward one cap and one spacing.
-            GapState.Shared.SaidByTheDirector(GapState.LineFor(said.Kind), DateTime.UtcNow);
+            // Where we are with the facts it was written from, which Say
+            // Where We Are again is judged by (bug hunt 25 #3, #28).
+            GapState.Shared.SaidByTheDirector(GapState.LineFor(said.Kind), DateTime.UtcNow, said.GapAsked);
             heard = true;
 
             // It went out. A block the race overtook before a word of it was
@@ -2952,6 +2960,17 @@ public partial class AnnouncerControl
             && WhereWeAreFacts.WhyStale(asked, GapState.Shared.PublishedNow().Facts, DateTime.UtcNow) is { } stale)
         {
             return $"it's out of date: {stale}";
+        }
+
+        // WHY (29 Nov 2026, bug hunt 25 #8): "the call-up has gone already"
+        // was only asked before the write. Call Up pressed (laptop, F12 or
+        // phone) while Where we are was being written said the call-up and
+        // the marshals, and then the piece played and called the same race
+        // and marshals a second time. Asked again here, and so again just
+        // before it is said (SpeakAsync) - see GapState.WhyNotAfterTheWrite.
+        if (said?.GapAsked is { } written && GapState.Shared.WhyNotAfterTheWrite(written) is { } gone)
+        {
+            return gone;
         }
 
         // WHY (23 Nov 2026, bug hunt 24): and an in-race line written across

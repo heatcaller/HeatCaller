@@ -78,7 +78,19 @@ public partial class MainForm
             _settings.PrivacyRepublishOwed, profile.AllTransponderIds.Concat(outcome.AlsoRepublish).ToList());
         _privacyBatch = null;
 
-        if (_relayPublisher.Status.Configured)
+        // WHY (29 Nov 2026, bug hunt 25 #7): this asked only whether the
+        // club website was set up. After a restore, its address is paused
+        // until somebody checks it on the Club Website page, and a paused
+        // address reads as "not set up" - so a driver forgotten in that
+        // window was never owed to the relay. Their badge codes went with
+        // the profile, so nothing could send them later: the question had
+        // said "It is taken off the club website too", and their records
+        // online stayed for good. A paused address still owes the forget;
+        // it is sent on the roster tick once the address is confirmed.
+        var paused = RestoredSettings.IsHeld(RestoredSettings.Part.PublishRelay);
+        var owed = OwesRelayForget(_relayPublisher.Status.Configured, paused);
+
+        if (owed)
         {
             var names = RelayForgetNames(outcome.Names, shown);
 
@@ -96,8 +108,29 @@ public partial class MainForm
         SendOwedRelayForgets();
 
         OnClientRawMessage($"[privacy] A driver was forgotten; their results now read \"{outcome.Placeholder}\".");
+
+        if (owed && paused)
+        {
+            OnClientRawMessage("[privacy] " + ForgetWaitsForAddress);
+        }
+
         return outcome;
     }
+
+    /// <summary>
+    /// Whether a forgotten driver is owed to the relay: when the club
+    /// website is set up, and also while its address is only paused after a
+    /// restore (RestoredSettings.Part.PublishRelay) - paused is not "never
+    /// set up", and the forget goes once the address is confirmed. A club
+    /// with no website at all owes nothing.
+    /// </summary>
+    internal static bool OwesRelayForget(bool relayConfigured, bool addressPausedAfterRestore) =>
+        relayConfigured || addressPausedAfterRestore;
+
+    /// <summary>The console line when a forget has to wait for the paused address.</summary>
+    internal const string ForgetWaitsForAddress =
+        "The club website's address is paused after a restore, so the forgotten driver is still online. "
+        + "They are taken off as soon as the address is checked on the Club Website page (Save or Test Connection).";
 
     /// <summary>
     /// The names the relay is told to forget a driver's follower sign-ups

@@ -236,6 +236,17 @@ internal sealed class StreamPageControl : UserControl
         _guidePaste.Click += (_, _) => PasteLinksChosen?.Invoke();
         _guideChange.Click += (_, _) =>
         {
+            // WHY (29 Nov 2026, bug hunt 25 #18): this button only ever
+            // opened the steps. With all six done there was no way to close
+            // them again (Done, next step is hidden for a step already
+            // done), so the fix guide and the Stream ended summary never
+            // showed until HeatCaller was restarted. It closes them too now.
+            if (_changing)
+            {
+                SetUpFinished();
+                return;
+            }
+
             _guideHidden = false;
             _focus = StreamPageLayout.AllSteps[0];
             _changing = true;
@@ -322,6 +333,40 @@ internal sealed class StreamPageControl : UserControl
 
     private bool _changing;
     private bool _built;
+    private bool _mainRunning;
+
+    /// <summary>Whether the last drawing was live (Change the setup closes when that turns).</summary>
+    private bool _wasLive;
+
+    /// <summary>
+    /// Go live or Fix all is running: the main button is held while it
+    /// would start one of them again (StreamPageLayout.MainHeld).
+    /// WHY (29 Nov 2026, bug hunt 25 #15): the button stayed pressable for
+    /// the ten seconds or more Go live takes, and a second press ran it all
+    /// twice at once.
+    /// </summary>
+    public bool MainRunning
+    {
+        get => _mainRunning;
+        set
+        {
+            _mainRunning = value;
+            HoldMain();
+        }
+    }
+
+    /// <summary>Whether the main button can be pressed (the tests).</summary>
+    internal bool MainEnabled => _main.Enabled;
+
+    private void HoldMain()
+    {
+        var on = !StreamPageLayout.MainHeld(_mainRunning, _mainShown);
+
+        if (_main.Enabled != on)
+        {
+            _main.Enabled = on;
+        }
+    }
 
     /// <summary>The Back to the stream button above the Studio.</summary>
     public event Action? StudioClosed;
@@ -599,6 +644,11 @@ internal sealed class StreamPageControl : UserControl
             }
         }
 
+        // WHY (29 Nov 2026, bug hunt 25 #18): Change the setup kept the fix
+        // guide and the Stream ended line away for the rest of the run.
+        // Going live, the stream ending, or a problem while live ends it.
+        _changing = StreamPageLayout.StillChanging(_changing, live, _wasLive, steps.Count);
+        _wasLive = live;
         var setUp = StreamPageLayout.SetUp(done) && !_changing;
 
         if (!setUp && _focus is null)
@@ -618,6 +668,7 @@ internal sealed class StreamPageControl : UserControl
         var picture = input.Picture;
         var main = StreamPageLayout.Main(input.VideoOn, live, facts.BeRightBackOn, steps, StreamPageLayout.ViewersSeeIt(steps, picture));
         _mainShown = main;
+        HoldMain();
 
         // The row that's open: the person's pick, else the guide's step, else the first problem.
         if (!_openedByPerson)
@@ -765,7 +816,8 @@ internal sealed class StreamPageControl : UserControl
         Show(_guideSteps, setUpMode);
         Show(_guideBack, setUpMode);
         Show(_guideSkip, setUpMode && _focus is { } fs && !done.Contains(fs) && fs != StreamPageLayout.Step.TurnOn);
-        Show(_guideChange, !setUpMode && !fixMode);
+        Show(_guideChange, (!setUpMode && !fixMode) || _changing);
+        SetText(_guideChange, StreamPageLayout.ChangeButtonWords(_changing));
         Show(_fixList, fixMode);
         Show(_stillFine, fixMode);
         Show(_flaky, false);
@@ -896,7 +948,7 @@ internal sealed class StreamPageControl : UserControl
         _guideVisible = !_guideHidden;
     }
 
-    /// <summary>The set-up is finished (Change the setup closes again once every step is done).</summary>
+    /// <summary>The set-up is finished: Close the setup, on the guide while Change the setup has it open.</summary>
     public void SetUpFinished()
     {
         _changing = false;

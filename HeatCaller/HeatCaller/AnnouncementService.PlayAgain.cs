@@ -43,7 +43,8 @@ public partial class AnnouncementService
     /// <param name="audio">The audio the room is about to hear; null for a streamed line.</param>
     /// <param name="profile">The settings it is said in - for the library when <paramref name="audio"/> is null.</param>
     /// <param name="call">The line's call type when it isn't the voice loop's own (a prepared flag take).</param>
-    private void NoteSaid(string text, byte[]? audio, VoiceProfile? profile, string? logPrefix, AnnouncementEventType? call = null)
+    /// <param name="libraryText">A streamed line's words as its take is saved in the library - see SaidLine.LibraryText (bug hunt 25 #23).</param>
+    private void NoteSaid(string text, byte[]? audio, VoiceProfile? profile, string? logPrefix, AnnouncementEventType? call = null, string? libraryText = null)
     {
         try
         {
@@ -74,7 +75,8 @@ public partial class AnnouncementService
             {
                 var n = ++_saidCount;
                 var group = PlayAgain.GroupFor(_said, kind, label, at, n);
-                var line = new SaidLine(n, text, shown, kind, speaker, at, RaceFactsNow(), _dequeuedFreshness.Value.Facts, audio, profile, label, group);
+                var line = new SaidLine(n, text, shown, kind, speaker, at, RaceFactsNow(), _dequeuedFreshness.Value.Facts, audio, profile, label, group,
+                    string.Equals(libraryText, text, StringComparison.Ordinal) ? null : libraryText);
                 _said = PlayAgain.Added(_said, line);
             }
 
@@ -101,7 +103,12 @@ public partial class AnnouncementService
     /// caption for the highlight videos; listeners at home hear it. Returns
     /// why not, or null once it is queued.
     /// </summary>
-    internal string? PlayAgainLines(IReadOnlyList<SaidLine> lines)
+    /// <param name="raceOver">
+    /// Whether the race the lines are about had finished when this was asked
+    /// for - PlayAgain.WhyOutOfDate's raceOverSince, from Race Control, which
+    /// knows the race's state. For the check made as each line is heard.
+    /// </param>
+    internal string? PlayAgainLines(IReadOnlyList<SaidLine> lines, bool raceOver = false)
     {
         if (Muted)
         {
@@ -128,9 +135,12 @@ public partial class AnnouncementService
 
                 var audio = line.Audio;
 
+                // WHY (29 Nov 2026, bug hunt 25 #23): under the words the
+                // take was saved under, not the line's own - see
+                // PlayAgain.LibraryWords.
                 if (audio is null && line.Profile is { } profile)
                 {
-                    audio = await VoiceLibrary.Shared.TryLoadAsync(profile, line.Text);
+                    audio = await VoiceLibrary.Shared.TryLoadAsync(profile, PlayAgain.LibraryWords(line));
                 }
 
                 if (audio is null)
@@ -148,14 +158,35 @@ public partial class AnnouncementService
                         return;
                     }
 
+                    // WHY (29 Nov 2026, bug hunt 25 #45, and Asher's rule on
+                    // stale calls: check when heard, drop rather than say it
+                    // late): a race call was only checked when the button was
+                    // pressed or the list was opened. It then waited its turn
+                    // for the speaker, so a gap or a position was heard after
+                    // the leader had started another lap - or a new race had -
+                    // and told the room something no longer true. Checked
+                    // again here, with the speaker in hand, and dropped.
+                    if (PlayAgain.WhyOutOfDate(line, RaceFactsNow(), raceOver) is not null)
+                    {
+                        StatusMessage?.Invoke($"[voice] Play again: dropped \"{line.Shown}\" - the race has moved on since it was said.");
+                        continue;
+                    }
+
                     StatusMessage?.Invoke($"[voice] Played again: {PlayAgain.KindWords(line.Kind)}, said {AppTime.TimeWithSeconds(line.AtLocal)}:\"{line.Shown}\"");
 
                     // Listeners at home hear it as the room does - but no new
                     // caption: the race video and the Big Screen already had it.
                     var onAir = OfferToListenersOnly(line.Text, audio);
-                    var volume = AnnouncementGain(line.Profile?.Volume ?? 1.0);
 
-                    await PlayAsync(audio, volume, TailSecondsNow(SpeechTail.Normal), LeadSecondsFor(SpeechLead.Normal), StillWantedUnlessOvertaken(honourMute: true), onAir);
+                    // The stream mix's own answer (bug hunt 25 #2) - see ClearedForTheStreamMix.
+                    var onStream = ClearedForTheStreamMix(line.Text, null);
+
+                    // At the Mixer's announcer level when the line kept no
+                    // voice of its own, not full level (bug hunt 25 #46) -
+                    // see PlayAgain.ReplayLevel.
+                    var volume = AnnouncementGain(PlayAgain.ReplayLevel(line.Profile?.Volume, _voiceStore.Current.Volume));
+
+                    await PlayAsync(audio, volume, TailSecondsNow(SpeechTail.Normal), LeadSecondsFor(SpeechLead.Normal), StillWantedUnlessOvertaken(honourMute: true), onAir, onStream: onStream);
                 }
                 catch (Exception ex)
                 {

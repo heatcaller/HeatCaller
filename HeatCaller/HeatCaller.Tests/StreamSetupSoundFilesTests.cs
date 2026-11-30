@@ -153,7 +153,7 @@ public sealed class StreamSetupSoundFilesTests
     [Fact]
     public void The_music_page_column_says_yes_or_no()
     {
-        Assert.Equal("Yes", StreamMusic.Column(new MusicTrack { IsBuiltIn = true }));
+        Assert.Equal("Yes", StreamMusic.Column(new MusicTrack { FilePath = "C:/Music/Podium Song 3.mp3", IsBuiltIn = true }));
         Assert.Equal("No", StreamMusic.Column(new MusicTrack()));
         Assert.Equal("Yes", StreamMusic.Column(new MusicTrack { SafeToStream = true }));
     }

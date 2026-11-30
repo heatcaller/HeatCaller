@@ -439,6 +439,57 @@ public sealed partial class AnnouncementService
     }
 
     /// <summary>
+    /// Whether the stream mix for OBS carries a line about to be said - asked
+    /// just before the speaker, as listening along is, and passed to the
+    /// playback as onStream.
+    /// </summary>
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #2): the stream mix had no answer of its
+    /// own. It left out every line played off air, and a line is only on air
+    /// when listening along clears it (OfferToListenersOnly) - never with
+    /// Listen Live off (the default), publishing off, or the listen stream
+    /// not up. YouTube heard the tones, the crowd and the music all night
+    /// and none of the announcer's calls, with the Sound light green.
+    ///
+    /// THE SAME PRIVACY RULE, NOT A LOOSER ONE: YouTube is as public as the
+    /// relay, so a line listeners at home would not be given - an
+    /// initials-only driver, a penalty call, a car named by its number, a
+    /// name said in full while published names are shortened - stays off the
+    /// stream too (CaptionIfCleared). Nothing is sent or captioned from here;
+    /// that is still listening along's.
+    /// <param name="audioShortened">As <see cref="OfferLineToListeners"/>'s.</param>
+    /// <param name="streamMixOn">Whether the stream mix is running; null asks the bus. Given by the tests.</param>
+    internal bool ClearedForTheStreamMix(string text, bool? audioShortened, bool? streamMixOn = null) =>
+        StreamMixCarries(
+            streamMixOn ?? AudioBus.StreamMixListening,
+            () => CaptionIfCleared(Starred(VoiceProfile.StripAudioTags(text)), audioShortened, PublicPrivacy.Current));
+
+    /// <summary>
+    /// The stream mix's decision for one line (bug hunt 25 #2), on its own so
+    /// it is tested without a voice: carried only while the stream mix is on
+    /// and the privacy rule clears the line. The rule is not even asked while
+    /// the mix is off, and one that fails keeps the line in the room - it errs
+    /// on the private side, as listening along does.
+    /// </summary>
+    /// <param name="captionIfCleared">The privacy rule: null when the line must not go out in public.</param>
+    internal static bool StreamMixCarries(bool streamMixOn, Func<string?> captionIfCleared)
+    {
+        if (!streamMixOn)
+        {
+            return false;
+        }
+
+        try
+        {
+            return captionIfCleared() is not null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// What listeners at home may be shown for a line - or null when the line
     /// must not reach them at all, words or audio. The one rule for both the
     /// line-by-line route and the stream.

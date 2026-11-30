@@ -32,7 +32,10 @@ internal sealed record StreamSoundReading(bool On, double? LoudnessLufs, double 
 ///
 /// WHAT IT IS. A COPY, taken the way listening along takes one
 /// (ListenStream): the bus's on-air mix (announcer, imaging, tones and
-/// effects, less anything played off air), with the crowd and only the
+/// effects, less anything played off air - an announcer line counts as on
+/// air here when it is cleared for the public, whether or not anyone is
+/// listening along: 29 Nov 2026, bug hunt 25 #2, see
+/// AudioBus.LeftOffTheStream), with the crowd and only the
 /// music that is Safe to stream (StreamMusic) laid under it, levelled to
 /// about −14 LUFS and limited (StreamSound.Leveller). The room's outputs are
 /// not touched: the bus and the two beds hand over a copy of each read on

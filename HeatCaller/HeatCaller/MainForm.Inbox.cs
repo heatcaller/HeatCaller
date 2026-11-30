@@ -142,7 +142,7 @@ public partial class MainForm
 
     private void OnSpareTimerTick(object? sender, EventArgs e)
     {
-        var raceOnTrack = _race.IsPracticeMode || _race.State is RaceState.Staging or RaceState.Countdown or RaceState.Racing;
+        var raceOnTrack = CarsCouldBeOnTrack(_race.IsPracticeMode, _race.IsWarmingUp, _race.State);
 
         if (_closingDown || IsDisposed || SpareInboxReady)
         {
@@ -164,6 +164,21 @@ public partial class MainForm
             MakeSpareInbox();
         }
     }
+
+    /// <summary>
+    /// Whether a car could be on the track, so the spare inbox must wait:
+    /// practice, a warm-up, or a race staged, counting down or running.
+    /// </summary>
+    /// <remarks>
+    /// WHY (29 Nov 2026, bug hunt 25 #30): a warm-up was left out. It is
+    /// not a race state of its own - the session stays idle or finished
+    /// while it runs - so with cars on the track and nobody at the keyboard
+    /// for four seconds (a director watching the warm-up) the spare was
+    /// built, and the warm-up clock and the board stopped for about a
+    /// second, then jumped on.
+    /// </remarks>
+    internal static bool CarsCouldBeOnTrack(bool practice, bool warmingUp, RaceState state) =>
+        practice || warmingUp || state is RaceState.Staging or RaceState.Countdown or RaceState.Racing;
 
     /// <summary>Where the spare waits: off the left of the window's client area, so never drawn, and switched off, so never tabbed into.</summary>
     private Panel? _spareParking;

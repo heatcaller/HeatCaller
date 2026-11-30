@@ -19,7 +19,7 @@ Every 15 seconds the standby fetches a fresh copy of the club's race data from t
 
 These stay as the standby has them: its settings (decoder port, voice, looks), its voice files, its music list, soundscapes, crowd, imaging and sound effects, and its own keys and PINs. **Keys, tokens and PINs are never in the copy.** Music, photos and race audio aren't copied either.
 
-Copies are kept as zip files in `Documents\HeatCaller Backups\Standby Copies`, the newest and the one before it. The standby's own data isn't touched until you press **Take Over**.
+Copies are kept as zip files in `Documents\HeatCaller Backups\Standby Copies`, the newest and the one before it. If OneDrive, Google Drive or iCloud Drive looks after that folder, they are kept in `%AppData%\HeatCaller Backups (this PC only)\Standby Copies` instead, so drivers' details are not uploaded. The standby's own data isn't touched until you press **Take Over**.
 
 ## Keeping it safe
 

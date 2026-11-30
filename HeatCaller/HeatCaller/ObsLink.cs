@@ -108,6 +108,21 @@ public sealed record ObsStatus
     /// <summary>When OBS last answered anything, on this laptop's clock.</summary>
     public DateTime? HeardUtc { get; init; }
 
+    /// <summary>
+    /// This snapshot once the link has dropped: not connected, and nothing
+    /// known about OBS's stream or recording any more.
+    /// WHY (29 Nov 2026, bug hunt 25 #42): only Connected was cleared, so
+    /// after OBS crashed or its PC went away mid-stream the snapshot went on
+    /// saying OBS was streaming and recording until the next connection.
+    /// Measure refused with "OBS is streaming", Go live with OBS on another PC
+    /// said "OBS is already streaming.", and the Stream page's YouTube row
+    /// said "though OBS is still sending" about an OBS that was gone.
+    /// What OBS last said it had sent (bytes, duration, stats, version, the
+    /// last recording's file) is kept; the next connection asks again.
+    /// </summary>
+    public ObsStatus LinkGone() =>
+        this with { Connected = false, Streaming = false, Reconnecting = false, Recording = false, Congestion = 0 };
+
     /// <summary>This snapshot with GetStreamStatus' responseData folded in.</summary>
     public ObsStatus WithStreamStatus(JsonElement responseData, DateTime nowUtc)
     {
@@ -738,7 +753,8 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         {
             changed.Cancel();
             await watch;
-            SetStatus(s => s with { Connected = false });
+            // Bug hunt 25 #42: streaming and recording are not known once the link is gone (ObsStatus.LinkGone).
+            SetStatus(s => s.LinkGone());
         }
     }
 

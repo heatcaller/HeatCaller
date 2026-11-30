@@ -230,21 +230,93 @@ public sealed partial class RaceDayService
             return step with { Headline = headline, Detail = detail };
         }
 
-        if (step.Stage == ProgramStage.PostHeats && notHeard.Count > 0)
+        if (step.Stage == ProgramStage.PostHeats)
         {
-            var deskWords = HeatPosting.NotHeardWords(notHeard
-                .Select(t => profiles.Get(t)?.DriverName is { Length: > 0 } name ? name : t)
-                .ToList());
+            var detail = step.Detail;
 
-            if (deskWords.Length > 0 && step.Detail.Contains(deskWords, StringComparison.Ordinal))
+            if (notHeard.Count > 0)
             {
-                var shownWords = HeatPosting.NotHeardWords(notHeard.Select(Shown).ToList());
+                var deskWords = HeatPosting.NotHeardWords(notHeard
+                    .Select(t => profiles.Get(t)?.DriverName is { Length: > 0 } name ? name : t)
+                    .ToList());
 
-                return step with { Detail = step.Detail.Replace(deskWords, shownWords, StringComparison.Ordinal) };
+                if (deskWords.Length > 0 && detail.Contains(deskWords, StringComparison.Ordinal))
+                {
+                    detail = detail.Replace(deskWords, HeatPosting.NotHeardWords(notHeard.Select(Shown).ToList()), StringComparison.Ordinal);
+                }
             }
+
+            // WHY (29 Nov 2026, bug hunt 25 #26): only the not-heard list was
+            // swapped, and only when there was one - with every car heard the
+            // step went out as the desk wrote it. Its papers sentence
+            // ("1 driver's papers aren't in order: 7654321 (Waiver missing).",
+            // RaceProgramControl.PapersWordsTonight) names a driver with no
+            // name by the whole transponder, so the number still went out
+            // through the relay.
+            detail = PapersForPhone(detail, profiles, Shown);
+
+            return string.Equals(detail, step.Detail, StringComparison.Ordinal) ? step : step with { Detail = detail };
         }
 
         return step;
+    }
+
+    /// <summary>How the desk's papers sentence reads up to its list of names (DeskPapers.PostingWords).</summary>
+    private const string PapersListStarts = " papers aren't in order: ";
+
+    /// <summary>
+    /// The post-the-heats words with each unnamed driver in the papers
+    /// sentence written as <paramref name="shown"/> writes them. The desk
+    /// lists each as "name (problems)" after a colon, a comma or "and"
+    /// (DeskPapers.PostingWords), and names a driver nobody has named by the
+    /// transponder. Should a whole transponder be left in the list all the
+    /// same, the list is cut and only the count is kept: a shorter sentence
+    /// beats a number sent out.
+    /// </summary>
+    internal static string PapersForPhone(string detail, ProfileStore profiles, Func<string, string> shown)
+    {
+        var at = detail.IndexOf(PapersListStarts, StringComparison.Ordinal);
+
+        if (at < 0)
+        {
+            return detail;
+        }
+
+        var head = detail[..(at + PapersListStarts.Length)];
+        var list = detail[head.Length..];
+        // Nobody has named them: no name, or a "name" that is only the
+        // transponder again (ShownName counts that as none too).
+        var unnamed = profiles.All
+            .Where(p => !string.IsNullOrWhiteSpace(p.Transponder)
+                        && (string.IsNullOrWhiteSpace(p.DriverName)
+                            || string.Equals(p.DriverName.Trim(), p.Transponder.Trim(), StringComparison.OrdinalIgnoreCase)))
+            // As the desk writes them (RaceProgramControl.PapersWordsTonight).
+            .Select(p => (Desk: string.IsNullOrWhiteSpace(p.DriverName) ? p.Transponder : p.DriverName.Trim(), p.Transponder))
+            .ToList();
+
+        // The list's first name has nothing in front of it: marked, so it is found like the rest.
+        const string first = "\u0001";
+        var befores = new[] { first, ", ", " and " };
+        list = first + list;
+
+        foreach (var (desk, transponder) in unnamed)
+        {
+            foreach (var before in befores)
+            {
+                list = list.Replace($"{before}{desk} (", $"{before}{shown(transponder)} (", StringComparison.Ordinal);
+            }
+        }
+
+        list = list[first.Length..];
+
+        // A whole transponder still in there, written some way this didn't
+        // expect: keep the count, drop the list.
+        if (unnamed.Any(u => u.Transponder.Trim().Length > 3 && list.Contains(u.Transponder.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            return detail[..at] + " papers aren't in order.";
+        }
+
+        return head + list;
     }
 
     private OpResult DayList(OpContext context) =>

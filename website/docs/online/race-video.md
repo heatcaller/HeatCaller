@@ -25,7 +25,7 @@ The video stays on your club's own YouTube channel. The online relay never store
 
 With OBS on the timing laptop and the club signed in to YouTube, **Go live** does the rest by itself: it starts OBS, sets it up, picks the camera, makes tonight's YouTube broadcast, gives OBS the stream key and starts the stream, skipping anything already done. See [What Go live does](#what-go-live-does).
 
-A club that was streaming before this page changed starts with every step that already works ticked. **Change the setup** opens the guide again at its first step.
+A club that was streaming before this page changed starts with every step that already works ticked. **Change the setup** opens the guide again at its first step. While the guide is open the button reads **Close the setup**, and pressing it folds the guide again. Going live folds it too.
 
 The **Race video (YouTube)** settings used to be on the **Club Website** page. That page now has a short card in its place with **Open the Stream page**.
 
@@ -358,6 +358,7 @@ What each light says when it isn't green, and what to do.
 |---|---|
 | "OBS takes this laptop's whole sound ..." | Tick **Stream sound** in the **Sound** row and press **Set up OBS**. |
 | "The stream has had no sound for ... seconds while racing." | Check the **Sound** row's level line and that OBS is listening. |
+| "OBS isn't taking HeatCaller's sound, so the stream is going out without it. ..." | OBS is streaming but isn't asking the laptop for the sound. In OBS, check the **HeatCaller sound** source. Once the stream has stopped, press **Set up OBS**. |
 
 **Upload**
 

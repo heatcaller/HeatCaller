@@ -174,6 +174,11 @@ function pieceFor(stream: Stream, greenMs: number, endMs: number): StreamPiece |
   return endMs <= (owner.endMs ?? owner.startMs + STREAM_OPEN_PIECE_MAX_MS) ? owner : undefined;
 }
 
+/** How many entries at the front of a row's lapsMs are the dash from the grid, not laps (pages.ts lxStartLaps). */
+function startLapsOf(n: unknown): number {
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
 /**
  * A race's moment in the video, or undefined (see the rules above).
  * startMs and lapsMs are one driver's, for the lap list; leave them out for
@@ -183,7 +188,7 @@ export function raceVideo(
   stream: Stream | undefined,
   race: { sid: string; startedUtc: unknown; endedUtc: unknown },
   forPublic: boolean,
-  driver?: { startMs?: unknown; lapsMs?: unknown },
+  driver?: { startMs?: unknown; lapsMs?: unknown; startLaps?: unknown },
 ): RaceVideo | undefined {
   if (stream === undefined || !stream.on || !SID.test(race.sid) || stream.hidden.has(race.sid)) return undefined;
   if (forPublic && (!stream.publicResults || stream.juniors.has(race.sid))) return undefined;
@@ -208,7 +213,18 @@ export function raceVideo(
   if (laps.length > 0 && start !== undefined) {
     let from = green + start;
     video.laps = laps.map((lap) => { const t = at(from); from += lap; return t; });
-    video.best = laps.indexOf(Math.min(...laps));
+    // WHY (29 Nov 2026, bug hunt 25 #37): a driver credited with the start
+    // lap has their dash from the grid as the first entry of lapsMs, marked
+    // by the row's startLaps (bug hunt 24). The pages leave it out of best
+    // and pace, but this took the shortest entry of all - the dash, a few
+    // seconds long - so the chips starred "Lap 1" as the best and "Jump to
+    // my best lap" opened the video at the green flag, while the lap list
+    // beside it marked a different lap. The dash keeps its place in laps
+    // (a tap on it still seeks to the start); it is never the best. With
+    // nothing but the dash there is no best at all.
+    const dash = Math.min(laps.length, startLapsOf(driver?.startLaps));
+    const flying = laps.slice(dash);
+    if (flying.length > 0) video.best = dash + flying.indexOf(Math.min(...flying));
   }
 
   return video;
@@ -672,6 +688,69 @@ export function streamNightId(body: unknown): string | undefined {
     : [];
   const starts = pieces.map((p) => (typeof p === "object" && p !== null ? Date.parse(String((p as Record<string, unknown>)["startedUtc"])) : NaN)).filter(Number.isFinite);
   return starts.length === 0 ? undefined : `n${Math.min(...starts)}`;
+}
+
+/**
+ * The kept night that the laptop's new document replaces under another
+ * name, or undefined.
+ *
+ * WHY (29 Nov 2026, bug hunt 25 #41): a night is kept under its first
+ * piece's start. The laptop sends the document as soon as OBS starts, then
+ * moves that same piece's start to YouTube's own a few seconds later, so
+ * the next send named a new night and the first copy was never written
+ * over: every signed-in night was kept twice (120 kept nights held about
+ * 60), and the stale copy's open piece with no video hid that night's
+ * missed races - or, when YouTube's start was the earlier one, owned every
+ * race of the night with no video to show. The laptop holds one night at a
+ * time and lets it go only when every piece is 20 hours old
+ * (StreamTonight.LetGoOfEarlierNight), so a document whose first start is
+ * within 20 hours of the one before, and no longer has that start in it,
+ * can be the same night with its first piece moved - not a new night.
+ *
+ * WHY (29 Nov 2026, bug hunt 25 #41, lookback): "can be", not "is". That
+ * test alone also fits a laptop that lost tonight's pieces part-way through
+ * the night (its file would not read, a reinstall, a second laptop): OBS is
+ * still sending, so it starts a fresh piece with no video and sends that,
+ * and the relay deleted the earlier copy - the only one holding the night's
+ * real videos - so every race run before then lost its Watch button for
+ * good. The old night is now named only when its earliest piece is
+ * recognisably the one that moved: that piece had no video yet, or has the
+ * same video as the new document's earliest piece, and the new document has
+ * at least as many pieces. A piece with a video replaced by one without, or
+ * by another video, or a night with fewer pieces, leaves the old copy be.
+ */
+export function streamNightReplaced(before: unknown, after: unknown): string | undefined {
+  const was = streamNightId(before);
+  const now = streamNightId(after);
+  if (was === undefined || now === undefined || was === now) return undefined;
+  const wasMs = Number(was.slice(1));
+  const nowMs = Number(now.slice(1));
+  if (Math.abs(nowMs - wasMs) >= STREAM_OPEN_PIECE_MAX_MS) return undefined;
+  const old = timedPieces(before);
+  const pieces = timedPieces(after);
+  if (pieces.some((p) => p.at === wasMs)) return undefined;
+  if (pieces.length < old.length) return undefined;
+  const moved = old.find((p) => p.at === wasMs)?.videoId ?? "";
+  const first = pieces.find((p) => p.at === nowMs)?.videoId ?? "";
+  return moved === "" || moved === first ? was : undefined;
+}
+
+/** A stream document's pieces that have a start, each with that start and its video ("" for none). */
+function timedPieces(body: unknown): { at: number; videoId: string }[] {
+  const pieces = typeof body === "object" && body !== null && Array.isArray((body as Record<string, unknown>)["pieces"])
+    ? ((body as Record<string, unknown>)["pieces"] as unknown[])
+    : [];
+  const out: { at: number; videoId: string }[] = [];
+
+  for (const p of pieces) {
+    if (typeof p !== "object" || p === null) continue;
+    const at = Date.parse(String((p as Record<string, unknown>)["startedUtc"]));
+    if (!Number.isFinite(at)) continue;
+    const id = (p as Record<string, unknown>)["videoId"];
+    out.push({ at, videoId: typeof id === "string" ? id : "" });
+  }
+
+  return out;
 }
 
 /**

@@ -859,6 +859,11 @@ public sealed partial class AnnouncementService
                 // full stays off the public page - see OfferToListenersOnly.
                 var onAir = forListeners && OfferLineToListeners(text, audio, AudioFromShortenedText(synthesis.Source, text));
 
+                // WHY (29 Nov 2026, bug hunt 25 #2): the stream mix's own
+                // answer. With Listen Live off every line was off air, and
+                // off air was off the stream too - see ClearedForTheStreamMix.
+                var onStream = forListeners && ClearedForTheStreamMix(text, AudioFromShortenedText(synthesis.Source, text));
+
                 // Kept for Play Again (25 Nov 2026) - a race line the room
                 // hears, not a test or a level check. See AnnouncementService.PlayAgain.
                 if (forListeners && honourMute)
@@ -877,7 +882,7 @@ public sealed partial class AnnouncementService
                 // 2026, see VoiceLevelMemory). New takes only: ElevenLabs or the
                 // HeatCaller voice, never a stand-in or a recording.
                 VoiceLevel.TakeLastMeasured();
-                var playing = PlayAsync(audio, volume, TailSecondsNow(tail), LeadSecondsFor(lead), StillWantedUnlessOvertaken(honourMute), onAir, timing);
+                var playing = PlayAsync(audio, volume, TailSecondsNow(tail), LeadSecondsFor(lead), StillWantedUnlessOvertaken(honourMute), onAir, timing, onStream);
 
                 if (VoiceLevel.TakeLastMeasured() is { } measured
                     && synthesis.Source is LineSource.ElevenLabs or LineSource.HeatCaller && voice is null)

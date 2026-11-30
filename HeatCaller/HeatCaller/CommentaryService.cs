@@ -283,17 +283,14 @@ public sealed class CommentaryService
         {
             lines.Add($"{driver}'s goal for tonight, {OwnWordsLead}\"{goal}\"");
 
-            // WHY (24 Nov 2026, bug hunt 24 #163, Asher): a goal held for the
-            // next night was never saved as the night it was first said on,
-            // so it was quoted on every race night for eight days - twice at
-            // a club racing Wednesday and Saturday. This runs on the thread
-            // pool, where the profile store cannot be written, so the window
-            // is told and saves it (DriverCrew.SaveLandedGoal). Once a night
-            // per driver here; the save itself is safe to repeat.
-            if (profile.CrewGoalHeld && HeldGoalGiven is { } given && FirstLandingTonight(profile.Transponder, now))
-            {
-                given(profile.Transponder, now);
-            }
+            // WHY (29 Nov 2026, bug hunt 25 #32): a held goal is NOT saved as
+            // tonight's from here any more. This only offers it to a prompt;
+            // the model may fail, or write a line that leaves the goal out,
+            // and the note is then handed back (ReleaseNote) - but the goal
+            // had already been saved as landed tonight, so if no later
+            // segment said it the driver never heard it and it was gone for
+            // good. It is saved where the line written is seen to carry it -
+            // see GoalWasSaid.
         }
 
         if (wanted.HasFlag(CrewNote.Thanks)
@@ -363,12 +360,58 @@ public sealed class CommentaryService
 
     /// <summary>
     /// Told, on whatever thread wrote the interview, when a driver's goal
-    /// held for the next night has just been given to the commentary: the
-    /// driver's main transponder and the club's clock it was given at. The
+    /// held for the next night is in a line the commentary has written: the
+    /// driver's main transponder and the club's clock at that moment. The
     /// handler saves it as tonight's goal on the UI thread
-    /// (DriverCrew.SaveLandedGoal) - see CrewNoteLines. Null: nothing is saved.
+    /// (DriverCrew.SaveLandedGoal) - see GoalWasSaid. Null: nothing is saved.
     /// </summary>
     public Action<string, DateTime>? HeldGoalGiven { get; set; }
+
+    /// <summary>
+    /// A line that carries this driver's goal has been written, so a goal
+    /// held for the next night is saved as tonight's (HeldGoalGiven). Once a
+    /// night per driver; nothing for a goal that was not held. Any thread.
+    /// </summary>
+    ///
+    /// WHY (24 Nov 2026, bug hunt 24 #163, Asher): a goal held for the next
+    /// night was never saved as the night it was first said on, so it was
+    /// quoted on every race night for eight days - twice at a club racing
+    /// Wednesday and Saturday. This runs on the thread pool, where the
+    /// profile store cannot be written, so the window is told and saves it
+    /// (DriverCrew.SaveLandedGoal). The save itself is safe to repeat.
+    ///
+    /// WHY HERE (29 Nov 2026, bug hunt 25 #32): that fix saved it the moment
+    /// the goal was OFFERED to a prompt (CrewNoteLines), before the model was
+    /// asked. An intro that failed, or came back without the goal, handed the
+    /// note back - but the goal was already used up, and on the next race
+    /// night nobody said it. Now it is saved only once a written line is seen
+    /// to carry it (the intro's GoalSaid check, the principal's interview).
+    internal void GoalWasSaid(string? transponder, DateTime? nowLocal = null)
+    {
+        if (string.IsNullOrWhiteSpace(transponder) || HeldGoalGiven is not { } given)
+        {
+            return;
+        }
+
+        var now = nowLocal ?? DateTime.Now;
+
+        if (_profiles.GetForAnyThread(transponder) is { CrewGoalHeld: true } profile
+            && DriverCrew.GoalTonight(profile, now).Length > 0
+            && FirstLandingTonight(profile.Transponder, now))
+        {
+            given(profile.Transponder, now);
+        }
+    }
+
+    /// <summary>
+    /// Whether any line of a principal's interview carries the driver's goal
+    /// (bug hunt 25 #32). On the goal's own words only: the interview is
+    /// about one driver throughout, and an answer says "we" rather than the
+    /// name <see cref="GoalSaid"/> asks an intro for.
+    /// </summary>
+    internal static bool InterviewSaysGoal(IReadOnlyList<InterviewExchange>? exchanges, string goal) =>
+        exchanges is { Count: > 0 }
+        && GoalSaid(string.Join(" ", exchanges.Select(e => e.Question + " " + e.Answer)), string.Empty, goal);
 
     /// <summary>The drivers whose held goal HeldGoalGiven has been raised for tonight, by "night|transponder".</summary>
     private readonly HashSet<string> _goalsLanded = new(StringComparer.OrdinalIgnoreCase);
@@ -2641,6 +2684,12 @@ public sealed class CommentaryService
             && !GoalSaid(answer, PromptName(introGoalDriver), DriverCrew.GoalTonight(_profiles.Get(introGoalDriver), DateTime.Now)))
         {
             ReleaseNote(introGoalDriver, CrewNote.Goal, introSegment);
+        }
+        else if (introGoalDriver is not null)
+        {
+            // The line carries it: a goal held for tonight is used now, and
+            // not before (29 Nov 2026, bug hunt 25 #32) - see GoalWasSaid.
+            GoalWasSaid(introGoalDriver);
         }
 
         if (!remember)
@@ -6250,17 +6299,58 @@ public sealed class CommentaryService
             + "Every name and number in the facts is exact - use them as written or not at all. "
             + "No quotes, no stage directions, no square-bracket tags, and nothing before the first HOST line.";
 
-        var exchanges = await AskForInterviewAsync(
-            facts, name, PrincipalLabels, new[] { driver, name, car, team, Field(round.RoundLabel) },
-            timeout: null, log, ct, interviewer: interviewer,
-            impliedCounts: ImpliedCounts(fieldSize));
+        // WHY (29 Nov 2026, bug hunt 25 #32): the principal's interview kept
+        // the goal for the night whatever came back - an interview that
+        // failed, or left the goal out, still used the note up, and a held
+        // goal was saved as said. Handed back unless the lines written carry
+        // it, as the intro does; saved as tonight's only when they do.
+        IReadOnlyList<InterviewExchange>? exchanges;
+        var principalSegment = "principal:" + round.Id;
+
+        try
+        {
+            exchanges = await AskForInterviewAsync(
+                facts, name, PrincipalLabels, new[] { driver, name, car, team, Field(round.RoundLabel) },
+                timeout: null, log, ct, interviewer: interviewer,
+                impliedCounts: ImpliedCounts(fieldSize));
+        }
+        catch
+        {
+            if (notes.Length > 0)
+            {
+                ReleaseNote(focus, CrewNote.Goal, principalSegment);
+            }
+
+            throw;
+        }
 
         // HELD TO IT (19 Oct 2026): asked for hopes and respect for the
         // rivals, a principal answered "with Al, Terry, Ela and Dee all
         // bringing their A-game" - and the introductions then read the same
         // field out one by one. A sentence naming three or more of the grid
         // goes from an answer, unless it was the whole answer.
-        return exchanges is null ? null : WithoutGridRollCalls(exchanges, grid, log);
+        //
+        // WHY (29 Nov 2026, bug hunt 25 #32, lookback): the goal was looked
+        // for in the answers as the model wrote them, and the sentences
+        // listing the field were cut afterwards. A goal naming rivals ("beat
+        // Al, Terry and Ela") is said in just such a sentence: it was counted
+        // as said and used up, then cut before the room heard it. Cut first,
+        // and judged on what is left to be spoken, as the intro is.
+        var kept = exchanges is null ? null : WithoutGridRollCalls(exchanges, grid, log);
+
+        if (notes.Length > 0)
+        {
+            if (InterviewSaysGoal(kept, DriverCrew.GoalTonight(_profiles.GetForAnyThread(focus), DateTime.Now)))
+            {
+                GoalWasSaid(focus);
+            }
+            else
+            {
+                ReleaseNote(focus, CrewNote.Goal, principalSegment);
+            }
+        }
+
+        return kept;
     }
 
     /// <summary>The interview with any sentence that reads out the grid taken out of its answers - see IntroRepeats.WithoutRollCall.</summary>

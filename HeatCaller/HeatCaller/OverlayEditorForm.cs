@@ -442,9 +442,34 @@ public sealed class OverlayEditorForm : Form
         base.OnShown(e);
 
         // The picture's engine starts only once the window is on screen.
+        StartPicture();
+    }
+
+    /// <summary>
+    /// Starts the live picture. The window does it when it is shown; the
+    /// Stream page does it once the Studio's page is in it.
+    /// WHY (29 Nov 2026, bug hunt 25 #5): this was only in OnShown, and in
+    /// the Stream page the window itself is never shown - only its page is
+    /// moved across - so the middle of the Studio stayed on "The live
+    /// picture starts in a moment." with nothing to drag, for as long as it
+    /// was open. Never called while building: a test or the layout check
+    /// that builds the window must not start the browser engine.
+    /// </summary>
+    internal void StartPicture()
+    {
         ShowPicture();
         _preview.Start();
     }
+
+    /// <summary>
+    /// Told when this window swaps one look for another under the person: a
+    /// preset for the club's copy on its first change (preset id, copy id),
+    /// and the copy for its preset again when Undo takes the copy away. The
+    /// Stream page answers true when it put the new one on the stream.
+    /// WHY (29 Nov 2026, bug hunt 25 #4): nothing told the Stream page about
+    /// the copy, so the stream kept showing the unchanged preset.
+    /// </summary>
+    internal Func<string, string, bool>? LookSwapped { get; set; }
 
     private static void Spinner(NumericUpDown box, decimal least, decimal most, decimal step, int places)
     {
@@ -909,7 +934,13 @@ public sealed class OverlayEditorForm : Form
         _copiedFrom[copy.Id] = item.Layout.Id;
         FillLayouts(copy.Id);
 
-        _lblNotice.Text = $"\"{item.Layout.Name}\" is a preset, so your change went into a copy of your own: \"{copy.Name}\". Its address is new - copy it for OBS. The preset stays as it was.";
+        // WHY (29 Nov 2026, bug hunt 25 #4): in the Stream page there is no
+        // address to paste - the page points OBS at the copy itself - so
+        // "copy it for OBS" sent the director looking for nothing.
+        var onStream = LookSwapped?.Invoke(item.Layout.Id, copy.Id) == true;
+        _lblNotice.Text = onStream
+            ? $"\"{item.Layout.Name}\" is a preset, so your change went into a copy of your own: \"{copy.Name}\". The stream shows your copy now. The preset stays as it was."
+            : $"\"{item.Layout.Name}\" is a preset, so your change went into a copy of your own: \"{copy.Name}\". Its address is new - copy it for OBS. The preset stays as it was.";
         _notice.Visible = true;
 
         return _store.Get(copy.Id);
@@ -954,6 +985,9 @@ public sealed class OverlayEditorForm : Form
             {
                 _redo.RemoveAll(r => r.Id == item.Layout.Id);
                 _store.Remove(item.Layout.Id);
+
+                // Bug hunt 25 #4: the stream goes back to the preset with it.
+                LookSwapped?.Invoke(item.Layout.Id, preset);
                 _notice.Visible = false;
                 FillLayouts(preset);
                 ReloadPicture();

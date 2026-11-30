@@ -120,8 +120,23 @@ internal sealed class FocusStage : Form
     /// <paramref name="toMain"/>, once it has gone.
     /// </summary>
     internal static FocusStage? Begin(Rectangle bounds, bool entering, Action<Action> toMain, Action done, Func<(Bitmap Before, FocusScene Scene)?> take)
+        => Begin(bounds, entering, toMain, done, take, TimeSpan.FromSeconds(2));
+
+    /// <summary>Begin, with how long the stage has to come up once the picture is taken - two seconds in the app; the tests give it none.</summary>
+    internal static FocusStage? Begin(Rectangle bounds, bool entering, Action<Action> toMain, Action done, Func<(Bitmap Before, FocusScene Scene)?> take, TimeSpan upWithin)
     {
         FocusStage? stage = null;
+
+        // WHY (29 Nov 2026, bug hunt 25 #29): when the stage took longer
+        // than the wait to come up, this returned null and the caller
+        // changed the view itself - but nothing told the stage's thread. It
+        // carried on, put the stage up over the window afterwards with the
+        // picture from BEFORE the change, and with no picture after ever
+        // coming it sat there, clock and board frozen, until the six-second
+        // cap, clicks going through it to buttons nobody could see. Set
+        // when the wait runs out: the stage's thread does not show it, and
+        // one already on its way up is called off (Abandon).
+        var givenUp = 0;
         (Bitmap Before, FocusScene Scene)? taken = null;
 
         // Not disposed: the stage's thread signals them again as it ends,
@@ -133,19 +148,29 @@ internal sealed class FocusStage : Form
         {
             try
             {
-                stage = new FocusStage(bounds, entering, toMain, done);
-                _ = stage.Handle;
+                var made = new FocusStage(bounds, entering, toMain, done);
+                _ = made.Handle;
+                Volatile.Write(ref stage, made);
 
                 if (!go.Wait(TimeSpan.FromSeconds(2)) || taken is not { } picture)
                 {
-                    stage.Dispose();
-                    stage = null;
+                    Volatile.Write(ref stage, null);
+                    made.Dispose();
                     return;
                 }
 
-                stage.TakeBefore(picture.Before, picture.Scene);
-                stage.Shown += (_, _) => up.Set();
-                Application.Run(stage);
+                made.TakeBefore(picture.Before, picture.Scene);
+                made.Shown += (_, _) => up.Set();
+
+                // Given up on while it was being made: never shown.
+                if (Volatile.Read(ref givenUp) != 0)
+                {
+                    Volatile.Write(ref stage, null);
+                    made.Dispose();
+                    return;
+                }
+
+                Application.Run(made);
             }
             catch
             {
@@ -178,8 +203,43 @@ internal sealed class FocusStage : Form
             return null;
         }
 
-        return up.Wait(TimeSpan.FromSeconds(2)) && stage is { IsDisposed: false } shown ? shown : null;
+        if (up.Wait(upWithin) && Volatile.Read(ref stage) is { IsDisposed: false } shown)
+        {
+            return shown;
+        }
+
+        // Not up in time: the caller changes the view without it, so it
+        // must not come up afterwards - see givenUp.
+        Volatile.Write(ref givenUp, 1);
+        Volatile.Read(ref stage)?.Abandon();
+        return null;
     }
+
+    /// <summary>
+    /// Given up on, from any thread: it goes as soon as its own thread can
+    /// take it down, plays nothing, and tells nobody - the caller has moved
+    /// on without it. See Begin.
+    /// </summary>
+    private void Abandon()
+    {
+        _abandoned = true;
+
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                _done = null;
+                Finish();
+            }));
+        }
+        catch (InvalidOperationException)
+        {
+            // Gone already.
+        }
+    }
+
+    /// <summary>Set by Abandon: a stage that comes up after it plays nothing.</summary>
+    private volatile bool _abandoned;
 
     protected override bool ShowWithoutActivation => true;
 
@@ -206,7 +266,7 @@ internal sealed class FocusStage : Form
     /// <summary>The clock and the frames - from the moment it is up.</summary>
     private void Start()
     {
-        if (_started)
+        if (_started || _abandoned)
         {
             return;
         }

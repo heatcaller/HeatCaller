@@ -91,8 +91,163 @@ internal static class WarmStandby
     /// <summary>The most a copy may unpack to, for the same reason.</summary>
     public const long MaxUnpackedBytes = 512L * 1024 * 1024;
 
-    /// <summary>Where the copies are kept: a folder of their own beside the backups, never inside the data folder.</summary>
-    public static string MirrorFolder => Path.Combine(BackupService.DefaultBackupFolder, "Standby Copies");
+    /// <summary>The copies' own folder, wherever it is kept.</summary>
+    public const string MirrorFolderName = "Standby Copies";
+
+    /// <summary>The copy Take Over sets aside to restore from, beside the newest.</summary>
+    public const string TakingOverFileName = "standby-taking-over.zip";
+
+    /// <summary>The usual place for the copies: a folder of their own beside the backups, never inside the data folder.</summary>
+    public static string UsualMirrorFolder => Path.Combine(BackupService.DefaultBackupFolder, MirrorFolderName);
+
+    /// <summary>
+    /// Where the copies go when the usual place is uploaded by a cloud app:
+    /// beside the backups that are kept on this PC for the same reason
+    /// (BackupService.LocalOnlyBackupFolder), never inside the data folder.
+    /// </summary>
+    public static string LocalOnlyMirrorFolder => Path.Combine(BackupService.LocalOnlyBackupFolder, MirrorFolderName);
+
+    /// <summary>
+    /// Where the copies are kept: the usual folder, unless OneDrive, Google
+    /// Drive or iCloud Drive uploads it - then the one on this PC only. See
+    /// FolderForCopies. Asks where the cloud apps keep their folders, so it
+    /// is read once (by StandbyMirror), not on every tick.
+    /// </summary>
+    public static string MirrorFolder => FolderForCopies(UsualMirrorFolder, LocalOnlyMirrorFolder, BackupService.SyncRootOverride);
+
+    /// <summary>
+    /// The folder the standby's copies are really kept in:
+    /// <paramref name="usual"/>, unless that is inside OneDrive, Google
+    /// Drive or iCloud Drive - then <paramref name="localOnly"/>.
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #1): the copies were always kept in
+    /// Documents\HeatCaller Backups\Standby Copies. They are never locked -
+    /// Take Over reads them as plain zips - and each holds every driver's
+    /// name, phone, email and guardian, children's too. On a standby laptop
+    /// where OneDrive looks after Documents (what Windows 11 does when signed
+    /// in with a Microsoft account) a fresh one was uploaded every 15 seconds
+    /// all night, with nothing on screen, while the Backups page said only
+    /// locked backups go to the cloud. Hunt 24 closed this road for backups
+    /// (BackupService.FolderForBackup) and missed the copies. A backup
+    /// password makes no difference here: the copy is never locked, so it
+    /// never goes in a cloud folder at all.
+    /// </summary>
+    internal static string FolderForCopies(string usual, string localOnly, Func<CloudService, string?>? syncRoot = null) =>
+        CloudBackup.ServiceHolding(usual, syncRoot) is null ? usual : localOnly;
+
+    /// <summary>
+    /// Said when a copy arrived but could not be kept on this PC - not the
+    /// timing PC's fault, and not the network's.
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #1): a copy's file held by another
+    /// program (a cloud app uploading it, a virus scan), or a full disk, was
+    /// reported as "Can't reach the timing PC. Check both are on the same
+    /// network...", which sent the director to the wrong fault.
+    /// </summary>
+    public const string CouldNotKeepCopy =
+        "The copy arrived, but this PC couldn't save it: another program has the copy's file open, or the disk is full. The standby will try again.";
+
+    /// <summary>
+    /// Brings the copies in <paramref name="from"/> over to
+    /// <paramref name="to"/> and leaves none behind: the newest and the one
+    /// before it are moved (kept only where <paramref name="to"/> has no
+    /// newer one of its own), and a set-aside Take Over copy or a half-written
+    /// one is deleted. Moved, not copied, so each keeps the time it was
+    /// made - Take Over's question says how old the copy is from that. A file
+    /// another program is holding is copied if it can be and tried again
+    /// next time. Never throws. Returns whether nothing of the copies is
+    /// left in <paramref name="from"/>.
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #1): once the copies are kept out of a
+    /// cloud folder, the ones already made there must still be found for
+    /// Take Over - a standby whose timing PC died before it was updated has
+    /// no other copy - and must not stay in the cloud folder for good.
+    /// </summary>
+    internal static bool BringCopiesOver(string from, string to)
+    {
+        try
+        {
+            if (string.Equals(
+                    Path.GetFullPath(from).TrimEnd(Path.DirectorySeparatorChar),
+                    Path.GetFullPath(to).TrimEnd(Path.DirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase)
+                || !Directory.Exists(from))
+            {
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        var clear = true;
+
+        foreach (var name in new[] { LatestFileName, PreviousFileName })
+        {
+            var old = Path.Combine(from, name);
+            var kept = Path.Combine(to, name);
+
+            try
+            {
+                if (!File.Exists(old))
+                {
+                    continue;
+                }
+
+                if (!File.Exists(kept) || File.GetLastWriteTimeUtc(kept) < File.GetLastWriteTimeUtc(old))
+                {
+                    Directory.CreateDirectory(to);
+
+                    try
+                    {
+                        File.Move(old, kept, overwrite: true);
+                        continue;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // Held by the app uploading it: it can usually still
+                        // be read, so Take Over has it; deleted just below,
+                        // or the next time round.
+                        File.Copy(old, kept, overwrite: true);
+                    }
+                }
+
+                File.Delete(old);
+            }
+            catch
+            {
+                clear = false;
+            }
+        }
+
+        foreach (var name in new[] { TakingOverFileName, LatestFileName + ".partial" })
+        {
+            try
+            {
+                File.Delete(Path.Combine(from, name));
+            }
+            catch
+            {
+                clear = false;
+            }
+        }
+
+        try
+        {
+            // The folder too, once it is empty - never anything else in it.
+            if (clear && !Directory.EnumerateFileSystemEntries(from).Any())
+            {
+                Directory.Delete(from);
+            }
+        }
+        catch
+        {
+            // An empty folder left behind holds nobody's details.
+        }
+
+        return clear;
+    }
 
     /// <summary>
     /// The music and sound lists: settings that name audio files in this

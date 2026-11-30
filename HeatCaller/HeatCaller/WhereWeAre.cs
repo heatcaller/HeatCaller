@@ -118,11 +118,26 @@ internal static class WhereWeAreFacts
     /// <summary>"14 of 31 races run. In qualifying: 6 races left, then the mains, starting with A-Main for Stock at about 9:15 PM."</summary>
     internal static string NightLine(NightWhere night, DateTime nowUtc)
     {
-        var line = $"{night.RacesRun} of {Plural.Of(night.RacesPlanned, "race")} run tonight.";
+        // WHY (29 Nov 2026, bug hunt 25 #9): with finals still to be built the
+        // program holds only the heats, so "19 of 20 races run tonight" told
+        // the room the night was nearly over with every main still to come.
+        // No total is said until the finals are in the program - how many
+        // there will be is only an estimate until then - and the mains are
+        // named as what comes next.
+        var line = night.MoreToBuild
+            ? $"{Plural.Of(night.RacesRun, "race")} run tonight so far."
+            : $"{night.RacesRun} of {Plural.Of(night.RacesPlanned, "race")} run tonight.";
 
         if (night.Part.Length == 0)
         {
             return line;
+        }
+
+        // In the mains with another class's finals still to be built: the
+        // races left can't be counted yet either.
+        if (night.MoreToBuild && night.NextPart.Length == 0)
+        {
+            return line + $" Now in {night.Part}.";
         }
 
         line += $" Now in {night.Part}: {Plural.Of(night.LeftInPart, "race")} left";
@@ -140,59 +155,199 @@ internal static class WhereWeAreFacts
         return line + ".";
     }
 
+    /// <summary>Whether <see cref="NightLine"/> gives the next part's start, so its time can be in the words.</summary>
+    private static bool NamesNextPartStart(NightWhere night) =>
+        night.Part.Length > 0 && night.NextPart.Length > 0 && night.NextPartStarts.Length > 0;
+
+    /// <summary>How far an "at about" time for a race past the next can drift before the piece is wrong - see <see cref="WhyStale"/>.</summary>
+    internal static readonly TimeSpan AboutSlack = TimeSpan.FromMinutes(2);
+
     /// <summary>
     /// Why a Where we are written from <paramref name="asked"/> is no longer
     /// true by <paramref name="now"/>, in the console's words - or null when
-    /// it still is. The next race is the same, nobody it names as not checked
-    /// in has checked in or as still to pass tech has passed, the marshals are
-    /// the same, and every time it gives is still to come and still the same
-    /// to the minute.
+    /// it still is. It looks at exactly what <see cref="Block"/> put in the
+    /// piece, part by part and behind the same ticks: the next race and its
+    /// drivers, the race two out, the races told to get ready, the running
+    /// order, the marshals, who it named as not checked in or still to pass
+    /// tech, where the night is, and every time it gave - which has to be
+    /// still to come and still the same to the minute.
     /// </summary>
+    /// <remarks>
+    /// WHY (29 Nov 2026, bug hunt 25 #3, #27, #28). It compared a fixed list
+    /// of raw facts, whatever the piece had been given, and that was wrong
+    /// both ways:
+    ///   - #3: a time already behind the clock when the piece was written is
+    ///     left out of the words (At), but the check still called it "has
+    ///     passed" - so on a night running behind, Where we are was written,
+    ///     paid for and thrown away for a time it never said.
+    ///   - #28: a check-in, a tech pass or a marshal change dropped a piece
+    ///     whose Not checked in, To tech or Marshals part was unticked, or
+    ///     for a driver further out than the piece names.
+    ///   - #27: it never looked at the next race's drivers, the race two out,
+    ///     the get-ready races or the running order, all said by name - so a
+    ///     driver moved out of the heat was still sent to the stand for it.
+    /// The card and the time the piece was written with ride on the asked
+    /// facts (<see cref="GapFacts.Asked"/>, stamped by GapState.ForWhereWeAre).
+    /// Facts with no stamp are judged as every part on and every time said.
+    ///
+    /// The times of races PAST the next are the phones' estimates and can
+    /// slide with the clock (RaceEta), and they are said as "at about": they
+    /// hold while within <see cref="AboutSlack"/> of what was said. The next
+    /// race's own time and the next part's are exact to the minute.
+    /// </remarks>
     public static string? WhyStale(GapFacts asked, GapFacts now, DateTime nowUtc)
     {
+        var rules = asked.Asked?.Rules ?? GapRules.Default;
+        var askedUtc = asked.Asked?.AtUtc ?? DateTime.MinValue;
+
         if (!string.Equals(asked.NextId, now.NextId, StringComparison.Ordinal))
         {
             return now.HasNext ? $"the next race is {now.Round.Trim()} now" : "the program has nothing next now";
         }
 
-        if (asked.NotCheckedIn.FirstOrDefault(name => !now.NotCheckedIn.Contains(name, StringComparer.Ordinal)) is { } arrived)
+        // ---- The calls: the next race by name, its drivers, two out, get ready.
+        if (rules.WhereWeAreCallUps)
         {
-            return $"{arrived} has checked in since";
+            if (!string.Equals(GapWords.Race(asked.Round, asked.ClassName), GapWords.Race(now.Round, now.ClassName), StringComparison.Ordinal))
+            {
+                return $"the next race is {GapWords.Race(now.Round, now.ClassName)} now";
+            }
+
+            // Named only when there are few enough to name (Block).
+            if (asked.Drivers.Count is > 0 and <= GapWords.MostNamed && !asked.Drivers.SequenceEqual(now.Drivers, StringComparer.Ordinal))
+            {
+                return $"the drivers in {asked.Round.Trim()} have changed";
+            }
+
+            if (asked.TwoOutId is not null
+                && (!string.Equals(asked.TwoOutId, now.TwoOutId, StringComparison.Ordinal)
+                    || !string.Equals(GapWords.Race(asked.TwoOutRound, asked.TwoOutClassName), GapWords.Race(now.TwoOutRound, now.TwoOutClassName),
+                        StringComparison.Ordinal)))
+            {
+                return "the race two away has changed";
+            }
+
+            // Each race it told to get ready is still past two out - and the
+            // one told it is three away still is. Worked out as Block did, at
+            // the time the piece was written (with no stamp, now).
+            var (ready, byTime) = GapWords.GetReadyRaces(asked, rules, asked.Asked is null ? nowUtc : askedUtc);
+            var further = now.Upcoming.Skip(2).ToList();
+
+            for (var i = 0; i < ready.Count; i++)
+            {
+                var told = ready[i];
+                var still = byTime
+                    ? further.FirstOrDefault(r => string.Equals(r.Id, told.Id, StringComparison.Ordinal))
+                    : further.ElementAtOrDefault(i);
+
+                if (still is null || !string.Equals(still.Id, told.Id, StringComparison.Ordinal)
+                                  || !string.Equals(Race(still), Race(told), StringComparison.Ordinal))
+                {
+                    return "the races told to get ready have changed";
+                }
+            }
         }
 
-        if (asked.NeedsTech.FirstOrDefault(t => !now.NeedsTech.Any(n => string.Equals(n.Name, t.Name, StringComparison.Ordinal))) is { } through)
+        // ---- The running order, by race; its times are with the times below.
+        var orderSaid = rules.WhereWeAreWhatsNext && asked.Upcoming.Count > 0;
+        var order = orderSaid ? asked.Upcoming.Take(GapRules.MostRacesAhead).ToList() : new List<GapRace>();
+        var orderNow = now.Upcoming.Take(GapRules.MostRacesAhead).ToList();
+
+        if (orderSaid && !order.Select(r => (r.Id, Race(r))).SequenceEqual(orderNow.Select(r => (r.Id, Race(r)))))
         {
-            return $"{through.Name} has been through tech since";
+            return "the running order has changed";
         }
 
-        if (!asked.Marshals.SequenceEqual(now.Marshals))
+        // ---- The marshals, not checked in, to tech: each only when its part was ticked.
+        if (rules.WhereWeAreMarshals && asked.Marshals.Count > 0 && !asked.Marshals.SequenceEqual(now.Marshals))
         {
             return "the marshals have changed";
         }
 
-        if (TimeMoved(asked.DueUtc, now.DueUtc, nowUtc) is { } moved)
+        if (rules.WhereWeAreNotCheckedIn
+            && asked.NotCheckedIn.FirstOrDefault(name => !now.NotCheckedIn.Contains(name, StringComparer.Ordinal)) is { } arrived)
+        {
+            return $"{arrived} has checked in since";
+        }
+
+        // Only the drivers it named: those in the races the card's To tech reaches (Block).
+        if (rules.WhereWeAreTech
+            && GapWords.TechDueFor(asked, rules.TechRaces)
+                .FirstOrDefault(t => !now.NeedsTech.Any(n => string.Equals(n.Name, t.Name, StringComparison.Ordinal))) is { } through)
+        {
+            return $"{through.Name} has been through tech since";
+        }
+
+        // ---- The times. The next race's is in the call and at the head of the running order.
+        if (rules.WhereWeAreCallUps && TimeMoved(asked.DueUtc, now.DueUtc, askedUtc, nowUtc) is { } moved)
         {
             return $"the next race's time {moved}";
         }
 
-        if (TimeMoved(asked.Night?.NextPartDueUtc, now.Night?.NextPartDueUtc, nowUtc) is { } partMoved)
+        // (The running order is the same races in the same order by here, so the two lists line up.)
+        if (orderSaid && TimeMoved(order[0].DueUtc, orderNow[0].DueUtc, askedUtc, nowUtc) is { } headMoved)
         {
-            return $"the time {asked.Night!.NextPart} start {partMoved}";
+            return $"the next race's time {headMoved}";
+        }
+
+        for (var i = 1; orderSaid && i < order.Count; i++)
+        {
+            if (order[i].DueUtc is not { } said || said <= askedUtc)
+            {
+                continue;
+            }
+
+            if (said <= nowUtc)
+            {
+                return $"the time given for {order[i].Round.Trim()} has passed";
+            }
+
+            if (orderNow[i].DueUtc is not { } current || (current - said).Duration() > AboutSlack)
+            {
+                return $"the time given for {order[i].Round.Trim()} has moved";
+            }
+        }
+
+        // ---- Where the night is, and how late it is running.
+        if (rules.WhereWeAreNight && asked.Night is { RacesPlanned: > 0 } night)
+        {
+            if (NamesNextPartStart(night) && TimeMoved(night.NextPartDueUtc, now.Night?.NextPartDueUtc, askedUtc, nowUtc) is { } partMoved)
+            {
+                return $"the time {night.NextPart} start {partMoved}";
+            }
+
+            // Both read at one moment and with the same time, so only the
+            // counts and the parts can differ.
+            if (now.Night is not { } nightNow
+                || !string.Equals(NightLine(night with { NextPartDueUtc = null }, nowUtc), NightLine(nightNow with { NextPartDueUtc = null }, nowUtc),
+                    StringComparison.Ordinal))
+            {
+                return "how far through the night it is has changed";
+            }
+        }
+
+        if (rules.WhereWeAreLate && asked.Night?.MinutesLate is { } late && now.Night?.MinutesLate != late)
+        {
+            return "how late the night is running has changed";
         }
 
         return null;
     }
 
-    /// <summary>"has passed" or "has moved", or null when the time said is still right (or none was said).</summary>
-    private static string? TimeMoved(DateTime? asked, DateTime? now, DateTime nowUtc)
+    /// <summary>
+    /// "has passed" or "has moved", or null when the time said is still right
+    /// - or none was said: there was none, or it was not ahead of
+    /// <paramref name="askedUtc"/>, when the piece was written, so At left it
+    /// out of the words (bug hunt 25 #3).
+    /// </summary>
+    private static string? TimeMoved(DateTime? asked, DateTime? now, DateTime askedUtc, DateTime nowUtc)
     {
-        if (asked is not { } said)
+        if (asked is not { } said || said <= askedUtc)
         {
             return null;
         }
 
-        // A time only goes in the words while it is ahead (At), so one that
-        // has come and gone is a number the room would hear wrong.
+        // It was said, and has come and gone since: a number the room would hear wrong.
         if (said <= nowUtc)
         {
             return "has passed";

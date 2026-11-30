@@ -2900,11 +2900,30 @@ public sealed partial class WebServerService
     /// </summary>
     public const string CameraStillPath = "/stream/camera.png";
 
+    /// <summary>Whether the camera's last picture may be handed over: only to this PC itself. See HandleCameraStill.</summary>
+    internal static bool CameraStillAllowed(bool fromThisPc) => fromThisPc;
+
     /// <summary>The camera's last picture as PNG bytes, or null when there's none yet.</summary>
     public Func<byte[]?>? CameraStill { get; set; }
 
     private void HandleCameraStill(HttpListenerContext context)
     {
+        // WHY (29 Nov 2026, bug hunt 25 #6): the picture was handed to
+        // anybody who asked. A phone on the club Wi-Fi could open this
+        // address and watch the camera - the pits, the drivers' stand,
+        // juniors among them - refreshed every few seconds whenever OBS was
+        // connected: before Go live, during Be right back, after the stream
+        // had stopped. The only reader is the Studio's preview on this
+        // laptop, which asks through localhost, so like the finish camera
+        // (HandleCamera) it answers this PC and nothing else - and says
+        // "not found", the same as when there is no picture.
+        if (!CameraStillAllowed(FromThisPc(context)))
+        {
+            context.Response.StatusCode = 404;
+            WriteText(context, "Not found");
+            return;
+        }
+
         var bytes = CameraStill?.Invoke();
 
         if (bytes is null)

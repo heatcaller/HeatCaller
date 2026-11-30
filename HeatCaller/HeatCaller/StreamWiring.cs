@@ -426,6 +426,81 @@ internal static class StreamWiring
         return moves;
     }
 
+    /// <summary>
+    /// The address OBS's "HeatCaller sound" source should have now: the
+    /// stream mix on the laptop's address of the moment. Null when nothing
+    /// needs changing, or the source holds something that isn't HeatCaller's
+    /// stream mix (a club's own sound address is left alone).
+    /// WHY (29 Nov 2026, bug hunt 25 #19): the overlay and the card followed
+    /// the laptop to a new address (another venue, a new lease from the
+    /// router) and the sound source did not - nothing ever looked at it. With
+    /// OBS on a second PC the graphics came back by themselves and the stream
+    /// went out with no HeatCaller sound, the source still asking the old
+    /// address. Kept apart from FollowedSources on purpose: its caller writes
+    /// a browser source's "url", and this source keeps its address in "input".
+    /// </summary>
+    internal static string? FollowedSoundUrl(string? obsHas, string? laptopBaseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(laptopBaseUrl)
+            || !Uri.TryCreate((obsHas ?? string.Empty).Trim(), UriKind.Absolute, out var has)
+            || has.Scheme is not ("http" or "https")
+            || !string.Equals(has.AbsolutePath.TrimEnd('/'), ObsSetupPlan.StreamAudioPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var wanted = ObsSetupPlan.StreamAudioUrlFor(laptopBaseUrl);
+        return ObsSetup.OverlayNeedsUpdate(obsHas, wanted) ? wanted : null;
+    }
+
+    private static readonly TimeSpan ObsSoundAsk = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Reads the address in OBS's "HeatCaller sound" source and, when the
+    /// laptop has moved (FollowedSoundUrl), gives it the new one. For the
+    /// once-a-minute look, beside the overlay and the card; only inside
+    /// HeatCaller's own collection. Null when there was nothing to change.
+    /// </summary>
+    internal static async Task<ObsResult?> FollowSoundAsync(IObsRequests obs, ObsLookResult look, string? laptopBaseUrl, CancellationToken token)
+    {
+        if (!look.CollectionCurrent || string.IsNullOrWhiteSpace(laptopBaseUrl))
+        {
+            return null;
+        }
+
+        var settings = ObsJson.Data(await obs.RequestAsync("GetInputSettings", new { inputName = ObsSetupPlan.SoundInput }, ObsSoundAsk, token));
+        var has = settings.ValueKind == System.Text.Json.JsonValueKind.Object && settings.TryGetProperty("inputSettings", out var inside)
+            ? ObsJson.Text(inside, "input")
+            : string.Empty;
+
+        if (FollowedSoundUrl(has, laptopBaseUrl) is not { } wanted)
+        {
+            return null;
+        }
+
+        var answer = await obs.RequestAsync("SetInputSettings", new
+        {
+            inputName = ObsSetupPlan.SoundInput,
+            inputSettings = new Dictionary<string, object?> { ["input"] = wanted },
+            overlay = true,
+        }, ObsSoundAsk, token);
+
+        return ObsJson.Succeeded(answer)
+            ? new ObsResult(true, "OBS's HeatCaller sound has the laptop's new address.")
+            : new ObsResult(false, SoundDidNotFollowWords);
+    }
+
+    /// <summary>
+    /// What the OBS card says when OBS refused the sound source's new address.
+    /// WHY (29 Nov 2026, bug hunt 25 #19, lookback): it ended "Press Set up
+    /// OBS." But this runs from the once-a-minute look while OBS is
+    /// streaming too, and Set up OBS is refused while streaming, so a
+    /// director who did as told mid-stream was only told it can't be done,
+    /// and the same words came back every minute. The words now hold whether
+    /// OBS is streaming or not.
+    /// </summary>
+    internal const string SoundDidNotFollowWords = "OBS didn't take the laptop's new address for HeatCaller's sound, so the stream may have no HeatCaller sound. In OBS, check the HeatCaller sound source. Set up OBS puts it right, once OBS is not streaming.";
+
     // ---- S4.7 and S6: the relay's video/live ----
 
     /// <summary>
