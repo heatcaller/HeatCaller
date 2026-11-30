@@ -473,6 +473,22 @@ html.hcshell body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
    it listens (html.hcheld) and shows the other tabs in a frame over itself,
    as the home-screen icon's page does. */
 .hcstage iframe.hckept { visibility: hidden; pointer-events: none; z-index: -1; }
+/* THE SMALL VIDEO FOLLOWS YOU (30 Nov 2026, Asher: "the minimized video
+   window should follow the user from tab to tab"; plans/phone-sound-and-
+   video-plan.md Part 2). A Live page playing video is kept like a listening
+   one, but shown: in the home-screen app as a small window in the corner
+   above the tab bar (the kept frame, hcmini), and in a phone's browser as
+   Live's own dock floating over the other tabs (html.hcheld). Never hidden,
+   since an iPhone pauses a video it can't see. */
+.hcstage iframe.hckept.hcmini { visibility: visible; pointer-events: auto; z-index: 16; position: fixed; left: auto; top: auto;
+                                right: 10px; bottom: calc(70px + var(--sa-b)); width: 46vw; max-width: 280px;
+                                height: calc(min(46vw, 280px) * 0.5625 + 46px); border-radius: 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
+.hcstage iframe.hckept.hcmini.left { right: auto; left: 10px; }
+html.hcmini body { overflow: hidden; background: #000; }
+html.hcmini body * { visibility: hidden; }
+html.hcmini #hcdock, html.hcmini #hcdock * { visibility: visible; }
+html.hcmini #hcdock { position: fixed; inset: 0; width: 100%; max-width: none; padding: 0; border-radius: 0; box-shadow: none; z-index: 30; }
+html.hcmini #hcdock .hcdnote { display: none; }
 html.hcheld body { overflow: hidden; }
 html.hcheld .hcstage { height: 100%; z-index: 14; }
 .hcprobe { position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
@@ -1580,8 +1596,9 @@ html.framed .hcvideo .sheet { padding-bottom: calc(18px + 58px + var(--sa-b)); }
              display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
 .hcvplayer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .hcvplayer .note { color: #FFFFFF; margin: 0; }
-.hcvplayer .hcvsound { position: absolute; z-index: 2; right: 10px; bottom: 10px; margin: 0; }
-.hcvplayer .hcvsound[hidden] { display: none; }
+.hcvsound { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
+.hcvsound .hcvslabel { font-weight: 600; }
+.hcvsound button { margin: 0; }
 .hcvlaps { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
 .hcvlaps .best { border-color: var(--primary); color: var(--primary); font-weight: 700; }
 .hcvideo .hcvyt { display: block; margin: 12px 0 6px; text-align: center; }
@@ -1603,6 +1620,17 @@ a.hcvopen { display: flex; align-items: center; justify-content: center; min-hei
                 border-radius: 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
 .hcdock.small .hcdnote { display: none; }
 .hcdock.small .hcdbar { top: 4px; right: 4px; }
+.hcdock.small.left { right: auto; left: 10px; }
+/* In a phone's browser, Live's dock over the other tabs (Part 2, T3). */
+html.hcheld .hcdock:not([hidden]) { position: fixed; top: auto; right: 10px; bottom: calc(70px + var(--sa-b)); width: 46vw; max-width: 280px;
+                                    padding: 0; border-radius: 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); z-index: 16; }
+html.hcheld .hcdock.left:not([hidden]) { right: auto; left: 10px; }
+html.hcheld .hcdock .hcdnote { display: none; }
+html.hcheld .hcdock .hcdbar, html.hcmini .hcdock .hcdbar { top: 4px; right: 4px; }
+.hcdock .hcdcorner { display: none; }
+.hcdock.small .hcdcorner, html.hcheld .hcdock .hcdcorner, html.hcmini .hcdock .hcdcorner { display: inline-flex; }
+.hcdock.small .hcvsound, html.hcheld .hcdock .hcvsound, html.hcmini .hcdock .hcvsound { margin: 4px 6px; gap: 4px; font-size: 0.8rem; }
+.hcdock.small .hcvsound button, html.hcheld .hcdock .hcvsound button, html.hcmini .hcdock .hcvsound button { min-height: 32px; padding: 2px 8px; }
 .hcwatch { margin: 8px 0; }
 .hcwatch .hcvbtn { margin: 0; width: 100%; }
 .hcvmore { margin: 12px 0 0; }
@@ -2541,12 +2569,31 @@ function hcVideoRefused(answered, state, stillMs, waitedMs, blocked) {
   if (state === -1) return stillMs >= HC_VIDEO_UNSTARTED_MS;
   return stillMs >= HC_VIDEO_REFUSED_MS;
 }
-function hcVideoAutoplay(frame, box) {
+// ONE SOUND AT A TIME (30 Nov 2026, Asher: "auto start isn't reliable. when
+// i click to another tab and back it presents a youtube play button. it
+// should just start. also put the sound toggle right below the video feed",
+// and "plan out a way to have listen now and the video feed play nice with
+// each other"). The video's sound carries the announcer a few seconds late
+// and Listen carries it live, so the two together talk over each other.
+// Under the video is a Sound switch - Video, Listen, Off - and only one
+// plays. o.under: where the switch goes (below the player); o.startMuted:
+// play without sound (a player put back by itself, with no tap to allow
+// sound); o.listen: offer Listen too (the live player); o.handOver: Listen
+// is playing now and stops only once the video's sound has really started,
+// so there's no silence in between and none at all if the phone won't play
+// the video with sound.
+function hcVideoAutoplay(frame, under, o) {
+  o = o || {};
   const say = (func, args) => {
     try { frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: args || [] }), HC_YT); } catch (e) { /* not there yet */ }
   };
-  let playing = false, muted = false;
+  let playing = false, muted = o.startMuted === true;
   let answered = false, state = -1, stillAt = 0, watch = null;
+  const hasListen = () => o.listen === true && typeof window === 'object' && typeof window.hcListening === 'function';
+  const listening = () => { try { return hasListen() && window.hcListening() === true; } catch (e) { return false; } };
+  const stopListen = () => { try { if (hasListen() && typeof window.hcStopListen === 'function') window.hcStopListen(); } catch (e) { /* not listening */ } };
+  const startListen = () => { try { if (hasListen() && typeof window.hcStartListen === 'function') window.hcStartListen(); } catch (e) { /* no Listen here */ } };
+  let handOver = o.handOver === true;
   let blocked = false, gaveUp = false, loadedAt = 0;
   // Asks the player to say when the phone blocks it (bug hunt 25 #10, open
   // items). Asked with every hello and again at its first answer, as
@@ -2559,14 +2606,60 @@ function hcVideoAutoplay(frame, box) {
     if (watch !== null) { clearInterval(watch); watch = null; }
     say('mute');
     say('playVideo');
-    sound.hidden = false;
+    muted = true;
+    // The video can't have its sound: Listen, if it was playing, carries on.
+    handOver = false;
+    drawSound();
   };
-  const sound = hcVel('button', 'go quiet hcvsound', 'Tap for sound');
-  sound.type = 'button';
-  sound.hidden = true;
-  sound.setAttribute('aria-label', 'Turn the video\u2019s sound on');
-  sound.addEventListener('click', () => { say('unMute'); say('setVolume', [100]); say('playVideo'); });
-  box.appendChild(sound);
+  const sound = hcVel('div', 'hcvsound');
+  sound.setAttribute('role', 'group');
+  sound.setAttribute('aria-label', 'Sound');
+  const choice = (label, spoken, pick) => {
+    const b = hcVel('button', 'go quiet', label);
+    b.type = 'button';
+    b.setAttribute('aria-label', spoken);
+    b.addEventListener('click', pick);
+    sound.appendChild(b);
+    return b;
+  };
+  sound.appendChild(hcVel('span', 'hcvslabel', 'Sound:'));
+  const onVideo = choice('Video', 'Sound from the video', () => {
+    handOver = false;
+    stopListen();
+    say('unMute'); say('setVolume', [100]); say('playVideo');
+    muted = false;
+    drawSound();
+  });
+  const onListen = o.listen === true ? choice('Listen', 'Sound from Listen, live', () => {
+    handOver = false;
+    say('mute');
+    muted = true;
+    startListen();
+    drawSound();
+  }) : null;
+  const onOff = choice('Off', 'No sound', () => {
+    handOver = false;
+    say('mute');
+    muted = true;
+    stopListen();
+    drawSound();
+  });
+  // What is playing now: the video's sound, Listen, or nothing. The class
+  // says it too, with "muted" while the video has no sound (the tests).
+  function drawSound() {
+    const now = playing && !muted ? 'video' : listening() ? 'listen' : 'off';
+    sound.className = 'hcvsound ' + now + (muted ? ' muted' : '');
+    [[onVideo, 'video'], [onListen, 'listen'], [onOff, 'off']].forEach((pair) => {
+      const b = pair[0];
+      if (!b) return;
+      b.className = pair[1] === now ? 'go' : 'go quiet';
+      b.setAttribute('aria-pressed', pair[1] === now ? 'true' : 'false');
+    });
+  }
+  under.appendChild(sound);
+  drawSound();
+  // Listen turned on or off elsewhere on the page: the switch keeps up.
+  const keepUp = setInterval(() => { if (!frame.isConnected) { clearInterval(keepUp); return; } drawSound(); }, 1000);
   const heard = (e) => {
     if (!frame.isConnected) { try { removeEventListener('message', heard); } catch (x) { /* gone */ } return; }
     if (e.origin !== HC_YT || e.source !== frame.contentWindow) return;
@@ -2594,7 +2687,17 @@ function hcVideoAutoplay(frame, box) {
     if (state === 3) stillAt = Date.now();
     if (info.playerState === 1) playing = true;
     if (typeof info.muted === 'boolean') muted = info.muted;
-    sound.hidden = !(playing && muted);
+    // The video's own sound has started: now Listen can stop (o.handOver).
+    if (handOver && playing && !muted) {
+      handOver = false;
+      stopListen();
+    }
+    if (o.onSound && playing && !muted) {
+      const said = o.onSound;
+      o.onSound = null;
+      said();
+    }
+    drawSound();
   };
   try { addEventListener('message', heard); } catch (e) { /* no messages: YouTube's own player is all there is */ }
   frame.addEventListener('load', () => {
@@ -2603,6 +2706,7 @@ function hcVideoAutoplay(frame, box) {
     };
     hello();
     askBlocked();
+    if (o.startMuted === true) say('mute');
     say('playVideo');
     loadedAt = Date.now();
     // A frame loaded again is a new player: nothing is known of it yet.
@@ -2649,6 +2753,8 @@ function hcVideoSheet(v, o) {
   // An open-only video (S4.3) never gets the embedded player.
   if (!hcVideoOk(v) || hcVideoOpenOnly(v)) return null;
   if (hcVideoShut) hcVideoShut(false);
+  // One video at a time (Part 2, T5): the live one, wherever it is, closes.
+  hcCloseLiveVideo();
   o = o || {};
   const back = document.activeElement;
   const wrap = hcVel('div', 'hcvideo');
@@ -2669,6 +2775,9 @@ function hcVideoSheet(v, o) {
 
   const box = hcVel('div', 'hcvplayer');
   sheet.appendChild(box);
+  // The Sound switch, right below the video, the same one each time it plays.
+  const soundRow = hcVel('div', 'hcvsoundrow');
+  sheet.appendChild(soundRow);
   let frame = null;
   const from = typeof o.from === 'number' ? o.from : v.t;
   const play = (at) => {
@@ -2679,7 +2788,9 @@ function hcVideoSheet(v, o) {
     frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
     frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     box.appendChild(frame);
-    hcVideoAutoplay(frame, box);
+    soundRow.textContent = '';
+    // One sound at a time: Listen, here or kept, goes once this video's sound starts.
+    hcVideoAutoplay(frame, soundRow, { onSound: () => { try { hcHushListen(); } catch (e) { /* not listening */ } } });
   };
   // Saving data (V8): say what it costs, and wait for a second tap.
   const saving = typeof navigator === 'object' && navigator.connection && navigator.connection.saveData === true;
@@ -4110,12 +4221,60 @@ function hcFrameFor(path) {
 function hcListeningIn(w) {
   try { return !!w && typeof w.hcListening === 'function' && w.hcListening() === true; } catch (e) { return false; }
 }
-// Out of sight, still playing. Only one page is ever kept.
+// Whether the page in a frame (or this one) is playing the live video (Part 2, T1).
+function hcWatchingIn(w) {
+  try { return !!w && typeof w.hcWatching === 'function' && w.hcWatching() === true; } catch (e) { return false; }
+}
+// Listening or watching: a page worth keeping when another tab is shown.
+function hcPlayingIn(w) {
+  return hcListeningIn(w) || hcWatchingIn(w);
+}
+// The small window's corner, left or right, for the night on this phone (T6).
+function hcMiniLeft() {
+  try { return localStorage.getItem('hc-mini-corner') === 'left'; } catch (e) { return false; }
+}
+// Out of sight, still playing; or, playing video, the small window in the
+// corner (T2). Only one page is ever kept.
 function hcKeep(f) {
   if (hcKept && hcKept !== 'self' && hcKept !== f) hcKept.remove();
   hcKept = f;
-  f.className = 'hckept';
+  const watching = hcWatchingIn(f.contentWindow);
+  f.className = 'hckept' + (watching ? ' hcmini' + (hcMiniLeft() ? ' left' : '') : '');
+  try { if (typeof f.contentWindow.hcMini === 'function') f.contentWindow.hcMini(watching); } catch (e) { /* not the Live page */ }
 }
+// The kept page's video was closed in the small window: kept hidden while
+// it still listens, let go when it doesn't (T4).
+function hcMiniGone() {
+  if (!hcKept || hcKept === 'self') return;
+  try { if (typeof hcKept.contentWindow.hcMini === 'function') hcKept.contentWindow.hcMini(false); } catch (e) { /* going anyway */ }
+  if (hcListeningIn(hcKept.contentWindow)) {
+    hcKept.className = 'hckept';
+  } else {
+    hcKept.remove();
+    hcKept = null;
+  }
+}
+window.hcMiniGone = hcMiniGone;
+// The small window moved to the other corner (T6).
+window.hcMiniCorner = (left) => {
+  try { localStorage.setItem('hc-mini-corner', left ? 'left' : 'right'); } catch (e) { /* this visit only */ }
+  if (hcKept && hcKept !== 'self' && /hcmini/.test(hcKept.className)) hcKept.className = 'hckept hcmini' + (left ? ' left' : '');
+};
+// One video at a time (T5): a race video opened anywhere closes the live
+// one, here, in the frame kept small, or in the Live page holding the bar.
+function hcCloseLiveVideo() {
+  try { if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(); } catch (e) { /* no live video here */ }
+  try { if (FRAMED && typeof parent.hcCloseKeptVideo === 'function') parent.hcCloseKeptVideo(); } catch (e) { /* no bar's page */ }
+}
+window.hcCloseKeptVideo = () => {
+  if (hcKept === 'self') {
+    try { if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(); } catch (e) { /* none */ }
+    return;
+  }
+  if (!hcKept) return;
+  try { if (typeof hcKept.contentWindow.hcCloseVideo === 'function') hcKept.contentWindow.hcCloseVideo(); } catch (e) { /* going anyway */ }
+  hcMiniGone();
+};
 // The old page stays underneath for two more frames, so there is never a
 // frame with neither.
 function hcLetGo(old) {
@@ -4129,7 +4288,7 @@ function hcLanded(f) {
     hcShown = f;
     f.className = '';
     if (old) {
-      if (hcListeningIn(old.contentWindow)) hcKeep(old); else hcLetGo(old);
+      if (hcPlayingIn(old.contentWindow)) hcKeep(old); else hcLetGo(old);
     }
   } else if (f !== hcShown) {
     return;
@@ -4163,6 +4322,7 @@ function hcBringBack() {
   hcKept = null;
   hcShown = f;
   f.className = '';
+  try { if (typeof f.contentWindow.hcMini === 'function') f.contentWindow.hcMini(false); } catch (e) { /* not the Live page */ }
   if (old) hcLetGo(old);
   hcSync();
 }
@@ -4210,7 +4370,7 @@ function hcTop() {
 // bottom of the screen, holds the bar rather than being left (hcHold). A
 // wider screen, whose tabs scroll with the page, leaves as it always did.
 function hcWouldHold() {
-  if (SHELL || FRAMED || hcHeld || !hcListeningIn(window)) return false;
+  if (SHELL || FRAMED || hcHeld || !hcPlayingIn(window)) return false;
   const nav = document.querySelector('nav.tabs');
   try { return !!nav && getComputedStyle(nav).position === 'fixed'; } catch (e) { return false; }
 }
@@ -4238,6 +4398,7 @@ function hcHold(own) {
   hcStage.className = 'hcstage';
   document.body.appendChild(hcStage);
   document.documentElement.classList.add('hcheld');
+  try { if (typeof window.hcVideoAway === 'function') window.hcVideoAway(); } catch (e) { /* no video here */ }
 }
 // Back to this page's own tab: the frames go, and it is a page again.
 function hcUnhold() {
@@ -4255,6 +4416,7 @@ function hcUnhold() {
     if (a === hcHeldLit) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   meTab();
+  try { if (typeof window.hcVideoAway === 'function') window.hcVideoAway(); } catch (e) { /* no video here */ }
 }
 // Lap times turned on stop Listen: here, and in the page kept out of sight.
 function hcDropKept() {
@@ -4264,6 +4426,8 @@ function hcDropKept() {
     return;
   }
   try { if (typeof hcKept.contentWindow.hcStopListen === 'function') hcKept.contentWindow.hcStopListen(); } catch (e) { /* going anyway */ }
+  // Its Listen stops; a video it's playing stays, small (Part 2).
+  if (hcWatchingIn(hcKept.contentWindow)) return;
   hcKept.remove();
   hcKept = null;
 }
@@ -10038,55 +10202,106 @@ const LIVE_VIDEO_JS = `
     b.addEventListener('click', onTap);
     return b;
   }
+  // On another tab (Part 2): the kept frame shown small (html.hcmini), or
+  // this page holding the bar under another tab (html.hcheld).
+  function htmlHas(c) {
+    try { return document.documentElement.classList.contains(c); } catch (e) { return false; }
+  }
+  function away() {
+    return htmlHas('hcmini') || htmlHas('hcheld');
+  }
+  function corner() { return typeof hcMiniLeft === 'function' && hcMiniLeft(); }
+  function dockClass() {
+    return 'hcdock' + (small ? ' small' : '') + (corner() ? ' left' : '');
+  }
+  let drawSize = null;
   function controls() {
     const bar = hcVel('div', 'hcdbar');
-    // Only the size changes: the player keeps playing.
+    // Only the size changes: the player keeps playing. On another tab,
+    // bigger is back to Live with it (T4).
     const size = button('', '', () => {
+      if (away()) {
+        small = false;
+        keep('open');
+        if (htmlHas('hcheld') && typeof hcUnhold === 'function') {
+          hcUnhold();
+        } else {
+          try { if (FRAMED && typeof parent.hcGo === 'function') parent.hcGo(location.pathname + location.search); } catch (e) { /* no bar's page */ }
+        }
+        dock.className = dockClass();
+        label();
+        return;
+      }
       small = !small;
       keep(small ? 'small' : 'open');
-      dock.className = 'hcdock' + (small ? ' small' : '');
+      dock.className = dockClass();
       label();
     });
     const label = () => {
-      size.textContent = small ? '\\u2197' : '\\u2013';
-      size.setAttribute('aria-label', small ? 'Make the player bigger' : 'Make the player smaller');
+      const little = small || away();
+      size.textContent = little ? '\\u2197' : '\\u2013';
+      size.setAttribute('aria-label', little ? 'Make the player bigger' : 'Make the player smaller');
     };
+    drawSize = label;
     label();
+    // The other corner (T6): remembered for the night on this phone.
+    const move = button('\\u21C4', 'Move the player to the other corner', () => {
+      const left = !corner();
+      try { if (FRAMED && typeof parent.hcMiniCorner === 'function') parent.hcMiniCorner(left); else localStorage.setItem('hc-mini-corner', left ? 'left' : 'right'); } catch (e) { /* this visit only */ }
+      dock.className = dockClass();
+    });
+    move.className = 'page hcdcorner';
+    bar.appendChild(move);
     bar.appendChild(size);
     bar.appendChild(button('\\u2715', 'Close the player', () => close(true)));
     return bar;
   }
+  // For the tabs (Part 2): whether a video is playing here, showing only it
+  // in the small window, closing it, and drawing the buttons for away.
+  window.hcWatching = () => shown !== null;
+  window.hcMini = (on) => {
+    try { document.documentElement.classList.toggle('hcmini', !!on); } catch (e) { /* no class list here */ }
+    dock.className = dockClass();
+    if (drawSize) drawSize();
+  };
+  window.hcCloseVideo = () => { if (shown !== null) close(false); };
+  window.hcVideoAway = () => { dock.className = dockClass(); if (drawSize) drawSize(); };
+  // Whether Listen was playing when Watch live was tapped (put back on Close).
+  var listenBefore = false;
   function open(id, byTap) {
     if (!id || liveOpenOnly) return;
     hcCount('video_live_opened');
     shown = id;
     gone = false;
     dock.hidden = false;
-    dock.className = 'hcdock' + (small ? ' small' : '');
+    dock.className = dockClass();
     dock.textContent = '';
     const box = hcVel('div', 'hcvplayer');
     const f = document.createElement('iframe');
-    f.src = HC_YT + '/embed/' + encodeURIComponent(id) + '?autoplay=' + (byTap ? 1 : 0) + '&playsinline=1&controls=0&enablejsapi=1&rel=0&origin=' + encodeURIComponent(location.origin);
+    // Always playing: with its sound on a tap; muted when put back by itself
+    // (back on this page from another tab) - every phone plays a muted video
+    // by itself, and a muted one never talks over Listen.
+    const listenOn = typeof window.hcListening === 'function' && window.hcListening() === true;
+    const quiet = !byTap;
+    f.src = HC_YT + '/embed/' + encodeURIComponent(id) + '?autoplay=1' + (quiet ? '&mute=1' : '') + '&playsinline=1&controls=0&enablejsapi=1&rel=0&origin=' + encodeURIComponent(location.origin);
     f.title = 'Live stream, ' + CLUB_NAME;
     f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
     // YouTube refuses to play an embed it can't see the page of (its error 153).
     f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     box.appendChild(f);
-    // Docked again by itself (not a tap), it waits, as before: nobody asked to hear it.
-    if (byTap) hcVideoAutoplay(f, box);
     dock.appendChild(box);
+    if (byTap) listenBefore = listenOn;
+    hcVideoAutoplay(f, dock, { startMuted: quiet, listen: true, handOver: byTap && listenOn });
     dock.appendChild(controls());
     const notes = [lowLatency ? 'The video runs a few seconds behind the timing.' : 'The video runs about 20 s behind the timing.'];
     if (testing) notes.unshift('Test stream. Only people with this link can see it.');
     // Listen goes off only for a tap on Watch live (bug hunt 19 #39): a
     // player docked again by itself is not playing, so Listen carries on.
-    if (typeof window.hcStopListen === 'function' && typeof window.hcListening === 'function' && window.hcListening() === true) {
-      if (byTap) {
-        window.hcStopListen();
-        notes.push('Listen is off while you watch.');
-      } else {
-        notes.push('Listen is still on. Turn it off before you play the video.');
-      }
+    // One sound at a time: Listen hands over to the video once its sound
+    // has started (bug hunt 19 #39 still holds - a player put back by itself
+    // never switches Listen off behind the driver's back).
+    if (listenOn) {
+      notes.push(byTap ? 'Listen plays until the video\u2019s sound starts.' : 'Listen is still on. The video plays without sound: pick Video under it for its sound.');
     }
     dock.appendChild(hcVel('p', 'note hcdnote', notes.join(' ')));
     drawButton();
@@ -10096,6 +10311,16 @@ const LIVE_VIDEO_JS = `
     gone = false;
     dock.hidden = true;
     dock.textContent = '';
+    // Listen was playing before Watch live took the sound: it comes back
+    // (inside this tap on Close, which lets the phone play it).
+    if (byUser && listenBefore && typeof window.hcStartListen === 'function') {
+      try { window.hcStartListen(); } catch (e) { /* no Listen here */ }
+    }
+    listenBefore = false;
+    // Closed in the small window on another tab: the tabs let it go (T4).
+    if (htmlHas('hcmini')) {
+      try { if (typeof parent.hcMiniGone === 'function') parent.hcMiniGone(); } catch (e) { /* no bar's page */ }
+    }
     if (byUser) keep('closed');
     drawButton();
   }
@@ -10910,6 +11135,8 @@ const LISTEN_JS = `
   // whether to keep this page playing when another tab is shown, and the
   // stop that lap times turned on anywhere asks for.
   window.hcListening = () => on;
+  // The video's Sound switch (30 Nov 2026): Listen picked there is this tap.
+  window.hcStartListen = () => { if (!on) btn.click(); };
   window.hcStopListen = () => {
     if (on) {
       on = false;

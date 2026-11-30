@@ -130,7 +130,7 @@ describe("bug hunt 19 #39: the stream coming back by itself", () => {
 
     const frame = frames(page)[0] as unknown as { src: string } | undefined;
     assert.ok(frame, "the player is back");
-    assert.match(frame.src, /autoplay=0/);
+    assert.match(frame.src, /autoplay=1&mute=1/, "playing, muted, so it never talks over Listen");
     assert.equal(page.eval("window.__stopped"), 0, "Listen is not switched off behind the driver's back");
     assert.match(page.get("hcdock").textContent, /Listen is still on\./);
   });

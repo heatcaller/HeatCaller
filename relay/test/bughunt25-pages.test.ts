@@ -44,7 +44,7 @@ function player() {
   const posted: Posted[] = [];
   let onLoad: (() => void) | undefined;
   let onMessage: ((e: unknown) => void) | undefined;
-  const made: { hidden: boolean; textContent: string }[] = [];
+  const made: { hidden: boolean; textContent: string; className: string }[] = [];
 
   const contentWindow = { postMessage: (text: string) => { posted.push(JSON.parse(text) as Posted); } };
   const frame = {
@@ -62,7 +62,7 @@ function player() {
     Date: { now: () => clock },
     document: {
       createElement: () => {
-        const e = { hidden: false, className: "", textContent: "", type: "", setAttribute() {}, addEventListener() {} };
+        const e = { hidden: false, className: "", textContent: "", type: "", setAttribute() {}, addEventListener() {}, appendChild() {} };
         made.push(e);
         return e;
       },
@@ -82,8 +82,8 @@ function player() {
   return {
     posted,
     frame,
-    /** The Tap for sound button. */
-    get sound(): { hidden: boolean; textContent: string } { return made[0]!; },
+    /** The Sound switch under the video (30 Nov 2026: Video, Off; "muted" in its class while the video has no sound). */
+    get sound(): { hidden: boolean; textContent: string; className: string } { return made[0]!; },
     load(): void { assert.ok(onLoad, "the frame's load is listened for"); onLoad(); },
     /** YouTube's player saying something about itself. */
     says(info: Record<string, unknown>): void {
@@ -133,12 +133,12 @@ describe("bug hunt 25 #10: a video that is only slow to load keeps its sound", (
     }
 
     assert.equal(p.funcs().includes("mute"), false, "never muted");
-    assert.equal(p.sound.hidden, true, "no Tap for sound");
+    assert.ok(!p.sound.className.includes("muted"), "not muted");
 
     p.says({ playerState: 1 });
     p.advance(5000);
     assert.equal(p.funcs().includes("mute"), false);
-    assert.equal(p.sound.hidden, true, "playing with its sound");
+    assert.ok(p.sound.className.startsWith("hcvsound video"), "playing with its sound");
   });
 
   it("is not muted on a slow load that says so only once", () => {
@@ -151,7 +151,7 @@ describe("bug hunt 25 #10: a video that is only slow to load keeps its sound", (
     p.says({ playerState: 1 });
     p.advance(20_000);
     assert.equal(p.funcs().includes("mute"), false);
-    assert.equal(p.sound.hidden, true);
+    assert.ok(!p.sound.className.includes("muted"));
   });
 
   it("plays muted, with Tap for sound, when it says it is loading but never plays", () => {
@@ -163,7 +163,7 @@ describe("bug hunt 25 #10: a video that is only slow to load keeps its sound", (
     assert.equal(p.funcs().includes("mute"), false, "14 s is still a slow connection");
     p.advance(1500);
     assert.equal(p.funcs().includes("mute"), true, "nobody is left with a frozen picture and no button");
-    assert.equal(p.sound.hidden, false);
+    assert.ok(p.sound.className.includes("muted"));
   });
 
   it("still plays muted, with Tap for sound, when the phone refuses to start it", () => {
@@ -179,7 +179,7 @@ describe("bug hunt 25 #10: a video that is only slow to load keeps its sound", (
     const funcs = p.funcs();
     assert.equal(funcs.includes("mute"), true);
     assert.equal(funcs.at(-1), "playVideo", "asked to play again once muted");
-    assert.equal(p.sound.hidden, false, "Tap for sound shows");
+    assert.ok(p.sound.className.includes("muted"), "played muted");
 
     // And it is muted once, not on every check after.
     p.advance(5000);
@@ -213,7 +213,7 @@ describe("bug hunt 25 #10: a video that is only slow to load keeps its sound", (
     assert.equal(p.funcs().includes("mute"), false);
     p.advance(1500);
     assert.equal(p.funcs().includes("mute"), true);
-    assert.equal(p.sound.hidden, false);
+    assert.ok(p.sound.className.includes("muted"));
   });
 
   it("stops checking once the player is closed", () => {
@@ -269,7 +269,7 @@ describe("bug hunt 25 #10, open items: a phone that says it blocked the video is
     p.sends(JSON.stringify({ event: "onAutoplayBlocked", info: null, id: "hc", channel: "widget" }));
 
     assert.deepEqual(p.funcs().slice(-2), ["mute", "playVideo"]);
-    assert.equal(p.sound.hidden, false, "Tap for sound shows");
+    assert.ok(p.sound.className.includes("muted"), "played muted");
 
     // Said again, or the wait running out after, does not mute it twice.
     p.sends(JSON.stringify({ event: "onAutoplayBlocked" }));
@@ -284,7 +284,7 @@ describe("bug hunt 25 #10, open items: a phone that says it blocked the video is
       p.advance(100);
       p.sends(data);
       assert.equal(p.funcs().includes("mute"), true);
-      assert.equal(p.sound.hidden, false);
+      assert.ok(p.sound.className.includes("muted"));
     }
   });
 
@@ -295,7 +295,7 @@ describe("bug hunt 25 #10, open items: a phone that says it blocked the video is
     p.says({ playerState: 1, muted: false });
     p.sends(JSON.stringify({ event: "onAutoplayBlocked" }));
     assert.equal(p.funcs().includes("mute"), false);
-    assert.equal(p.sound.hidden, true);
+    assert.ok(!p.sound.className.includes("muted"));
 
     const q = player();
     q.load();
@@ -320,7 +320,7 @@ describe("bug hunt 25 #10, open items: a phone that says it blocked the video is
     p.says({ playerState: 1 });
     p.advance(20_000);
     assert.equal(p.funcs().includes("mute"), false);
-    assert.equal(p.sound.hidden, true, "playing with its sound");
+    assert.ok(p.sound.className.startsWith("hcvsound video"), "playing with its sound");
   });
 
   it("is muted when it says not started past the wait and nothing else", () => {
@@ -332,7 +332,7 @@ describe("bug hunt 25 #10, open items: a phone that says it blocked the video is
     assert.equal(p.funcs().includes("mute"), false);
     p.advance(600);
     assert.equal(p.funcs().includes("mute"), true);
-    assert.equal(p.sound.hidden, false);
+    assert.ok(p.sound.className.includes("muted"));
   });
 
   it("still gives a player that has its video and is not playing it only two seconds", () => {
