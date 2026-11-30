@@ -48,7 +48,14 @@ public sealed class BugHunt26_StreamNightFlowTests
 
         public void SayYouTube(string words) { lock (YouTube) { YouTube.Add(words); } }
 
-        public bool Confirm(string question, string title) => true;
+        /// <summary>The questions asked (each answered Yes).</summary>
+        public List<string> Asked { get; } = new();
+
+        public bool Confirm(string question, string title)
+        {
+            lock (Asked) { Asked.Add(question); }
+            return true;
+        }
 
         public void Tell(string words, string title) { lock (Told) { Told.Add(words); } }
 
@@ -1115,6 +1122,51 @@ public sealed class BugHunt26_StreamNightFlowTests
         rig.Google.On(IsListMine, _ => FakeGoogle.Json(Items()));
         await rig.GoLiveAsync();
         Assert.Equal(1, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts"));
+    }
+
+    [Fact]
+    public async Task BugHunt26_12_Lookback_Stop_ends_yesterdays_broadcast_with_race_video_off_and_no_piece_open()
+    {
+        var rig = new YouTubeOnly();
+
+        rig.Store.Record = new YouTubeNightRecord { NightId = "2026-11-27", BroadcastId = Video, Title = "Yesterday", StreamId = "stream-1", GoLivePressed = true };
+        var since = rig.Clock.Utc.AddHours(-21).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
+        rig.Google.On(IsGetById, _ => FakeGoogle.Json(Items(BroadcastJson(Video, "live", "Yesterday", "stream-1", actualStart: since))));
+        rig.Google.On(HttpMethod.Post, "/liveBroadcasts/transition", BroadcastJson(Video, "complete", "Yesterday", "stream-1"));
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+        Assert.True(rig.Flow.YesterdaysStillLive);
+
+        // No OBS, no piece of tonight's open, and race video turned off since.
+        // Before: Stop came straight back and yesterday's broadcast stayed on air.
+        rig.Settings.VideoEnabled = false;
+        Assert.True(await rig.Flow.StopStreamAsync(CancellationToken.None));
+
+        Assert.Equal(1, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts/transition"));
+        Assert.False(rig.Flow.YesterdaysStillLive);
+        Assert.Null(rig.Store.Record);
+        Assert.Contains(YouTubeWords.YesterdaysEnded, rig.Flow.LiveWords);
+
+        // It asked about what it was going to end, not about tonight's stream.
+        Assert.Equal("End yesterday's YouTube broadcast?", Assert.Single(rig.Screen.Asked));
+
+        // With it gone and race video still off, Stop is turned away as before, unasked.
+        Assert.False(await rig.Flow.StopStreamAsync(CancellationToken.None));
+        Assert.Single(rig.Screen.Asked);
+    }
+
+    [Fact]
+    public void BugHunt26_12_Lookback_Stop_asks_about_yesterdays_broadcast_only_when_nothing_of_tonights_is_on()
+    {
+        Assert.Equal("Stop tonight's stream?", StreamNightRules.StopQuestion(yesterdaysStillLive: false, tonightsOn: true));
+        Assert.Equal("Stop tonight's stream?", StreamNightRules.StopQuestion(yesterdaysStillLive: false, tonightsOn: false));
+        Assert.Equal("Stop tonight's stream?", StreamNightRules.StopQuestion(yesterdaysStillLive: true, tonightsOn: true));
+        Assert.Equal("End yesterday's YouTube broadcast?", StreamNightRules.StopQuestion(yesterdaysStillLive: true, tonightsOn: false));
+
+        var stop = Between(Source("StreamNightFlow.cs"), "public async Task<bool> StopStreamAsync(", "private async Task WriteChaptersAsync(");
+        Assert.Contains("if (!S.VideoEnabled && !yesterdays)", stop);
+        Assert.Contains("StreamNightRules.StopQuestion(yesterdays, tonightsOn)", stop);
     }
 
     [Fact]

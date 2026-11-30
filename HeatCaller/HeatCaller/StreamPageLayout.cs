@@ -313,6 +313,20 @@ internal static class StreamPageLayout
     }
 
     /// <summary>
+    /// Whether the Stop button beside the main button shows: while live
+    /// (unless the main button is Stop itself), and while YouTube is still
+    /// live with a broadcast left on since yesterday.
+    /// WHY (30 Nov 2026, bug hunt 26 #12, lookback): Stop only showed while
+    /// the page counted as live - OBS streaming, or a piece open. A
+    /// broadcast left on since yesterday is neither: with OBS closed or out
+    /// of reach, the YouTube light said "Press Stop to end it, then Go live
+    /// for tonight's" and there was no Stop anywhere on the page. It shows
+    /// now for as long as that is true, with race video on or off.
+    /// </summary>
+    public static bool StopShown(bool live, bool yesterdaysStillLive, MainAction main) =>
+        (live || yesterdaysStillLive) && main != MainAction.Stop;
+
+    /// <summary>
     /// F5: a problem viewers are looking at right now - the picture black or
     /// frozen, or the stream to YouTube in trouble. WHY (29 Nov 2026, Asher's
     /// screen): any Camera and OBS problem counted, so "OBS skipped 10% of

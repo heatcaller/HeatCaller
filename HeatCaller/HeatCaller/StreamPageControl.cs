@@ -931,6 +931,8 @@ internal sealed class StreamPageControl : UserControl
                   + $"|{viewersSeeIt}"
                   // Lookback, #3: the scene buttons are set only on a full draw, so what turns them on or off is part of the key.
                   + $"|{scenesOn}"
+                  // Bug hunt 26 #12, lookback: Stop is shown only on a full draw, and with race video off nothing else here changes.
+                  + $"|{input.YesterdaysStillLive}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{counting}"
                   + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}";
 
@@ -950,7 +952,8 @@ internal sealed class StreamPageControl : UserControl
         Show(GoLiveButton, input.VideoOn && !live && main.Action is StreamPageLayout.MainAction.Fix or StreamPageLayout.MainAction.FixAll);
         Show(TestButton, input.VideoOn && !live);
         Show(BeRightBackButton, live && main.Action != StreamPageLayout.MainAction.BeRightBack);
-        Show(StopButton, live && main.Action != StreamPageLayout.MainAction.Stop);
+        // Bug hunt 26 #12, lookback: and while yesterday's broadcast is still on YouTube, live or not (StopShown).
+        Show(StopButton, StreamPageLayout.StopShown(live, input.YesterdaysStillLive, main.Action));
 
         SetText(_onAirScene, facts.OnAirScene.Length > 0
             ? (live ? "On air now: " : "OBS is showing: ") + facts.OnAirScene + (facts.OnAirScene == ObsSetupPlan.StartingSoon ? " (until the first heat is staged)" : string.Empty)

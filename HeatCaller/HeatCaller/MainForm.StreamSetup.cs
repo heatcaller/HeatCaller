@@ -1546,11 +1546,32 @@ public sealed partial class MainForm
                 : "Pick the camera. Set up OBS puts it in every race scene.";
 
         // Picked by itself, and HeatCaller's collection in use: straight into OBS.
+        // Bug hunt 26 #4, lookback: as HeatCaller's own pick, with the list
+        // it was picked from, so a stand-in is not saved over the club's camera.
         if (picked is not null)
         {
-            await SetCameraAsync(token);
+            await PutCameraAsync(cameras, token);
         }
     }
+
+    /// <summary>
+    /// Whether a camera just put into OBS from the Camera box is saved as
+    /// the club's camera: always when the director chose it in the box; when
+    /// HeatCaller picked it (Find cameras), only if the club's saved camera
+    /// is not away. Pure.
+    /// WHY (30 Nov 2026, bug hunt 26 #4, lookback): with the club's saved
+    /// camera unplugged, the page says "Plug it in, then press Find cameras".
+    /// Find cameras pressed before it was plugged in picked the only other
+    /// camera - the laptop's own - put it into OBS and saved it over the
+    /// club's, so the club's camera was forgotten and plugging it in later
+    /// did not bring it back. Go live already leaves the saved camera alone
+    /// when it puts a stand-in in (StreamNightFlow.FillCameraAsync); Find
+    /// cameras now does the same, and says the same words.
+    /// </summary>
+    /// <param name="ownPickFrom">OBS's list HeatCaller picked from, or null when the director chose the camera in the Camera box.</param>
+    /// <param name="saved">The club's saved camera (AppSettings.StreamCameraDeviceId).</param>
+    internal static bool CameraPickIsSaved(IReadOnlyList<ObsCamera>? ownPickFrom, string? saved) =>
+        ownPickFrom is null || !StreamNightRules.SavedCameraIsAway(saved, ownPickFrom);
 
     /// <summary>The Camera box from OBS's list, with <paramref name="picked"/> selected (no OBS call for the selection).</summary>
     private void FillCameraBox(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked)
@@ -1585,7 +1606,15 @@ public sealed partial class MainForm
     // The Camera box has been filled from OBS since it last connected (one-click plan C3).
     private bool _camerasListed;
 
-    private async Task SetCameraAsync(CancellationToken token)
+    /// <summary>The director chose a camera in the Camera box: into OBS, and saved as the club's camera.</summary>
+    private Task SetCameraAsync(CancellationToken token) => PutCameraAsync(null, token);
+
+    /// <summary>
+    /// The camera selected in the Camera box goes into OBS.
+    /// <paramref name="ownPickFrom"/> is OBS's list when HeatCaller made the
+    /// selection itself (Find cameras), null when the director did.
+    /// </summary>
+    private async Task PutCameraAsync(IReadOnlyList<ObsCamera>? ownPickFrom, CancellationToken token)
     {
         if (_cmbCamera.SelectedItem is not CameraItem picked || !_obsCollectionCurrent || ConnectedObs() is not { } obs)
         {
@@ -1598,9 +1627,23 @@ public sealed partial class MainForm
 
         if (result.Done)
         {
-            _settings.StreamCameraDeviceId = picked.Camera.DeviceId;
-            _settings.StreamCameraName = picked.Camera.Name;
-            _settings.Save();
+            // WHY (30 Nov 2026, bug hunt 26 #4, lookback): every camera put
+            // into OBS from here was saved as the club's, HeatCaller's own
+            // stand-in for an unplugged camera included (CameraPickIsSaved).
+            // The stand-in is in OBS so the stream has a picture; the club's
+            // camera stays saved, and the words say which is which.
+            if (CameraPickIsSaved(ownPickFrom, _settings.StreamCameraDeviceId))
+            {
+                _settings.StreamCameraDeviceId = picked.Camera.DeviceId;
+                _settings.StreamCameraName = picked.Camera.Name;
+                _settings.Save();
+            }
+            else
+            {
+                _obsSays.Text = StreamNightRules.CameraAwayWords(_settings.StreamCameraName, picked.Camera.Name);
+                Flow.NoteStandInCamera(picked.Camera.DeviceId);
+            }
+
             _cameraSourceEmpty = false;
         }
     }

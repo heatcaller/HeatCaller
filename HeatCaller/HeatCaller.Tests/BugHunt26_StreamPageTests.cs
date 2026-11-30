@@ -607,6 +607,65 @@ public sealed class BugHunt26_StreamPageTests
         Assert.DoesNotContain("!Visible", open);
     }
 
+    // ---------------------------------------------------------------- #12, lookback: Stop for a broadcast left on since yesterday
+
+    [Fact]
+    public void Hunt26_12_Lookback_Stop_shows_while_yesterdays_broadcast_is_still_on_live_or_not()
+    {
+        // Before: only while live, so "Press Stop to end it" pointed at nothing with OBS closed.
+        Assert.True(StreamPageLayout.StopShown(live: false, yesterdaysStillLive: true, StreamPageLayout.MainAction.GoLive));
+        Assert.True(StreamPageLayout.StopShown(live: false, yesterdaysStillLive: true, StreamPageLayout.MainAction.Fix));
+
+        // Race video turned off since: the main button is Turn it on, and Stop is still there.
+        Assert.True(StreamPageLayout.StopShown(live: false, yesterdaysStillLive: true, StreamPageLayout.MainAction.TurnOn));
+
+        // As before: beside the main button while live, never twice, and not at all with nothing to stop.
+        Assert.True(StreamPageLayout.StopShown(live: true, yesterdaysStillLive: false, StreamPageLayout.MainAction.BeRightBack));
+        Assert.False(StreamPageLayout.StopShown(live: true, yesterdaysStillLive: false, StreamPageLayout.MainAction.Stop));
+        Assert.False(StreamPageLayout.StopShown(live: true, yesterdaysStillLive: true, StreamPageLayout.MainAction.Stop));
+        Assert.False(StreamPageLayout.StopShown(live: false, yesterdaysStillLive: false, StreamPageLayout.MainAction.GoLive));
+    }
+
+    [Fact]
+    public void Hunt26_12_Lookback_Not_live_with_yesterdays_broadcast_on_the_main_button_is_not_stop()
+    {
+        // OBS can't be reached and no piece is open: the page is not live, so the Stop beside the main button is the one to press.
+        var input = Ready(Now) with
+        {
+            Obs = StreamChain.ObsState.NotAnswering,
+            TierTwoLight = StreamChain.Light.Red,
+            TierTwoWords = YouTubeWords.YesterdaysStillLive,
+            YesterdaysStillLive = true,
+        };
+
+        Assert.Equal(YouTubeWords.YesterdaysStillLive, Link(input, StreamChain.LinkId.YouTube).Words);
+
+        var rows = StreamPageLayout.Rows(StreamChain.For(input), Facts().Graphics);
+        var steps = StreamPageLayout.FixSteps(rows, _ => true);
+        var main = StreamPageLayout.Main(input.VideoOn, live: false, beRightBackOn: false, steps, viewersSeeIt: false);
+
+        Assert.NotEqual(StreamPageLayout.MainAction.Stop, main.Action);
+        Assert.True(StreamPageLayout.StopShown(live: false, input.YesterdaysStillLive, main.Action));
+    }
+
+    [Fact]
+    public void Hunt26_12_Lookback_The_page_is_told_and_asks_the_rule()
+    {
+        var draw = Between(Source("StreamPageControl.cs"), "internal void Redraw(bool force = false)", "DrawGuide(");
+        Assert.Contains("Show(StopButton, StreamPageLayout.StopShown(live, input.YesterdaysStillLive, main.Action));", draw);
+        Assert.DoesNotContain("Show(StopButton, live &&", draw);
+
+        // Stop is shown only on a full draw, so what shows it is part of what makes one.
+        Assert.Contains("+ $\"|{input.YesterdaysStillLive}\"", draw);
+
+        // The main window fills it from the flow, only while signed in (when the light says it and Stop can end it).
+        var input = Between(Source("MainForm.Stream.cs"), "private StreamChain.Input StreamInput()", "PiecesWithoutLink =");
+        Assert.Contains("YesterdaysStillLive = signedIn && _streamFlow?.YesterdaysStillLive == true,", input);
+
+        // And the Stop beside the main button goes to the flow's Stop.
+        Assert.Contains("page.StopButton.Click += (_, _) => StreamRun(page.StopButton, Flow.StopStreamAsync);", Source("MainForm.StreamSetup.cs"));
+    }
+
     private static string RepoRoot
     {
         get

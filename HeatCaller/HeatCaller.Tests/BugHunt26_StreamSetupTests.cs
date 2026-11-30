@@ -713,6 +713,59 @@ public sealed class BugHunt26_StreamSetupTests
         Assert.DoesNotContain("pickIfMissing", find);
     }
 
+    // --- #4 (lookback): Find cameras never saves a stand-in over the club's camera ---
+
+    [Fact]
+    public void Hunt26_Lookback_4_A_stand_in_find_cameras_picked_is_not_saved_over_the_clubs_camera()
+    {
+        const string club = "elgato-1";
+        var webcam = new ObsCamera("Integrated Webcam", "webcam-2", true);
+        var unplugged = new List<ObsCamera> { webcam };
+        var greyedOut = new List<ObsCamera> { new("Elgato Facecam 4K", club, false), webcam };
+        var pluggedIn = new List<ObsCamera> { new("Elgato Facecam 4K", club, true), webcam };
+
+        // Before: HeatCaller's own pick was saved whatever it stood in for.
+        Assert.False(MainForm.CameraPickIsSaved(unplugged, club));
+        Assert.False(MainForm.CameraPickIsSaved(greyedOut, club));
+
+        // The club's camera is there (or none was ever saved): the pick is saved, as before.
+        Assert.True(MainForm.CameraPickIsSaved(pluggedIn, club));
+        Assert.True(MainForm.CameraPickIsSaved(unplugged, string.Empty));
+        Assert.True(MainForm.CameraPickIsSaved(unplugged, null));
+
+        // A camera the director chooses in the Camera box is always saved.
+        Assert.True(MainForm.CameraPickIsSaved(null, club));
+
+        // The words are the flow's own, for the same thing done by Go live.
+        Assert.Equal(
+            "Your camera (Elgato Facecam 4K) isn't plugged in, or OBS was opened before it was. OBS is showing Integrated Webcam until it's back. "
+            + "To keep Integrated Webcam instead, pick it in Camera: in the Camera and OBS row.",
+            StreamNightRules.CameraAwayWords("Elgato Facecam 4K", webcam.Name));
+    }
+
+    [Fact]
+    public void Hunt26_Lookback_4_Find_cameras_puts_its_pick_in_as_its_own_and_the_camera_box_as_the_directors()
+    {
+        // Find cameras hands over the list it picked from.
+        var find = Between(Setup, "private async Task FindCamerasAsync(", "private void FillCameraBox(");
+        Assert.Contains("await PutCameraAsync(cameras, token);", find);
+        Assert.DoesNotContain("await SetCameraAsync(token);", find);
+
+        // The Camera box is the director's choice.
+        Assert.Contains("if (!_streamCardsLoading) StreamRun(null, SetCameraAsync);", Setup);
+        Assert.Contains("private Task SetCameraAsync(CancellationToken token) => PutCameraAsync(null, token);", Setup);
+
+        // The save is behind the rule; a stand-in is still put into OBS, and said with the flow's words.
+        var put = Between(Setup, "private async Task PutCameraAsync(", "private sealed record CameraItem(");
+        var done = put.IndexOf("if (result.Done)", StringComparison.Ordinal);
+        var rule = put.IndexOf("if (CameraPickIsSaved(ownPickFrom, _settings.StreamCameraDeviceId))", StringComparison.Ordinal);
+        var save = put.IndexOf("_settings.StreamCameraDeviceId = picked.Camera.DeviceId;", StringComparison.Ordinal);
+        Assert.True(done >= 0 && rule > done && save > rule, "The camera is saved only after it went into OBS, and only when the rule says so.");
+        Assert.Equal(1, Count(put, "_settings.StreamCameraDeviceId = picked.Camera.DeviceId;"));
+        Assert.Contains("_obsSays.Text = StreamNightRules.CameraAwayWords(_settings.StreamCameraName, picked.Camera.Name);", put);
+        Assert.Contains("ObsSetup.SetCameraAsync(obs, picked.Camera.DeviceId, token)", put);
+    }
+
     // --- #23 (lookback): Local Screens' own address for OBS ---
 
     [Fact]
@@ -739,6 +792,16 @@ public sealed class BugHunt26_StreamSetupTests
         Assert.Contains("ServerRunning = () => _webServer.IsRunning,", Setup, StringComparison.Ordinal);
     }
 
+
+    [Fact]
+    public void Hunt26_Lookback_4_A_stand_in_from_find_cameras_is_told_to_the_flow_so_the_clubs_camera_goes_back()
+    {
+        var away = Setup.IndexOf("_obsSays.Text = StreamNightRules.CameraAwayWords(_settings.StreamCameraName, picked.Camera.Name);", StringComparison.Ordinal);
+        var told = Setup.IndexOf("Flow.NoteStandInCamera(picked.Camera.DeviceId);", StringComparison.Ordinal);
+
+        Assert.True(away >= 0 && told > away && told - away < 400, "told right where the stand-in is said");
+        Assert.Contains("public void NoteStandInCamera(string? deviceId) => _standInCamera =", Source("StreamNightFlow.cs"), StringComparison.Ordinal);
+    }
 
     private static int Count(string text, string what)
     {

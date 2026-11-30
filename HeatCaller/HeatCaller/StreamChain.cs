@@ -168,6 +168,15 @@ public static class StreamChain
         /// <summary>Tier 2's own word on tonight's broadcast (YouTubeNight.Light and .Words) - said on the YouTube link when it is amber or red.</summary>
         public Light TierTwoLight { get; init; }
         public string TierTwoWords { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Signed in, and YouTube is still live with a broadcast left on
+        /// since yesterday that Go live would not take as tonight's
+        /// (StreamNightFlow.YesterdaysStillLive). The YouTube light then
+        /// says "Press Stop to end it", so the Stream page shows Stop while
+        /// this is true, live or not (bug hunt 26 #12, lookback).
+        /// </summary>
+        public bool YesterdaysStillLive { get; init; }
     }
 
     /// <summary>The four tiles across the top of the Stream page (S1, the $10k pass): value and caption each.</summary>

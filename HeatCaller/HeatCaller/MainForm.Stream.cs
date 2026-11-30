@@ -409,6 +409,13 @@ public sealed partial class MainForm
                 _ => StreamChain.Light.Off,
             },
             TierTwoWords = night?.Words ?? string.Empty,
+
+            // WHY (30 Nov 2026, bug hunt 26 #12, lookback): the page was
+            // never told that yesterday's broadcast is still on YouTube, so
+            // "Press Stop to end it" pointed at a Stop that only shows while
+            // OBS streams or a piece is open. Only while signed in: that is
+            // when the light says it, and when Stop can end it.
+            YesterdaysStillLive = signedIn && _streamFlow?.YesterdaysStillLive == true,
             OpenPieceSinceUtc = open?.StartedUtc,
             OpenPieceVideoId = open?.VideoId ?? string.Empty,
 

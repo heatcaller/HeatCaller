@@ -720,6 +720,17 @@ internal sealed class StreamNightFlow
     private string? _standInCamera;
 
     /// <summary>
+    /// A camera the main window put into OBS as HeatCaller's own pick while the
+    /// club's saved camera was away (Find cameras).
+    ///
+    /// WHY (30 Nov 2026, bug hunt 26 #4, lookback): only a stand-in this flow
+    /// put in itself was known as one. One put in by Find cameras was taken
+    /// for the director's own choice once the club's camera was listed again,
+    /// and saved over the club's.
+    /// </summary>
+    public void NoteStandInCamera(string? deviceId) => _standInCamera = string.IsNullOrEmpty(deviceId) ? null : deviceId;
+
+    /// <summary>
     /// One-click plan C1, C2, C4: HeatCaller's camera source gets a camera
     /// when it has none - the saved one, or the one CameraPick is sure of -
     /// and the pick is remembered. Null when the source has a camera (or now
@@ -1302,8 +1313,9 @@ internal sealed class StreamNightFlow
     // ---------------------------------------------------------------- Stop (S5.7, S5.15, P8)
 
     /// <summary>
-    /// Stop: asks first, then ends tonight's stream. True when it went ahead;
-    /// false when the director answered No, or race video is off.
+    /// Stop: asks first, then ends tonight's stream (or a broadcast left on
+    /// since yesterday). True when it went ahead; false when the director
+    /// answered No, or race video is off with no such broadcast to end.
     /// WHY (29 Nov 2026, bug hunt 25 #39): this came back the same way for
     /// No as for Yes, so the Stream page noted "Stop was asked" either way,
     /// and a Stop cancelled at 40 minutes showed "Stream ended" when the
@@ -1311,12 +1323,23 @@ internal sealed class StreamNightFlow
     /// </summary>
     public async Task<bool> StopStreamAsync(CancellationToken token)
     {
-        if (!S.VideoEnabled)
+        // WHY (30 Nov 2026, bug hunt 26 #12, lookback): with race video
+        // turned off after Go live had said "YouTube is still live with
+        // yesterday's broadcast. Press Stop to end it", Stop came straight
+        // back from here and yesterday's broadcast stayed on air. Race video
+        // off still turns Stop away, except while that broadcast is there to
+        // end. And the question said "Stop tonight's stream?" of a broadcast
+        // that is not tonight's, with nothing of tonight's streaming.
+        var yesterdays = YesterdaysStillLive;
+
+        if (!S.VideoEnabled && !yesterdays)
         {
             return false;
         }
 
-        if (!_screen.Confirm("Stop tonight's stream?", "Stop"))
+        var tonightsOn = _p.Tonight() is { Live: true } || _p.Obs()?.Status.Streaming == true;
+
+        if (!_screen.Confirm(StreamNightRules.StopQuestion(yesterdays, tonightsOn), "Stop"))
         {
             return false;
         }
@@ -1859,6 +1882,17 @@ internal static class StreamNightRules
 
         return "Set up OBS didn't finish: " + (endedOn is { Length: > 0 } ? endedOn : "see the Camera and OBS row.") + " Then " + goLiveAgain;
     }
+
+    /// <summary>
+    /// What Stop asks before it goes ahead (bug hunt 26 #12, lookback):
+    /// "Stop tonight's stream?" as always, except when the only thing on is
+    /// a YouTube broadcast left on since yesterday, which is not tonight's
+    /// stream. Pure.
+    /// </summary>
+    /// <param name="yesterdaysStillLive">StreamNightFlow.YesterdaysStillLive.</param>
+    /// <param name="tonightsOn">A piece of tonight's stream is open, or OBS is streaming.</param>
+    internal static string StopQuestion(bool yesterdaysStillLive, bool tonightsOn) =>
+        yesterdaysStillLive && !tonightsOn ? "End yesterday's YouTube broadcast?" : "Stop tonight's stream?";
 
     /// <summary>
     /// True when the club has a saved camera and OBS's list, as just read,
