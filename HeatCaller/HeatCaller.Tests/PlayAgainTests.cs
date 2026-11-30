@@ -270,8 +270,9 @@ public sealed class PlayAgainTests
     public void Every_path_a_line_reaches_the_speaker_by_keeps_it()
     {
         Assert.Contains("NoteSaid(text, audio, currentProfile, announcingLogPrefix);", Source("AnnouncementService.VoiceQueue.cs"), StringComparison.Ordinal);
-        Assert.Contains("NoteSaid(text, null, profile, announcingLogPrefix);", Source("AnnouncementService.Streaming.cs"), StringComparison.Ordinal);
-        Assert.Contains("NoteSaid(text, made.Value.Audio, null, $\"[voice] {type}\", type);", Source("AnnouncementService.PreparedLines.cs"), StringComparison.Ordinal);
+        // Bug hunt 25 #23 and #24: the streamed line is kept with the words its take is saved under, and a flag take as the winner's when it is one.
+        Assert.Contains("NoteSaid(text, null, profile, announcingLogPrefix, libraryText: cloudText);", Source("AnnouncementService.Streaming.cs"), StringComparison.Ordinal);
+        Assert.Contains("NoteSaid(text, made.Value.Audio, null, PlayAgain.FlagTakePrefix(type, namesTheWinner), type);", Source("AnnouncementService.PreparedLines.cs"), StringComparison.Ordinal);
         Assert.Contains("NoteSaid(prepared.Text, audio, null, \"[voice] Reminder (prepared)\");", Source("AnnouncementService.cs"), StringComparison.Ordinal);
     }
 

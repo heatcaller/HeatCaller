@@ -140,15 +140,22 @@ internal static class YouTubeChapters
 
     /// <summary>
     /// The description with <paramref name="block"/> in it, replacing any
-    /// block HeatCaller wrote before (from the first "0:00 " line, or the
-    /// results line, to the results line), so writing the chapters twice -
+    /// block HeatCaller wrote before (from the first "0:00 " or "0:00:00 "
+    /// line, or the results line, to the results line), so writing the chapters twice -
     /// a retry, a second Stop - never doubles them. The club's own words
     /// above the block are kept.
     /// </summary>
     internal static string MergeInto(string? existing, string block)
     {
         var lines = (existing ?? string.Empty).Replace("\r\n", "\n").Split('\n').ToList();
-        var start = lines.FindIndex(l => l.StartsWith("0:00 ", StringComparison.Ordinal));
+        // WHY (29 Nov 2026, bug hunt 25 #20): only "0:00 " was looked for. A
+        // night whose last chapter is past the hour is stamped h:mm:ss on
+        // every line (Lines), so its block opens "0:00:00 Starting soon",
+        // which was never found: a second Stop took out the results line
+        // only and wrote the whole list again under the first, and YouTube
+        // then showed no chapters at all.
+        var start = lines.FindIndex(l =>
+            l.StartsWith("0:00 ", StringComparison.Ordinal) || l.StartsWith("0:00:00 ", StringComparison.Ordinal));
         var end = lines.FindLastIndex(l => l.StartsWith(ResultsLead, StringComparison.Ordinal));
 
         if (start < 0)

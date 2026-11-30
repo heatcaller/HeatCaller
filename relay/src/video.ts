@@ -174,6 +174,11 @@ function pieceFor(stream: Stream, greenMs: number, endMs: number): StreamPiece |
   return endMs <= (owner.endMs ?? owner.startMs + STREAM_OPEN_PIECE_MAX_MS) ? owner : undefined;
 }
 
+/** How many entries at the front of a row's lapsMs are the dash from the grid, not laps (pages.ts lxStartLaps). */
+function startLapsOf(n: unknown): number {
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
 /**
  * A race's moment in the video, or undefined (see the rules above).
  * startMs and lapsMs are one driver's, for the lap list; leave them out for
@@ -183,7 +188,7 @@ export function raceVideo(
   stream: Stream | undefined,
   race: { sid: string; startedUtc: unknown; endedUtc: unknown },
   forPublic: boolean,
-  driver?: { startMs?: unknown; lapsMs?: unknown },
+  driver?: { startMs?: unknown; lapsMs?: unknown; startLaps?: unknown },
 ): RaceVideo | undefined {
   if (stream === undefined || !stream.on || !SID.test(race.sid) || stream.hidden.has(race.sid)) return undefined;
   if (forPublic && (!stream.publicResults || stream.juniors.has(race.sid))) return undefined;
@@ -208,7 +213,18 @@ export function raceVideo(
   if (laps.length > 0 && start !== undefined) {
     let from = green + start;
     video.laps = laps.map((lap) => { const t = at(from); from += lap; return t; });
-    video.best = laps.indexOf(Math.min(...laps));
+    // WHY (29 Nov 2026, bug hunt 25 #37): a driver credited with the start
+    // lap has their dash from the grid as the first entry of lapsMs, marked
+    // by the row's startLaps (bug hunt 24). The pages leave it out of best
+    // and pace, but this took the shortest entry of all - the dash, a few
+    // seconds long - so the chips starred "Lap 1" as the best and "Jump to
+    // my best lap" opened the video at the green flag, while the lap list
+    // beside it marked a different lap. The dash keeps its place in laps
+    // (a tap on it still seeks to the start); it is never the best. With
+    // nothing but the dash there is no best at all.
+    const dash = Math.min(laps.length, startLapsOf(driver?.startLaps));
+    const flying = laps.slice(dash);
+    if (flying.length > 0) video.best = dash + flying.indexOf(Math.min(...flying));
   }
 
   return video;
@@ -672,6 +688,34 @@ export function streamNightId(body: unknown): string | undefined {
     : [];
   const starts = pieces.map((p) => (typeof p === "object" && p !== null ? Date.parse(String((p as Record<string, unknown>)["startedUtc"])) : NaN)).filter(Number.isFinite);
   return starts.length === 0 ? undefined : `n${Math.min(...starts)}`;
+}
+
+/**
+ * The kept night that the laptop's new document replaces under another
+ * name, or undefined.
+ *
+ * WHY (29 Nov 2026, bug hunt 25 #41): a night is kept under its first
+ * piece's start. The laptop sends the document as soon as OBS starts, then
+ * moves that same piece's start to YouTube's own a few seconds later, so
+ * the next send named a new night and the first copy was never written
+ * over: every signed-in night was kept twice (120 kept nights held about
+ * 60), and the stale copy's open piece with no video hid that night's
+ * missed races - or, when YouTube's start was the earlier one, owned every
+ * race of the night with no video to show. The laptop holds one night at a
+ * time and lets it go only when every piece is 20 hours old
+ * (StreamTonight.LetGoOfEarlierNight), so a document whose first start is
+ * within 20 hours of the one before, and no longer has that start in it,
+ * is the same night with its first piece moved - not a new night.
+ */
+export function streamNightReplaced(before: unknown, after: unknown): string | undefined {
+  const was = streamNightId(before);
+  const now = streamNightId(after);
+  if (was === undefined || now === undefined || was === now) return undefined;
+  const wasMs = Number(was.slice(1));
+  if (Math.abs(Number(now.slice(1)) - wasMs) >= STREAM_OPEN_PIECE_MAX_MS) return undefined;
+  const pieces = (after as Record<string, unknown>)["pieces"] as unknown[];
+  const still = pieces.some((p) => typeof p === "object" && p !== null && Date.parse(String((p as Record<string, unknown>)["startedUtc"])) === wasMs);
+  return still ? undefined : was;
 }
 
 /**

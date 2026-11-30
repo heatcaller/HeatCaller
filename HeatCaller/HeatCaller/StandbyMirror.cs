@@ -29,6 +29,9 @@ internal sealed class StandbyMirror : IDisposable
 
     private readonly Func<Target> _target;
     private readonly string _mirrorFolder;
+
+    /// <summary>The other place copies may have been kept before (see WarmStandby.FolderForCopies), or null when there is none to look in.</summary>
+    private readonly string? _oldFolder;
     private readonly string _dataRoot;
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
@@ -46,6 +49,20 @@ internal sealed class StandbyMirror : IDisposable
         _target = target;
         _mirrorFolder = mirrorFolder ?? WarmStandby.MirrorFolder;
         _dataRoot = dataRoot ?? AppPaths.Root;
+
+        // WHY (29 Nov 2026, bug hunt 25 #1): the copies now stay out of a
+        // folder a cloud app uploads, so the ones made before - in whichever
+        // of the two folders is not the one in use now - are brought over
+        // here, before the look below for what is on disk: Take Over still
+        // finds them, and none is left behind to be uploaded. Only for the
+        // app's own folders (a folder handed in is the caller's business),
+        // and never from a test run, which must not move anything in the
+        // real Documents folder of whoever runs it.
+        if (mirrorFolder is null && !AppPaths.IsRedirected)
+        {
+            _oldFolder = OtherFolder(_mirrorFolder, WarmStandby.UsualMirrorFolder, WarmStandby.LocalOnlyMirrorFolder);
+            BringOldCopiesOver();
+        }
         _ownsHttp = true;
         _http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
         _http.Timeout = TimeSpan.FromSeconds(30);
@@ -77,6 +94,27 @@ internal sealed class StandbyMirror : IDisposable
     /// bytes that came, so a slow copy that keeps coming is not cut off.
     /// </summary>
     internal TimeSpan StalledAfter { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Whichever of the two folders is not <paramref name="inUse"/>.</summary>
+    internal static string OtherFolder(string inUse, string usual, string localOnly) =>
+        string.Equals(inUse, usual, StringComparison.OrdinalIgnoreCase) ? localOnly : usual;
+
+    /// <summary>
+    /// Copies left in the folder used before are brought to the one in use -
+    /// see WarmStandby.BringCopiesOver. Tried again on every ask until none
+    /// is left, because the app uploading one may be holding it the first
+    /// time. Never throws.
+    /// </summary>
+    private void BringOldCopiesOver()
+    {
+        if (_oldFolder is { } old && !_oldCopiesGone)
+        {
+            _oldCopiesGone = WarmStandby.BringCopiesOver(old, _mirrorFolder);
+        }
+    }
+
+    /// <summary>Set once nothing of the copies is left in the folder used before.</summary>
+    private volatile bool _oldCopiesGone;
 
     /// <summary>The newest good copy.</summary>
     public string LatestPath => Path.Combine(_mirrorFolder, WarmStandby.LatestFileName);
@@ -147,6 +185,8 @@ internal sealed class StandbyMirror : IDisposable
                 return false;
             }
 
+            BringOldCopiesOver();
+
             var target = _target();
             if (target.Address is null)
             {
@@ -188,13 +228,31 @@ internal sealed class StandbyMirror : IDisposable
                 return false;
             }
 
-            Directory.CreateDirectory(_mirrorFolder);
             var partial = Path.Combine(_mirrorFolder, WarmStandby.LatestFileName + ".partial");
+
+            // WHY (29 Nov 2026, bug hunt 25 #1): a fault saving the copy on
+            // THIS PC - its file held by another program, a full disk, a
+            // folder that can't be written - fell into the catch below with
+            // every network fault and was reported as "Can't reach the timing
+            // PC", sending the director to the wrong laptop. Each step that
+            // touches this PC's disk now says so itself (CouldNotKeepCopy).
+            FileStream file;
+
+            try
+            {
+                Directory.CreateDirectory(_mirrorFolder);
+                file = new FileStream(partial, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Fail(WarmStandby.CouldNotKeepCopy);
+                return false;
+            }
 
             using var stalled = CancellationTokenSource.CreateLinkedTokenSource(cancel);
 
+            await using (file)
             await using (var body = await response.Content.ReadAsStreamAsync(cancel).ConfigureAwait(false))
-            await using (var file = new FileStream(partial, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
             {
                 var buffer = new byte[81920];
                 long total = 0;
@@ -220,7 +278,17 @@ internal sealed class StandbyMirror : IDisposable
                         return false;
                     }
 
-                    await file.WriteAsync(buffer.AsMemory(0, read), cancel).ConfigureAwait(false);
+                    try
+                    {
+                        await file.WriteAsync(buffer.AsMemory(0, read), cancel).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        file.Close();
+                        TryDelete(partial);
+                        Fail(WarmStandby.CouldNotKeepCopy);
+                        return false;
+                    }
                 }
             }
 
@@ -244,12 +312,22 @@ internal sealed class StandbyMirror : IDisposable
                 return false;
             }
 
-            if (File.Exists(LatestPath))
+            try
             {
-                File.Copy(LatestPath, PreviousPath, overwrite: true);
-            }
+                if (File.Exists(LatestPath))
+                {
+                    File.Copy(LatestPath, PreviousPath, overwrite: true);
+                }
 
-            File.Move(partial, LatestPath, overwrite: true);
+                File.Move(partial, LatestPath, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The last good copy is still there; this one is dropped.
+                TryDelete(partial);
+                Fail(WarmStandby.CouldNotKeepCopy);
+                return false;
+            }
 
             // WHY (23 Nov 2026, bug hunt 24, F325): LastCopyUtc was the
             // timing PC's own stamp, on its clock. A timing PC whose clock is

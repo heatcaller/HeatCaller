@@ -14,7 +14,7 @@ internal enum YouTubeNightState
     /// <summary>Go live pressed: finding or making the broadcast, binding the stream.</summary>
     Preparing,
 
-    /// <summary>Bound; the caller starts OBS. Asking YouTube every 10 s until it's live (S5.4).</summary>
+    /// <summary>Bound; the caller starts OBS. Asking YouTube until it's live: every 10 s at first, less often the longer the wait (S5.4, LiveCheckGap).</summary>
     WaitingForLive,
 
     /// <summary>YouTube says live: actualStartTime and the video id are known.</summary>
@@ -45,10 +45,10 @@ internal enum YouTubeDue
 {
     Nothing = 0,
 
-    /// <summary>liveBroadcasts.list: is it live yet? Every 10 s while waiting (S5.4).</summary>
+    /// <summary>liveBroadcasts.list: is it live yet? Every 10 s while waiting, less often after ten minutes (S5.4, LiveCheckGap).</summary>
     LiveCheck = 1,
 
-    /// <summary>liveStreams.list: is YouTube getting the picture? Once, a minute after live (S5.5, S5.10).</summary>
+    /// <summary>liveStreams.list: is YouTube getting the picture? A minute after live, and again every 10 minutes while the answer is poor (S5.5, S5.10).</summary>
     HealthCheck = 2,
 
     /// <summary>videos.list: how many are watching? Every 10 minutes while live (S5.17).</summary>
@@ -173,7 +173,7 @@ internal sealed class YouTubeNightPlan
 ///
 /// WHY a state machine driven from outside: the Stream page calls TickAsync
 /// on its own timer, and Due (a pure rule) says what is owed - a live
-/// check every 10 s while waiting, one health check a minute after live,
+/// check every 10 s while waiting (slower after ten minutes), a health check a minute after live,
 /// viewers every 10 minutes - so the tests drive it with a fake clock and
 /// never sleep, and YouTube is asked only what the quota sums allow (S5.10).
 ///
@@ -199,6 +199,15 @@ internal sealed class YouTubeNight
     /// <summary>Waiting longer than this and the page asks whether OBS is streaming.</summary>
     internal static readonly TimeSpan SlowToGoLive = TimeSpan.FromMinutes(3);
 
+    /// <summary>Waiting this long and "is it live yet?" is asked once a minute, not every 10 s.</summary>
+    internal static readonly TimeSpan QuickWait = TimeSpan.FromMinutes(10);
+
+    /// <summary>Waiting this long and it is asked every five minutes.</summary>
+    internal static readonly TimeSpan LongWait = TimeSpan.FromHours(1);
+
+    internal static readonly TimeSpan LiveCheckWhenSlow = TimeSpan.FromMinutes(1);
+    internal static readonly TimeSpan LiveCheckWhenLong = TimeSpan.FromMinutes(5);
+
     private readonly YouTubeLive _api;
     private readonly IYouTubeNightStore _store;
     private readonly YouTubeNightPlan _plan;
@@ -209,6 +218,17 @@ internal sealed class YouTubeNight
     private TimeSpan? _liveAt;
     private TimeSpan? _lastViewers;
     private bool _healthChecked;
+
+    // The last answer about the picture (S5.5), kept so the light can go
+    // back to it once a call that got no answer works again; and when a
+    // poor one was last heard, so it is asked again (bug hunt 25 #22).
+    private YouTubeLight _healthLight = YouTubeLight.Green;
+    private string? _healthWords;
+    private TimeSpan? _poorHealthAt;
+
+    // The light and words now showing came from a call that got no answer
+    // (Said, TryLater), not from YouTube saying something about the night.
+    private bool _saidTryLater;
 
     public YouTubeNight(YouTubeLive api, IYouTubeNightStore store, YouTubeNightPlan plan)
     {
@@ -257,18 +277,44 @@ internal sealed class YouTubeNight
     /// <summary>Raised whenever anything above changes. On whatever thread the call ran on.</summary>
     public event Action? Changed;
 
-    /// <summary>Raised once, when YouTube says live: start the piece at ActualStartLaptopUtc with VideoId.</summary>
+    /// <summary>
+    /// Raised when YouTube says live: start the piece at ActualStartLaptopUtc
+    /// with VideoId. Once for each broadcast - a second time only when YouTube
+    /// ended the first and Go live made another (bug hunt 25 #21).
+    /// </summary>
     public event Action? WentLive;
 
     // ---- The pure rules ----
 
-    /// <summary>What is owed now. Times are on the monotonic clock.</summary>
+    /// <summary>
+    /// How often "is it live yet?" is asked after waiting this long: every
+    /// 10 s at first, once a minute after QuickWait, every five minutes
+    /// after LongWait.
+    /// WHY (29 Nov 2026, bug hunt 25 #44): it was every 10 s for as long as
+    /// the night was waiting. A club that pressed Go live and never started
+    /// OBS (or pasted a link by hand instead) and left HeatCaller open asked
+    /// YouTube 360 times an hour, all night, out of the one daily allowance
+    /// every club shares. It never gives up - OBS started late must still be
+    /// seen - it only asks less often: about 110 times in the first hour and
+    /// 12 an hour after that.
+    /// </summary>
+    internal static TimeSpan LiveCheckGap(TimeSpan waited) =>
+        waited < QuickWait ? LiveCheckEvery : waited < LongWait ? LiveCheckWhenSlow : LiveCheckWhenLong;
+
+    /// <summary>
+    /// What is owed now. Times are on the monotonic clock.
+    /// <paramref name="waitingSince"/> is when the wait for live began (null:
+    /// asked every 10 s); <paramref name="poorHealthAt"/> is when YouTube last
+    /// said the picture was poor or missing (null: it didn't).
+    /// </summary>
     internal static YouTubeDue Due(
-        YouTubeNightState state, TimeSpan now, TimeSpan? lastLiveCheck, TimeSpan? liveAt, bool healthChecked, TimeSpan? lastViewers)
+        YouTubeNightState state, TimeSpan now, TimeSpan? lastLiveCheck, TimeSpan? liveAt, bool healthChecked, TimeSpan? lastViewers,
+        TimeSpan? waitingSince = null, TimeSpan? poorHealthAt = null)
     {
         var due = YouTubeDue.Nothing;
+        var liveCheckGap = waitingSince is { } since ? LiveCheckGap(now - since) : LiveCheckEvery;
 
-        if (state == YouTubeNightState.WaitingForLive && (lastLiveCheck is null || now - lastLiveCheck >= LiveCheckEvery))
+        if (state == YouTubeNightState.WaitingForLive && (lastLiveCheck is null || now - lastLiveCheck >= liveCheckGap))
         {
             due |= YouTubeDue.LiveCheck;
         }
@@ -276,6 +322,16 @@ internal sealed class YouTubeNight
         if (state == YouTubeNightState.Live && liveAt is { } live)
         {
             if (!healthChecked && now - live >= HealthCheckAfter)
+            {
+                due |= YouTubeDue.HealthCheck;
+            }
+
+            // WHY (29 Nov 2026, bug hunt 25 #22): the picture was asked about
+            // once a night. One "bad" or "noData" a minute after live - OBS
+            // still settling - left the light amber or red until Stop, however
+            // good the stream was after. A poor answer is now asked about
+            // again every ten minutes until YouTube says it's good.
+            if (healthChecked && poorHealthAt is { } poor && now - poor >= ViewersEvery)
             {
                 due |= YouTubeDue.HealthCheck;
             }
@@ -443,8 +499,22 @@ internal sealed class YouTubeNight
         {
             if (State is YouTubeNightState.WaitingForLive or YouTubeNightState.Live && Broadcast is not null)
             {
-                // Pressed twice: already on its way.
-                return true;
+                // WHY (29 Nov 2026, bug hunt 25 #21): this returned "already
+                // on its way" whenever the night was Live. But the night only
+                // learns YouTube ended the broadcast at its viewers check,
+                // every ten minutes, while the Stream page's own check turns
+                // the light red within a minute and says "Press Go live to
+                // start a new one." So that press did nothing for up to ten
+                // minutes and phones kept no video. While Live, Go live now
+                // asks YouTube whether the broadcast is over; if it is, it is
+                // let go and a new one is made below.
+                if (State != YouTubeNightState.Live || !await OverOnYouTubeAsync(Broadcast.Id, ct).ConfigureAwait(false))
+                {
+                    // Pressed twice: already on its way.
+                    return true;
+                }
+
+                _store.Clear();
             }
 
             Set(YouTubeNightState.Preparing, YouTubeLight.None, null);
@@ -477,6 +547,24 @@ internal sealed class YouTubeNight
         finally
         {
             _busy.Release();
+        }
+    }
+
+    /// <summary>
+    /// Whether YouTube says this broadcast is over or gone. No answer counts
+    /// as "still on": a press on a bad connection must not throw away a
+    /// broadcast that is live.
+    /// </summary>
+    private async Task<bool> OverOnYouTubeAsync(string broadcastId, CancellationToken ct)
+    {
+        try
+        {
+            var now = await _api.GetBroadcastAsync(broadcastId, ct).ConfigureAwait(false);
+            return now is null || now.IsOver;
+        }
+        catch (YouTubeException)
+        {
+            return false;
         }
     }
 
@@ -569,7 +657,7 @@ internal sealed class YouTubeNight
         try
         {
             var now = _api.Http.Monotonic;
-            var due = Due(State, now, _lastLiveCheck, _liveAt, _healthChecked, _lastViewers);
+            var due = Due(State, now, _lastLiveCheck, _liveAt, _healthChecked, _lastViewers, _waitingSince, _poorHealthAt);
 
             if (Broadcast is null || due == YouTubeDue.Nothing)
             {
@@ -589,6 +677,7 @@ internal sealed class YouTubeNight
                 }
 
                 Broadcast = broadcast;
+                Recovered();
 
                 if (broadcast.IsOver)
                 {
@@ -609,16 +698,33 @@ internal sealed class YouTubeNight
             {
                 // Marked done only once answered: a dropped call mustn't use up
                 // the night's only health check.
+                if (_healthChecked)
+                {
+                    // Asking again after a poor answer: one that gets no
+                    // answer waits its ten minutes like any other.
+                    _poorHealthAt = now;
+                }
+
                 var stream = await _api.GetStreamAsync(_plan.StreamId, ct).ConfigureAwait(false);
                 _healthChecked = true;
                 var (light, words) = ForHealth(stream?.HealthStatus);
-                Set(State, light == YouTubeLight.None ? Light : light, words);
+
+                // An answer that says nothing about the picture keeps the last one that did.
+                if (light != YouTubeLight.None)
+                {
+                    _healthLight = light;
+                    _healthWords = words;
+                }
+
+                _poorHealthAt = _healthLight is YouTubeLight.Amber or YouTubeLight.Red ? now : null;
+                Set(State, _healthLight, _healthWords);
             }
 
             if (due.HasFlag(YouTubeDue.Viewers) && VideoId is { } video)
             {
                 _lastViewers = now;
                 var status = await _api.GetVideoStatusAsync(video, ct).ConfigureAwait(false);
+                Recovered();
 
                 if (status?.ConcurrentViewers is { } viewers)
                 {
@@ -716,6 +822,9 @@ internal sealed class YouTubeNight
         ActualStartLaptopUtc = _api.Http.ToLaptopUtc(start);
         _liveAt = _api.Http.Monotonic;
         _healthChecked = false;
+        _healthLight = YouTubeLight.Green;
+        _healthWords = null;
+        _poorHealthAt = null;
         _lastViewers = null;
 
         var record = _store.Load();
@@ -742,6 +851,7 @@ internal sealed class YouTubeNight
             case YouTubeFailure.TryLater:
                 // Keep where it was: the next tick tries again.
                 Set(State == YouTubeNightState.Preparing ? YouTubeNightState.Off : State, YouTubeLight.Amber, ex.Message);
+                _saidTryLater = true;
                 break;
 
             default:
@@ -750,8 +860,36 @@ internal sealed class YouTubeNight
         }
     }
 
+    /// <summary>
+    /// YouTube answered again after a call that got no answer: the light goes
+    /// back to what the night really is.
+    /// WHY (29 Nov 2026, bug hunt 25 #22): one viewers check that got no
+    /// answer set the light amber with "YouTube didn't answer... HeatCaller
+    /// will try again", and nothing ever set it back - the checks after it
+    /// worked and only updated the viewer count. The Stream page, Race
+    /// Control's stream light and Ready to race said it for the rest of the
+    /// night over a stream that was fine.
+    /// </summary>
+    private void Recovered()
+    {
+        if (!_saidTryLater)
+        {
+            return;
+        }
+
+        if (State == YouTubeNightState.Live)
+        {
+            Set(State, _healthLight, _healthWords);
+        }
+        else if (State == YouTubeNightState.WaitingForLive)
+        {
+            Set(State, YouTubeLight.Amber, null);
+        }
+    }
+
     private void Set(YouTubeNightState state, YouTubeLight light, string? words)
     {
+        _saidTryLater = false;
         State = state;
         Light = light;
         Words = words;

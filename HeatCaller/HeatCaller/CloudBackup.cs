@@ -63,16 +63,39 @@ internal static class CloudBackup
     /// </summary>
     public static string? ServiceHolding(string folder, Func<CloudService, string?>? syncRoot = null)
     {
+        // WHY (29 Nov 2026, bug hunt 25 #31): this asked FindSyncRoot, which
+        // answers with ONE folder per service - the first OneDrive found,
+        // and Google's "My Drive" only. A laptop signed in to a personal and
+        // a work OneDrive, with Documents in the work one ("OneDrive - Club"),
+        // or a backup folder on a Google shared drive, was told "not in the
+        // cloud": no warning line, no refusal from the folder picker, and
+        // every backup with no password written there as a plain zip and
+        // uploaded. Every folder each service uploads from is asked now. A
+        // caller that passes its own roots (the tests) is asked exactly as
+        // before.
+        return syncRoot is null
+            ? ServiceHoldingAny(folder, AllSyncRoots)
+            : ServiceHoldingAny(folder, service => syncRoot(service) is { } one ? new[] { one } : Array.Empty<string>());
+    }
+
+    /// <summary>
+    /// ServiceHolding with every folder each service uploads from handed in,
+    /// so the rule can be tested without the services installed. Never throws.
+    /// </summary>
+    internal static string? ServiceHoldingAny(string folder, Func<CloudService, IEnumerable<string>> syncRoots)
+    {
         foreach (var service in Enum.GetValues<CloudService>())
         {
             try
             {
-                var root = (syncRoot ?? FindSyncRoot)(service);
-                if (root is not null
-                    && (PlainFileName.IsInside(root, folder)
-                        || string.Equals(Path.GetFullPath(root).TrimEnd('\\'), Path.GetFullPath(folder).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
+                foreach (var root in syncRoots(service))
                 {
-                    return NameOf(service);
+                    if (!string.IsNullOrWhiteSpace(root)
+                        && (PlainFileName.IsInside(root, folder)
+                            || string.Equals(Path.GetFullPath(root).TrimEnd('\\'), Path.GetFullPath(folder).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return NameOf(service);
+                    }
                 }
             }
             catch
@@ -82,6 +105,70 @@ internal static class CloudBackup
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Every folder on this PC the service uploads from - not just the one
+    /// its copies go to (FindSyncRoot). Both OneDrive accounts when there
+    /// are two, and the whole of Google's drive, shared drives included.
+    /// Never throws.
+    /// </summary>
+    internal static IReadOnlyList<string> AllSyncRoots(CloudService service)
+    {
+        try
+        {
+            return service switch
+            {
+                CloudService.GoogleDrive => AllGoogleDriveRoots(),
+                CloudService.ICloudDrive => FindICloudDrive() is { } icloud ? new[] { icloud } : Array.Empty<string>(),
+                _ => OneDriveRoots(Environment.GetEnvironmentVariable, Directory.Exists, OneDriveAccountFolders()),
+            };
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    /// <summary>
+    /// Every OneDrive folder on this PC: each of the three names Windows
+    /// gives one under (personal, the one in use, work or school) and each
+    /// signed-in account's own folder, once each, when it is there.
+    /// </summary>
+    internal static IReadOnlyList<string> OneDriveRoots(
+        Func<string, string?> variable, Func<string, bool> exists, IEnumerable<string?>? accountFolders = null)
+    {
+        var roots = new List<string>();
+
+        foreach (var folder in OneDriveVariables.Select(variable).Concat(accountFolders ?? Array.Empty<string?>()))
+        {
+            if (!string.IsNullOrWhiteSpace(folder)
+                && exists(folder)
+                && !roots.Contains(folder, StringComparer.OrdinalIgnoreCase))
+            {
+                roots.Add(folder);
+            }
+        }
+
+        return roots;
+    }
+
+    /// <summary>
+    /// Everywhere Google Drive uploads from: the whole of each drive it
+    /// shows the account as ("My Drive" and "Shared drives" both sit on
+    /// it), and the folder its copies go to when that is elsewhere (set to
+    /// mirror, it keeps "My Drive" in the user's profile).
+    /// </summary>
+    internal static IReadOnlyList<string> GoogleDriveRoots(IEnumerable<string> volumes, string? copiesGoTo)
+    {
+        var roots = volumes.Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
+
+        if (!string.IsNullOrWhiteSpace(copiesGoTo))
+        {
+            roots.Add(copiesGoTo);
+        }
+
+        return roots;
     }
 
     public static string NameOf(CloudService service) => service switch
@@ -297,8 +384,54 @@ internal static class CloudBackup
     /// "My Drive". Set to mirror instead, it keeps "My Drive" in the user's
     /// profile, and the older Backup and Sync app used "Google Drive" there.
     /// </summary>
-    private static string? FindGoogleDrive()
+    private static string? FindGoogleDrive() => FindGoogleDrive(GoogleDriveVolumes());
+
+    /// <summary>GoogleDriveRoots for this PC, with the drives walked once.</summary>
+    private static IReadOnlyList<string> AllGoogleDriveRoots()
     {
+        var volumes = GoogleDriveVolumes();
+        return GoogleDriveRoots(volumes, FindGoogleDrive(volumes));
+    }
+
+    private static string? FindGoogleDrive(IReadOnlyList<string> volumes)
+    {
+        foreach (var volume in volumes)
+        {
+            var myDrive = Path.Combine(volume, "My Drive");
+
+            if (Directory.Exists(myDrive))
+            {
+                return myDrive;
+            }
+        }
+
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        foreach (var candidate in new[]
+                 {
+                     Path.Combine(profile, "My Drive"),
+                     Path.Combine(profile, "Google Drive", "My Drive"),
+                     Path.Combine(profile, "Google Drive"),
+                 })
+        {
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The drives Google Drive for desktop shows an account as: any labelled
+    /// "Google Drive". The whole drive, because "Shared drives" sits on it
+    /// beside "My Drive" (bug hunt 25 #31). Never throws.
+    /// </summary>
+    private static List<string> GoogleDriveVolumes()
+    {
+        var volumes = new List<string>();
+
         foreach (var drive in DriveInfo.GetDrives())
         {
             try
@@ -327,11 +460,9 @@ internal static class CloudBackup
                     continue;
                 }
 
-                var myDrive = Path.Combine(drive.RootDirectory.FullName, "My Drive");
-
-                if (drive.VolumeLabel.Contains("Google Drive", StringComparison.OrdinalIgnoreCase) && Directory.Exists(myDrive))
+                if (drive.VolumeLabel.Contains("Google Drive", StringComparison.OrdinalIgnoreCase))
                 {
-                    return myDrive;
+                    volumes.Add(drive.RootDirectory.FullName);
                 }
             }
             catch
@@ -341,22 +472,7 @@ internal static class CloudBackup
             }
         }
 
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-
-        foreach (var candidate in new[]
-                 {
-                     Path.Combine(profile, "My Drive"),
-                     Path.Combine(profile, "Google Drive", "My Drive"),
-                     Path.Combine(profile, "Google Drive"),
-                 })
-        {
-            if (Directory.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        return null;
+        return volumes;
     }
 
     /// <summary>
@@ -374,7 +490,7 @@ internal static class CloudBackup
     /// <summary>OneDrive tells Windows where its folder is, personal or work.</summary>
     private static string? FindOneDrive()
     {
-        foreach (var variable in new[] { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" })
+        foreach (var variable in OneDriveVariables)
         {
             var folder = Environment.GetEnvironmentVariable(variable);
 
@@ -385,5 +501,38 @@ internal static class CloudBackup
         }
 
         return null;
+    }
+
+    /// <summary>The names Windows gives a OneDrive folder under, in the order its copies prefer.</summary>
+    private static readonly string[] OneDriveVariables = { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" };
+
+    /// <summary>
+    /// Each signed-in OneDrive account's folder, as OneDrive itself records
+    /// it - a second work or school account has no name of its own among
+    /// OneDriveVariables. Never throws; nothing when it can't be read.
+    /// </summary>
+    private static List<string?> OneDriveAccountFolders()
+    {
+        var folders = new List<string?>();
+
+        try
+        {
+            using var accounts = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\OneDrive\Accounts");
+
+            if (accounts is not null)
+            {
+                foreach (var name in accounts.GetSubKeyNames())
+                {
+                    using var account = accounts.OpenSubKey(name);
+                    folders.Add(account?.GetValue("UserFolder") as string);
+                }
+            }
+        }
+        catch
+        {
+            // Not readable: the three names above are still asked.
+        }
+
+        return folders;
     }
 }

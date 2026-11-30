@@ -406,6 +406,52 @@ public sealed class StreamTonight
         Raise();
     }
 
+    /// <summary>
+    /// Whether the open piece is OBS sending again inside the broadcast the
+    /// piece before it was showing: the last piece is open with no video and
+    /// is not a test, and the one before ended with <paramref name="videoId"/>.
+    /// </summary>
+    internal static bool SameBroadcastCarriesOn(IReadOnlyList<Piece> pieces, string? videoId) =>
+        !string.IsNullOrEmpty(videoId)
+        && pieces.Count >= 2
+        && pieces[^1] is { EndedUtc: null, VideoId.Length: 0, Test: false }
+        && pieces[^2] is { EndedUtc: not null, Test: false } before
+        && before.VideoId == videoId;
+
+    /// <summary>
+    /// OBS stopped and started again while YouTube kept the same broadcast
+    /// (<paramref name="videoId"/>) live: the new, empty piece is dropped and
+    /// the piece before it is open again, so tonight's stream is one piece
+    /// with one video, as it is on YouTube. False when that isn't how things
+    /// stand (SameBroadcastCarriesOn).
+    /// WHY (29 Nov 2026, bug hunt 25 #16): signed in to YouTube, a wrong click
+    /// on Stop Streaming or an OBS restart inside a minute ended the piece and
+    /// opened a new one that never got its video - a piece's video is set
+    /// only when YouTube goes live, and it was live already. Phones lost
+    /// Watch live, every later race had no Watch button, and the page asked a
+    /// signed-in director to paste a link.
+    /// The new piece is not just given the same video: a race's place in the
+    /// video is counted from its piece's start, so every race in a second
+    /// piece would open early by however long the first piece ran.
+    /// </summary>
+    public bool JoinBackOnto(string videoId)
+    {
+        lock (_gate)
+        {
+            if (!SameBroadcastCarriesOn(_saved.Pieces, videoId))
+            {
+                return false;
+            }
+
+            _saved.Pieces.RemoveAt(_saved.Pieces.Count - 1);
+            _saved.Pieces[^1].EndedUtc = null;
+            Save();
+        }
+
+        Raise();
+        return true;
+    }
+
     /// <summary>Moves every race in piece <paramref name="index"/> by <paramref name="seconds"/> (V5).</summary>
     public void Nudge(int index, double seconds)
     {

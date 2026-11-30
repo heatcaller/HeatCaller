@@ -567,7 +567,8 @@ public sealed partial class AnnouncementService
     /// and the queue the call was holding carries on.
     /// </summary>
     /// <param name="how">For the log: "prepared", or how else the take came to be.</param>
-    private void SpeakFlagTake(AnnouncementEventType type, string text, Task<SynthesisResult> take, VoiceProfile profile, AnnouncementEventConfig config, string how)
+    /// <param name="namesTheWinner">Whether this take is the winner's line said as the flag call - kept for Play Again as the winner (bug hunt 25 #24).</param>
+    private void SpeakFlagTake(AnnouncementEventType type, string text, Task<SynthesisResult> take, VoiceProfile profile, AnnouncementEventConfig config, string how, bool namesTheWinner = false)
     {
         RaiseAnnouncementText(text);
         var generation = ClearTheDecksFor(type);
@@ -624,12 +625,21 @@ public sealed partial class AnnouncementService
                     // says the names shortened - see OfferToListenersOnly.
                     var onAir = OfferLineToListeners(text, made.Value.Audio, AudioFromShortenedText(made.Value.Source, text));
 
+                    // The stream mix's own answer (29 Nov 2026, bug hunt 25
+                    // #2) - see ClearedForTheStreamMix.
+                    var onStream = ClearedForTheStreamMix(text, AudioFromShortenedText(made.Value.Source, text));
+
                     // Kept for Play Again (25 Nov 2026) - see AnnouncementService.PlayAgain.
-                    NoteSaid(text, made.Value.Audio, null, $"[voice] {type}", type);
+                    //
+                    // WHY (29 Nov 2026, bug hunt 25 #24): as the winner's line
+                    // when it is one. Kept as "[voice] RaceCompleted" it was a
+                    // Finish line, so "Play winner" never showed after the
+                    // flag - see PlayAgain.FlagTakePrefix.
+                    NoteSaid(text, made.Value.Audio, null, PlayAgain.FlagTakePrefix(type, namesTheWinner), type);
 
                     // WHY (23 Oct 2026, bug hunt 10): re-checked once the line is registered - see PlayPcmAsync.
                     await PlayAsync(made.Value.Audio, volume, DefaultTrailingSilenceSeconds, CurrentLeadingSilence,
-                        () => Volatile.Read(ref _interruptGeneration) == generation && !Muted, onAir);
+                        () => Volatile.Read(ref _interruptGeneration) == generation && !Muted, onAir, onStream: onStream);
                 }
                 finally
                 {

@@ -157,7 +157,13 @@ internal static class AudioBus
     /// hear the sound but the stream mix for OBS leaves it out (28 Nov 2026,
     /// stream setup plan S9.4 - see StreamFiles): a club's own show music,
     /// imaging piece or effect file not marked Safe to stream.
-    public static Task PlayAsync(ISampleProvider source, float volume, CancellationToken cancellationToken = default, bool allowBoost = false, bool voice = false, bool offAir = false, bool streamOff = false)
+    ///
+    /// With <paramref name="onStream"/> a sound played off air still goes to
+    /// the stream mix (29 Nov 2026, bug hunt 25 #2): an announcer line
+    /// cleared for the public while nobody is listening along. It changes
+    /// nothing for a sound that is not off air, and never overrides
+    /// <paramref name="streamOff"/> - see <see cref="LeftOffTheStream"/>.
+    public static Task PlayAsync(ISampleProvider source, float volume, CancellationToken cancellationToken = default, bool allowBoost = false, bool voice = false, bool offAir = false, bool streamOff = false, bool onStream = false)
     {
         if (Silent || cancellationToken.IsCancellationRequested)
         {
@@ -172,7 +178,7 @@ internal static class AudioBus
             gained = new SoftLimiter(gained);
         }
 
-        var clip = new Clip(gained, voice, offAir, streamOff);
+        var clip = new Clip(gained, voice, offAir, streamOff, onStream);
 
         MixingSampleProvider? mixer = null;
         Task<MixingSampleProvider>? opening = null;
@@ -552,6 +558,32 @@ internal static class AudioBus
     /// </summary>
     private static volatile IMixListener? _stream;
 
+    /// <summary>
+    /// Whether the stream mix is taking a copy of the bus right now - so the
+    /// announcer only checks a line for the stream while there is one (29 Nov
+    /// 2026, bug hunt 25 #2).
+    /// </summary>
+    public static bool StreamMixListening => _stream is not null;
+
+    /// <summary>
+    /// Whether the stream mix leaves a sound out: a file not Safe to stream
+    /// always, and a sound played off air unless it was cleared for the
+    /// stream on its own.
+    /// </summary>
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #2): "off air" meant off BOTH the listen
+    /// stream and the stream mix, and the announcer plays every line off air
+    /// unless listening along has cleared it - which it never does while
+    /// Listen Live is off (the default), publishing is off, or its stream is
+    /// not up. So YouTube heard the tones, the crowd and the music and not
+    /// one of the announcer's calls, with the Sound light green. The stream
+    /// mix now has its own answer for a line (AnnouncementService's
+    /// ClearedForTheStreamMix, the same privacy rule as listening along). A
+    /// sound nobody cleared - a driver's own clip, a replayed moment, a test
+    /// pressed by hand - is still left off, as before.
+    internal static bool LeftOffTheStream(bool offAir, bool streamOff, bool onStream) =>
+        streamOff || (offAir && !onStream);
+
     /// <summary>Starts giving <paramref name="listener"/> the on-air mix for the stream - see <see cref="_stream"/>. Same rules as <see cref="IMixListener"/>.</summary>
     public static void ListenForStream(IMixListener listener) => _stream = listener;
 
@@ -620,10 +652,10 @@ internal static class AudioBus
         /// throws.
         /// </summary>
         public static void Heard(bool voice, bool offAir, float[] buffer, int offset, int count) =>
-            Heard(voice, offAir, streamOff: false, buffer, offset, count);
+            Heard(voice, offAir, streamOff: offAir, buffer, offset, count);
 
         /// <inheritdoc cref="Heard(bool, bool, float[], int, int)"/>
-        /// <param name="streamOff">Heard in the room and by anyone listening along, but left off the stream mix - see PlayAsync.</param>
+        /// <param name="streamOff">Left off the stream mix, whoever else hears it - what <see cref="LeftOffTheStream"/> answered for the clip.</param>
         public static void Heard(bool voice, bool offAir, bool streamOff, float[] buffer, int offset, int count)
         {
             if (_reading is not { } tapped || count <= 0 || offset < 0 || offset + count > buffer.Length)
@@ -658,7 +690,12 @@ internal static class AudioBus
             // marked Safe to stream. A sub-mix of its own, so listening
             // along is given exactly what it always was. Added to only while
             // a stream mix is listening.
-            if ((offAir || streamOff) && _stream is not null)
+            //
+            // WHY (29 Nov 2026, bug hunt 25 #2): on streamOff alone, which is
+            // now the clip's whole answer (LeftOffTheStream) - "offAir ||
+            // streamOff" here took every announcer line out of the stream
+            // while nobody was listening along.
+            if (streamOff && _stream is not null)
             {
                 var off = tapped._offStreamMix;
                 n = Math.Min(count, off.Length);
@@ -843,7 +880,7 @@ internal static class AudioBus
         /// <summary>Heard in the room, not by anyone listening along (see PlayAsync).</summary>
         private readonly bool _offAir;
 
-        /// <summary>Heard in the room and by listeners, left off the stream mix (see PlayAsync).</summary>
+        /// <summary>Left off the stream mix - a file not Safe to stream, or off air and not cleared for the stream (see LeftOffTheStream).</summary>
         private readonly bool _streamOff;
 
         // Continuations off the audio thread: whoever awaits this goes on to
@@ -852,12 +889,14 @@ internal static class AudioBus
 
         private volatile bool _finished;
 
-        public Clip(ISampleProvider source, bool voice, bool offAir, bool streamOff = false)
+        public Clip(ISampleProvider source, bool voice, bool offAir, bool streamOff = false, bool onStream = false)
         {
             _source = source;
             _voice = voice;
             _offAir = offAir;
-            _streamOff = streamOff;
+
+            // Worked out once, here, not on the device's thread per read.
+            _streamOff = LeftOffTheStream(offAir, streamOff, onStream);
         }
 
         public WaveFormat WaveFormat => _source.WaveFormat;

@@ -3407,6 +3407,50 @@ public sealed class AppSettings
     /// </summary>
     public string YouTubeLatency { get; set; } = YouTubeLive.LatencyUltraLow;
 
+    /// <summary>
+    /// For a settings file saved before YouTubeLatency existed (28 Nov 2026):
+    /// the latency follows the Race video card's Ultra-low tick the file
+    /// already holds, because the two are one choice (StreamWiring.SetLatency).
+    /// WHY (29 Nov 2026, bug hunt 25 #35): such a file holds
+    /// VideoUltraLowLatency false (the tick was off out of the box then) and
+    /// no YouTubeLatency, so on load the tick stayed off and the latency took
+    /// its new default, Ultra-low. HeatCaller then made ultra-low broadcasts
+    /// while every phone was told "the video runs about 20 s behind", until
+    /// somebody changed the Latency box away and back. The tick is the one
+    /// the club's file really holds, and for a club that pastes its link by
+    /// hand it describes the stream they set up in YouTube, so the latency
+    /// follows it and not the other way round.
+    /// </summary>
+    /// <returns>True when it changed anything, so the file is saved.</returns>
+    internal bool LatencyFollowsSavedTick(string savedJson)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(savedJson);
+            var root = document.RootElement;
+
+            if (root.ValueKind != JsonValueKind.Object
+                || root.TryGetProperty(nameof(YouTubeLatency), out _)
+                || !root.TryGetProperty(nameof(VideoUltraLowLatency), out var tick)
+                || tick.ValueKind != JsonValueKind.False)
+            {
+                return false;
+            }
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        if (YouTubeLatency == YouTubeLive.LatencyLow)
+        {
+            return false;
+        }
+
+        YouTubeLatency = YouTubeLive.LatencyLow;
+        return true;
+    }
+
     /// <summary>"unlisted" (the default), "public" or "private" - the club's choice, never guessed (L15).</summary>
     public string YouTubePrivacy { get; set; } = "unlisted";
 
@@ -3496,7 +3540,7 @@ public sealed class AppSettings
                     // text. Take them in, then save at once so the plain
                     // copies are gone from disk from this launch on.
                     // "|" not "||": both must run.
-                    if (loaded.AdoptPlainTextSecrets(json) | loaded.MoveToRenamedRelay() | loaded.FoldLowestTier() | loaded.ArrivePitLaneLiveOff(json))
+                    if (loaded.AdoptPlainTextSecrets(json) | loaded.MoveToRenamedRelay() | loaded.FoldLowestTier() | loaded.ArrivePitLaneLiveOff(json) | loaded.LatencyFollowsSavedTick(json))
                     {
                         loaded.Save();
                     }

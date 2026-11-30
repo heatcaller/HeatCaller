@@ -549,6 +549,7 @@ public sealed partial class AnnouncementService
     /// The queued line's timing (10 Nov 2026), given its lengths and the
     /// moment the output first reads it. Null for anything not timed.
     /// </param>
+    /// <param name="onStream">See <see cref="PlayPcmAsync"/>.</param>
     internal static Task PlayAsync(
         byte[] mp3Bytes,
         double volume,
@@ -556,7 +557,8 @@ public sealed partial class AnnouncementService
         double leadingSilenceSeconds = DefaultLeadingSilenceSeconds,
         Func<bool>? stillWanted = null,
         bool onAir = false,
-        VoiceLineTiming? timing = null)
+        VoiceLineTiming? timing = null,
+        bool onStream = false)
     {
         var (pcm, format) = DecodeAudio(mp3Bytes);
         Action? started = null;
@@ -567,7 +569,7 @@ public sealed partial class AnnouncementService
             started = () => timing.FirstPulled(TimingClock.NowMs);
         }
 
-        return PlayPcmAsync(pcm, format, volume, trailingSilenceSeconds, leadingSilenceSeconds, started: started, stillWanted: stillWanted, onAir: onAir);
+        return PlayPcmAsync(pcm, format, volume, trailingSilenceSeconds, leadingSilenceSeconds, started: started, stillWanted: stillWanted, onStream: onStream, onAir: onAir);
     }
 
     /// <summary>A timed line's lengths as PlayPcmAsync pads it - the same clamps. See VoiceLineTiming.</summary>
@@ -614,6 +616,12 @@ public sealed partial class AnnouncementService
     /// for the public page (OfferLineToListeners), so a test pressed by hand
     /// or a line nobody checked stays in the room.
     /// </param>
+    /// <param name="onStream">
+    /// Whether the stream mix for OBS carries this line (29 Nov 2026, bug
+    /// hunt 25 #2) - its own answer, apart from <paramref name="onAir"/>,
+    /// because the stream runs with nobody listening along. Off unless a
+    /// caller cleared the line for the public (ClearedForTheStreamMix).
+    /// </param>
     public static async Task PlayPcmAsync(
         byte[] pcmBytes,
         WaveFormat format,
@@ -622,6 +630,7 @@ public sealed partial class AnnouncementService
         double leadingSilenceSeconds = DefaultLeadingSilenceSeconds,
         Action? started = null,
         Func<bool>? stillWanted = null,
+        bool onStream = false,
         bool onAir = false)
     {
         byte[] paddedPcm;
@@ -746,7 +755,10 @@ public sealed partial class AnnouncementService
             }
 
             // voice: on the VOICE level meter, not SFX (26 Oct 2026 - see AudioLevels).
-            await AudioBus.PlayAsync(source, (float)Math.Clamp(volume, 0.0, AudioBus.MaxBoost), stop.Token, allowBoost: true, voice: true, offAir: !onAir);
+            // WHY (29 Nov 2026, bug hunt 25 #2): onStream is the stream mix's
+            // own answer. Off air took the line off the stream as well, so
+            // with Listen Live off YouTube never heard the announcer.
+            await AudioBus.PlayAsync(source, (float)Math.Clamp(volume, 0.0, AudioBus.MaxBoost), stop.Token, allowBoost: true, onStream: onStream, voice: true, offAir: !onAir);
 
             // Cancelling completes the bus's task exactly as a natural end
             // does (see _activeLine), so a line cut off is told apart here.
@@ -835,7 +847,7 @@ public sealed partial class AnnouncementService
     /// </summary>
     internal static async Task PlayStreamAsync(
         StreamingVoiceLine line, double volume, double leadingSilenceSeconds,
-        Func<bool>? stillWanted = null, bool onAir = false, VoiceLineTiming? timing = null)
+        Func<bool>? stillWanted = null, bool onAir = false, VoiceLineTiming? timing = null, bool onStream = false)
     {
         using var stop = new CancellationTokenSource();
         var heardToTheEnd = false;
@@ -874,7 +886,8 @@ public sealed partial class AnnouncementService
                 timing?.FirstPulled(TimingClock.NowMs);
             });
 
-            await AudioBus.PlayAsync(source, (float)Math.Clamp(volume, 0.0, AudioBus.MaxBoost), stop.Token, allowBoost: true, voice: true, offAir: !onAir);
+            // onStream: see PlayPcmAsync (29 Nov 2026, bug hunt 25 #2).
+            await AudioBus.PlayAsync(source, (float)Math.Clamp(volume, 0.0, AudioBus.MaxBoost), stop.Token, allowBoost: true, onStream: onStream, voice: true, offAir: !onAir);
 
             heardToTheEnd = !stop.IsCancellationRequested;
         }

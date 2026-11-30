@@ -435,7 +435,7 @@ public sealed partial class BackupRestoreControl
 
         mirror.Stop();
 
-        var restoring = Path.Combine(Path.GetDirectoryName(mirror.LatestPath)!, "standby-taking-over.zip");
+        var restoring = Path.Combine(Path.GetDirectoryName(mirror.LatestPath)!, WarmStandby.TakingOverFileName);
 
         try
         {

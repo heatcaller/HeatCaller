@@ -88,22 +88,47 @@ public sealed partial class MainForm
     /// sent to the ended one; Go live makes a new broadcast and the new piece
     /// takes it. Said once in the console.
     /// </summary>
+    /// <remarks>
+    /// WHY (29 Nov 2026, bug hunt 25 #12, #14, #17): this acted on the video's
+    /// id and OBS's last "streaming" alone. HeatCaller's own Stop, a link to
+    /// an earlier stream pasted into the open piece, and an OBS that had gone
+    /// for the night were all taken for YouTube ending tonight's broadcast
+    /// while OBS kept sending. StreamNightRules.WhenYouTubeEnded now decides,
+    /// from the open piece as it stands on this thread, and
+    /// <paramref name="endedUtc"/> is on this laptop's clock.
+    /// </remarks>
     private void OnYouTubeEnded(string video, DateTime endedUtc)
     {
-        if (_ytEnded?.Video == video || _streamTonight is not { } tonight)
+        if (_streamTonight is not { } tonight)
+        {
+            return;
+        }
+
+        var open = tonight.Pieces.LastOrDefault(p => p.EndedUtc is null);
+        var obs = _obsLink?.Status ?? ObsStatus.Off;
+        var step = StreamNightRules.WhenYouTubeEnded(
+            video, endedUtc, open?.VideoId, open?.StartedUtc, _ytEnded?.Video,
+            _streamFlow?.StoppedHere(video) == true, obs.Connected && obs.Streaming, DateTime.UtcNow);
+
+        if (step == StreamNightRules.EndedStep.Nothing)
         {
             return;
         }
 
         _ytEnded = (video, endedUtc);
 
-        if (_obsLink?.Status.Streaming == true)
+        // Before the pieces change: the new, empty piece must not be joined
+        // back onto the video that has just ended (bug hunt 25 #16).
+        _streamFlow?.NoteYouTubeEnded(video);
+        tonight.Stopped(endedUtc);
+
+        if (step == StreamNightRules.EndedStep.EndPieceAndStartNew)
         {
-            tonight.Stopped(endedUtc);
             tonight.Started(endedUtc);
         }
 
-        OnClientRawMessage($"{AppTime.LogStampNow()}  [youtube] YouTube ended tonight's broadcast ({video}) at {AppTime.TimeOfDay(endedUtc.ToLocalTime())} while OBS kept sending.");
+        OnClientRawMessage($"{AppTime.LogStampNow()}  [youtube] YouTube ended tonight's broadcast ({video}) at {AppTime.TimeOfDay(endedUtc.ToLocalTime())}"
+            + (step == StreamNightRules.EndedStep.EndPieceAndStartNew ? " while OBS kept sending." : "; OBS was not sending, so tonight's stream has ended."));
     }
 
     /// <summary>Asks for a check of the open piece's link on the next pass (Check again).</summary>
@@ -152,9 +177,14 @@ public sealed partial class MainForm
                     && now >= _endCheckNextUtc && !_ytHttp.Guard.QuotaGone)
                 {
                     _endCheckNextUtc = now.AddMinutes(1);
-                    var status = await endApi.GetVideoStatusAsync(piece.VideoId, token);
 
-                    if (status?.ActualEndUtc is { } endedAt)
+                    // WHY (29 Nov 2026, bug hunt 25 #13): this call was bare,
+                    // and a YouTube call that fails throws YouTubeException,
+                    // which the loop below did not catch - one Wi-Fi blip
+                    // ended this watch until HeatCaller was restarted.
+                    // EndedAtAsync answers "not known" instead, so the rest of
+                    // this pass (the link check, the relay's answer) still runs.
+                    if (await StreamNightRules.EndedAtAsync(endApi, piece.VideoId, token) is { } endedAt)
                     {
                         var video = piece.VideoId;
                         StreamPost(() => OnYouTubeEnded(video, endedAt));
@@ -213,9 +243,11 @@ public sealed partial class MainForm
             {
                 return;
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+            catch (Exception ex) when (StreamNightRules.WatchCarriesOnAfter(ex))
             {
-                // Not known this time; the next pass asks again.
+                // Not known this time; the next pass asks again. (Bug hunt 25
+                // #13: a failed YouTube call is one of these too, and must
+                // never end the watch.)
             }
         }
     }
@@ -254,6 +286,46 @@ public sealed partial class MainForm
         var s when s.Contains("too old", StringComparison.OrdinalIgnoreCase) => StreamChain.ObsState.TooOld,
         _ => StreamChain.ObsState.NotAnswering,
     };
+
+    /// <summary>
+    /// Since when nothing has taken the stream sound while OBS streams, as
+    /// UTC ticks; 0 while something is, or it doesn't matter. Kept by the
+    /// one-second tick (NoteSoundListeners), read wherever the lights are.
+    /// </summary>
+    private long _soundUntakenSinceTicks;
+
+    /// <summary>
+    /// The one-second tick's part of the Sound light (bug hunt 25 #19):
+    /// notes when OBS, streaming, stopped taking HeatCaller's stream sound.
+    /// </summary>
+    private void NoteSoundListeners(bool obsStreaming, DateTime nowUtc)
+    {
+        var mix = StreamMix.Current;
+        var untaken = obsStreaming && _settings.StreamMixEnabled && mix?.Running == true && mix.Reading().Listeners == 0;
+
+        if (!untaken)
+        {
+            Interlocked.Exchange(ref _soundUntakenSinceTicks, 0);
+        }
+        else
+        {
+            Interlocked.CompareExchange(ref _soundUntakenSinceTicks, nowUtc.Ticks, 0);
+        }
+    }
+
+    /// <summary>What the Sound light is told about who is taking the stream sound (StreamChain.SoundListenersToSay).</summary>
+    private int? SoundListenersNow(DateTime nowUtc)
+    {
+        var mix = StreamMix.Current;
+        var running = _settings.StreamMixEnabled && mix?.Running == true;
+        var since = Interlocked.Read(ref _soundUntakenSinceTicks);
+
+        return StreamChain.SoundListenersToSay(
+            running,
+            running ? mix!.Reading().Listeners : 0,
+            since == 0 ? (DateTime?)null : new DateTime(since, DateTimeKind.Utc),
+            nowUtc);
+    }
 
     /// <summary>Everything the Stream page's lights are worked out from, now.</summary>
     private StreamChain.Input StreamInput()
@@ -329,6 +401,9 @@ public sealed partial class MainForm
 
             // Sound (S9): HeatCaller's own stream mix, and the songs it leaves off.
             StreamMixOn = _settings.StreamMixEnabled && StreamMix.Current?.Running == true,
+
+            // Bug hunt 25 #19: whether anything (OBS) is taking that sound.
+            SoundListeners = SoundListenersNow(now),
             SilentSeconds = StreamMix.Current?.Running == true ? StreamMix.Current.Reading().SilentSeconds : 0,
             UnsafeSongs = StreamMusic.LeftOffCount(_musicStore.Current.Tracks),
         };
@@ -374,7 +449,10 @@ public sealed partial class MainForm
                 _settings.Save();
                 break;
             case StreamChain.Fix.GoLiveAgain:
-                StreamRun(null, Flow.GoLiveAsync);
+                // WHY (29 Nov 2026, bug hunt 25 #15): the YouTube light's own
+                // Go live held nothing, so it could run on top of a Go live
+                // or a Fix all still going. One at a time, as the main button.
+                StreamRunMain(Flow.GoLiveAsync);
                 break;
             case StreamChain.Fix.CheckLinkAgain:
                 CheckStreamLinkNow();

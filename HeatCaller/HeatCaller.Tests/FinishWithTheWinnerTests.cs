@@ -141,7 +141,7 @@ public sealed class FinishWithTheWinnerTests
 
         var winner = Source("AnnouncementService.Winner.cs");
         Assert.Contains("if (_finishNamedTheWinner)\n                {\n                    _finishNamedTheWinner = false;\n                    _winnerCalls.Clear();\n                    return;", winner);
-        Assert.Contains("SpeakFlagTake(AnnouncementEventType.RaceCompleted, text, take, profile, config, how);", winner);
+        Assert.Contains("SpeakFlagTake(AnnouncementEventType.RaceCompleted, text, take, profile, config, how, namesTheWinner: true);", winner);
 
         // Made ahead from the finish's own lines when it has some with the name.
         Assert.Contains("return (finish, named, true);", winner);

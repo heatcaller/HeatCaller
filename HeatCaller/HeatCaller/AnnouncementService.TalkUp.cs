@@ -54,7 +54,8 @@ public sealed partial class AnnouncementService
     /// </summary>
     /// <param name="stillWanted">See <see cref="PlayPcmAsync"/> (23 Oct 2026, bug hunt 10).</param>
     /// <param name="onAir">See <see cref="PlayPcmAsync"/>.</param>
-    private async Task PlayNotingLastWordAsync(byte[] audio, double volume, double trailing, double leading, Func<bool>? stillWanted = null, bool onAir = false)
+    /// <param name="onStream">See <see cref="PlayPcmAsync"/> (29 Nov 2026, bug hunt 25 #2).</param>
+    private async Task PlayNotingLastWordAsync(byte[] audio, double volume, double trailing, double leading, Func<bool>? stillWanted = null, bool onAir = false, bool onStream = false)
     {
         var (pcm, format) = DecodeAudio(audio);
 
@@ -93,7 +94,7 @@ public sealed partial class AnnouncementService
 
         try
         {
-            await PlayPcmAsync(pcm, format, volume, trailing, leading, started: Heard, stillWanted: stillWanted, onAir: onAir);
+            await PlayPcmAsync(pcm, format, volume, trailing, leading, started: Heard, stillWanted: stillWanted, onStream: onStream, onAir: onAir);
         }
         finally
         {

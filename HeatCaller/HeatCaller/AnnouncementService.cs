@@ -1722,6 +1722,10 @@ public sealed partial class AnnouncementService
                 // listeners just because this path could not say.
                 var onAir = OfferLineToListeners(prepared.Text, audio, shortened);
 
+                // The stream mix's own answer (29 Nov 2026, bug hunt 25 #2) -
+                // see ClearedForTheStreamMix.
+                var onStream = ClearedForTheStreamMix(prepared.Text, shortened);
+
                 // Kept for Play Again (25 Nov 2026) - see AnnouncementService.PlayAgain.
                 NoteSaid(prepared.Text, audio, null, "[voice] Reminder (prepared)");
 
@@ -1729,7 +1733,7 @@ public sealed partial class AnnouncementService
                 // can hit the post on it (17 Oct 2026) - see TalkUp. Plays
                 // exactly as PlayAsync did.
                 // WHY (23 Oct 2026, bug hunt 10): re-checked once the line is registered - see PlayPcmAsync.
-                await PlayNotingLastWordAsync(audio, volume, trailing, leading, StillWantedUnlessOvertaken(honourMute: true), onAir);
+                await PlayNotingLastWordAsync(audio, volume, trailing, leading, StillWantedUnlessOvertaken(honourMute: true), onAir, onStream);
             }
             finally
             {

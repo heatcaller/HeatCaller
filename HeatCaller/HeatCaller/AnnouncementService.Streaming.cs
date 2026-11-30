@@ -373,15 +373,29 @@ public sealed partial class AnnouncementService
 
                 var volume = AnnouncementGain(profile.Volume);
                 var tailSeconds = TailSecondsNow(tail);
+                var shortened = AudioFromShortenedText(heatCaller ? LineSource.HeatCaller : LineSource.ElevenLabs, text);
                 var onAir = forListeners && StreamingTheMix
-                    && OfferToListenersOnly(text, null, AudioFromShortenedText(heatCaller ? LineSource.HeatCaller : LineSource.ElevenLabs, text));
+                    && OfferToListenersOnly(text, null, shortened);
+
+                // WHY (29 Nov 2026, bug hunt 25 #2): the stream mix's own
+                // answer, asked whether or not anyone is listening along - a
+                // streamed line was off the YouTube sound with Listen Live
+                // off. See ClearedForTheStreamMix.
+                var onStream = forListeners && ClearedForTheStreamMix(text, shortened);
 
                 // Kept for Play Again (25 Nov 2026): no audio in hand while it
                 // streams, so a replay finds the take in the voice library
                 // under these exact settings. See AnnouncementService.PlayAgain.
+                //
+                // WHY (29 Nov 2026, bug hunt 25 #23): with the words the take
+                // is SAVED under (cloudText - see keep, above). The line was
+                // kept with only the words before ForCloudVoice, and the
+                // replay looked the library up under those - so a streamed
+                // line with a shortened name, or "the A-Main", was never
+                // found: "queued to play again", then "its audio wasn't kept".
                 if (forListeners && honourMute)
                 {
-                    NoteSaid(text, null, profile, announcingLogPrefix);
+                    NoteSaid(text, null, profile, announcingLogPrefix, libraryText: cloudText);
                 }
 
                 var streaming = response;
@@ -390,7 +404,7 @@ public sealed partial class AnnouncementService
 
                 StatusMessage?.Invoke($"{announcingLogPrefix}: \"{text}\" (streamed)");
 
-                await PlayStreamAsync(line, volume, LeadSecondsFor(lead), StillWantedUnlessOvertaken(honourMute), onAir, timing);
+                await PlayStreamAsync(line, volume, LeadSecondsFor(lead), StillWantedUnlessOvertaken(honourMute), onAir, timing, onStream);
             }
             finally
             {

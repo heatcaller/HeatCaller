@@ -97,8 +97,32 @@ internal enum GapLine
 /// <param name="NextPartStarts">The first race of the next part, "A-Main for Stock", or empty.</param>
 /// <param name="NextPartDueUtc">When that race is due by the run sheet, or null.</param>
 /// <param name="MinutesLate">How late the night is running by the run sheet: negative is early, null when it can't say.</param>
+/// <param name="MoreToBuild">
+/// A class has qualified, or is qualifying, and its finals aren't in the
+/// program yet - so RacesPlanned is not the night's total, and no total is said.
+/// WHY (29 Nov 2026, bug hunt 25 #9): only the races built so far were
+/// counted, so all through qualifying on a finals night the room heard
+/// "19 of 20 races run tonight" with ten mains still to be built.
+/// </param>
 internal sealed record NightWhere(int RacesRun, int RacesPlanned, string Part, int LeftInPart, string NextPart, string NextPartStarts,
-    DateTime? NextPartDueUtc, int? MinutesLate);
+    DateTime? NextPartDueUtc, int? MinutesLate, bool MoreToBuild = false);
+
+/// <summary>
+/// What a Where we are was written with (29 Nov 2026, bug hunt 25): the
+/// Between races card as it stood, the moment the facts were handed over,
+/// and what the gap had already said by then. Carried on the facts
+/// themselves (<see cref="GapFacts.Asked"/>), so the check before it plays
+/// looks at exactly what the piece was given - see WhereWeAreFacts.WhyStale
+/// and GapState.WhyNotAfterTheWrite.
+/// </summary>
+/// <param name="Rules">The card then: which parts were ticked, so which facts went in the piece.</param>
+/// <param name="AtUtc">When the facts were handed over: a time is only in the piece when it was still ahead then.</param>
+/// <param name="CallUps">Call-ups already counted for the next race then.</param>
+/// <param name="MarshalsSaid">The marshals had already been called then.</param>
+/// <param name="NotCheckedInSaid">Not checked in had already been said then.</param>
+/// <param name="TechSaid">To tech had already been said then.</param>
+internal sealed record GapAsk(GapRules Rules, DateTime AtUtc, int CallUps = 0, bool MarshalsSaid = false, bool NotCheckedInSaid = false,
+    bool TechSaid = false);
 
 /// <summary>
 /// One race still to run, as the gap says it (28 Nov 2026): the first is the
@@ -601,6 +625,13 @@ internal sealed record GapFacts
     /// </summary>
     public bool CommentaryWrites { get; init; }
 
+    /// <summary>
+    /// Set only on the copy handed to the commentary to write Where we are
+    /// from, and on the copy kept once it was heard (29 Nov 2026, bug hunt
+    /// 25): the card and the time it was written with. Null everywhere else.
+    /// </summary>
+    public GapAsk? Asked { get; init; }
+
     public bool HasNext => NextId is not null;
 }
 
@@ -872,7 +903,8 @@ internal sealed class GapState
     /// The director's line went out - booked only while a gap is open, so
     /// a line before the first race does not count toward the first gap.
     /// </summary>
-    public void SaidByTheDirector(GapLine kind, DateTime nowUtc)
+    /// <param name="asked">For Where we are, the stamped facts it was written from (SpokenSegment.GapAsked) - kept for Say Where We Are again.</param>
+    public void SaidByTheDirector(GapLine kind, DateTime nowUtc, GapFacts? asked = null)
     {
         if (!IsOpen)
         {
@@ -890,7 +922,7 @@ internal sealed class GapState
                 facts = _publishedFacts;
             }
 
-            SaidWhereWeAre(rules, facts, nowUtc);
+            SaidWhereWeAre(rules, facts, nowUtc, asked);
             return;
         }
 
@@ -907,6 +939,85 @@ internal sealed class GapState
     }
 
     // ------------------------------------------------------------------ Where we are
+
+    /// <summary>
+    /// What Race Control last published, handed to the commentary to write
+    /// Where we are from: the facts stamped with the card, the time, and what
+    /// the gap has already said (<see cref="GapAsk"/>).
+    /// </summary>
+    /// <remarks>
+    /// WHY (29 Nov 2026, bug hunt 25 #3, #8, #28): the commentary was handed
+    /// the bare facts, so the check before the piece plays could not tell
+    /// which parts were ticked, whether a time was still ahead when it was
+    /// written, or whether the call-up had gone out since. It guessed: a
+    /// piece was dropped for a time it never said or a check-in it never
+    /// mentioned, and was said after a Call Up press, calling the race twice.
+    /// </remarks>
+    public (GapRules Rules, GapFacts Facts) ForWhereWeAre(DateTime nowUtc)
+    {
+        lock (_gate)
+        {
+            // Counted for the published next race only: a different one's counts are not this piece's.
+            var same = string.Equals(_nextId, _publishedFacts.NextId, StringComparison.Ordinal);
+            var asked = new GapAsk(_published, nowUtc, same ? _callUps : 0, same && _marshalsSaid, same && _notCheckedInSaid, same && _techSaid);
+
+            return (_published, _publishedFacts with { Asked = asked });
+        }
+    }
+
+    /// <summary>
+    /// Why a Where we are written from <paramref name="asked"/> must not be
+    /// said now because of what went out while it was being written - or
+    /// null when nothing it says has been said since. In the console's words.
+    /// </summary>
+    /// <remarks>
+    /// WHY (29 Nov 2026, bug hunt 25 #8): "the call-up has gone already" was
+    /// only asked before the write (WhyNot). A Call Up press - on the laptop,
+    /// F12 or the phone - during the 3 to 25 seconds the piece takes to write
+    /// said the call-up and the marshals, and then the piece played and
+    /// called the same race and the same marshals again. The same for All
+    /// marshals, Not checked in and To tech from Call Up's menu. Only what
+    /// was said SINCE the facts were handed over counts: marshals called
+    /// before the write began were known when it was asked for.
+    /// </remarks>
+    public string? WhyNotAfterTheWrite(GapFacts asked)
+    {
+        if (asked.Asked is not { } ask)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            // Another next race now: the counts are that race's, and WhereWeAreFacts.WhyStale says so.
+            if (!string.Equals(_nextId, asked.NextId, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (ask.Rules.WhereWeAreCallUps && _callUps > ask.CallUps)
+            {
+                return "the next race was called up while it was being written";
+            }
+
+            if (ask.Rules.WhereWeAreMarshals && asked.Marshals.Count > 0 && _marshalsSaid && !ask.MarshalsSaid)
+            {
+                return "the marshals were called while it was being written";
+            }
+
+            if (ask.Rules.WhereWeAreNotCheckedIn && asked.NotCheckedIn.Count > 0 && _notCheckedInSaid && !ask.NotCheckedInSaid)
+            {
+                return "the drivers not checked in were called while it was being written";
+            }
+
+            if (ask.Rules.WhereWeAreTech && _techSaid && !ask.TechSaid && GapWords.TechDueFor(asked, ask.Rules.TechRaces).Count > 0)
+            {
+                return "the drivers still to pass tech were called while it was being written";
+            }
+
+            return null;
+        }
+    }
 
     /// <summary>
     /// How long after the quiet the call-up waits to see whether Where we are
@@ -958,7 +1069,8 @@ internal sealed class GapState
     /// not checked in, to tech and what's next - and the written lines don't
     /// say the same thing again.
     /// </summary>
-    public void SaidWhereWeAre(GapRules rules, GapFacts facts, DateTime nowUtc)
+    /// <param name="writtenFrom">The stamped facts the piece was written from, when the caller has them.</param>
+    public void SaidWhereWeAre(GapRules rules, GapFacts facts, DateTime nowUtc, GapFacts? writtenFrom = null)
     {
         // Read before the lock: get ready leaves out the races already told.
         var getReady = rules.WhereWeAreCallUps
@@ -972,7 +1084,16 @@ internal sealed class GapState
             _lastKind = GapLine.WhereWeAre;
             _whereWeAreDone = true;
             _whereWeAreClaimUtc = null;
-            _whereWeAreSaidFrom = facts;
+
+            // WHY (29 Nov 2026, bug hunt 25 #3, #28): kept with the card and
+            // the time it was written with, so Say Where We Are again is
+            // judged by the parts and times that were in it - not refused for
+            // a time already behind the clock when it was written, or a part
+            // that was off. The facts it was written from when the caller has
+            // them (the recording says those); else what was published, as of now.
+            _whereWeAreSaidFrom = writtenFrom is { Asked: not null }
+                ? writtenFrom
+                : facts with { Asked = new GapAsk(rules, nowUtc) };
 
             if (rules.WhereWeAreCallUps && facts.HasNext)
             {

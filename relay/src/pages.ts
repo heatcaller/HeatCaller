@@ -2488,11 +2488,40 @@ function hcVideoSeek(frame, t) {
 // later it plays muted (which every phone allows) and a "Tap for sound"
 // button turns the sound on. Spoken to by postMessage, as the lap list is,
 // so still no YouTube script runs in our page.
+//
+// WHY (29 Nov 2026, bug hunt 25 #10): "a moment later" was a flat 1.5 s
+// from the frame's own load, before YouTube had fetched any video, and all
+// it asked was "is it playing yet". A video that was only slow - most
+// phones on mobile data, any live stream - was muted exactly like one the
+// phone had refused, so Watch live turned Listen off and then played
+// silent until the driver found Tap for sound. And the player was told we
+// were listening only once, at load: said before its own script was up, it
+// never answered, nothing was ever "playing", and every video was muted.
+// Now the player is told until it answers, and what it says decides
+// (hcVideoRefused): playing is left alone, and so is loading, for a slow
+// connection's worth of time; only a player that has answered and still
+// sits there not started is played muted, as is one that never answers at
+// all, or says "loading" and never plays, after a longer wait - so nobody
+// is left with a frozen picture and no button.
+const HC_VIDEO_REFUSED_MS = 2000;
+const HC_VIDEO_SILENT_MS = 8000;
+const HC_VIDEO_LOADING_MS = 15000;
+// Whether to give up on sound and play muted. answered: the player has
+// said anything at all; state: its last word (1 playing, 3 loading);
+// stillMs: how long it has been neither since it answered or last loaded;
+// waitedMs: how long since its frame loaded.
+function hcVideoRefused(answered, state, stillMs, waitedMs) {
+  if (!answered) return waitedMs >= HC_VIDEO_SILENT_MS;
+  if (state === 1) return false;
+  if (state === 3) return waitedMs >= HC_VIDEO_LOADING_MS;
+  return stillMs >= HC_VIDEO_REFUSED_MS;
+}
 function hcVideoAutoplay(frame, box) {
   const say = (func, args) => {
     try { frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: args || [] }), HC_YT); } catch (e) { /* not there yet */ }
   };
   let playing = false, muted = false;
+  let answered = false, state = -1, stillAt = 0, watch = null;
   const sound = hcVel('button', 'go quiet hcvsound', 'Tap for sound');
   sound.type = 'button';
   sound.hidden = true;
@@ -2506,20 +2535,40 @@ function hcVideoAutoplay(frame, box) {
     try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch (x) { return; }
     const info = d && d.info;
     if (!info || typeof info !== 'object') return;
+    if (typeof info.playerState === 'number') state = info.playerState;
+    if (!answered) {
+      // Its first word: it is listening now, so it is asked to play again -
+      // the ask at load may have come before it could hear.
+      answered = true;
+      stillAt = Date.now();
+      if (state !== 1 && state !== 3) say('playVideo');
+    }
+    if (state === 3) stillAt = Date.now();
     if (info.playerState === 1) playing = true;
     if (typeof info.muted === 'boolean') muted = info.muted;
     sound.hidden = !(playing && muted);
   };
   try { addEventListener('message', heard); } catch (e) { /* no messages: YouTube's own player is all there is */ }
   frame.addEventListener('load', () => {
-    try { frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'hc', channel: 'widget' }), HC_YT); } catch (e) { /* not there */ }
+    const hello = () => {
+      try { frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'hc', channel: 'widget' }), HC_YT); } catch (e) { /* not there */ }
+    };
+    hello();
     say('playVideo');
-    setTimeout(() => {
-      if (playing || !frame.isConnected) return;
+    const loadedAt = Date.now();
+    if (watch !== null) clearInterval(watch);
+    watch = setInterval(() => {
+      if (playing || !frame.isConnected) { clearInterval(watch); watch = null; return; }
+      const now = Date.now();
+      // Not heard from yet: told again, and asked again, until it answers.
+      if (!answered) { hello(); say('playVideo'); }
+      if (!hcVideoRefused(answered, state, now - stillAt, now - loadedAt)) return;
+      clearInterval(watch);
+      watch = null;
       say('mute');
       say('playVideo');
       sound.hidden = false;
-    }, 1500);
+    }, 250);
   });
 }
 function hcVel(tag, cls, text) {
@@ -10836,6 +10885,20 @@ const LISTEN_JS = `
   const STALL_TICKS = 2;
   let quietTicks = 0;
   let stalled = false;
+  // WHY (29 Nov 2026, bug hunt 25 #33): once the button said "Start the
+  // sound", every tap only asked the phone again and never reached Stop. A
+  // phone that refuses even inside a tap (on a call, another app holding
+  // the sound) was stuck listening: "Starting the sound..." for ever, the
+  // room's audio fetched every second, and no way to turn Listen off short
+  // of reloading. Now, when a tap on Start the sound has been tried and
+  // the sound still has not started STALL_TICKS checks later, the button
+  // goes back to Stop listening, says so, and the next tap turns Listen
+  // off. The phone answers a tap a moment later, so it is the check that
+  // decides, never a second quick tap. The sound starting by itself still
+  // puts everything right.
+  let tapTried = false;
+  let triedTicks = 0;
+  let gaveUp = false;
 
   function soundRunning() {
     return ctx !== null && (!ctx.state || ctx.state === 'running');
@@ -10883,7 +10946,10 @@ const LISTEN_JS = `
 
       if (stalled) {
         stalled = false;
+        tapTried = false;
+        gaveUp = false;
         btn.textContent = 'Stop listening';
+        say('Listening...');
         rejoin();
       }
 
@@ -10903,7 +10969,22 @@ const LISTEN_JS = `
       }
     }
 
-    if (document.hidden || stalled) {
+    if (document.hidden) {
+      return;
+    }
+
+    if (stalled) {
+      // A tap has been tried and the phone still refuses (bug hunt 25 #33).
+      if (tapTried && !gaveUp) {
+        triedTicks += 1;
+
+        if (triedTicks >= STALL_TICKS) {
+          gaveUp = true;
+          btn.textContent = 'Stop listening';
+          say('Your phone still has not started the sound. It starts by itself if your phone lets it. Tap Stop listening to turn Listen off.');
+        }
+      }
+
       return;
     }
 
@@ -10923,17 +11004,22 @@ const LISTEN_JS = `
 
   btn.addEventListener('click', () => {
     // Listening, but the phone held the sound back: this tap starts it.
-    if (on && stalled) {
+    // Not once the phone has refused a tap as well (gaveUp, bug hunt 25
+    // #33): the button says Stop listening again, and this tap stops.
+    if (on && stalled && !gaveUp) {
       startSound();
       quietTicks = 0;
 
       if (soundRunning()) {
         stalled = false;
+        tapTried = false;
         btn.textContent = 'Stop listening';
         say('Listening...');
         rejoin();
       } else {
         // The phone answers in a moment; checkSound picks it up.
+        tapTried = true;
+        triedTicks = 0;
         say('Starting the sound...');
       }
 
@@ -10944,6 +11030,9 @@ const LISTEN_JS = `
     turn += 1;
     quietTicks = 0;
     stalled = false;
+    tapTried = false;
+    triedTicks = 0;
+    gaveUp = false;
 
     if (on) {
       btn.textContent = 'Stop listening';
@@ -12218,32 +12307,38 @@ async function rtwProbe(code, prog) {
 // a kept copy, so it is never "live" when it isn't. Watch opens Live with
 // the player docked at the top (V4).
 let homeLive = { at: 0, id: null, open: false, openOnly: false };
-async function homeLiveVideo() {
-  // Asked at most once a minute; Home redraws its card every poll.
-  // WHY (28 Nov 2026, stream setup plan S4.8, N12): every 20 s while a
-  // piece is open, so a link pasted mid-stream shows here inside half a
-  // minute, not after a minute's wait on top of the laptop's.
-  if (Date.now() - homeLive.at > (homeLive.open ? 20000 : 60000)) {
-    let id = null;
-    let open = false;
-    let openOnly = false;
-    try {
-      const answer = await fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/live', { cache: 'no-store' });
-      const body = answer.ok ? await answer.json() : null;
-      id = body && typeof body.live === 'string' ? body.live : null;
-      open = !!(body && (body.open === true || id));
-      openOnly = !!(body && body.openOnly === true);
-    } catch (e) { /* no signal: no button */ }
-    homeLive = { at: Date.now(), id: id, open: open, openOnly: openOnly };
-  }
+// WHY (29 Nov 2026, bug hunt 25 #34): Home rewrites its card on every poll,
+// which takes the button with it, and homeLiveVideo put it back only after
+// the relay had answered - so each time it was due to ask again (every 20 s
+// while a piece is open) the red button was gone for as long as that
+// request took, the cards below jumped up and back, and a tap aimed at it
+// landed on the card under it. One failed request took it away for a whole
+// minute. Now the button is drawn straight away from the last answer, in
+// the same turn as the card, and only then is the relay asked; the answer
+// takes it away or swaps it if the stream has changed. A request that
+// fails keeps the last good answer and asks again 20 s on, but only for a
+// minute after that answer, so it is never "live" long after it isn't.
+let homeLiveGoodAt = 0;
+let homeLiveAsking = false;
+const HOME_LIVE_KEPT_MS = 60000;
+// The button (and an open-only stream's note) as the last answer has it:
+// left alone when already right, so nothing blinks.
+function homeLiveDraw() {
+  if (!now.querySelector || !now.querySelectorAll) return;
   const live = homeLive.id;
-  const hero = now.querySelector ? now.querySelector('.hero.live') : null;
-  if (!live || !hero || now.querySelector('.hcvlive')) return;
-  const a = document.createElement('a');
-  a.className = 'go hcvlive';
+  const hero = now.querySelector('.hero.live');
   // Open-only (28 Nov 2026, stream setup plan S4.3): YouTube won't play the
   // stream on other sites, so the link goes to YouTube's own, not to Live's player.
-  if (homeLive.openOnly && /^[A-Za-z0-9_-]{11}$/.test(live)) {
+  const openOnly = !!live && homeLive.openOnly && /^[A-Za-z0-9_-]{11}$/.test(live);
+  const want = live && hero ? (openOnly ? 'open:' : 'watch:') + live : '';
+  const shown = Array.from(now.querySelectorAll('.hcvlive'));
+  if (shown.length > 0 && shown[0].getAttribute('data-live') === want) return;
+  shown.forEach((e) => e.remove());
+  if (!want) return;
+  const a = document.createElement('a');
+  a.className = 'go hcvlive';
+  a.setAttribute('data-live', want);
+  if (openOnly) {
     a.className = 'go hcvlive hcvopen';
     a.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(live);
     a.target = '_blank';
@@ -12253,6 +12348,7 @@ async function homeLiveVideo() {
     a.addEventListener('click', () => hcCount('video_youtube_app'));
     const note = hcVideoOnYouTubeNote();
     note.classList.add('hcvlive');
+    note.setAttribute('data-live', want);
     hero.insertAdjacentElement('afterend', note);
     hero.insertAdjacentElement('afterend', a);
     return;
@@ -12262,6 +12358,40 @@ async function homeLiveVideo() {
   a.setAttribute('aria-label', 'Watch the club\\u2019s stream live, video from YouTube');
   a.addEventListener('click', () => hcCount('video_race_opened_home'));
   hero.insertAdjacentElement('afterend', a);
+}
+async function homeLiveVideo() {
+  homeLiveDraw();
+  // Asked at most once a minute; Home redraws its card every poll.
+  // WHY (28 Nov 2026, stream setup plan S4.8, N12): every 20 s while a
+  // piece is open, so a link pasted mid-stream shows here inside half a
+  // minute, not after a minute's wait on top of the laptop's.
+  if (homeLiveAsking || !(Date.now() - homeLive.at > (homeLive.open ? 20000 : 60000))) return;
+  homeLiveAsking = true;
+  let good = false;
+  let id = null;
+  let open = false;
+  let openOnly = false;
+  try {
+    const answer = await fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/live', { cache: 'no-store' });
+    if (answer.ok) {
+      const body = await answer.json();
+      id = body && typeof body.live === 'string' ? body.live : null;
+      open = !!(body && (body.open === true || id));
+      openOnly = !!(body && body.openOnly === true);
+      good = true;
+    }
+  } catch (e) { /* no signal: the last answer stands a little longer */ }
+  homeLiveAsking = false;
+  const at = Date.now();
+  if (good) {
+    homeLiveGoodAt = at;
+    homeLive = { at: at, id: id, open: open, openOnly: openOnly };
+  } else if (at - homeLiveGoodAt < HOME_LIVE_KEPT_MS) {
+    homeLive = { at: at, id: homeLive.id, open: homeLive.open, openOnly: homeLive.openOnly };
+  } else {
+    homeLive = { at: at, id: null, open: false, openOnly: false };
+  }
+  homeLiveDraw();
 }
 
 async function load() {

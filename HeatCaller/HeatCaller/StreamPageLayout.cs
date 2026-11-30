@@ -340,6 +340,64 @@ internal static class StreamPageLayout
     public static bool BackToTheRaceByItself(bool beRightBackOn, bool heatCallerPutItOn, StreamChain.Picture picture) =>
         beRightBackOn && heatCallerPutItOn && picture == StreamChain.Picture.Moving;
 
+    /// <summary>
+    /// Whether the main button is held: Go live or Fix all is still running
+    /// and the button would start one of them again.
+    /// WHY (29 Nov 2026, bug hunt 25 #15): nothing held the main button
+    /// while Go live ran (ten seconds or more on a new night), so a second
+    /// press ran the whole of it twice at once - two upload measurements
+    /// sharing the line, Set up OBS twice, YouTube and OBS's stream started
+    /// twice. Only those two are held: Be right back and Stop stay
+    /// pressable whatever is running.
+    /// </summary>
+    public static bool MainHeld(bool running, MainAction action) =>
+        running && (action is MainAction.GoLive or MainAction.FixAll);
+
+    /// <summary>The same for the button as drawn: its Go live after YouTube ended the broadcast is a fix by name, and Go live all the same.</summary>
+    public static bool MainHeld(bool running, MainButton main) =>
+        MainHeld(running, main.Action) || (running && main.Action == MainAction.Fix && main.Fix == StreamChain.Fix.GoLiveAgain);
+
+    /// <summary>
+    /// Whether the guide is still open for Change the setup.
+    /// WHY (29 Nov 2026, bug hunt 25 #18): once Change the setup was pressed
+    /// nothing could close the guide again, so the fix guide ("Viewers see
+    /// it now. Put Be right back on while you fix it") never showed for the
+    /// rest of the run, nor the Stream ended line after Stop. Going live,
+    /// the stream ending, or a problem while live closes it by itself;
+    /// Close the setup closes it by hand.
+    /// </summary>
+    public static bool StillChanging(bool changing, bool live, bool wasLive, int problems) =>
+        changing && live == wasLive && !(live && problems > 0);
+
+    /// <summary>The folded guide's button, which opens the set-up steps again and closes them.</summary>
+    public static string ChangeButtonWords(bool changing) => changing ? "Close the setup" : "Change the setup";
+
+    /// <summary>
+    /// When the stream that Stop was pressed on ended, or null while it's
+    /// still running.
+    /// WHY (29 Nov 2026, bug hunt 25 #39): the Stream ended line was written
+    /// the moment the Stop question was answered, whatever the answer. No at
+    /// 40 minutes showed "Ran 40:12" when the stream ended hours later. Now
+    /// the line waits for the stream to end and uses the time it really did.
+    /// </summary>
+    public static DateTime? EndedAfterStop(bool live, DateTime? pieceEndedUtc, DateTime nowUtc) =>
+        live ? null : pieceEndedUtc ?? nowUtc;
+
+    /// <summary>
+    /// The look to put on the stream when the Studio swaps one look for
+    /// another under it (a preset for the club's copy on its first change,
+    /// or the copy for the preset again on Undo), or null when the stream is
+    /// on a different look and stays as it is.
+    /// WHY (29 Nov 2026, bug hunt 25 #4): a preset edited from the Stream
+    /// page went into a copy the stream never showed - OBS kept the
+    /// unchanged preset until the director found the copy in Look:.
+    /// </summary>
+    public static string? LookAfterSwap(string? savedLookId, string fromId, string toId)
+    {
+        var onStream = string.IsNullOrWhiteSpace(savedLookId) ? OverlayLayouts.AutoId : savedLookId.Trim();
+        return onStream == fromId && toId.Length > 0 && toId != fromId ? toId : null;
+    }
+
     /// <summary>The header's short line: "Not live · 39.4 Mbps up · 1080p30", or what's live.</summary>
     public static string HeaderLine(bool videoOn, bool live, TimeSpan liveFor, int? watching, double uploadMbps, string? quality)
     {

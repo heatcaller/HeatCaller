@@ -90,6 +90,13 @@ public static class StreamChain
         public bool ObsTakesDesktopAudio { get; init; }
         public int UnsafeSongs { get; init; }
         public double SilentSeconds { get; init; }
+        /// <summary>
+        /// How many are taking HeatCaller's stream sound from the laptop (OBS's
+        /// HeatCaller sound source is one); null when not known, or the stream
+        /// sound is off. 0 only once nobody has for a little while
+        /// (<see cref="SoundListenersToSay"/>).
+        /// </summary>
+        public int? SoundListeners { get; init; }
 
         // --- OBS to YouTube ---
         public bool ObsReconnecting { get; init; }
@@ -274,6 +281,27 @@ public static class StreamChain
         return new(LinkId.CameraAndObs, name, Light.Green, $"{obs} on {where} · HeatCaller scenes set up{camera}{moving}");
     }
 
+    /// <summary>What the Sound light says when OBS is streaming and nothing takes HeatCaller's stream sound (bug hunt 25 #19).</summary>
+    internal const string NobodyTakingSoundWords =
+        "OBS isn't taking HeatCaller's sound, so the stream is going out without it. In OBS, check the HeatCaller sound source; once the stream has stopped, Set up OBS puts it right.";
+
+    /// <summary>How long nothing may take the stream sound before the Sound light says so: longer than OBS takes to ask again after a dropped connection.</summary>
+    internal static readonly TimeSpan SoundUntakenGrace = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// The listener count the Sound light is told (<see cref="Input.SoundListeners"/>):
+    /// the count itself while anything is taking the sound, 0 once nothing
+    /// has since <paramref name="noneSinceUtc"/> for SoundUntakenGrace, and
+    /// null (not known, the light stays as it was) in between or with the
+    /// stream sound not running. So a second's gap while OBS asks again is
+    /// never an amber light (bug hunt 25 #19).
+    /// </summary>
+    internal static int? SoundListenersToSay(bool mixRunning, int listeners, DateTime? noneSinceUtc, DateTime nowUtc) =>
+        !mixRunning ? (int?)null
+        : listeners > 0 ? listeners
+        : noneSinceUtc is { } since && nowUtc - since >= SoundUntakenGrace ? 0
+        : (int?)null;
+
     internal static Status Sound(Input i)
     {
         const string name = "Sound";
@@ -299,6 +327,18 @@ public static class StreamChain
         if (!i.StreamMixOn)
         {
             return new(LinkId.Sound, name, Light.Off, "HeatCaller's stream sound is off.");
+        }
+
+        // WHY (29 Nov 2026, bug hunt 25 #19): this light never looked at
+        // whether anything was taking the stream sound. With OBS streaming
+        // and its HeatCaller sound source asking an old address (the laptop
+        // moved to another network), or not there at all, the stream went
+        // out without HeatCaller's sound under a green "HeatCaller's stream
+        // sound"; only the row's small print said "OBS isn't listening yet".
+        // No button: Set up OBS is refused while OBS streams.
+        if (i.Obs == ObsState.Streaming && i.SoundListeners is 0)
+        {
+            return new(LinkId.Sound, name, Light.Amber, NobodyTakingSoundWords);
         }
 
         var unsafeSongs = i.UnsafeSongs switch

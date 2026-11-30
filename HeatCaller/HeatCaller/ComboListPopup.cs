@@ -93,8 +93,11 @@ internal static class ComboListPopup
 
         var rowHeight = Math.Max(1, combo.ItemHeight);
         var screen = Screen.FromControl(combo).WorkingArea;
-        var roomRows = Math.Max(3, (Math.Max(screen.Bottom - combo.PointToScreen(new Point(0, combo.Height)).Y, combo.PointToScreen(Point.Empty).Y - screen.Top) - 8) / rowHeight);
-        var rows = Math.Max(1, Math.Min(combo.Items.Count, Math.Min(MostRows, roomRows)));
+        var (rows, above) = Placement(
+            combo.Items.Count,
+            roomBelow: screen.Bottom - combo.PointToScreen(new Point(0, combo.Height)).Y,
+            roomAbove: combo.PointToScreen(Point.Empty).Y - screen.Top,
+            rowHeight);
         var margin = UiLayout.AtTextSize(4);
         var width = Math.Max(combo.Width, combo.DropDownWidth) - margin * 2;
 
@@ -111,7 +114,9 @@ internal static class ComboListPopup
             Dock = DockStyle.Fill,
         };
 
-        list.Items.AddRange(combo.Items.Cast<object>().ToArray());
+        // The choices as they are now. Kept to check a pick against - see PickStillTrue.
+        var shown = combo.Items.Cast<object>().ToArray();
+        list.Items.AddRange(shown);
 
         // The rows drawn by the combo itself, as its own list draws them.
         list.DrawItem += (_, e) =>
@@ -180,11 +185,33 @@ internal static class ComboListPopup
             }
         };
 
+        // WHY (29 Nov 2026, bug hunt 25 #11): letting go of the button over
+        // a row picked it, wherever the press had been. The list opens on
+        // the press on its box, so whenever the list lay under the pointer
+        // as it opened, letting go of that same click picked whatever row
+        // was there: a different voice, time zone or driver, saved with
+        // nothing said. Only a click that began on the list picks now.
+        var pressedOnList = false;
+
+        list.MouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                pressedOnList = list.IndexFromPoint(e.Location) >= 0;
+            }
+        };
+
         list.MouseUp += (_, e) =>
         {
             var at = list.IndexFromPoint(e.Location);
+            var began = pressedOnList;
 
-            if (e.Button == MouseButtons.Left && at >= 0)
+            if (e.Button == MouseButtons.Left)
+            {
+                pressedOnList = false;
+            }
+
+            if (e.Button == MouseButtons.Left && at >= 0 && began)
             {
                 Pick(at);
             }
@@ -208,7 +235,17 @@ internal static class ComboListPopup
 
             if (!combo.IsDisposed)
             {
-                if (picked >= 0 && picked < combo.Items.Count && picked != combo.SelectedIndex)
+                // WHY (29 Nov 2026, bug hunt 25 #38): the rows here are a copy
+                // taken as the list opened, but the pick was applied by row
+                // number to the box's choices as they are when it closes. A
+                // refill in between (Race Control's Round list, each time a
+                // race is filed) moved every row up one, so clicking the heat
+                // wanted picked the one after it, and the next race could be
+                // staged against the wrong heat. A pick whose row no longer
+                // reads the same in the box is dropped: nothing changes, and
+                // the list opens fresh on the next click.
+                if (picked >= 0 && picked != combo.SelectedIndex
+                    && PickStillTrue(shown, combo.Items, picked, combo.GetItemText))
                 {
                     combo.SelectedIndex = picked;
                     RaiseCommitted?.Invoke(combo, new object[] { EventArgs.Empty });
@@ -230,7 +267,59 @@ internal static class ComboListPopup
         };
 
         Shown.AddOrUpdate(combo, menu);
-        menu.Show(combo, new Point(0, combo.Height));
+
+        if (above)
+        {
+            menu.Show(combo, new Point(0, 0), ToolStripDropDownDirection.AboveRight);
+        }
+        else
+        {
+            menu.Show(combo, new Point(0, combo.Height));
+        }
+    }
+
+    /// <summary>
+    /// How many rows the list shows and whether it opens above its box:
+    /// below when every row wanted fits there or there is no more room
+    /// above, otherwise above - and never more rows than the side it opens
+    /// on has room for (less a little for the drop-down's own edge).
+    /// </summary>
+    /// <remarks>
+    /// WHY (29 Nov 2026, bug hunt 25 #11): the rows were counted from the
+    /// LARGER of the room below and above the box, but the list was always
+    /// opened below. A long list on a box in the lower half of the screen
+    /// was taller than the room under it, so Windows slid it up over its own
+    /// box and the pointer.
+    /// </remarks>
+    internal static (int Rows, bool Above) Placement(int choices, int roomBelow, int roomAbove, int rowHeight)
+    {
+        rowHeight = Math.Max(1, rowHeight);
+
+        var wanted = Math.Max(1, Math.Min(choices, MostRows));
+        var below = Math.Max(0, (roomBelow - 8) / rowHeight);
+        var over = Math.Max(0, (roomAbove - 8) / rowHeight);
+        var above = below < wanted && over > below;
+
+        // Three rows at the least, as before, on a screen with next to no room either side.
+        return (Math.Min(wanted, Math.Max(3, above ? over : below)), above);
+    }
+
+    /// <summary>
+    /// Whether the row picked in the open list is still that choice in the
+    /// box: there is still a row with that number, and it is the same choice
+    /// or reads the same. See the WHY where a pick is applied.
+    /// </summary>
+    internal static bool PickStillTrue(System.Collections.IList shown, System.Collections.IList live, int picked, Func<object?, string?> text)
+    {
+        if (picked < 0 || picked >= shown.Count || picked >= live.Count)
+        {
+            return false;
+        }
+
+        var was = shown[picked];
+        var now = live[picked];
+
+        return Equals(was, now) || string.Equals(text(was), text(now), StringComparison.Ordinal);
     }
 
     /// <summary>The list in the drop-down: Enter and Tab pick, Esc leaves - keys a list box would otherwise keep or pass on.</summary>

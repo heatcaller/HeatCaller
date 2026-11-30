@@ -181,6 +181,11 @@ internal sealed class StreamNightFlow
     private volatile bool _testing;
     private (string NightId, int Peak) _peak = (string.Empty, 0);
 
+    // Bug hunt 25 #12, #16: the video this laptop's own Stop ended, and the
+    // one YouTube ended by itself. Only touched on the window's thread.
+    private string? _stoppedVideo;
+    private string? _endedVideo;
+
     public StreamNightFlow(StreamNightParts parts, IStreamNightScreen screen)
     {
         _p = parts;
@@ -294,11 +299,7 @@ internal sealed class StreamNightFlow
             return current;
         }
 
-        if (plan.NightId != _nightId)
-        {
-            api.Http.Guard.Reset();
-            _nightId = plan.NightId;
-        }
+        StreamNightRules.NewNightStartsTheGuard(ref _nightId, plan.NightId, api.Http.Guard);
 
         var night = new YouTubeNight(api, _p.NightStore(), plan);
 
@@ -321,6 +322,37 @@ internal sealed class StreamNightFlow
         return night;
     }
 
+    /// <summary>What the YouTube card says when a new race night lets go of yesterday's used-up allowance.</summary>
+    internal const string NewNightWords = "It's a new race night, so HeatCaller can ask YouTube again.";
+
+    /// <summary>
+    /// The Stream page's one-second tick: a new race night (6am to 6am)
+    /// starts YouTube's allowance again, and a broadcast object left saying
+    /// the allowance is gone is let go.
+    /// WHY (29 Nov 2026, bug hunt 25 #43): the allowance was only started
+    /// again inside Go live (and NightFor). With HeatCaller left open from a
+    /// night it ran out, the YouTube row stayed amber with "too many requests
+    /// today" and the background watch skipped its calls the whole next night,
+    /// until Go live was pressed. Only on the window's thread, as NightFor.
+    /// </summary>
+    public void NewNightStartsAgain(DateTime nowLocal)
+    {
+        if (_p.YouTube() is not { } api)
+        {
+            return;
+        }
+
+        StreamNightRules.NewNightStartsTheGuard(ref _nightId, YouTubeNightPlan.NightIdFor(nowLocal), api.Http.Guard);
+
+        if (StreamNightRules.LetsGoOfTheNight(_night?.State, api.Http.Guard.QuotaGone, _p.Tonight()?.Live == true))
+        {
+            // NightFor makes tonight's when it is next needed.
+            _night = null;
+            _planKey = string.Empty;
+            _screen.SayYouTube(NewNightWords);
+        }
+    }
+
     /// <summary>S5.4: YouTube is live - the piece takes its video and YouTube's own start.</summary>
     private void OnYouTubeWentLive(YouTubeNight night)
     {
@@ -338,8 +370,65 @@ internal sealed class StreamNightFlow
     }
 
     /// <summary>What YouTube is owed now (YouTubeNight.Due decides), while waiting for live or live.</summary>
-    public Task TickYouTubeAsync(CancellationToken token) =>
-        _night is { State: YouTubeNightState.WaitingForLive or YouTubeNightState.Live } night ? night.TickAsync(token) : Task.CompletedTask;
+    public async Task TickYouTubeAsync(CancellationToken token)
+    {
+        if (_night is not { State: YouTubeNightState.WaitingForLive or YouTubeNightState.Live } night)
+        {
+            return;
+        }
+
+        await night.TickAsync(token);
+
+        // Bug hunt 25 #16: looked at here, off the window's thread (the pieces
+        // are safe to read from any), and only handed over when there is
+        // something to do.
+        if (night is { State: YouTubeNightState.Live, VideoId: { } video }
+            && _p.Tonight() is { } tonight && StreamTonight.SameBroadcastCarriesOn(tonight.Pieces, video))
+        {
+            _p.Post(() => CarryOnInTheSameBroadcast(night));
+        }
+    }
+
+    /// <summary>
+    /// WHY (29 Nov 2026, bug hunt 25 #16): OBS's stream stopped and started
+    /// again while tonight's YouTube broadcast stayed live (a wrong click, or
+    /// OBS restarted inside a minute). The piece ended and a new one opened
+    /// with no video, and nothing ever gave it one: a piece's video is set
+    /// only when YouTube goes live, and it was live already. Phones lost
+    /// Watch live and every later race had no Watch button until HeatCaller
+    /// was restarted. Now the stream carries on as the piece it was
+    /// (StreamTonight.JoinBackOnto). Never for a broadcast that has ended -
+    /// by Stop here, or by YouTube - or while Test the stream runs.
+    /// </summary>
+    private void CarryOnInTheSameBroadcast(YouTubeNight night)
+    {
+        if (!ReferenceEquals(night, _night) || _testing
+            || night is not { State: YouTubeNightState.Live, VideoId: { } video }
+            || video == _stoppedVideo || video == _endedVideo)
+        {
+            return;
+        }
+
+        if (_p.Tonight()?.JoinBackOnto(video) == true)
+        {
+            _screen.CheckTheLinkSoon();
+            SayLive("OBS is streaming again inside the same YouTube broadcast, so tonight's stream carries on as one piece.");
+        }
+    }
+
+    /// <summary>
+    /// YouTube ended <paramref name="video"/> by itself (the Stream page's
+    /// once-a-minute look): an empty piece opened after it is never joined
+    /// back onto it (bug hunt 25 #16).
+    /// </summary>
+    public void NoteYouTubeEnded(string video) => _endedVideo = video;
+
+    /// <summary>
+    /// Whether this laptop's own Stop ended <paramref name="video"/>, or is
+    /// ending it now (bug hunt 25 #12): that is not YouTube ending tonight's
+    /// broadcast unasked.
+    /// </summary>
+    public bool StoppedHere(string video) => video.Length > 0 && video == _stoppedVideo;
 
     // ---------------------------------------------------------------- Set up OBS (S3)
 
@@ -400,17 +489,32 @@ internal sealed class StreamNightFlow
         // to the thread pool, so a step's "done" could land after the
         // summary - the page ended on "Show Starting soon: done." under
         // "OBS is set up for HeatCaller." Said in order, as it happens.
+        //
+        // WHY (29 Nov 2026, bug hunt 25 #40): that put each step's line on
+        // the OBS card from the thread-pool thread ObsSetup runs on - the
+        // label's text and its layout changed off the window's thread, which
+        // WinForms throws on under a debugger and can draw wrongly without
+        // one. Each line is handed to the window's thread now. They still
+        // arrive in order, and each reads the lines as they stand when it
+        // runs, so one arriving late can't put an old step under the summary.
         var progress = new InOrderProgress<ObsStepResult>(step =>
         {
-            string said;
-
             lock (lines)
             {
                 lines.Add(step.Words);
-                said = string.Join(Environment.NewLine, lines.TakeLast(8));
             }
 
-            _screen.SayObs(said);
+            _p.Post(() =>
+            {
+                string said;
+
+                lock (lines)
+                {
+                    said = string.Join(Environment.NewLine, lines.TakeLast(8));
+                }
+
+                _screen.SayObs(said);
+            });
         });
 
         var report = await Task.Run(() => ObsSetup.RunAsync(obs, choices, progress, token), token);
@@ -590,6 +694,14 @@ internal sealed class StreamNightFlow
             SayLive("Getting the club's YouTube stream ready...");
             var title = _p.Plan().Title;
             YouTubeStream stream;
+
+            // WHY (29 Nov 2026, bug hunt 25 #43): a new night's allowance was
+            // only started again inside NightFor, further down, and the call
+            // just below is refused before it is sent while the guard still
+            // says yesterday's allowance is gone. With HeatCaller left open
+            // from a night the allowance ran out, Go live said "too many
+            // requests today" every night after, until a restart.
+            StreamNightRules.NewNightStartsTheGuard(ref _nightId, _p.Plan().NightId, api.Http.Guard);
 
             try
             {
@@ -870,16 +982,24 @@ internal sealed class StreamNightFlow
 
     // ---------------------------------------------------------------- Stop (S5.7, S5.15, P8)
 
-    public async Task StopStreamAsync(CancellationToken token)
+    /// <summary>
+    /// Stop: asks first, then ends tonight's stream. True when it went ahead;
+    /// false when the director answered No, or race video is off.
+    /// WHY (29 Nov 2026, bug hunt 25 #39): this came back the same way for
+    /// No as for Yes, so the Stream page noted "Stop was asked" either way,
+    /// and a Stop cancelled at 40 minutes showed "Stream ended" when the
+    /// stream later ended by itself.
+    /// </summary>
+    public async Task<bool> StopStreamAsync(CancellationToken token)
     {
         if (!S.VideoEnabled)
         {
-            return;
+            return false;
         }
 
         if (!_screen.Confirm("Stop tonight's stream?", "Stop"))
         {
-            return;
+            return false;
         }
 
         var obs = _p.Obs();
@@ -896,11 +1016,29 @@ internal sealed class StreamNightFlow
 
         var said = new List<string>();
         var night = _night;
+        var endedOnYouTube = false;
 
         if (TierTwo && night is not null && night.Broadcast is not null)
         {
-            var ended = await Task.Run(() => night.StopAsync(token), token);
-            said.Add(ended ? night.Words ?? "Tonight's YouTube broadcast has ended." : night.Words ?? YouTubeWords.SomethingElse);
+            // WHY (29 Nov 2026, bug hunt 25 #12): the Stream page's
+            // once-a-minute look could not tell this Stop from YouTube ending
+            // the broadcast by itself. With "Start and stop OBS's stream with
+            // Go live" unticked, a director slow to stop OBS got a red
+            // "YouTube ended tonight's broadcast... Press Go live" straight
+            // after a deliberate Stop, and an empty extra piece the closing
+            // checklist then wanted a link for. The video is remembered as
+            // ended here - from before the call, as the look can see the end
+            // while this still waits on YouTube - and let go if it didn't end.
+            var video = night.VideoId ?? night.Broadcast.Id;
+            _stoppedVideo = video;
+            endedOnYouTube = await Task.Run(() => night.StopAsync(token), token);
+
+            if (!endedOnYouTube)
+            {
+                _stoppedVideo = null;
+            }
+
+            said.Add(endedOnYouTube ? night.Words ?? "Tonight's YouTube broadcast has ended." : night.Words ?? YouTubeWords.SomethingElse);
         }
 
         if (S.ObsStartStopWithGoLive && obs is not null && status.Streaming)
@@ -912,6 +1050,27 @@ internal sealed class StreamNightFlow
             said.Add(TierTwo ? "OBS is still streaming: press Stop Streaming in OBS." : "Press Stop Streaming in OBS, and end the stream in YouTube Studio.");
         }
 
+        // WHY (29 Nov 2026, bug hunt 25 #17): a piece only ever ended on
+        // OBS's own word (or the "Stream stopped" button, hidden when signed
+        // in). With OBS crashed, its PC switched off, or OBS on a second PC
+        // HeatCaller never reached, Stop asked a dead link to stop and the
+        // piece stayed open: the page counted LIVE for the rest of the night
+        // and after a restart, and nothing on the laptop could end it. Stop
+        // now ends the piece itself when it ended the YouTube broadcast, or
+        // when OBS can't be reached. (Not signed in with OBS connected, the
+        // piece still ends on OBS's word, as the director is told to stop it.)
+        var obsReachable = obs is not null && status.Connected;
+
+        if (StreamNightRules.StopEndsThePiece(endedOnYouTube, obsReachable) && _p.Tonight() is { Live: true } tonight)
+        {
+            tonight.Stopped(_p.UtcNow());
+
+            if (!obsReachable)
+            {
+                said.Add(StreamNightRules.EndedHereWords);
+            }
+        }
+
         _screen.HideStreamKey();
         SetBeRightBack(false);
         SayLive(string.Join(" ", said));
@@ -920,6 +1079,8 @@ internal sealed class StreamNightFlow
         {
             await WriteChaptersAsync(piece, night, token);
         }
+
+        return true;
     }
 
     /// <summary>
@@ -1128,6 +1289,145 @@ internal sealed class StreamNightFlow
         else
         {
             SayLive("The test didn't pass: " + verdict.Words);
+        }
+    }
+}
+
+/// <summary>
+/// The rules under the Stream page's end states and its background watch
+/// (29 Nov 2026, bug hunt 25), kept away from the window so they can be
+/// tested without one.
+/// </summary>
+internal static class StreamNightRules
+{
+    /// <summary>What Stop says when it ended tonight's stream without OBS (bug hunt 25 #17).</summary>
+    internal const string EndedHereWords = "HeatCaller can't reach OBS, so it has ended tonight's stream here. If OBS is still streaming, press Stop Streaming in OBS.";
+
+    /// <summary>
+    /// Whether Stop ends the open piece itself rather than waiting for OBS's
+    /// word (bug hunt 25 #17): when it ended the YouTube broadcast, or when
+    /// OBS can't be reached to be stopped or to say it has stopped.
+    /// </summary>
+    internal static bool StopEndsThePiece(bool endedOnYouTube, bool obsReachable) => endedOnYouTube || !obsReachable;
+
+    /// <summary>
+    /// A new race night starts YouTube's allowance again (one a night): true
+    /// when <paramref name="nightId"/> is not the night held, which it then is
+    /// (bug hunt 25 #43).
+    /// </summary>
+    internal static bool NewNightStartsTheGuard(ref string heldNightId, string nightId, QuotaGuard guard)
+    {
+        if (nightId == heldNightId)
+        {
+            return false;
+        }
+
+        guard.Reset();
+        heldNightId = nightId;
+        return true;
+    }
+
+    /// <summary>
+    /// Whether tonight's broadcast object is let go: it says the allowance
+    /// is gone, and the allowance has been started again since (only a new
+    /// race night does that). Never while a piece of tonight's stream is
+    /// open: Stop and the chapters still need the object (bug hunt 25 #43).
+    /// </summary>
+    internal static bool LetsGoOfTheNight(YouTubeNightState? state, bool guardSaysGone, bool pieceOpen) =>
+        state == YouTubeNightState.QuotaGone && !guardSaysGone && !pieceOpen;
+
+    /// <summary>What the Stream page does when YouTube says the open piece's video has ended.</summary>
+    internal enum EndedStep
+    {
+        /// <summary>Not tonight's broadcast ending by itself: leave the pieces alone, and say nothing.</summary>
+        Nothing,
+
+        /// <summary>OBS isn't sending: the piece ends when the video did.</summary>
+        EndPiece,
+
+        /// <summary>OBS is still sending: the piece ends then and a new one starts, with no video yet.</summary>
+        EndPieceAndStartNew,
+    }
+
+    /// <summary>
+    /// What to do about YouTube saying <paramref name="video"/> ended at
+    /// <paramref name="endedUtc"/> (on this laptop's clock), with the open
+    /// piece as it stands now.
+    /// WHY (29 Nov 2026, bug hunt 25 #12, #14, #17): the end was acted on with
+    /// only the video's id and "OBS is streaming" to go by. So HeatCaller's own
+    /// Stop was taken for YouTube ending the broadcast (#12); a link to last
+    /// week's video pasted into the open piece dated tonight's stream to last
+    /// week, and no race tonight got its video (#14); and with OBS gone for
+    /// the night the piece never ended at all, or - on OBS's stale "streaming"
+    /// - ended and opened a new, empty one (#17).
+    /// </summary>
+    /// <param name="openVideo">The open piece's video, or null with no piece open.</param>
+    /// <param name="openSinceUtc">When the open piece started, or null with no piece open.</param>
+    /// <param name="seenEnded">The video already acted on this run, or null.</param>
+    /// <param name="stoppedHere">This laptop's own Stop ended the video.</param>
+    /// <param name="obsSending">OBS is connected and says it is streaming.</param>
+    internal static EndedStep WhenYouTubeEnded(
+        string video, DateTime endedUtc, string? openVideo, DateTime? openSinceUtc, string? seenEnded, bool stoppedHere, bool obsSending, DateTime nowUtc)
+    {
+        // The piece has moved on since YouTube was asked (ended, or another link).
+        if (video.Length == 0 || openSinceUtc is not { } since || openVideo != video)
+        {
+            return EndedStep.Nothing;
+        }
+
+        // #12: Stop here ended it; Stop ends the piece too.
+        if (stoppedHere)
+        {
+            return EndedStep.Nothing;
+        }
+
+        // #14: a video that ended before this piece began is not what this
+        // piece is showing (an earlier stream's link, pasted by mistake), and
+        // an end in the future can't be right. Neither dates tonight's pieces.
+        if (endedUtc < since || endedUtc > nowUtc.AddMinutes(1))
+        {
+            return EndedStep.Nothing;
+        }
+
+        // #17: with OBS gone there is nothing to start a new piece for.
+        if (!obsSending)
+        {
+            return EndedStep.EndPiece;
+        }
+
+        // Once a video: a new piece is opened for the first word of it only.
+        return seenEnded == video ? EndedStep.Nothing : EndedStep.EndPieceAndStartNew;
+    }
+
+    /// <summary>
+    /// Whether the Stream page's background watch carries on after
+    /// <paramref name="ex"/>, as "not known this time".
+    /// WHY (29 Nov 2026, bug hunt 25 #13): a YouTube call that failed (the
+    /// Wi-Fi gone for a moment, the day's allowance used up, the sign-in taken
+    /// back) throws YouTubeException, which the watch did not catch. One such
+    /// failure ended the watch until HeatCaller was restarted: the lights
+    /// stopped updating, Check again did nothing, Test the stream could never
+    /// pass, and YouTube ending the broadcast was no longer noticed.
+    /// </summary>
+    internal static bool WatchCarriesOnAfter(Exception ex) =>
+        ex is YouTubeException or HttpRequestException or OperationCanceledException
+            or System.Text.Json.JsonException or InvalidOperationException or IOException;
+
+    /// <summary>
+    /// When YouTube says <paramref name="video"/> ended, on this laptop's
+    /// clock; null when it hasn't, isn't there, or YouTube couldn't be asked
+    /// this time (bug hunt 25 #13: never thrown into the watch).
+    /// </summary>
+    internal static async Task<DateTime?> EndedAtAsync(YouTubeLive api, string video, CancellationToken token)
+    {
+        try
+        {
+            var status = await api.GetVideoStatusAsync(video, token).ConfigureAwait(false);
+            return status?.ActualEndUtc is { } ended ? api.Http.ToLaptopUtc(ended) : (DateTime?)null;
+        }
+        catch (YouTubeException)
+        {
+            return null;
         }
     }
 }

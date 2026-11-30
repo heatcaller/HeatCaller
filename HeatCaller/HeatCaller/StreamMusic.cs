@@ -20,11 +20,54 @@ internal static class StreamMusic
 {
     /// <summary>
     /// Whether this track goes into the stream mix: the club's own tick when
-    /// there is one, else safe only for HeatCaller's own tracks. A null track
+    /// there is one, else safe only for HeatCaller's own tracks (IsOurs). A null track
     /// - music playing that nobody can name - is not safe.
     /// </summary>
     public static bool IsSafe(MusicTrack? track) =>
-        track is not null && (track.SafeToStream ?? track.IsBuiltIn);
+        track is not null && (track.SafeToStream ?? IsOurs(track));
+
+    /// <summary>
+    /// The songs HeatCaller ships, by the file name each one ships under
+    /// (Assets\Music beside the app; the music library copies them into the
+    /// club's music folder under the same names).
+    /// </summary>
+    internal static readonly IReadOnlySet<string> ShippedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Broadcast Song 1.mp3", "Broadcast Song 2.mp3", "Broadcast Song 3.mp3", "Broadcast Song 4.mp3",
+        "Classic Song 1.mp3", "Classic Song 3.mp3", "Classic Song 4.mp3",
+        "Pit Lane Song 1.mp3", "Pit Lane Song 2.mp3", "Pit Lane Song 3.mp3", "Pit Lane Song 4.mp3",
+        "Podium Song 1.mp3", "Podium Song 2.mp3", "Podium Song 3.mp3", "Podium Song 4.mp3",
+    };
+
+    /// <summary>
+    /// Whether this track is one of HeatCaller's own songs: listed as
+    /// Included AND its file is one HeatCaller ships.
+    /// WHY (29 Nov 2026, bug hunt 25 #50): Included (IsBuiltIn) is given by
+    /// the title alone, so a club's own Afterglow.mp3, Burnout.mp3 or Prime
+    /// Time.mp3 - somebody else's recording that happens to share a name
+    /// with one of ours - was listed Included, showed Safe to stream: Yes
+    /// and went out on YouTube, which is the Content ID strike this rule is
+    /// here to stop. The shipped files keep their working names (Podium Song
+    /// 3.mp3 plays as "Burnout"), so the file name tells ours from theirs.
+    /// A song HeatCaller no longer ships is not safe until somebody marks it.
+    /// </summary>
+    internal static bool IsOurs(MusicTrack track)
+    {
+        if (!track.IsBuiltIn || string.IsNullOrWhiteSpace(track.FilePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            return ShippedFiles.Contains(Path.GetFileName(track.FilePath.Trim()));
+        }
+        catch (ArgumentException)
+        {
+            // A path that cannot be named is not one of ours.
+            return false;
+        }
+    }
 
     /// <summary>How many of these tracks won't go on the stream. Only the tracks that can play count - pass the enabled ones.</summary>
     public static int LeftOffCount(IEnumerable<MusicTrack?>? tracks) =>

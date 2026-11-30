@@ -101,6 +101,10 @@ public sealed partial class AnnouncementService
                         : SendToListeners is not null && ListenersWanted?.Invoke() == true
                           && OfferToListenersOnly(prepared.Text, EncodeWav(prepared.Pcm, prepared.Format), shortened);
 
+                    // The stream mix's own answer (29 Nov 2026, bug hunt 25
+                    // #2) - see ClearedForTheStreamMix.
+                    var onStream = ClearedForTheStreamMix(prepared.Text, shortened);
+
                     // Rendered at the green, so its timing starts at the
                     // speaker (10 Nov 2026) - see VoiceLineTiming.
                     var timing = _lineTiming.Value;
@@ -116,7 +120,7 @@ public sealed partial class AnnouncementService
                     // WHY (23 Oct 2026, bug hunt 10): re-checked once the line is registered - see PlayPcmAsync.
                     await PlayPcmAsync(prepared.Pcm, prepared.Format, volume, DefaultTrailingSilenceSeconds, CurrentLeadingSilence,
                         started: timing is null ? null : () => timing.FirstPulled(TimingClock.NowMs),
-                        stillWanted: () => !IsCutByCountdown() && !Muted, onAir: onAir);
+                        stillWanted: () => !IsCutByCountdown() && !Muted, onStream: onStream, onAir: onAir);
                 }
                 finally
                 {

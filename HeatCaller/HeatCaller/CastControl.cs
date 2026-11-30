@@ -267,7 +267,25 @@ public sealed class CastControl : UserControl
     /// </summary>
     private sealed record SeatNotice(
         RetiredVoices.Seat Seat, Label Words, FlowLayoutPanel Buttons, Button Play, Button Switch, Button Pick,
-        ComboBox Picker, Func<SecondVoice> Voice, Action<RetiredVoices.Voice> SwitchTo);
+        ComboBox Picker, Func<SecondVoice> Voice, Action<RetiredVoices.Voice> SwitchTo)
+    {
+        /// <summary>True while this seat's Play is rendering and playing its sample - see PlayButtonOn. UI thread only.</summary>
+        public bool Playing { get; set; }
+    }
+
+    /// <summary>
+    /// Whether a seat's Play button can be pressed: the notice offers it,
+    /// there is something to play it with, and its sample is not already
+    /// being rendered.
+    /// </summary>
+    ///
+    /// WHY (29 Nov 2026, bug hunt 25 #49): Play turns itself off while its
+    /// sample renders - a paid ElevenLabs request every press - but setting
+    /// the notices out again (another seat's Play finishing, Load Voices
+    /// answering, the tab shown again) switched every seat's Play back on
+    /// from the offer alone. A second press then bought a second take and
+    /// played it over the first.
+    internal static bool PlayButtonOn(bool offer, bool canPlay, bool playing) => offer && canPlay && !playing;
 
     /// <summary>One notice per seat on this page, set up in BuildLayout.</summary>
     private SeatNotice[] _notices = Array.Empty<SeatNotice>();
@@ -1951,13 +1969,20 @@ public sealed class CastControl : UserControl
         {
             var (words, offer) = SeatNoticeFor(_voiceListEngine, notice.Voice(), notice.Seat, today, ElevenLabsVoiceGone);
 
-            notice.Words.Text = words ?? string.Empty;
+            // Its "Playing ..." line stays while its sample is still being
+            // made (bug hunt 25 #49); PlayReplacementAsync sets the notice
+            // out again when it is done.
+            if (!(notice.Playing && words is not null))
+            {
+                notice.Words.Text = words ?? string.Empty;
+            }
+
             notice.Words.ForeColor = AppTheme.Warning;
             notice.Words.Visible = words is not null;
             notice.Buttons.Visible = words is not null;
             notice.Play.Visible = offer;
             notice.Switch.Visible = offer;
-            notice.Play.Enabled = offer && PlayElevenLabsVoice is not null;
+            notice.Play.Enabled = PlayButtonOn(offer, PlayElevenLabsVoice is not null, notice.Playing);
         }
 
         _btnUseHeatCallersCast.Enabled = _voiceListEngine == VoiceEngine.ElevenLabs;
@@ -1966,12 +1991,15 @@ public sealed class CastControl : UserControl
     /// <summary>Plays the line the seat would move to in its replacement voice - ElevenLabs only (PlayElevenLabsVoice).</summary>
     private async Task PlayReplacementAsync(SeatNotice notice)
     {
-        if (PlayElevenLabsVoice is not { } play)
+        // Already rendering this seat's sample: a second press is not a
+        // second paid take (29 Nov 2026, bug hunt 25 #49) - see PlayButtonOn.
+        if (PlayElevenLabsVoice is not { } play || notice.Playing)
         {
             return;
         }
 
         var to = RetiredVoices.SeatDefault(notice.Seat);
+        notice.Playing = true;
         notice.Play.Enabled = false;
         notice.Words.Text = $"Playing {to.ShortName}...";
 
@@ -1985,6 +2013,8 @@ public sealed class CastControl : UserControl
         {
             problem = ex.Message;
         }
+
+        notice.Playing = false;
 
         if (IsDisposed)
         {

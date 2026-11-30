@@ -97,7 +97,7 @@ import { BROADCAST_TTL_SECONDS, FOLLOW_CHANNEL, followIdOf, followNameFrom, myNi
 import { PAGES_BUILD } from "./pagebuild.js";
 import { isJuniorName, NO_PRIVACY_RULES, namesAJunior, PRIVACY_CHANNEL, privacyNameKey, privacyRulesFrom, resultSweptAway, resultTakenDown, ROBOTS_TXT, UNKNOWN_PRIVACY_RULES, yearTakenDown, type PrivacyRules } from "./privacy.js";
 import { NIGHTS_FEED, nextNightIcs, nightsFeedWith, nightsIcs } from "./ics.js";
-import { hiddenAfter, liveOpenOnly, livePiece, mergedStreamBody, pieceOpen, raceVideo, stillSending, STREAM_MAX_PIECES, STREAM_NIGHTS_KEPT, STREAM_OPEN_PIECE_MAX_MS, streamBeatFrom, streamFrom, streamNightId, testTokenMatches, VIDEO_ASK_NOW_EVERY_MS, VIDEO_CHECK_FOR_MS, VideoCheck, YOUTUBE_ID, type OEmbedAsk, type RaceVideo, type Stream, type StreamBeat, type VideoCheckKeep } from "./video.js";
+import { hiddenAfter, liveOpenOnly, livePiece, mergedStreamBody, pieceOpen, raceVideo, stillSending, STREAM_MAX_PIECES, STREAM_NIGHTS_KEPT, STREAM_OPEN_PIECE_MAX_MS, streamBeatFrom, streamFrom, streamNightId, streamNightReplaced, testTokenMatches, VIDEO_ASK_NOW_EVERY_MS, VIDEO_CHECK_FOR_MS, VideoCheck, YOUTUBE_ID, type OEmbedAsk, type RaceVideo, type Stream, type StreamBeat, type VideoCheckKeep } from "./video.js";
 import { SIGNIN_MAIL, SIGNIN_MAIL_MAX, SIGNIN_MAIL_MAX_BODY, SIGNIN_MAIL_PER_HOUR, signinEmailFrom, signinItemsFrom } from "./signinmail.js";
 import { DIRECTORY_HELD_MS, directoryEntry, directoryFacts, directoryOrder, isListed, type DirectoryEntry, type DirectoryFacts } from "./directory.js";
 import { looksLikeABot, type DirectoryVisits } from "./directoryvisits.js";
@@ -357,6 +357,9 @@ const NIGHTS_OPEN_DOC = "nightsopen";
 const NIGHTS_CHANNEL = "nights";
 /** Race video: each night's stream document, kept past the night (video.ts mergedStreamBody). Private: never served. */
 const STREAM_NIGHTS_CHANNEL = "streamnights";
+
+/** How long a club's old results, swept with nothing left over, are not swept again for the same rules - see applyPrivacy. */
+const PRIVACY_SWEEP_AGAIN_MS = 24 * 60 * 60 * 1000;
 /** Race video: the races a club has hidden, remembered past the night (video.ts hiddenAfter). Private. */
 const STREAM_HIDDEN_CHANNEL = "streamhidden";
 /** Race video: what the relay's checks with YouTube learnt (video.ts VideoCheck). Private. */
@@ -1487,6 +1490,8 @@ export class Relay {
   private readonly previewEpochs = new Map<string, number>();
   /** Each club's privacy rules (privacy.ts), held for PRIVACY_HELD_MS and dropped when the laptop sends new ones. */
   private readonly privacyHeld = new Map<string, { rules: PrivacyRules; at: number }>();
+  /** The "unpublish older than" year each club's results were last swept for with nothing left to try again, and when - see applyPrivacy. */
+  private readonly privacySwept = new Map<string, { fromYear: number; at: number }>();
   /** Whether a public page names a junior, by club|page|session - held for NOINDEX_HELD_MS, dropped by any publish to the club. */
   private readonly noindexHeld = new Map<string, { names: boolean; at: number }>();
   /** Index documents being read for a preview right now, shared the same way. */
@@ -5924,8 +5929,27 @@ export class Relay {
         return;
       }
 
+      // WHY (29 Nov 2026, bug hunt 25 #36): the laptop now sends its privacy
+      // document again every ten minutes, unchanged, and each send ran the
+      // whole sweep below: every stored result opened and read one file at
+      // a time, inside the club's publish lock, so the live board, drivers'
+      // pages and check-in all waited on a regular beat for a read that
+      // grows with the archive and found nothing. Nothing older than the
+      // rules keep can arrive in between (the publish refuses it), so the
+      // same year swept again finds nothing new. A sweep that finished with
+      // nothing left over is now remembered, and the same rules are not
+      // swept again for a day. One that could not read an index or delete a
+      // result is not remembered, so the laptop's next send still tries
+      // again - which is what its resend is for.
+      const swept = this.privacySwept.get(club);
+
+      if (swept !== undefined && swept.fromYear === rules.fromYear && this.now().getTime() - swept.at < PRIVACY_SWEEP_AGAIN_MS && this.now().getTime() >= swept.at) {
+        return;
+      }
+
       let years = 0;
       let sessions = 0;
+      let clean = true as boolean;
 
       await this.withLock(club, async () => {
         // Years whose index is not JSON at all: deleted only once the sweep
@@ -5948,6 +5972,7 @@ export class Relay {
             if (e instanceof StoreReadError && e.corrupt) {
               corrupt.push(item.id);
             } else {
+              clean = false;
               this.log(`[relay] "${club}": could not read the ${item.id} results index to take it down; will try again: ${String(e)}`);
             }
 
@@ -5960,7 +5985,7 @@ export class Relay {
           for (const s of list) {
             const id = isPlainObject(s) && typeof s["id"] === "string" ? s["id"] : "";
             if (!isValidItemId(id)) continue;
-            await this.store.deleteItem(club, "results", id).catch(() => undefined);
+            await this.store.deleteItem(club, "results", id).catch(() => { clean = false; });
             sessions++;
           }
 
@@ -5980,7 +6005,7 @@ export class Relay {
         // was deleted for good although its own year was kept.
         for (const result of await this.store.listItems(club, "results")) {
           if (!resultSweptAway(rules, result.doc.body)) continue;
-          await this.store.deleteItem(club, "results", result.id).catch(() => undefined);
+          await this.store.deleteItem(club, "results", result.id).catch(() => { clean = false; });
           sessions++;
         }
 
@@ -5995,6 +6020,12 @@ export class Relay {
           this.forgetPreviews(club);
         }
       });
+
+      if (clean) {
+        this.privacySwept.set(club, { fromYear: rules.fromYear, at: this.now().getTime() });
+      } else {
+        this.privacySwept.delete(club);
+      }
 
       if (years > 0 || sessions > 0) {
         this.forgetNoindex(club);
@@ -10738,6 +10769,18 @@ export class Relay {
 
     if (night !== undefined) {
       await this.store.putItem(club, STREAM_NIGHTS_CHANNEL, night, doc);
+
+      // WHY (29 Nov 2026, bug hunt 25 #41): the laptop moves the first
+      // piece's start to YouTube's own after its first send, which renames
+      // the night, and the copy under the old name stayed for good - two
+      // copies of every signed-in night. The copy this one replaces goes
+      // (video.ts streamNightReplaced), after the new one is safely kept.
+      const replaced = streamNightReplaced(before, after);
+
+      if (replaced !== undefined) {
+        await this.store.deleteItem(club, STREAM_NIGHTS_CHANNEL, replaced).catch(() => undefined);
+      }
+
       const kept = await this.store.listItems(club, STREAM_NIGHTS_CHANNEL);
       const oldest = kept.map((k) => k.id).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
       for (const id of oldest.slice(0, Math.max(0, oldest.length - STREAM_NIGHTS_KEPT))) await this.store.deleteItem(club, STREAM_NIGHTS_CHANNEL, id);

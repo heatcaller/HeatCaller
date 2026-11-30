@@ -683,7 +683,9 @@ public sealed partial class AnnouncementService
             }
         }
 
-        SpeakFlagTake(AnnouncementEventType.RaceCompleted, text, take, profile, config, how);
+        // Kept for Play Again as the winner's line (29 Nov 2026, bug hunt 25
+        // #24): "Play winner" after the flag plays this.
+        SpeakFlagTake(AnnouncementEventType.RaceCompleted, text, take, profile, config, how, namesTheWinner: true);
     }
 
     /// <summary>

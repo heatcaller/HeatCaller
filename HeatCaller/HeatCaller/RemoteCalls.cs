@@ -109,10 +109,22 @@ internal static class RemoteCalls
             facts.HasNext ? $"All marshals for {facts.Round.Trim()}" : "All marshals", posted.Count > 0,
             posted.Count > 0 ? GapWords.Marshals(facts, rules, nowUtc) : "Nobody is posted to marshal the next race."));
 
-        foreach (var (name, post) in posted.Where(m => Sendable(m.Name)))
+        // WHY (29 Nov 2026, bug hunt 25 #25): the phone sent back only the
+        // name the announcer says, so with two marshals said the same way
+        // "Chris - Turn 4" showed, said and called Turn 1 - the first Chris's
+        // post. A shared name is now sent with its post (MarshalPick), which
+        // MenuCall finds the one marshal by.
+        foreach (var marshal in posted)
         {
-            Add(marshals, "marshal", post.Trim().Length > 0 ? $"{name} - {post.Trim()}" : name,
-                RaceControlControl.MenuCall(CallUpChoice.MarshalOne, name, facts, rules, nowUtc), name);
+            var pick = RaceControlControl.MarshalPick(marshal, posted);
+
+            if (!Sendable(pick))
+            {
+                continue;
+            }
+
+            Add(marshals, "marshal", marshal.Post.Trim().Length > 0 ? $"{marshal.Name} - {marshal.Post.Trim()}" : marshal.Name,
+                RaceControlControl.MenuCall(CallUpChoice.MarshalOne, pick, facts, rules, nowUtc), pick);
         }
 
         // Only while somebody in the next races still needs tech, as on the laptop.

@@ -421,7 +421,26 @@ public sealed partial class RaceControlControl
         var schedule = _daySchedule?.All ?? Array.Empty<ScheduleEntry>();
         var late = _daySchedule?.MinutesLate();
 
-        return NightWhereOf(program, late, id => RaceEta.ScheduledUtc(id, schedule, late, now)?.AddMinutes(Gap.PushedBackMinutes));
+        // WHY (29 Nov 2026, bug hunt 25 #9): on a race day with finals a
+        // class's mains aren't rounds until they are built from qualifying,
+        // so the count was the heats alone - see NightWhereOf. The same test
+        // the night's plan uses for the finals it has still to add
+        // (RaceProgramControl.Plan): not a club night, and a class that
+        // qualifies with no main yet.
+        var mainsToBuild = false;
+
+        try
+        {
+            mainsToBuild = _events?.Current is { IsLegacy: false, IsClubNight: false }
+                           && RaceProgramControl.ClassesAwaitingMains(program, _profiles).Count > 0;
+        }
+        catch (Exception ex)
+        {
+            // Where we are without the mains named beats no call-up.
+            StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [gap] Couldn't work out whether the finals are still to be built: {ex.Message}");
+        }
+
+        return NightWhereOf(program, late, id => RaceEta.ScheduledUtc(id, schedule, late, now)?.AddMinutes(Gap.PushedBackMinutes), mainsToBuild);
     }
 
     /// <summary>
@@ -431,15 +450,28 @@ public sealed partial class RaceControlControl
     /// </summary>
     /// <param name="program">Tonight's rounds in running order.</param>
     /// <param name="dueUtc">A round's run-sheet time by its id, or null.</param>
-    internal static NightWhere NightWhereOf(IReadOnlyList<RoundDefinition> program, int? minutesLate, Func<string, DateTime?> dueUtc)
+    /// <param name="mainsToBuild">
+    /// A class's finals are still to be built from its qualifying, so the
+    /// program is not the whole night yet (bug hunt 25 #9).
+    /// </param>
+    internal static NightWhere NightWhereOf(IReadOnlyList<RoundDefinition> program, int? minutesLate, Func<string, DateTime?> dueUtc,
+        bool mainsToBuild = false)
     {
         var raced = program.Where(r => r.Kind is RoundKind.Qualifier or RoundKind.Main).ToList();
         var left = raced.Where(r => !r.IsRecorded).ToList();
         var run = raced.Count - left.Count;
 
+        // WHY (29 Nov 2026, bug hunt 25 #9): the races built so far were
+        // handed over as the night's total. During qualifying on a finals
+        // night the program holds only the heats, so the room heard "19 of 20
+        // races run tonight, 1 race left in qualifying" and never "then the
+        // mains", with ten finals still to come - and the total jumped once
+        // they were built. With finals still to build the count is marked as
+        // not the whole night (WhereWeAreFacts.NightLine then says no total),
+        // and qualifying is followed by the mains whether one is built or not.
         if (left.Count == 0)
         {
-            return new NightWhere(run, raced.Count, string.Empty, 0, string.Empty, string.Empty, null, minutesLate);
+            return new NightWhere(run, raced.Count, string.Empty, 0, string.Empty, string.Empty, null, minutesLate, mainsToBuild);
         }
 
         if (left[0].Kind == RoundKind.Qualifier)
@@ -448,13 +480,14 @@ public sealed partial class RaceControlControl
             var firstMain = left.FirstOrDefault(r => r.Kind == RoundKind.Main);
 
             return firstMain is null
-                ? new NightWhere(run, raced.Count, "qualifying", qualifiers, string.Empty, string.Empty, null, minutesLate)
+                ? new NightWhere(run, raced.Count, "qualifying", qualifiers, mainsToBuild ? "the mains" : string.Empty, string.Empty, null,
+                    minutesLate, mainsToBuild)
                 : new NightWhere(run, raced.Count, "qualifying", qualifiers, "the mains",
-                    GapWords.Race(firstMain.RoundLabel, GapWords.SpokenClassOf(firstMain)), dueUtc(firstMain.Id), minutesLate);
+                    GapWords.Race(firstMain.RoundLabel, GapWords.SpokenClassOf(firstMain)), dueUtc(firstMain.Id), minutesLate, mainsToBuild);
         }
 
         return new NightWhere(run, raced.Count, "the mains", left.Count(r => r.Kind == RoundKind.Main), string.Empty, string.Empty, null,
-            minutesLate);
+            minutesLate, mainsToBuild);
     }
 
     /// <summary>The program's rounds by id - the first, should an id ever be there twice.</summary>
@@ -1034,16 +1067,36 @@ public sealed partial class RaceControlControl
                     return No("The program has nothing next.");
                 }
 
-                var marshal = facts.Marshals.FirstOrDefault(m => string.Equals(m.Name, who, StringComparison.OrdinalIgnoreCase));
+                // WHY (29 Nov 2026, bug hunt 25 #25): the marshal was found by
+                // the name the announcer says, and the first one with it was
+                // taken. With two marshals said the same way (a father and
+                // son, two called Chris) picking "Chris - Turn 4" said, and
+                // answered, "Chris ... Turn 1" - the wrong corner. A shared
+                // name is now picked with its post (MarshalPick), and a pick
+                // that fits two different posts is refused rather than
+                // guessed. The key carries the post too, so calling the
+                // second isn't taken as the first said again.
+                var picked = facts.Marshals
+                    .Where(m => string.Equals(MarshalPick(m, facts.Marshals), who, StringComparison.OrdinalIgnoreCase))
+                    .Distinct()
+                    .ToList();
 
-                if (marshal.Name is null)
+                if (picked.Count == 0 && facts.Marshals.Count(m => string.Equals(m.Name, who, StringComparison.OrdinalIgnoreCase)) > 1)
                 {
-                    return No($"{who} isn't posted to marshal {facts.Round.Trim()}.");
+                    return No($"More than one marshal for {facts.Round.Trim()} is called {who}. Pick the one you mean by their post.");
                 }
 
+                if (picked.Count != 1)
+                {
+                    return No(picked.Count == 0
+                        ? $"{who} isn't posted to marshal {facts.Round.Trim()}."
+                        : $"More than one marshal for {facts.Round.Trim()} is called {picked[0].Name}. Use All marshals instead.");
+                }
+
+                var marshal = picked[0];
                 var where = marshal.Post.Trim().Length > 0 ? $" to {marshal.Post.Trim()}" : string.Empty;
                 return new MenuLine(GapWords.MarshalOne(marshal.Name, marshal.Post, facts.Round), "Marshals", $"{marshal.Name}'s marshal call",
-                    $"Called {marshal.Name}{where}.", "marshal:" + marshal.Name, null);
+                    $"Called {marshal.Name}{where}.", "marshal:" + MarshalPick(marshal, facts.Marshals), null);
             }
 
             case CallUpChoice.WhatsNextOne or CallUpChoice.WhatsNextThree:
@@ -1124,6 +1177,18 @@ public sealed partial class RaceControlControl
                 return No("That isn't one of Call Up's menu items.");
         }
     }
+
+    /// <summary>
+    /// What picking one marshal sends to <see cref="MenuCall"/> (the laptop's
+    /// menu and the phone's MORE CALLS alike): the name the announcer says,
+    /// and - only when another marshal posted for the race is said the same
+    /// way - the post after it, as the menu shows it: "Chris - Turn 4".
+    /// A name nobody shares stays the bare name (bug hunt 25 #25).
+    /// </summary>
+    internal static string MarshalPick((string Name, string Post) marshal, IReadOnlyList<(string Name, string Post)> posted) =>
+        posted.Count(m => string.Equals(m.Name, marshal.Name, StringComparison.OrdinalIgnoreCase)) > 1 && marshal.Post.Trim().Length > 0
+            ? $"{marshal.Name} - {marshal.Post.Trim()}"
+            : marshal.Name;
 
     /// <summary>
     /// Books a right-click call with the gap, so the automatic lines don't say
@@ -1242,8 +1307,9 @@ public sealed partial class RaceControlControl
 
             var posted = facts.HasNext ? facts.Marshals : Array.Empty<(string Name, string Post)>();
             FillNames(marshals, allMarshals,
-                posted.Select(m => (m.Name, m.Post.Trim().Length > 0 ? $"{m.Name} - {m.Post.Trim()}" : m.Name, GapWords.MarshalOne(m.Name, m.Post, facts.Round))),
-                name => Answer(CallUpNow(CallUpChoice.MarshalOne, name)));
+                // The pick, not the bare name: two marshals said the same way are told apart by post (bug hunt 25 #25).
+                posted.Select(m => (MarshalPick(m, posted), m.Post.Trim().Length > 0 ? $"{m.Name} - {m.Post.Trim()}" : m.Name, GapWords.MarshalOne(m.Name, m.Post, facts.Round))),
+                pick => Answer(CallUpNow(CallUpChoice.MarshalOne, pick)));
             allMarshals.Text = facts.HasNext ? $"All marshals for {facts.Round.Trim()}" : "All marshals";
             allMarshals.Enabled = posted.Count > 0;
             allMarshals.ToolTipText = posted.Count > 0 ? GapWords.Marshals(facts, rules, now) : "Nobody is posted to marshal the next race.";

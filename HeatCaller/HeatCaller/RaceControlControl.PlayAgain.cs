@@ -182,7 +182,23 @@ public partial class RaceControlControl
 
     private string PlayLinesAgain(IReadOnlyList<SaidLine> lines, string caption)
     {
-        if (_announcer.PlayAgainLines(lines) is { } refused)
+        // WHY (29 Nov 2026, bug hunt 25 #45): a row of the list was live when
+        // the menu was built and was played however long the menu then stayed
+        // open - a gap or a position from two laps ago, or from before the
+        // flag. Checked again at the press, here, for every way in; and the
+        // announcer checks once more as each line reaches the speaker.
+        var over = PlayAgainPhaseNow is PlayAgainPhase.AfterTheFlag or PlayAgainPhase.BetweenRaces;
+        var stillTrue = PlayAgain.StillTrue(lines, _announcer.RaceFactsNow(), over);
+
+        if (stillTrue.Count == 0)
+        {
+            StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [voice] Play again: not played - the race has moved on since it was said.");
+            return "Not played: the race has moved on since it was said.";
+        }
+
+        lines = stillTrue;
+
+        if (_announcer.PlayAgainLines(lines, over) is { } refused)
         {
             StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [voice] Play again: not played - {refused}.");
             return $"Not played: {refused}.";

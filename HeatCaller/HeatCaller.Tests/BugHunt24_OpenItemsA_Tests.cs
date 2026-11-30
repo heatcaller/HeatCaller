@@ -60,6 +60,12 @@ public sealed class BugHunt24_OpenItemsA_Tests : IDisposable
         // The same interview written again for the same race still has it,
         // and the window is told once.
         Assert.Contains("Win the A-Main", desk.CrewNoteLines("100", "Sam", CommentaryService.CrewNote.Goal, "intro:heat1", SaturdayEvening));
+
+        // Bug hunt 25 #32: offering it to a prompt saves nothing; the window
+        // is told once a written line carries it (GoalWasSaid).
+        Assert.Empty(told);
+        desk.GoalWasSaid("100", SaturdayEvening);
+        desk.GoalWasSaid("100", SaturdayEvening);
         Assert.Equal(("100", SaturdayEvening), Assert.Single(told));
 
         var saved = profiles.Get("100")!;
@@ -93,6 +99,7 @@ public sealed class BugHunt24_OpenItemsA_Tests : IDisposable
         desk.HeldGoalGiven = (_, _) => told++;
 
         Assert.Contains("Win the A-Main", desk.CrewNoteLines("100", "Sam", CommentaryService.CrewNote.Goal, "intro:heat1", SaturdayEvening));
+        desk.GoalWasSaid("100", SaturdayEvening);
         Assert.Equal(0, told);
     }
 

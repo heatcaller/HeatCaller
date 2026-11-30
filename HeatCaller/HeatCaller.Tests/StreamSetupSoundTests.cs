@@ -16,8 +16,9 @@ public sealed class StreamSetupSoundTests
     [Fact]
     public void HeatCallers_own_beds_are_safe_to_stream_until_somebody_says_otherwise()
     {
-        Assert.True(StreamMusic.IsSafe(new MusicTrack { Title = "Neon Drive", IsBuiltIn = true }));
-        Assert.False(StreamMusic.IsSafe(new MusicTrack { Title = "Neon Drive", IsBuiltIn = true, SafeToStream = false }));
+        // Bug hunt 25 #50: one of ours is told by its shipped file name, not by the Included label alone.
+        Assert.True(StreamMusic.IsSafe(new MusicTrack { Title = "Prime Time", FilePath = "C:/Music/Broadcast Song 1.mp3", IsBuiltIn = true }));
+        Assert.False(StreamMusic.IsSafe(new MusicTrack { Title = "Prime Time", FilePath = "C:/Music/Broadcast Song 1.mp3", IsBuiltIn = true, SafeToStream = false }));
     }
 
     [Fact]
@@ -40,7 +41,7 @@ public sealed class StreamSetupSoundTests
             {
                 new MusicTrack { Title = "Mine", SafeToStream = true },
                 new MusicTrack { Title = "Pit Lane Song 1", IsBuiltIn = true, SafeToStream = false },
-                new MusicTrack { Title = "Untouched", IsBuiltIn = true },
+                new MusicTrack { Title = "Untouched", FilePath = "C:/Music/Podium Song 1.mp3", IsBuiltIn = true },
             },
         };
 
@@ -51,7 +52,7 @@ public sealed class StreamSetupSoundTests
 
         // A music.json written before the tick existed.
         var old = JsonSerializer.Deserialize<MusicSettings>(
-            "{\"Tracks\":[{\"Title\":\"Broadcast Song 1\",\"IsBuiltIn\":true},{\"Title\":\"Club song\",\"IsBuiltIn\":false}]}")!;
+            "{\"Tracks\":[{\"Title\":\"Broadcast Song 1\",\"FilePath\":\"C:/Music/Broadcast Song 1.mp3\",\"IsBuiltIn\":true},{\"Title\":\"Club song\",\"IsBuiltIn\":false}]}")!;
 
         Assert.All(old.Tracks, t => Assert.Null(t.SafeToStream));
         Assert.Equal(new[] { true, false }, old.Tracks.Select(StreamMusic.IsSafe).ToArray());
@@ -62,7 +63,7 @@ public sealed class StreamSetupSoundTests
     {
         var tracks = new[]
         {
-            new MusicTrack { Title = "Neon Drive", IsBuiltIn = true },
+            new MusicTrack { Title = "Chrome Apex", FilePath = "C:/Music/Classic Song 1.mp3", IsBuiltIn = true },
             new MusicTrack { Title = "A" },
             new MusicTrack { Title = "B" },
             new MusicTrack { Title = "C", SafeToStream = true },
@@ -78,7 +79,7 @@ public sealed class StreamSetupSoundTests
     [Fact]
     public void Nothing_is_said_when_every_song_is_safe()
     {
-        Assert.Null(StreamMusic.LeftOffWords(new[] { new MusicTrack { IsBuiltIn = true } }));
+        Assert.Null(StreamMusic.LeftOffWords(new[] { new MusicTrack { FilePath = "C:/Music/Pit Lane Song 2.mp3", IsBuiltIn = true } }));
         Assert.Null(StreamMusic.LeftOffWords(0));
         Assert.Null(StreamMusic.LeftOffWords((IEnumerable<MusicTrack?>?)null));
     }

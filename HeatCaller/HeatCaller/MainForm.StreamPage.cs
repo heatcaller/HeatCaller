@@ -140,11 +140,11 @@ public sealed partial class MainForm
     /// reached YouTube. Only in HeatCaller's own collection; never while
     /// the page is loading (the picker's own fill doesn't write to OBS).
     /// </summary>
-    private void PutLookOnTheStream()
+    private bool PutLookOnTheStream()
     {
         if (_obsLink is not { } obs || !obs.Status.Connected || !_obsCollectionCurrent || OverlayBase(obs.ObsIsThisPc) is not { } root)
         {
-            return;
+            return false;
         }
 
         var url = StreamWiring.LookUrl(root, _settings.StreamOverlayId);
@@ -153,6 +153,9 @@ public sealed partial class MainForm
             var moved = await ObsSetup.FollowOverlayAsync(obs, url, ct, ObsSetupPlan.OverlayInput);
             StreamPost(() => _obsSays.Text = moved.Words);
         });
+
+        // Bug hunt 25 #4: whether OBS was asked, so the Studio only says "the stream shows your copy" when it was.
+        return true;
     }
 
     /// <summary>G3, G4: the Studio inside the Stream page, the header (Be right back, Stop) kept above it.</summary>
@@ -184,7 +187,39 @@ public sealed partial class MainForm
             _studio = new OverlayEditorForm(store, id => root.Length == 0 ? string.Empty : StreamWiring.LookUrl(root, id), layoutId ?? look?.Id, _settings, dialogOwner: this, cameraBehind: _cameraStill is not null);
         }
 
+        _studio.LookSwapped = StudioSwappedLook;
         page.ShowStudio(_studio.Body, UiLayout.AtTextSize(760));
+
+        // WHY (29 Nov 2026, bug hunt 25 #5): the Studio's live picture was
+        // only started when its own window was shown, and here the window
+        // never is - only its page is put in this one - so the picture never
+        // came up. Started here, once the page is in.
+        _studio.StartPicture();
+    }
+
+    /// <summary>
+    /// The Studio swapped one look for another: a preset's first change made
+    /// the club's copy, or Undo took that copy away again. When the look on
+    /// the stream is the one swapped out, the other goes on the stream.
+    /// WHY (29 Nov 2026, bug hunt 25 #4): only Make a copy saved the copy
+    /// and pointed OBS at it. After Edit the graphics on a preset, every
+    /// change went into a copy that Look: didn't pick and OBS never showed,
+    /// while the page said changes show on the stream as you make them.
+    /// True only when OBS was pointed at it: a club with its own scene
+    /// collection in OBS still has the new address to copy, and the Studio
+    /// goes on saying so.
+    /// </summary>
+    private bool StudioSwappedLook(string fromId, string toId)
+    {
+        if (StreamPageLayout.LookAfterSwap(_settings.StreamOverlayId, fromId, toId) is not { } now)
+        {
+            return false;
+        }
+
+        _settings.StreamOverlayId = now;
+        _settings.Save();
+        _ = FillLooks();
+        return PutLookOnTheStream();
     }
 
     private void CloseStudio()
@@ -246,7 +281,18 @@ public sealed partial class MainForm
 
         if (_overlays is { } store)
         {
-            store.Changed += () => StreamPost(() => FillLooks());
+            // WHY (29 Nov 2026, bug hunt 25 #4): this used to throw away
+            // FillLooks' answer, so a look deleted in the Studio while it was
+            // on the stream was saved as Race night (auto) here, and closing
+            // the Studio then saw nothing gone - OBS stayed on a page saying
+            // the overlay isn't in HeatCaller any more.
+            store.Changed += () => StreamPost(() =>
+            {
+                if (FillLooks())
+                {
+                    PutLookOnTheStream();
+                }
+            });
         }
     }
 
@@ -264,6 +310,23 @@ public sealed partial class MainForm
 
         var live = _streamTonight?.Live == true;
         var quality = PickedQuality();
+        var streaming = live || _obsLink?.Status.Streaming == true;
+
+        // WHY (29 Nov 2026, bug hunt 25 #39): the Stream ended line was
+        // written as soon as the Stop question was answered - No included -
+        // with the length and the viewers as they were at that press. It
+        // waits for the stream to end now, and says how long it really ran.
+        if (_stopAsked && StreamPageLayout.EndedAfterStop(streaming, _streamTonight?.Pieces.LastOrDefault()?.EndedUtc, DateTime.UtcNow) is { } endedUtc)
+        {
+            _stopAsked = false;
+            _streamEndedWords = StreamWiring.EndedWords(_stopAskedSince, endedUtc, _streamFlow?.PeakViewersTonight(DateTime.Now), _chaptersBlock.Length > 0);
+        }
+        else if (streaming && !_stopAsked && _streamEndedWords.Length > 0)
+        {
+            // A stream running again (Go live from any button) isn't the one that ended.
+            _streamEndedWords = string.Empty;
+        }
+
         _lookLive.Visible = live;
 
         return new StreamPageControl.PageFacts
@@ -289,9 +352,72 @@ public sealed partial class MainForm
     /// <summary>L15: what the Stream ended state says, set when Stop ends the night's stream.</summary>
     private string _streamEndedWords = string.Empty;
 
+    /// <summary>Stop was pressed on the main button; the Stream ended line is written once the stream has ended (bug hunt 25 #39).</summary>
+    private bool _stopAsked;
+
+    /// <summary>When the stream that Stop was pressed on started.</summary>
+    private DateTime? _stopAskedSince;
+
+    /// <summary>Go live or Fix all from the main button is still running (bug hunt 25 #15).</summary>
+    private bool _streamMainRunning;
+
+    /// <summary>
+    /// The main button's long work, one at a time.
+    /// WHY (29 Nov 2026, bug hunt 25 #15): StreamRun only holds the button
+    /// it is given, and the main button gave it none, so a second press (a
+    /// double-click is two) ran Go live twice at once: two upload
+    /// measurements sharing the line, Set up OBS twice, YouTube and OBS's
+    /// stream started twice. Held here, and the button is off meanwhile.
+    /// The small Go live beside the main button and the YouTube light's Go
+    /// live come through here too: they only held themselves, so either
+    /// could start Go live on top of a Fix all still running.
+    /// <paramref name="button"/> is the pressed button when it has its own
+    /// off-while-it-runs look (StreamRun gives it that).
+    /// </summary>
+    private void StreamRunMain(Func<CancellationToken, Task> work, Button? button = null)
+    {
+        // A button already off is running its own work: StreamRun would turn
+        // the press away without running anything, and the hold below would
+        // never be let go.
+        if (_streamMainRunning || button is { Enabled: false })
+        {
+            return;
+        }
+
+        _streamMainRunning = true;
+
+        if (_streamPage is { } page)
+        {
+            page.MainRunning = true;
+        }
+
+        StreamRun(button, async ct =>
+        {
+            try
+            {
+                await work(ct);
+            }
+            finally
+            {
+                _streamMainRunning = false;
+
+                if (_streamPage is { IsDisposed: false } shown)
+                {
+                    shown.MainRunning = false;
+                }
+            }
+        });
+    }
+
     /// <summary>The one main button (StreamPageLayout.Main).</summary>
     private void OnStreamMain(StreamPageLayout.MainButton main)
     {
+        // Bug hunt 25 #15: Go live or Fix all is still running; not again on top of it.
+        if (StreamPageLayout.MainHeld(_streamMainRunning, main))
+        {
+            return;
+        }
+
         switch (main.Action)
         {
             case StreamPageLayout.MainAction.TurnOn:
@@ -301,10 +427,20 @@ public sealed partial class MainForm
                 break;
             case StreamPageLayout.MainAction.GoLive:
                 _streamEndedWords = string.Empty;
-                StreamRun(null, Flow.GoLiveAsync);
+                _stopAsked = false;
+                StreamRunMain(Flow.GoLiveAsync);
                 break;
             case StreamPageLayout.MainAction.Fix:
                 _streamPage?.Problems.Fixing(RowOf(main.Fix), StreamPageControl.FixWords(main.Fix));
+
+                // Bug hunt 25 #15: the main button's Go live after YouTube ended
+                // the broadcast is Go live too, and is held the same way.
+                if (main.Fix == StreamChain.Fix.GoLiveAgain)
+                {
+                    StreamRunMain(Flow.GoLiveAsync);
+                    break;
+                }
+
                 OnStreamFix(main.Fix);
                 break;
             case StreamPageLayout.MainAction.FixAll:
@@ -314,7 +450,7 @@ public sealed partial class MainForm
                 }
 
                 // F3: what Go live does before YouTube, in order, stopping only at a person's step.
-                StreamRun(null, async ct => await Flow.FixWhatItCanAsync(ct));
+                StreamRunMain(async ct => await Flow.FixWhatItCanAsync(ct));
                 break;
             case StreamPageLayout.MainAction.BeRightBack:
                 _autoBrbOn = false;
@@ -324,8 +460,19 @@ public sealed partial class MainForm
                 StreamRun(null, async ct =>
                 {
                     var since = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null)?.StartedUtc;
-                    await Flow.StopStreamAsync(ct);
-                    _streamEndedWords = StreamWiring.EndedWords(since, DateTime.UtcNow, Flow.PeakViewersTonight(DateTime.Now), _chaptersBlock.Length > 0);
+
+                    // WHY (29 Nov 2026, bug hunt 25 #39): StopStreamAsync
+                    // came back the same way for No as for Yes, and the
+                    // Stream ended line was written here either way. It says
+                    // which now: a Stop answered No notes nothing, so nothing
+                    // shows even when the stream later ends by itself. A Stop
+                    // that went ahead is only noted; StreamPageFacts writes
+                    // the line when the stream has really ended.
+                    if (await Flow.StopStreamAsync(ct))
+                    {
+                        _stopAskedSince = since;
+                        _stopAsked = true;
+                    }
                 });
                 break;
         }
