@@ -52,7 +52,7 @@ Under the main button, a strip says what **Go live** and **Test the stream** are
 
 **The guide** is **Set up streaming** until each step has worked once on this laptop. After that it's one line, unless something stops working: then it's the fix guide (see [When something stops working](#when-something-stops-working)).
 
-**The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live, a line of six lights sits above the rows, and when everything works the rows fold into it. **Show each part** under the lights shows the rows again, and **Hide each part** folds them; a row you open and close again folds back by itself.
+**The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live, a line of six lights sits above the rows, and when everything works the rows fold into it. Click a light to open its row. **Show each part** under the lights shows the rows again, and **Hide each part** folds them; a row you open and close again folds back by itself.
 
 Under the rows, a line reminds you: "This event is streamed: put the notice on the door (Print the notice, under Sound), and keep the camera off the pits."
 
@@ -96,7 +96,7 @@ From the moment OBS connects, live or not, HeatCaller checks every few seconds:
 
 While you're live, a problem with any of these is red. Before you go live, a camera problem is amber, so setting up with the lens cap on doesn't shout at you. Each change in the camera is written to the log, for example "The camera (Elgato Facecam 4K) isn't in OBS's list of cameras: unplugged?".
 
-**On every page.** While you're live, a red light shows as a strip across the top of HeatCaller, whichever page you're on, with **Open Stream**. An amber light shows there only if it turned amber after the stream went live: a warning that was already there when you went live stays on the **Stream** page. The strip goes when the light is green again. Once you've been live, a red light keeps showing there after the stream stops (OBS closed, or OBS giving up on YouTube). If HeatCaller isn't the window in front when the strip goes red, its taskbar button flashes. With race video off, the strip never shows.
+**On every page.** While you're live, a red light shows as a strip across the top of HeatCaller, whichever page you're on, with **Open Stream** and **Dismiss**. The strip is in HeatCaller's own colours, with a red or amber stripe down its left edge. An amber light shows there only if it turned amber after the stream went live: a warning that was already there when you went live stays on the **Stream** page. The strip goes when the light is green again. Once you've been live, a red light keeps showing there after the stream stops (OBS closed, or OBS giving up on YouTube). If HeatCaller isn't the window in front when the strip goes red, its taskbar button flashes. **Dismiss** hides the problem the strip is showing; a different problem, or the same one back after it cleared, shows again. With race video off, the strip never shows.
 
 After **Stop**, the guide shows **Stream ended**: how long the stream ran, the most watching, where **Copy chapters** is, and the night's problems, for example "2 problems tonight: Camera and OBS 1:12 (Restart camera), Upload 0:20". It stays until you go live again.
 
@@ -285,7 +285,7 @@ Press **Measure** beside **Upload speed (Mbps):** to measure the venue's upload,
 | 720p30 | 3,000 Kbps | about 5.5 Mbps |
 | 720p30 1500 | 1,500 Kbps | for a slow upload; expect it to stall |
 
-**From the upload speed** goes up to 1080p30; pick 1080p60 yourself only when the streaming PC encodes on its graphics card. The stream uses about 55% of the upload, so the club's pages and Listen Live still get through. Spectators watching on the same Wi-Fi use some of it too. **Set up OBS** puts the quality into OBS. **Lower the quality** (beside a light that says the upload can't keep up) picks the next one down and puts it into OBS. While OBS is streaming it's only saved: press **Set up OBS** after the stream stops.
+**From the upload speed** goes up to 1080p30; pick 1080p60 yourself only when the streaming PC encodes on its graphics card. The stream uses about 55% of the upload, so the club's pages and Listen Only still get through. Spectators watching on the same Wi-Fi use some of it too. **Set up OBS** puts the quality into OBS. **Lower the quality** (beside a light that says the upload can't keep up) picks the next one down and puts it into OBS. While OBS is streaming it's only saved: press **Set up OBS** after the stream stops.
 
 ## The Sound row
 
@@ -335,7 +335,7 @@ Drivers can say **It opens too early** or **It opens too late** from under the p
 
 ## Who sees video, and taking it down
 
-- **One sound at a time on a phone.** Tapping **Watch live** or **Watch my race** turns **Listen** off, and tapping **Listen live** closes the video, since the video's sound carries the announcer a few seconds behind **Listen**. When a phone won't start the video with its sound, it plays muted with **Tap for sound** over its corner; that tap turns **Listen** off too. A video that comes back by itself, when the driver returns to the **Live** tab, plays muted and leaves **Listen** on.
+- **One sound at a time on a phone.** Tapping **Watch live** or **Watch my race** turns **Listen** off, and tapping **Listen Only** closes the video, since the video's sound carries the announcer a few seconds behind **Listen**. When a phone won't start the video with its sound, it plays muted with **Tap for sound** over its corner; that tap turns **Listen** off too. A video that comes back by itself, when the driver returns to the **Live** tab, plays muted and leaves **Listen** on.
 
 - **Show it on the public results too (juniors' races stay on their own night)** (on by default): every race with video shows it on Results as well as on each driver's night. Off: only on each driver's own night.
 - **Juniors' races** (any race with a driver whose profile is marked junior, or with a club rental transponder in it) only ever show on each driver's own night, never on public results. On the stream itself, juniors' names are shortened: see [Junior drivers](../screens/stream-overlays.md#junior-drivers).

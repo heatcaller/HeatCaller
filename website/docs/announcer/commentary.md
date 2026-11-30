@@ -701,7 +701,7 @@ It's said once for each next race. The written call-ups still go out:
 
 **The phone and the PA agree.** The call-up is for the same race the drivers' phones show as "You're up next". If **Start Next** would start a race with nobody on its grid yet, such as a main that hasn't been seeded, the announcer calls nothing rather than send the wrong drivers to the stand, and the console says why.
 
-**Call-ups go out with captions.** Like the Timetable's reminders, every line in the gap shows on the Big Screen and the overlay and plays to anyone using **Listen live** on the club's page, so a driver with earbuds in hears "you're up next" too.
+**Call-ups go out with captions.** Like the Timetable's reminders, every line in the gap shows on the Big Screen and the overlay and plays to anyone using **Listen Only** on the club's page, so a driver with earbuds in hears "you're up next" too.
 
 **The console says why a call-up didn't go**, once a gap per reason, on a line starting `[gap]`: "Call-up for Heat 3 held - inside the quiet before the call".
 

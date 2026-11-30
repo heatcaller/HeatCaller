@@ -214,7 +214,7 @@ describe("stream follow-ups: a tap on Listen live keeps the live video closed", 
     await p.tapListen();
 
     assert.equal(p.page.get("listennote").textContent, "This browser cannot play it.");
-    assert.equal(p.page.get("listenbtn").textContent, "Listen live");
+    assert.equal(p.page.get("listenbtn").textContent, "Listen Only");
     assert.equal(p.listening(), false);
     assert.equal(dockFrame(p.page), playing, "the same player: never left with neither");
     assert.equal(nightMemory(p.page), "open", "nothing kept as closed");
