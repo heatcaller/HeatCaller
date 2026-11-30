@@ -605,11 +605,13 @@ A qualifying round's or a main's results are final when:
 
 The alert then goes within about 10 seconds, with the final place, including any correction you made in the meantime. Once a round is final it stays final: correcting a result after that doesn't send the alert again.
 
+A heat waits for its whole round: the drivers in Q1 Heat 1 aren't told until every Q1 heat of the class has run and Q1's window has run out. A main is its own round.
+
 While results are held, a strip at the top of **Next Steps** says which, and why: for example "Stock Q2 results have a query waiting in the Inbox. Drivers' result alerts are held until they're final." Press **Make Results Final** to make them final at once. With several rounds held, the strip shows the one that has waited longest, and how many more there are.
 
 To make every round wait for you, tick **Only the race director makes results final** on the **Club Website** page, under **Protest window (min):**. Then a round's alerts go only when you press **Make Results Final**, even after the window has run out. This works with a window of 0 too.
 
-A practice, a demo race and a race outside a race day aren't held. With a window of 0 and the option unticked, alerts go as soon as the race is filed, as before. Closing the race day makes everything still held final.
+A practice, a demo race and a race outside a race day aren't held. With a window of 0 and the option unticked, alerts go as soon as the race is filed, as before. Closing the race day makes everything still held final, and drivers are sent their alerts then; someone following a driver isn't told about a race that ended more than an hour before.
 
 !!! note
     This needs the new relay. Until your relay is updated, alerts still go as soon as a race is filed.

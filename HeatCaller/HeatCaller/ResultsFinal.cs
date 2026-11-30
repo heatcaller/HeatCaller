@@ -93,6 +93,69 @@ internal static class ResultsFinal
     /// <summary>The key a final round is kept under on the race day: its class and its window.</summary>
     public static string Key(string className, string windowKey) => $"{(className ?? string.Empty).Trim()}|{windowKey}";
 
+    /// <summary>
+    /// The window key of the round a race is in, read from the round itself
+    /// - the same key ProtestWindow.ForRound gives its window ("Q2", or "#"
+    /// and the round's id for a main or a heat of its own). Read without the
+    /// window, so a round made final stays final when a heat of it is
+    /// deleted and put back, run again or added, and its window goes away
+    /// for a while: its drivers must not be held, and told, a second time.
+    /// </summary>
+    public static string WindowKeyOf(RoundDefinition round, IReadOnlyList<RoundDefinition> classDayRounds)
+    {
+        if (round.Kind != RoundKind.Qualifier)
+        {
+            return "#" + round.Id;
+        }
+
+        var key = HeatBalanceForm.RoundKeyFor(round, classDayRounds);
+        return key is null ? "#" + round.Id : "Q" + key;
+    }
+
+    /// <summary>One class's say on one race: why it is held (or None), its window, and when it went final.</summary>
+    public readonly record struct Decision(Hold Hold, ProtestWindow.RoundWindow? Window, string? Key, DateTime? FinalAt, bool JustWentFinal);
+
+    /// <summary>
+    /// Everything MainForm reads for one race and one of its classes, turned
+    /// into a Decision. <paramref name="round"/> is the race's round, null
+    /// for none; <paramref name="tonight"/> whether it is a round of the race
+    /// day open (false with none open). <paramref name="finals"/> is the day's
+    /// RaceEvent.FinalResults. <paramref name="queriesWaiting"/> counts the
+    /// waiting queries about any race of the round's window. JustWentFinal
+    /// says to keep it final now (the window ran out with nothing waiting).
+    /// </summary>
+    public static Decision Decide(SessionRecord race, RoundDefinition? round, bool tonight, string className,
+        IReadOnlyList<RoundDefinition> classDayRounds, Func<string, SessionRecord?> sessionOf, int minutes, bool directorOnly,
+        IReadOnlyDictionary<string, DateTime> finals, int queriesWaiting, DateTime nowUtc)
+    {
+        var none = new Decision(Hold.None, null, null, null, false);
+
+        if (race.IsNotScored() || round is not { Kind: RoundKind.Qualifier or RoundKind.Main } || !tonight || (minutes <= 0 && !directorOnly))
+        {
+            return none;
+        }
+
+        // Final once is final for good - looked up from the round, before
+        // anything about its window, so a heat deleted and put back (or run
+        // again) never holds a final round's drivers a second time.
+        var key = Key(className, WindowKeyOf(round, classDayRounds));
+
+        if (finals.TryGetValue(key, out var madeFinalAt))
+        {
+            return none with { Key = key, FinalAt = madeFinalAt };
+        }
+
+        // At least a minute, so a director-only club with no timer still gets
+        // the round's window (its name): HoldFor reads the closing time only
+        // when there is a timer.
+        var window = ProtestWindow.ForRound(round, classDayRounds, sessionOf, Math.Max(1, minutes), race);
+        var hold = HoldFor(true, minutes, directorOnly, window, false, queriesWaiting > 0, nowUtc);
+
+        return hold == Hold.None
+            ? new Decision(Hold.None, window, key, nowUtc, true)
+            : new Decision(hold, window, key, null, false);
+    }
+
     /// <summary>A round held right now, for Next Steps' strip.</summary>
     public sealed record Held(string ClassName, ProtestWindow.RoundWindow Window, Hold Hold, int QueriesWaiting)
     {

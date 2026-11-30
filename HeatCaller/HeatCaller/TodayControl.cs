@@ -107,11 +107,27 @@ public sealed class TodayControl : UserControl
     /// <summary>The round the strip names, for its button.</summary>
     private ResultsFinal.Held? _heldShown;
 
+    /// <summary>
+    /// Whether the strip is meant to show. Kept rather than read back from
+    /// Visible, which says false for a strip on a page not on screen - and
+    /// the tick refreshes it from every page.
+    /// </summary>
+    private bool _heldStripOn;
+
     /// <summary>The strip's words as shown, for the tests.</summary>
-    internal string HeldStripText => _heldStrip.Visible ? _lblHeld.Text : string.Empty;
+    internal string HeldStripText => _heldStripOn ? _lblHeld.Text : string.Empty;
 
     /// <summary>Presses Make Results Final, for the tests.</summary>
-    internal void PressMakeResultsFinal() => _btnMakeFinal.PerformClick();
+    internal void PressMakeResultsFinal() => MakeShownResultsFinal();
+
+    private void MakeShownResultsFinal()
+    {
+        if (_heldShown is { } held)
+        {
+            MakeResultsFinalRequested?.Invoke(held);
+            RefreshHeldResults();
+        }
+    }
 
     /// <summary>Shows, updates or hides the held-results strip from HeldResults.</summary>
     public void RefreshHeldResults()
@@ -143,8 +159,9 @@ public sealed class TodayControl : UserControl
             _lblHeld.AccessibleName = text;
         }
 
-        if (_heldStrip.Visible != show)
+        if (_heldStripOn != show)
         {
+            _heldStripOn = show;
             _heldStrip.Visible = show;
             FitParts();
         }
@@ -414,14 +431,7 @@ public sealed class TodayControl : UserControl
         _lblHeld.ForeColor = AppTheme.TextDark;
         _lblHeld.Font = AppTheme.BoldFont;
         AppTheme.StyleButton(_btnMakeFinal, AppTheme.ButtonKind.Primary);
-        _btnMakeFinal.Click += (_, _) =>
-        {
-            if (_heldShown is { } held)
-            {
-                MakeResultsFinalRequested?.Invoke(held);
-                RefreshHeldResults();
-            }
-        };
+        _btnMakeFinal.Click += (_, _) => MakeShownResultsFinal();
         _tips.SetToolTip(_btnMakeFinal, "Makes these results final now. Drivers' result alerts go to their phones straight away.");
         _heldStrip.Controls.Add(_lblHeld);
         _heldStrip.Controls.Add(_btnMakeFinal);

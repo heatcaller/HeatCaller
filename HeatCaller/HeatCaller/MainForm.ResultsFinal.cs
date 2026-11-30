@@ -44,49 +44,30 @@ public partial class MainForm
 
         try
         {
-            if (race.IsNotScored()
-                || race.RoundId is not { Length: > 0 } roundId
-                || _rounds?.Get(roundId) is not { Kind: RoundKind.Qualifier or RoundKind.Main } round
+            if (race.RoundId is not { Length: > 0 } roundId
+                || _rounds?.Get(roundId) is not { } round
                 || _raceProgram is null
-                || _raceEvents?.Active is not { IsLegacy: false } day
-                || _raceEvents.ActiveRoundScope() is { } scope && !scope.Contains(round.Id))
+                || _raceEvents?.Active is not { IsLegacy: false } day)
             {
                 return none;
             }
 
-            var minutes = _settings.ProtestMinutesFor(day);
-            var directorOnly = _settings.ResultsFinalByDirectorOnly;
-
-            if (minutes <= 0 && !directorOnly)
-            {
-                return none;
-            }
-
+            var tonight = _raceEvents.ActiveRoundScope() is not { } scope || scope.Contains(round.Id);
             var classRounds = _raceProgram.ClassRoundsTonight(className);
+            var queries = round.Kind is RoundKind.Qualifier or RoundKind.Main
+                ? QueriesWaitingOn(ResultsFinal.RoundsOfWindow(round, classRounds), race)
+                : 0;
 
-            // At least a minute, so a director-only club with no timer still
-            // gets the round's window (its name and key): HoldFor reads the
-            // closing time only when there is a timer.
-            var window = ProtestWindow.ForRound(round, classRounds, _sessionHistory.Get, Math.Max(1, minutes), race);
+            var decision = ResultsFinal.Decide(race, round, tonight, className, classRounds, _sessionHistory.Get,
+                _settings.ProtestMinutesFor(day), _settings.ResultsFinalByDirectorOnly, day.FinalResults, queries, DateTime.UtcNow);
 
-            if (window is null)
-            {
-                return none with { Hold = ResultsFinal.Hold.RoundRunning };
-            }
-
-            var key = ResultsFinal.Key(className, window.Key);
-            DateTime? finalAt = day.FinalResults.TryGetValue(key, out var at) ? at : null;
-            var queries = finalAt is null ? QueriesWaitingOn(ResultsFinal.RoundsOfWindow(round, classRounds), race) : 0;
-            var hold = ResultsFinal.HoldFor(true, minutes, directorOnly, window, finalAt is not null, queries > 0, DateTime.UtcNow);
-
-            if (hold == ResultsFinal.Hold.None && finalAt is null)
+            if (decision is { JustWentFinal: true, Key: { } key, FinalAt: { } at })
             {
                 // Final by the timer just now: kept, so it stays final.
-                finalAt = DateTime.UtcNow;
-                NoteResultsFinal(day.Id, key, finalAt.Value);
+                NoteResultsFinal(day.Id, key, at, $"{className} {decision.Window?.What}".Trim());
             }
 
-            return new ResultsHoldInfo(hold, window, queries, finalAt, className);
+            return new ResultsHoldInfo(decision.Hold, decision.Window, queries, decision.FinalAt, className);
         }
         catch (Exception ex)
         {
@@ -113,14 +94,14 @@ public partial class MainForm
     }
 
     /// <summary>Keeps a round final on its race day, on this thread: the store is the window's.</summary>
-    private void NoteResultsFinal(string dayId, string key, DateTime atUtc)
+    private void NoteResultsFinal(string dayId, string key, DateTime atUtc, string words)
     {
         void Note()
         {
             if (_raceEvents?.Get(dayId) is { } day && day.FinalResults.TryAdd(key, atUtc))
             {
                 _raceEvents.Save();
-                OnClientRawMessage($"{AppTime.LogStampNow()}  [program] {key.Replace("|", " ")} results are final - drivers' result alerts can go.");
+                OnClientRawMessage($"{AppTime.LogStampNow()}  [program] {words} results are final - drivers' result alerts can go.");
             }
         }
 
@@ -387,7 +368,7 @@ public partial class MainForm
             return;
         }
 
-        NoteResultsFinal(day.Id, held.Key, DateTime.UtcNow);
+        NoteResultsFinal(day.Id, held.Key, DateTime.UtcNow, $"{held.ClassName} {held.Window.What}".Trim());
         SendWhatWentFinal();
     }
 }

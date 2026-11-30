@@ -163,4 +163,147 @@ public sealed class ResultsFinalTests
         Assert.DoesNotContain("\"finalAt\"", json);
         Assert.Contains("\"held\":true", JsonSerializer.Serialize(new NightRace { Sid = "s", Held = true }));
     }
+
+    // ------------------------------------------------------------ one race, as MainForm asks
+
+    private static SessionRecord Ran(string id, string roundId, DateTime ended) =>
+        new() { Id = id, RoundId = roundId, SessionType = RaceSessionType.Race, StartedAtUtc = ended.AddMinutes(-5), EndedAtUtc = ended };
+
+    private static RoundDefinition Q(string id, string label, string? session = null) =>
+        new() { Id = id, ClassName = "Stock", RoundLabel = label, Kind = RoundKind.Qualifier, LinkedSessionId = session };
+
+    private static readonly Dictionary<string, DateTime> NoFinals = new();
+
+    private static ResultsFinal.Decision Decide(SessionRecord race, IReadOnlyList<RoundDefinition> rounds, Dictionary<string, SessionRecord> sessions,
+        DateTime now, int minutes = 5, bool directorOnly = false, IReadOnlyDictionary<string, DateTime>? finals = null, int queries = 0, bool tonight = true) =>
+        ResultsFinal.Decide(race, rounds.First(r => r.Id == race.RoundId), tonight, "Stock", rounds, sessions.GetValueOrDefault, minutes, directorOnly,
+            finals ?? NoFinals, queries, now);
+
+    [Fact]
+    public void A_filed_heat_is_held_until_its_round_is_in_and_its_window_runs_out()
+    {
+        var h1 = Ran("s1", "q1h1", T0.AddMinutes(-10));
+        var h2 = Ran("s2", "q1h2", T0);
+        var sessions = new Dictionary<string, SessionRecord> { ["s1"] = h1 };
+        var rounds = new List<RoundDefinition> { Q("q1h1", "Q1 Heat 1", "s1"), Q("q1h2", "Q1 Heat 2") };
+
+        // Heat 2 still to run: Heat 1's drivers wait.
+        Assert.Equal(ResultsFinal.Hold.RoundRunning, Decide(h1, rounds, sessions, T0.AddMinutes(-9)).Hold);
+
+        // Heat 2 just filed: the window is open for both heats.
+        sessions["s2"] = h2;
+        rounds[1].LinkedSessionId = "s2";
+        var open = Decide(h1, rounds, sessions, T0.AddMinutes(1));
+        Assert.Equal(ResultsFinal.Hold.Window, open.Hold);
+        Assert.Equal(ResultsFinal.Key("Stock", open.Window!.Key), open.Key);
+        Assert.Equal(ResultsFinal.Hold.Window, Decide(h2, rounds, sessions, T0.AddMinutes(1)).Hold);
+
+        // A query waiting about Heat 2 holds the whole round after the window.
+        Assert.Equal(ResultsFinal.Hold.Query, Decide(h1, rounds, sessions, T0.AddMinutes(6), queries: 1).Hold);
+
+        // Answered: final, and to be kept final.
+        var final = Decide(h1, rounds, sessions, T0.AddMinutes(6));
+        Assert.Equal(ResultsFinal.Hold.None, final.Hold);
+        Assert.True(final.JustWentFinal);
+        Assert.Equal(T0.AddMinutes(6), final.FinalAt);
+    }
+
+    [Fact]
+    public void Director_only_holds_until_the_round_is_made_final_and_it_stays_final()
+    {
+        var h1 = Ran("s1", "q1h1", T0);
+        var sessions = new Dictionary<string, SessionRecord> { ["s1"] = h1 };
+        var rounds = new List<RoundDefinition> { Q("q1h1", "Q1 Heat 1", "s1") };
+
+        Assert.Equal(ResultsFinal.Hold.Director, Decide(h1, rounds, sessions, T0.AddHours(1), directorOnly: true).Hold);
+
+        var finals = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase) { [ResultsFinal.Key("Stock", ResultsFinal.WindowKeyOf(rounds[0], rounds))] = T0.AddHours(1) };
+        var made = Decide(h1, rounds, sessions, T0.AddHours(2), directorOnly: true, finals: finals, queries: 3);
+
+        Assert.Equal(ResultsFinal.Hold.None, made.Hold);
+        Assert.False(made.JustWentFinal);
+        Assert.Equal(T0.AddHours(1), made.FinalAt);
+    }
+
+    [Fact]
+    public void A_final_round_stays_final_when_a_heat_is_added_or_put_back_and_has_still_to_run()
+    {
+        // Q1 was final; then a heat was added to it (or deleted and put back) and
+        // hasn't run. Without the round's own key that read "round still running"
+        // and held - then alerted - its drivers a second time.
+        var h1 = Ran("s1", "q1h1", T0);
+        var sessions = new Dictionary<string, SessionRecord> { ["s1"] = h1 };
+        var rounds = new List<RoundDefinition> { Q("q1h1", "Q1 Heat 1", "s1"), Q("q1h2", "Q1 Heat 2") };
+        var finals = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase) { [ResultsFinal.Key("Stock", ResultsFinal.WindowKeyOf(rounds[0], rounds))] = T0 };
+
+        Assert.Equal(ResultsFinal.Hold.None, Decide(h1, rounds, sessions, T0.AddMinutes(20), finals: finals).Hold);
+    }
+
+    [Fact]
+    public void Demos_practice_and_another_night_s_races_are_never_held()
+    {
+        var h1 = Ran("s1", "q1h1", T0);
+        var sessions = new Dictionary<string, SessionRecord> { ["s1"] = h1 };
+        var rounds = new List<RoundDefinition> { Q("q1h1", "Q1 Heat 1", "s1") };
+
+        Assert.Equal(ResultsFinal.Hold.None, Decide(h1, rounds, sessions, T0, directorOnly: true, tonight: false).Hold);
+
+        var practice = new List<RoundDefinition> { new() { Id = "q1h1", ClassName = "Stock", Kind = RoundKind.Practice, LinkedSessionId = "s1" } };
+        Assert.Equal(ResultsFinal.Hold.None, Decide(h1, practice, sessions, T0, directorOnly: true).Hold);
+
+        Assert.Equal(ResultsFinal.Hold.None, Decide(h1, rounds, sessions, T0, minutes: 0).Hold);
+    }
+
+    [Fact]
+    public void Renaming_a_class_keeps_its_final_rounds_final()
+    {
+        using var data = new TempAppData();
+        var events = RaceEventStore.Load();
+        var tonight = new RaceEvent { Name = "Tuesday", ClassNames = new List<string> { "Stock", "Mod" } };
+        tonight.FinalResults[ResultsFinal.Key("Stock", "Q1")] = T0;
+        tonight.FinalResults[ResultsFinal.Key("Mod", "#a")] = T0;
+        events.Upsert(tonight);
+
+        events.RenameClass("stock", "Stock 17.5");
+
+        var saved = RaceEventStore.Load().Get(tonight.Id)!;
+        Assert.True(saved.FinalResults.ContainsKey("Stock 17.5|Q1"));
+        Assert.True(saved.FinalResults.ContainsKey("Mod|#a"));
+        Assert.False(saved.FinalResults.ContainsKey("Stock|Q1"));
+    }
+
+    // ------------------------------------------------------------ wiring
+
+    [Fact]
+    public void Nights_and_result_documents_carry_the_hold_and_Next_Steps_has_the_strip()
+    {
+        var relay = Source("MainForm.Relay.cs");
+        Assert.Contains("WithResultHolds(who, WithQueryWindows(who, DriverNightExtras.Races(", relay);
+        Assert.Contains("var hold = ResultDocumentHold(session);", relay);
+        Assert.Contains("Held = hold.Held,", relay);
+
+        var pages = Source("MainForm.Pages.cs");
+        Assert.Contains("today.HeldResults = HeldResultsNow;", pages);
+        Assert.Contains("today.MakeResultsFinalRequested += MakeResultsFinal;", pages);
+
+        // The tick sends a held race again once final - which is what alerts.
+        var glue = Source("MainForm.ResultsFinal.cs");
+        Assert.Contains("PublishSessionToRelay(session);", glue);
+        Assert.Contains("PublishNightsFor(drivers);", glue);
+        Assert.Contains("ResultsFinal.Decide(", glue);
+
+        Assert.Contains("_chkDirectorFinal.Text = \"Only the race director makes results final\";", Source("RelaySettingsControl.cs"));
+    }
+
+    private static string Source(string file)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "check.cmd")))
+        {
+            dir = dir.Parent;
+        }
+
+        return File.ReadAllText(Path.Combine(dir!.FullName, "HeatCaller", "HeatCaller", file));
+    }
 }

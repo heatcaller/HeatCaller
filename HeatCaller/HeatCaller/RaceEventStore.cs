@@ -914,6 +914,22 @@ public sealed class RaceEventStore
             changed = true;
         }
 
+        // The rounds made final tonight (29 Nov 2026, ResultsFinal.Key,
+        // "class|window"): a rename must not turn a final round back into a
+        // held one, or its drivers would be told their result twice.
+        if (raceEvent.FinalResults is { } finals && finals.Keys.Any(IsDeclinedFrom))
+        {
+            var moved = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (key, at) in finals)
+            {
+                moved.TryAdd(IsDeclinedFrom(key) ? ResultsFinal.Key(to, key[(key.LastIndexOf('|') + 1)..]) : key, at);
+            }
+
+            raceEvent.FinalResults = moved;
+            changed = true;
+        }
+
         return changed;
     }
 
