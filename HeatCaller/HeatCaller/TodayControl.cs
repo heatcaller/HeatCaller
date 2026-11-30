@@ -102,7 +102,10 @@ public sealed class TodayControl : UserControl
     /// <summary>The strip under the pace strip while results are held: what is waiting, and Make Results Final.</summary>
     private readonly Panel _heldStrip = new() { Visible = false, Tag = AppTheme.KeepBackColor };
     private readonly Label _lblHeld = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill };
-    private readonly Button _btnMakeFinal = new() { Text = ResultsFinal.MakeFinalCaption, AutoSize = true, Dock = DockStyle.Right };
+    private readonly Button _btnMakeFinal = new() { Text = ResultsFinal.MakeFinalCaption, Dock = DockStyle.Right };
+
+    /// <summary>The strip's button, for the tests.</summary>
+    internal Button MakeFinalButton => _btnMakeFinal;
 
     /// <summary>The round the strip names, for its button.</summary>
     private ResultsFinal.Held? _heldShown;
@@ -563,8 +566,19 @@ public sealed class TodayControl : UserControl
         Fit(_fixList);
         Fit(_checkList);
 
+        // WHY (30 Nov 2026, the strip's first screenshot): the button was left
+        // to AutoSize, docked right in a plain panel, and came out as "Make" -
+        // the rest of Make Results Final cut off. Sized from its caption the
+        // way every themed button is, at this text size.
+        var button = UiLayout.ButtonSizeFor(_btnMakeFinal);
+
+        if (_btnMakeFinal.Size != button)
+        {
+            _btnMakeFinal.Size = button;
+        }
+
         // A panel has no height of its own to give: its button's, padded.
-        var held = _btnMakeFinal.GetPreferredSize(Size.Empty).Height + _heldStrip.Padding.Vertical;
+        var held = button.Height + _heldStrip.Padding.Vertical;
 
         if (_heldStrip.Height != held)
         {
