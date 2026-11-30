@@ -819,8 +819,12 @@ public static class ObsSetup
             return null;
         }
 
+        // WHY (30 Nov 2026, Asher's real cord pull): OBS doesn't take an
+        // unplugged camera off the list. It keeps the one the source is set to,
+        // greyed out (itemEnabled false), so counting any match as plugged in
+        // never noticed the pull. Only a camera OBS can use counts.
         var name = CameraNameOf(deviceId);
-        return cameras.Any(c => c.DeviceId == deviceId || (name.Length > 0 && CameraNameOf(c.DeviceId) == name));
+        return cameras.Any(c => c.Enabled && (c.DeviceId == deviceId || (name.Length > 0 && CameraNameOf(c.DeviceId) == name)));
     }
 
     /// <summary>The camera's name from a video_device_id ("Elgato Facecam 4K:\\?\usb..." is "Elgato Facecam 4K").</summary>
