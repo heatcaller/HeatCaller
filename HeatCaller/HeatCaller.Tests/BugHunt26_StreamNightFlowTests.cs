@@ -1330,4 +1330,72 @@ public sealed class BugHunt26_StreamNightFlowTests
         Assert.True(end > start, $"'{to}' is not after '{from}' in the source any more.");
         return source[start..end];
     }
+
+    // ---------------------------------------------------------------- merged with the camera watch: the club's camera in another USB socket
+
+    private const string FacecamNewSocket = Facecam + "#7&1aa2b3c";
+    private const string LaptopCamera = "Integrated Camera:\\\\?\\usb#vid_04f2";
+
+    [Fact]
+    public void BugHunt26_Merged_The_saved_camera_in_another_usb_socket_is_not_away_and_not_a_stand_in()
+    {
+        // OBS keeps the old id greyed out and lists the same camera under a new one.
+        IReadOnlyList<ObsCamera> moved = [new("Integrated Camera", LaptopCamera, true), new("Elgato Facecam 4K", Facecam, false), new("Elgato Facecam 4K", FacecamNewSocket, true)];
+        IReadOnlyList<ObsCamera> pulled = [new("Integrated Camera", LaptopCamera, true), new("Elgato Facecam 4K", Facecam, false)];
+
+        // Before: the exact id was wanted, so the club's own camera read as away.
+        Assert.False(StreamNightRules.SavedCameraIsAway(Facecam, moved));
+        Assert.True(StreamNightRules.SavedCameraIsAway(Facecam, pulled));
+
+        // The laptop's camera standing in gives way to it, found under its new id.
+        Assert.True(StreamNightRules.GoesBackToSavedCamera(LaptopCamera, LaptopCamera, Facecam, moved));
+        Assert.True(StreamNightRules.GoesBackToSavedCamera(LaptopCamera, null, Facecam, moved));
+        Assert.False(StreamNightRules.GoesBackToSavedCamera(LaptopCamera, LaptopCamera, Facecam, pulled));
+
+        // The same camera under its old and new id is not something to go back to, either way round.
+        Assert.False(StreamNightRules.GoesBackToSavedCamera(FacecamNewSocket, null, Facecam, moved));
+        Assert.False(StreamNightRules.GoesBackToSavedCamera(Facecam, null, FacecamNewSocket, moved));
+
+        // Set up OBS writes it back under the id OBS lists it by now.
+        Assert.Equal(FacecamNewSocket, StreamNightRules.CameraToWriteBack(null, Facecam, moved));
+        Assert.Null(StreamNightRules.CameraToWriteBack(null, Facecam, pulled));
+    }
+
+    [Fact]
+    public async Task BugHunt26_Merged_The_clubs_camera_in_another_usb_socket_is_remembered_under_its_new_id()
+    {
+        using var rig = new ObsRig(CameraObs(Facecam));
+        rig.Settings.StreamCameraDeviceId = Facecam;
+        rig.Settings.StreamCameraName = "Elgato Facecam 4K";
+        await rig.ConnectedAsync();
+
+        // The source still names the old id; OBS finds the camera by its name.
+        CamerasNow(rig.Fake, Facecam, ("Integrated Camera", LaptopCamera, true), ("Elgato Facecam 4K", Facecam, false), ("Elgato Facecam 4K", FacecamNewSocket, true));
+
+        // Before: "Your camera isn't plugged in", the laptop's camera put in its place by Go live, and nothing remembered.
+        Assert.Null(await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None, pickIfMissing: false));
+        Assert.Null(await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None));
+        Assert.Null(rig.CameraSet());
+        Assert.Equal(FacecamNewSocket, rig.Settings.StreamCameraDeviceId);
+        Assert.Equal("Elgato Facecam 4K", rig.Settings.StreamCameraName);
+        Assert.Equal(FacecamNewSocket, rig.Screen.CamerasShown?.Picked?.DeviceId);
+    }
+
+    [Fact]
+    public async Task BugHunt26_Merged_The_clubs_camera_back_in_another_usb_socket_takes_the_laptop_cameras_place()
+    {
+        using var rig = new ObsRig(CameraObs(LaptopCamera));
+        rig.Settings.StreamCameraDeviceId = Facecam;
+        rig.Settings.StreamCameraName = "Elgato Facecam 4K";
+        await rig.ConnectedAsync();
+
+        // The laptop's own camera is in OBS; the club's camera is plugged in again, in another socket.
+        CamerasNow(rig.Fake, LaptopCamera, ("Integrated Camera", LaptopCamera, true), ("Elgato Facecam 4K", Facecam, false), ("Elgato Facecam 4K", FacecamNewSocket, true));
+
+        // Before: not found by its old id, so the laptop's camera stayed and was saved over the club's.
+        Assert.Null(await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None, pickIfMissing: false));
+        Assert.Equal(FacecamNewSocket, rig.CameraSet());
+        Assert.Equal(FacecamNewSocket, rig.Settings.StreamCameraDeviceId);
+        Assert.Equal("The camera is Elgato Facecam 4K again.", rig.Screen.Obs[^1]);
+    }
 }

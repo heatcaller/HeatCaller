@@ -198,6 +198,10 @@ public sealed partial class MainForm
     private int _obsChoreBusy;
     private DateTime _obsLookNextUtc;
     private DateTime _cameraShotNextUtc;
+    // 30 Nov 2026: the camera not in OBS's list, and screenshots failing in a row.
+    private volatile bool _cameraUnplugged;
+    private volatile int _cameraShotsFailed;
+    private (StreamChain.Picture Picture, bool Unplugged, bool Failing) _cameraLogged = (StreamChain.Picture.Unknown, false, false);
 
     // Between OBS's snapshots (StreamWiring.KbpsBetween, SkippedPercentBetween).
     private long _bytesBefore;
@@ -333,6 +337,7 @@ public sealed partial class MainForm
         page.TestButton.Click += (_, _) => StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream);
 
         LoadStreamCards();
+        BuildStreamAlert();
         _streamSetupTimer.Tick += (_, _) => StreamSetupTick();
         _streamSetupTimer.Start();
         FormClosed += (_, _) => _streamSetupTimer.Dispose();
@@ -666,6 +671,9 @@ public sealed partial class MainForm
             ShowStreamCardWords(status, videoOn);
             KeepChaptersHonest();
 
+            // 30 Nov 2026: a stream problem across the top of every page.
+            UpdateStreamAlert(status.Streaming);
+
             if (!videoOn)
             {
                 _bitrateKbps = 0;
@@ -801,19 +809,33 @@ public sealed partial class MainForm
                 }
             }
 
-            // S11.1: is the camera picture moving? Every 10 s while streaming.
-            if (obs is not null && status.Streaming && _obsCollectionCurrent && now >= _cameraShotNextUtc)
+            // S11.1: is the camera there, and its picture moving?
+            // WHY (30 Nov 2026, Asher: "i yanked out the camera cord and the
+            // app didn't say anything"): this looked only while streaming,
+            // every 10 s, and never asked whether the camera was plugged in.
+            // Now every 5 s whenever OBS is connected, live or not, so a
+            // pulled cord shows on the Camera and OBS light within seconds.
+            if (obs is not null && status.Connected && _obsCollectionCurrent && now >= _cameraShotNextUtc)
             {
-                _cameraShotNextUtc = now.AddSeconds(10);
+                _cameraShotNextUtc = now.AddSeconds(5);
                 ObsChore(obs, WatchCameraAsync);
             }
-            else if (!status.Streaming)
+            else if (!status.Connected)
             {
                 _cameraPicture = (int)StreamChain.Picture.Unknown;
                 _cameraWatchClear = true;
+                _cameraUnplugged = false;
+                _cameraShotsFailed = 0;
             }
 
             var picture = (StreamChain.Picture)_cameraPicture;
+            LogCameraChanges(picture);
+
+            // A camera that isn't plugged in is a black picture for Be right back.
+            if (_cameraUnplugged)
+            {
+                picture = StreamChain.Picture.Black;
+            }
 
             if (picture == StreamChain.Picture.Moving)
             {
@@ -1459,7 +1481,11 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>Every 10 s while streaming (S11.1): a small shot of the camera source, judged against one 20 s older.</summary>
+    /// <summary>
+    /// Every 5 s with OBS connected (S11.1, 30 Nov 2026): is the camera in
+    /// OBS's list, and a small shot of the camera source, judged against one
+    /// 20 s older. Gets only.
+    /// </summary>
     private async Task WatchCameraAsync(IObsRequests obs, CancellationToken token)
     {
         if (_cameraWatchClear)
@@ -1468,14 +1494,86 @@ public sealed partial class MainForm
             _cameraWatch.Clear();
         }
 
+        // Not known (OBS didn't say) keeps what was last known.
+        if (await ObsSetup.CameraPluggedInAsync(obs, token) is { } pluggedIn)
+        {
+            _cameraUnplugged = !pluggedIn;
+
+            // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch):
+            // the camera was decided twice. This watch cleared "isn't
+            // plugged in" within 5 s of the cord going back, but the
+            // once-a-minute look's own flag ("no camera picked", set
+            // because OBS listed the camera greyed out) stayed up for up to
+            // a minute: the light dropped from red "The camera isn't
+            // plugged in" to amber "OBS has no camera picked" over a
+            // picture that was back. A camera this watch finds plugged in
+            // is by the same rule (ObsSetup.ListedCamera) one the look
+            // calls listed, so that flag comes down here too.
+            _cameraSourceEmpty = CameraMissingAfterWatch(pluggedIn, _cameraSourceEmpty);
+        }
+
+        // WHY (30 Nov 2026, the cord pulled): a camera source OBS isn't
+        // drawing can hand back an old picture, which isn't frozen.
+        if (await ObsSetup.CameraActiveAsync(obs, token) == false)
+        {
+            _cameraPicture = (int)StreamChain.Picture.Unknown;
+            _cameraWatch.Clear();
+            _cameraShotsFailed = 0;
+            return;
+        }
+
         var shot = await ObsSetup.CameraScreenshotAsync(obs, token);
         var frame = ObsFrameCheck.Decode(shot);
 
-        if (frame is not null)
+        // WHY (30 Nov 2026): a failed shot kept the last answer, so a camera
+        // OBS could no longer picture stayed "moving" for ever.
+        if (frame is null)
         {
-            _cameraPicture = (int)StreamWiring.PictureFor(_cameraWatch.Add(DateTime.UtcNow, frame));
+            _cameraShotsFailed = Math.Min(_cameraShotsFailed + 1, 1000);
+            return;
         }
+
+        _cameraShotsFailed = 0;
+        _cameraPicture = (int)StreamWiring.PictureFor(_cameraWatch.Add(DateTime.UtcNow, frame));
     }
+
+    /// <summary>A line in the log each time the camera's picture or plug changes, so the next pulled cord is on record.</summary>
+    private void LogCameraChanges(StreamChain.Picture picture)
+    {
+        var now = (picture, _cameraUnplugged, StreamWiring.CameraShotsFailing(_cameraShotsFailed));
+
+        if (now != _cameraLogged && StreamWiring.CameraLogLine(_cameraLogged, now, _cameraName) is { } line)
+        {
+            OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {line}");
+        }
+
+        // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): the
+        // plug is seen here within 5 s, but what the once-a-minute look
+        // holds about the camera ("no camera picked") was up to a minute
+        // old, so the two disagreed on the light for that long after the
+        // cord went in or out. A change of plug asks the look to look now
+        // (kept until a look really starts: NextLookAfter).
+        _obsLookNextUtc = LookDueAfterPlug(_cameraLogged.Unplugged, now.Item2, _obsLookNextUtc);
+
+        _cameraLogged = now;
+    }
+
+    /// <summary>
+    /// When the once-a-minute look is due once the camera watch has seen the
+    /// plug (bug hunt 26, merged with the camera watch): at once when the
+    /// camera has just been unplugged or plugged in again, else unchanged. Pure.
+    /// </summary>
+    internal static DateTime LookDueAfterPlug(bool unpluggedBefore, bool unpluggedNow, DateTime dueBefore) =>
+        unpluggedBefore != unpluggedNow ? DateTime.MinValue : dueBefore;
+
+    /// <summary>
+    /// The look's "no camera picked" flag after the 5-second camera watch
+    /// has an answer (bug hunt 26, merged with the camera watch): down when
+    /// the watch found the camera plugged in; otherwise as it was (a camera
+    /// source naming no camera, or one not in OBS's list, is the look's to
+    /// say). Pure.
+    /// </summary>
+    internal static bool CameraMissingAfterWatch(bool pluggedIn, bool before) => !pluggedIn && before;
 
     /// <summary>The laptop's address for OBS: localhost when OBS is on this PC, the network address otherwise. Null with the server off.</summary>
     /// <remarks>
@@ -1536,7 +1634,10 @@ public sealed partial class MainForm
         var cameras = await Task.Run(() => ObsSetup.CamerasAsync(obs, token), token);
 
         // One-click plan C1/C2: the saved camera, or the one there's no doubt about, is selected.
-        var picked = CameraPick.Choose(cameras, _settings.StreamCameraDeviceId);
+        // Bug hunt 26, merged with the camera watch: the saved camera listed
+        // under another id (another USB socket) is still the saved camera
+        // (ObsSetup.ListedCamera), and is the pick before any other.
+        var picked = ObsSetup.ListedCamera(_settings.StreamCameraDeviceId, cameras) ?? CameraPick.Choose(cameras, _settings.StreamCameraDeviceId);
         FillCameraBox(cameras, picked);
 
         _obsSays.Text = cameras.Count == 0

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { livePage } from "../src/pages.js";
+import { DEFAULT_CONTEXT, livePage } from "../src/pages.js";
 import { FakePage, pageParts, type FakeNode } from "./driverexp-rp1-fakepage.js";
 
 /**
@@ -9,8 +9,8 @@ import { FakePage, pageParts, type FakeNode } from "./driverexp-rp1-fakepage.js"
  * the board scrolling under it.
  */
 
-async function live(answers: { live: string | null }, search = ""): Promise<FakePage> {
-  const { html, script } = pageParts(livePage("acme-rc", "Acme RC"));
+async function live(answers: { live: string | null }, search = "", listening = false): Promise<FakePage> {
+  const { html, script } = pageParts(listening ? livePage("acme-rc", "Acme RC", { ...DEFAULT_CONTEXT, look: { ...DEFAULT_CONTEXT.look, listening: true } }) : livePage("acme-rc", "Acme RC"));
   const page = new FakePage(html, async (url) => {
     if (url.endsWith("/video/live")) return { status: 200, body: { ok: true, live: answers.live } };
     return { status: 404 };
@@ -48,11 +48,12 @@ describe("the docked live player (V4)", () => {
     assert.match(frame.src, /^https:\/\/www\.youtube-nocookie\.com\/embed\/AAAAAAAAAAA\?autoplay=1&playsinline=1/);
     assert.match(dock.textContent, /The video runs about 20 s behind the timing\./);
     assert.equal(page.get("hcwatch").hidden, true, "the button goes while it's docked");
-    // 29-30 Nov 2026, Asher: no YouTube controls, it plays on the tap, and the Sound switch is right below the video.
+    // 29-30 Nov 2026, Asher: no YouTube controls, it plays on the tap, and no Sound switch ("I want the listen and audio buttons we just created removed").
     assert.match(frame.src, /controls=0/);
     assert.match(frame.src, /enablejsapi=1/);
     assert.equal((frame as unknown as { getAttribute(n: string): string | null }).getAttribute("referrerpolicy"), "strict-origin-when-cross-origin");
-    for (const pick of ["Video", "Listen", "Off"]) assert.equal(dock.find((n) => n.tagName === "BUTTON" && n.textContent === pick).length, 1, pick);
+    for (const pick of ["Video", "Listen", "Off"]) assert.equal(dock.find((n) => n.tagName === "BUTTON" && n.textContent === pick).length, 0, "no " + pick + " button");
+    assert.equal(dock.find((n) => n.tagName === "BUTTON" && /Tap for sound/.test(n.textContent)).length, 1, "a Tap for sound button, for a phone that won't start it with sound");
     assert.doesNotMatch(frame.src, /mute=1/, "a tap plays it with its sound");
   });
 
@@ -93,8 +94,24 @@ describe("the docked live player (V4)", () => {
     page.eval("window.hcListening = () => true; window.hcStopListen = () => { window.__stopped = (window.__stopped || 0) + 1; };");
     buttonIn(page.get("hcwatch"), /Watch live/).click();
     stopped = Number(page.eval("window.__stopped || 0"));
-    // One sound at a time (30 Nov 2026): Listen plays on until the video's own sound has started, then stops.
-    assert.equal(stopped, 0, "no gap: Listen isn't stopped before the video has its sound");
-    assert.match(page.get("hcdock").textContent, /Listen plays until the video.s sound starts\./);
+    // One tap, one sound (30 Nov 2026, Asher): Watch live stops Listen at once.
+    assert.equal(stopped, 1, "Listen stops on the tap");
+    assert.match(page.get("hcdock").textContent, /Listen is off while you watch\./);
+  });
+  it("closes the video when Listen live is tapped (30 Nov 2026, Asher: \"tapping one or the other should auto stop the other\")", async () => {
+    const page = await live({ live: "AAAAAAAAAAA" }, "", true);
+    buttonIn(page.get("hcwatch"), /Watch live/).click();
+    assert.equal(page.get("hcdock").hidden, false, "watching");
+    // The stand-in page has no sound to start: the close comes first in the tap, before any of that.
+    try { page.get("listenbtn").click(); } catch (e) { assert.match(String(e), /Audio/, "only the missing sound stopped the tap"); }
+    assert.equal(page.get("hcdock").hidden, true, "the video closed");
+    assert.equal(page.get("hcdock").find((n) => n.tagName === "IFRAME").length, 0, "no player left playing");
+    assert.equal(page.get("hcwatch").hidden, false, "Watch live is there to tap again");
+  });
+
+  it("has no Sound switch to pick from, and nothing puts Listen back on its own", () => {
+    const html = livePage("acme-rc", "Acme RC");
+    assert.doesNotMatch(html, /hcStartListen|listenBefore|Sound from Listen/);
   });
 });
+

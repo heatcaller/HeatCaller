@@ -865,9 +865,13 @@ internal sealed class StreamPageControl : UserControl
         _lastFixCount = steps.Count;
         var fixedShowing = _fixedUntilUtc is { } until && now < until;
 
-        // Bug hunt 26 #8: a black or frozen picture is what viewers see only while racing.
+        // Bug hunt 26 #8: a frozen picture is what viewers see only while racing.
+        // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): this
+        // passed the picture alone, so a camera that isn't plugged in, or
+        // one OBS gives no picture of, was a red light that "viewers don't
+        // see". It is given the same facts the Camera and OBS light reads.
         var picture = input.Picture;
-        var viewersSeeIt = StreamPageLayout.ViewersSeeIt(steps, picture, input.Racing);
+        var viewersSeeIt = StreamPageLayout.ViewersSeeIt(steps, picture, input.Racing, input.CameraUnplugged, input.CameraShotsFailing);
         var main = StreamPageLayout.Main(input.VideoOn, live, facts.BeRightBackOn, steps, viewersSeeIt);
         _mainShown = main;
         HoldMain();
@@ -968,7 +972,7 @@ internal sealed class StreamPageControl : UserControl
             SetText(b, (name == facts.OnAirScene ? "✓ " : string.Empty) + name);
         }
 
-        DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture, viewersSeeIt, input.Racing);
+        DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture, viewersSeeIt, input.Racing, input.CameraUnplugged);
         Show(_guideButtons, new Control[] { _guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange }.Any(c => _next.TryGetValue(c, out var on) && on));
 
         // While live, the rows fold into the line of lights, unless one is wrong (it opens with its fix).
@@ -1041,7 +1045,7 @@ internal sealed class StreamPageControl : UserControl
     internal string DrawnKey => _drawn;
 
     private void DrawGuide(bool videoOn, bool live, bool setUp, IReadOnlySet<StreamPageLayout.Step> done, IReadOnlyList<StreamPageLayout.FixStep> steps,
-        IReadOnlyList<StreamPageLayout.RowLook> rows, bool fixedShowing, PageFacts facts, DateTime now, StreamChain.Picture picture, bool viewersSeeIt, bool racing)
+        IReadOnlyList<StreamPageLayout.RowLook> rows, bool fixedShowing, PageFacts facts, DateTime now, StreamChain.Picture picture, bool viewersSeeIt, bool racing, bool cameraUnplugged)
     {
         _guideVisible = true;
         _stepAction = null;
@@ -1121,7 +1125,14 @@ internal sealed class StreamPageControl : UserControl
             // Bug hunt 26 #8: "went black" and "froze" are said only while the
             // picture is what counted (racing); an Upload problem between
             // races is said in its own words.
-            var pictureSeen = racing ? picture : StreamChain.Picture.Unknown;
+            // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch):
+            // this named the picture only while racing, though a black
+            // picture now counts whenever live; and with the cord pulled an
+            // old picture could still read frozen, so the line said "froze"
+            // under a light saying the camera isn't plugged in. The one rule
+            // (StreamPageLayout.PictureViewersSee): black at any time,
+            // frozen only while racing, neither with the camera unplugged.
+            var pictureSeen = StreamPageLayout.PictureViewersSee(picture, racing, cameraUnplugged);
             SetText(_guideTitle, live && viewersSeeIt
                 ? StreamPageLayout.LiveProblemWords(pictureSeen, now - (Problems.BadSince(lead.Row) ?? now), StreamChain.SteadyWords(lead.Words))
                 : StreamPageLayout.FixTitle(steps.Count, live));

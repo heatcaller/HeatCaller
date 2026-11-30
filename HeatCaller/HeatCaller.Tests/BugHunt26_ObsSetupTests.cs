@@ -288,4 +288,64 @@ public sealed class BugHunt26_ObsSetupTests
         Assert.Null(look.Device);
         Assert.DoesNotContain("GetInputPropertiesListPropertyItems", obs.RequestTypes);
     }
+
+    // ---------------------------------------------------------------- merged with the camera watch: one rule for "is this camera in OBS's list"
+
+    private const string FacecamOldSocket = "Elgato Facecam 4K:\\\\?\\usb#vid_0fd9&pid_0092#6&4d45f09";
+    private const string FacecamNewSocket = "Elgato Facecam 4K:\\\\?\\usb#vid_0fd9&pid_0092#7&1aa2b3c";
+    private const string LaptopCamera = "Integrated Camera:\\\\?\\usb#vid_04f2";
+
+    /// <summary>The Facecam moved to another USB socket: OBS keeps the old id greyed out and lists the camera under a new one.</summary>
+    private static readonly IReadOnlyList<ObsCamera> MovedSocket =
+    [
+        new("Integrated Camera", LaptopCamera, true),
+        new("Elgato Facecam 4K", FacecamOldSocket, false),
+        new("Elgato Facecam 4K", FacecamNewSocket, true),
+    ];
+
+    /// <summary>The Facecam's cord pulled: only the greyed-out entry is left.</summary>
+    private static readonly IReadOnlyList<ObsCamera> CordPulled =
+    [
+        new("Integrated Camera", LaptopCamera, true),
+        new("Elgato Facecam 4K", FacecamOldSocket, false),
+    ];
+
+    [Fact]
+    public void BugHunt26_Merged_A_camera_moved_to_another_usb_socket_is_listed_to_the_look_as_it_is_plugged_in_to_the_watch()
+    {
+        // Before: the look wanted the exact id and said "not listed" (the light: "OBS has no camera
+        // picked") while the 5-second watch, matching by name too, said plugged in over a moving picture.
+        Assert.Equal(ObsCameraState.Listed, ObsSetup.CameraStateOf(FacecamOldSocket, MovedSocket));
+        Assert.True(ObsSetup.CameraPluggedIn(FacecamOldSocket, MovedSocket));
+
+        // The one rule both ask: the exact id first, else the same name, and only a camera OBS can use.
+        Assert.Equal(FacecamNewSocket, ObsSetup.ListedCamera(FacecamOldSocket, MovedSocket)?.DeviceId);
+        Assert.Equal(FacecamNewSocket, ObsSetup.ListedCamera(FacecamNewSocket, MovedSocket)?.DeviceId);
+        Assert.Equal(LaptopCamera, ObsSetup.ListedCamera(LaptopCamera, MovedSocket)?.DeviceId);
+
+        // The cord pulled is still not a camera, to either.
+        Assert.Null(ObsSetup.ListedCamera(FacecamOldSocket, CordPulled));
+        Assert.Equal(ObsCameraState.NotListed, ObsSetup.CameraStateOf(FacecamOldSocket, CordPulled));
+        Assert.False(ObsSetup.CameraPluggedIn(FacecamOldSocket, CordPulled));
+
+        // An id with no name in it only ever matches itself; no id matches nothing.
+        Assert.Null(ObsSetup.ListedCamera("c920", [new("Logitech C920", "c920-other", true)]));
+        Assert.Null(ObsSetup.ListedCamera(string.Empty, MovedSocket));
+        Assert.Null(ObsSetup.ListedCamera(null, MovedSocket));
+    }
+
+    [Theory]
+    [InlineData(FacecamOldSocket)]
+    [InlineData(FacecamNewSocket)]
+    [InlineData(LaptopCamera)]
+    [InlineData("Logitech C920:\\\\?\\usb#vid_046d")]
+    [InlineData("left-at-the-old-venue")]
+    public void BugHunt26_Merged_The_look_and_the_watch_agree_about_a_camera_when_obs_lists_any(string device)
+    {
+        // (An empty list is left as it was: "not listed" to the look, "says nothing" to the watch.)
+        foreach (var list in new[] { MovedSocket, CordPulled })
+        {
+            Assert.Equal(ObsSetup.CameraStateOf(device, list) == ObsCameraState.Listed, ObsSetup.CameraPluggedIn(device, list) == true);
+        }
+    }
 }

@@ -848,4 +848,57 @@ public sealed class BugHunt26_StreamSetupTests
 
         return source[start..end];
     }
+
+    // ---------------------------------------------------------------- merged with the camera watch: the look and the 5-second watch agree
+
+    [Fact]
+    public void Hunt26_Merged_The_cord_going_back_in_takes_no_camera_picked_down_with_it()
+    {
+        // Before: the watch cleared "isn't plugged in" within 5 s, and the look's own flag (set because
+        // OBS listed the camera greyed out) said "OBS has no camera picked" for up to a minute more.
+        Assert.False(MainForm.CameraMissingAfterWatch(pluggedIn: true, before: true));
+        Assert.False(MainForm.CameraMissingAfterWatch(pluggedIn: true, before: false));
+
+        // Not plugged in: the look's flag is the look's to set, and stays as it was.
+        Assert.True(MainForm.CameraMissingAfterWatch(pluggedIn: false, before: true));
+        Assert.False(MainForm.CameraMissingAfterWatch(pluggedIn: false, before: false));
+
+        var watch = Between(Setup, "private async Task WatchCameraAsync(", "private void LogCameraChanges(");
+        Assert.Contains("_cameraSourceEmpty = CameraMissingAfterWatch(pluggedIn, _cameraSourceEmpty);", watch);
+    }
+
+    [Fact]
+    public void Hunt26_Merged_A_change_of_plug_asks_the_look_to_look_now()
+    {
+        var now = new DateTime(2026, 11, 30, 20, 0, 0, DateTimeKind.Utc);
+        var due = now.AddSeconds(40);
+
+        Assert.Equal(DateTime.MinValue, MainForm.LookDueAfterPlug(unpluggedBefore: false, unpluggedNow: true, due));
+        Assert.Equal(DateTime.MinValue, MainForm.LookDueAfterPlug(unpluggedBefore: true, unpluggedNow: false, due));
+        Assert.Equal(due, MainForm.LookDueAfterPlug(unpluggedBefore: false, unpluggedNow: false, due));
+        Assert.Equal(due, MainForm.LookDueAfterPlug(unpluggedBefore: true, unpluggedNow: true, due));
+
+        // A look that can't start yet (the watch itself is still running) keeps the "look now".
+        Assert.Equal(DateTime.MinValue, MainForm.NextLookAfter(lookStarted: false, now, MainForm.LookDueAfterPlug(false, true, due)));
+
+        var log = Between(Setup, "private void LogCameraChanges(", "internal static DateTime LookDueAfterPlug(");
+        var asked = log.IndexOf("_obsLookNextUtc = LookDueAfterPlug(_cameraLogged.Unplugged, now.Item2, _obsLookNextUtc);", StringComparison.Ordinal);
+        Assert.True(asked >= 0 && asked < log.IndexOf("_cameraLogged = now;", StringComparison.Ordinal), "Asked before the new plug state is noted as seen.");
+    }
+
+    [Fact]
+    public void Hunt26_Merged_Find_cameras_keeps_the_clubs_camera_found_in_another_usb_socket()
+    {
+        const string old = "Elgato Facecam 4K:\\\\?\\usb#vid_0fd9&pid_0092#6&4d45f09";
+        const string moved = "Elgato Facecam 4K:\\\\?\\usb#vid_0fd9&pid_0092#7&1aa2b3c";
+        IReadOnlyList<ObsCamera> cameras = [new("Integrated Camera", "Integrated Camera:\\\\?\\usb#vid_04f2", true), new("Elgato Facecam 4K", old, false), new("Elgato Facecam 4K", moved, true)];
+
+        // Before: the exact id was wanted, so the club's own camera was a stand-in and was not saved.
+        Assert.True(MainForm.CameraPickIsSaved(cameras, old));
+        Assert.False(MainForm.CameraPickIsSaved(cameras.Where(c => c.DeviceId != moved).ToList(), old));
+
+        // And it is the pick, before any other camera.
+        var find = Between(Setup, "private async Task FindCamerasAsync(", "private void FillCameraBox(");
+        Assert.Contains("ObsSetup.ListedCamera(_settings.StreamCameraDeviceId, cameras) ?? CameraPick.Choose(cameras, _settings.StreamCameraDeviceId)", find);
+    }
 }

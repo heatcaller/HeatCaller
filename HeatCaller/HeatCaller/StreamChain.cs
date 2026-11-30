@@ -93,6 +93,12 @@ public static class StreamChain
         public bool ObsInstalledHere { get; init; }
         /// <summary>HeatCaller's camera source has no camera in it (one-click plan C5).</summary>
         public bool CameraMissing { get; init; }
+        /// <summary>The camera HeatCaller's camera source uses isn't in OBS's list of cameras: unplugged, or Windows lost it (30 Nov 2026).</summary>
+        public bool CameraUnplugged { get; init; }
+        /// <summary>OBS has failed to give a picture of the camera several times running (30 Nov 2026).</summary>
+        public bool CameraShotsFailing { get; init; }
+        /// <summary>When OBS lost YouTube, tried again, gave up and stopped the stream, or null (30 Nov 2026).</summary>
+        public DateTime? ObsGaveUpUtc { get; init; }
         /// <summary>Share of frames OBS skipped while rendering or encoding over the last minute, 0-100.</summary>
         public double SkippedFramesPercent { get; init; }
 
@@ -277,16 +283,36 @@ public static class StreamChain
                 "The phone pages server is off, so OBS shows the camera with no graphics. Start it.", Fix.StartWebServer);
         }
 
-        if (i.Racing && i.Picture == Picture.Frozen)
+        // WHY (30 Nov 2026, Asher: "i yanked out the camera cord and the app
+        // didn't say anything. it needs to be trustworthy"): a frozen or black
+        // picture was only a problem while a race was running, so on Starting
+        // soon or between races, live on YouTube, the light stayed green - and
+        // nothing looked at whether the camera was there at all. Now red
+        // whenever the stream is on (or racing), amber before going live.
+        var onAir = Live(i) || i.Racing;
+        var bad = onAir ? Light.Red : Light.Amber;
+
+        if (i.CameraUnplugged)
         {
-            return new(LinkId.CameraAndObs, name, Light.Red,
+            return new(LinkId.CameraAndObs, name, bad, CameraUnpluggedWords(i.CameraName), Fix.RestartCamera);
+        }
+
+        if (i.Picture == Picture.Frozen)
+        {
+            return new(LinkId.CameraAndObs, name, bad,
                 "The camera picture has frozen. Unplug and plug the camera in again, or press Restart camera.", Fix.RestartCamera);
         }
 
-        if (i.Racing && i.Picture == Picture.Black)
+        if (i.Picture == Picture.Black)
         {
-            return new(LinkId.CameraAndObs, name, Light.Red,
+            return new(LinkId.CameraAndObs, name, bad,
                 "The camera picture is black. Check the camera is plugged in and its cover is off.", Fix.RestartCamera);
+        }
+
+        if (i.CameraShotsFailing)
+        {
+            return new(LinkId.CameraAndObs, name, bad,
+                "OBS isn't giving HeatCaller a picture from the camera. Check the camera is plugged in, or press Restart camera.", Fix.RestartCamera);
         }
 
         if (i.ObsOnThisPc && i.SkippedFramesPercent >= 2)
@@ -543,6 +569,15 @@ public static class StreamChain
                 Fix.UseClubStreamKey);
         }
 
+        // WHY (30 Nov 2026, Asher: "at every step on the chain it should be
+        // monitoring"): when OBS lost YouTube, tried again and gave up, the
+        // stream stopped and this light just went to "OBS isn't streaming",
+        // the same as a stop on purpose. Red, with Go live, for half an hour.
+        if (i.Obs != ObsState.Streaming && i.ObsGaveUpUtc is { } gaveUp && i.NowUtc - gaveUp < GaveUpShownFor)
+        {
+            return new(LinkId.ObsToYouTube, name, Light.Red, GaveUpWords(gaveUp), Fix.GoLiveAgain);
+        }
+
         if (i.Obs != ObsState.Streaming)
         {
             return new(LinkId.ObsToYouTube, name, Light.Off, "OBS isn't streaming.");
@@ -562,6 +597,17 @@ public static class StreamChain
         var rate = i.BitrateKbps > 0 ? $"Sending {i.BitrateKbps:#,0} kbps" : "Sending";
         return new(LinkId.ObsToYouTube, name, Light.Green, rate + " to YouTube");
     }
+
+    /// <summary>How long "OBS gave up" stays on the OBS to YouTube light after the stream stopped.</summary>
+    internal static readonly TimeSpan GaveUpShownFor = TimeSpan.FromMinutes(30);
+
+    /// <summary>What the OBS to YouTube light says when OBS gave up reconnecting and stopped the stream.</summary>
+    internal static string GaveUpWords(DateTime gaveUpUtc) =>
+        $"OBS lost YouTube, tried again, and gave up at {AppTime.TimeOfDay(gaveUpUtc.ToLocalTime())}, so the stream stopped. Check the internet, then press Go live.";
+
+    /// <summary>What the Camera and OBS light says when the camera isn't in OBS's list of cameras.</summary>
+    internal static string CameraUnpluggedWords(string cameraName) =>
+        $"The camera{(cameraName.Length > 0 ? $" ({cameraName})" : string.Empty)} isn't plugged in, or Windows can't see it. Plug it back in; if the picture doesn't come back, press Restart camera.";
 
     /// <summary>What the YouTube light says when YouTube ended the broadcast but OBS still sends.</summary>
     internal static string EndedWhileStreamingWords(DateTime endedUtc) =>

@@ -343,9 +343,40 @@ internal static class StreamPageLayout
     /// it now." Now the picture counts only while racing; the Upload row
     /// counts at any time, as before.
     /// </remarks>
-    public static bool ViewersSeeIt(IReadOnlyList<FixStep> steps, StreamChain.Picture picture, bool racing) =>
-        (racing && picture is StreamChain.Picture.Black or StreamChain.Picture.Frozen)
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): #8
+    /// rested on the Camera and OBS light counting the picture only while
+    /// racing. The camera watch then made that light red for an unplugged
+    /// camera, a black picture, and OBS giving no picture of the camera,
+    /// whenever the stream is on - and this still said viewers did not see
+    /// it: a red light, with Stop as the main button and no "Viewers see it
+    /// now". This also knew nothing of the plug or the failing pictures. A
+    /// camera that isn't plugged in, a black picture and failing pictures
+    /// now count at any time (the page asks only while live); a FROZEN
+    /// picture still counts only while racing, since a camera on an empty
+    /// track between races is a still picture.
+    /// </remarks>
+    /// <param name="cameraUnplugged">StreamChain.Input.CameraUnplugged, as the light reads it.</param>
+    /// <param name="cameraShotsFailing">StreamChain.Input.CameraShotsFailing, as the light reads it.</param>
+    public static bool ViewersSeeIt(IReadOnlyList<FixStep> steps, StreamChain.Picture picture, bool racing, bool cameraUnplugged = false, bool cameraShotsFailing = false) =>
+        cameraUnplugged
+        || cameraShotsFailing
+        || picture is StreamChain.Picture.Black
+        || (racing && picture is StreamChain.Picture.Frozen)
         || steps.Any(s => s.Row is Row.Upload);
+
+    /// <summary>
+    /// The picture the fix guide's first line may name ("went black", "froze")
+    /// by the same rule as ViewersSeeIt (bug hunt 26 #8, merged with the
+    /// camera watch): none while the camera isn't plugged in (the light's
+    /// own words say that, and an old picture may still read frozen); black
+    /// at any time; frozen only while racing. Pure.
+    /// </summary>
+    public static StreamChain.Picture PictureViewersSee(StreamChain.Picture picture, bool racing, bool cameraUnplugged) =>
+        cameraUnplugged ? StreamChain.Picture.Unknown
+        : picture is StreamChain.Picture.Black ? picture
+        : racing && picture is StreamChain.Picture.Frozen ? picture
+        : StreamChain.Picture.Unknown;
 
     /// <summary>
     /// F4: whether the last problem has just been fixed, so the guide says

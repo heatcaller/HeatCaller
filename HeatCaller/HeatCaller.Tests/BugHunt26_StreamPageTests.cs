@@ -297,20 +297,116 @@ public sealed class BugHunt26_StreamPageTests
         Assert.Contains("+ $\"|{scenesOn}\"", draw);
     }
 
-    // ---------------------------------------------------------------- #8: viewers see a black or frozen picture only while racing
+    // ---------------------------------------------------------------- #8: viewers see a frozen picture only while racing
 
+    // CHANGED when bug hunt 26 was merged with the camera watch (30 Nov 2026): this pinned a BLACK
+    // picture between races as not seen by viewers. The camera watch made the Camera and OBS light red
+    // for a black picture whenever the stream is on, so black now counts at any time; frozen is as #8 left it.
     [Fact]
-    public void Hunt26_8_A_black_or_frozen_picture_counts_only_while_racing_and_the_upload_at_any_time()
+    public void Hunt26_8_A_frozen_picture_counts_only_while_racing_and_a_black_one_and_the_upload_at_any_time()
     {
         var upload = new List<StreamPageLayout.FixStep> { new(StreamPageLayout.Row.Upload, "lost YouTube", StreamChain.Fix.None, false, null) };
 
         Assert.False(StreamPageLayout.ViewersSeeIt([], StreamChain.Picture.Frozen, racing: false));
-        Assert.False(StreamPageLayout.ViewersSeeIt([], StreamChain.Picture.Black, racing: false));
+        Assert.True(StreamPageLayout.ViewersSeeIt([], StreamChain.Picture.Black, racing: false));
         Assert.True(StreamPageLayout.ViewersSeeIt([], StreamChain.Picture.Frozen, racing: true));
         Assert.True(StreamPageLayout.ViewersSeeIt([], StreamChain.Picture.Black, racing: true));
 
         Assert.True(StreamPageLayout.ViewersSeeIt(upload, StreamChain.Picture.Moving, racing: false));
         Assert.True(StreamPageLayout.ViewersSeeIt(upload, StreamChain.Picture.Frozen, racing: false));
+
+        // Nothing wrong is still nothing viewers see.
+        Assert.False(StreamPageLayout.ViewersSeeIt([], StreamChain.Picture.Moving, racing: true));
+        Assert.False(StreamPageLayout.ViewersSeeIt([], StreamChain.Picture.Unknown, racing: false));
+    }
+
+    [Fact]
+    public void Hunt26_8_Merged_What_makes_the_camera_light_red_while_live_is_what_viewers_see()
+    {
+        var since = Now.AddMinutes(-25);
+
+        // Between races, live: the cord pulled, a black picture, OBS giving no picture of the camera.
+        // Before: each was a red Camera and OBS light that the page said viewers did not see.
+        foreach (var wrong in new[]
+                 {
+                     Live(Now, since) with { CameraUnplugged = true, Picture = StreamChain.Picture.Moving },
+                     Live(Now, since) with { Picture = StreamChain.Picture.Black },
+                     Live(Now, since) with { CameraShotsFailing = true, Picture = StreamChain.Picture.Moving },
+                 })
+        {
+            Assert.Equal(StreamChain.Light.Red, Link(wrong, StreamChain.LinkId.CameraAndObs).Light);
+            Assert.True(StreamPageLayout.ViewersSeeIt([], wrong.Picture, wrong.Racing, wrong.CameraUnplugged, wrong.CameraShotsFailing));
+        }
+
+        // The page hands the rule the same facts the light reads.
+        Assert.Contains(
+            "StreamPageLayout.ViewersSeeIt(steps, picture, input.Racing, input.CameraUnplugged, input.CameraShotsFailing)",
+            Source("StreamPageControl.cs"));
+    }
+
+    [Fact]
+    public void Hunt26_8_Merged_The_guides_first_line_names_the_picture_by_the_same_rule()
+    {
+        var black = StreamChain.Picture.Black;
+        var frozen = StreamChain.Picture.Frozen;
+        var none = StreamChain.Picture.Unknown;
+
+        Assert.Equal(black, StreamPageLayout.PictureViewersSee(black, racing: false, cameraUnplugged: false));
+        Assert.Equal(black, StreamPageLayout.PictureViewersSee(black, racing: true, cameraUnplugged: false));
+        Assert.Equal(frozen, StreamPageLayout.PictureViewersSee(frozen, racing: true, cameraUnplugged: false));
+        Assert.Equal(none, StreamPageLayout.PictureViewersSee(frozen, racing: false, cameraUnplugged: false));
+        Assert.Equal(none, StreamPageLayout.PictureViewersSee(StreamChain.Picture.Moving, racing: true, cameraUnplugged: false));
+
+        // The cord pulled: an old picture can still read frozen, and the line must not say "froze".
+        Assert.Equal(none, StreamPageLayout.PictureViewersSee(frozen, racing: true, cameraUnplugged: true));
+        Assert.Equal(none, StreamPageLayout.PictureViewersSee(black, racing: false, cameraUnplugged: true));
+
+        var words = StreamPageLayout.LiveProblemWords(
+            StreamPageLayout.PictureViewersSee(frozen, racing: true, cameraUnplugged: true),
+            TimeSpan.FromSeconds(20),
+            StreamChain.CameraUnpluggedWords("Elgato Facecam 4K"));
+        Assert.StartsWith("The camera (Elgato Facecam 4K) isn't plugged in", words);
+        Assert.DoesNotContain("froze", words);
+    }
+
+    [Fact]
+    public void Hunt26_8_Merged_Between_races_a_pulled_cord_makes_be_right_back_the_main_button()
+    {
+        var since = DateTime.UtcNow.AddMinutes(-25);
+
+        OnPage((page, tick) =>
+        {
+            tick(TimeSpan.Zero);
+            tick(TimeSpan.FromSeconds(6));
+
+            // Before: Stop, under a red light saying the camera isn't plugged in.
+            Assert.Equal(StreamPageLayout.MainAction.BeRightBack, page.MainShown.Action);
+            Assert.DoesNotContain("froze", GuideTitle(page));
+        }, now => Live(now, since) with { CameraUnplugged = true, Picture = StreamChain.Picture.Frozen, Racing = false });
+    }
+
+    // ---------------------------------------------------------------- merged with the camera watch: the strip across every page
+
+    [Fact]
+    public void Hunt26_31_Merged_The_strip_on_every_page_does_not_change_with_the_seconds()
+    {
+        static IReadOnlyList<StreamChain.Status> Chain(int checkedSecondsAgo) =>
+        [
+            new(StreamChain.LinkId.CameraAndObs, "Camera and OBS", StreamChain.Light.Green, "OBS on this laptop"),
+            new(StreamChain.LinkId.Phones, "Drivers' phones", StreamChain.Light.Amber, $"Phones will see it within a minute{StreamChain.CheckedMark}{checkedSecondsAgo} s ago"),
+        ];
+
+        var first = StreamAlert.For(Chain(20), videoOn: true, live: true, wentLiveThisRun: true, onStreamPage: false);
+        var aSecondOn = StreamAlert.For(Chain(21), videoOn: true, live: true, wentLiveThisRun: true, onStreamPage: false);
+
+        // Before: the words carried "checked 20 s ago", so the strip's text and tooltip were set again every second.
+        Assert.NotNull(first);
+        Assert.Equal("Stream · Drivers' phones: Phones will see it within a minute", first!.Words);
+        Assert.Equal(first, aSecondOn);
+
+        // The lights really do carry the mark the strip leaves out.
+        var amber = Link(Live(Now, Now.AddMinutes(-40)) with { RelayLiveVideo = string.Empty }, StreamChain.LinkId.Phones);
+        Assert.Contains(StreamChain.CheckedMark, amber.Words);
     }
 
     [Fact]

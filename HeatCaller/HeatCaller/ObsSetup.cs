@@ -476,7 +476,7 @@ public enum ObsCameraState
     /// <summary>The source names a camera OBS lists and can use.</summary>
     Listed,
 
-    /// <summary>OBS's list was read, and the camera the source names isn't in it, or is in it greyed out: unplugged, another USB port, another PC.</summary>
+    /// <summary>OBS's list was read, and the camera the source names isn't in it, or is in it greyed out: unplugged, or another PC. (The same camera in another USB socket is found by its name and is Listed: ObsSetup.ListedCamera.)</summary>
     NotListed,
 
     /// <summary>The source names a camera, but OBS's list was not read this time. NOT the same as NotListed: nothing is known against the camera.</summary>
@@ -834,7 +834,13 @@ public static class ObsSetup
             return ObsCameraState.ListNotRead;
         }
 
-        return cameras.Any(c => c.DeviceId == sourceDevice && c.Enabled) ? ObsCameraState.Listed : ObsCameraState.NotListed;
+        // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): this
+        // matched the camera by its exact id only, while the 5-second watch
+        // (CameraPluggedIn) also took the same camera under another id. A
+        // camera moved to another USB socket read "no camera picked" here
+        // over a picture the watch called plugged in and moving. Both now
+        // ask the one rule, ListedCamera.
+        return ListedCamera(sourceDevice, cameras) is not null ? ObsCameraState.Listed : ObsCameraState.NotListed;
     }
 
     /// <summary>
@@ -1041,7 +1047,97 @@ public static class ObsSetup
             : null;
     }
 
-    /// <summary>A small screenshot of the camera source (S11.1), as OBS's imageData, or null.</summary>
+    /// <summary>
+    /// Whether the camera HeatCaller's camera source uses is plugged in (30 Nov
+    /// 2026, Asher pulled the cord and nothing said so): true when OBS's list
+    /// of cameras has it, false when it doesn't, null when OBS didn't say or
+    /// the source has no camera picked (CameraMissing says that). Gets only.
+    /// </summary>
+    public static async Task<bool?> CameraPluggedInAsync(IObsRequests obs, CancellationToken token)
+    {
+        if (await CameraSourceDeviceAsync(obs, token) is not { Length: > 0 } device)
+        {
+            return null;
+        }
+
+        var list = await obs.RequestAsync("GetInputPropertiesListPropertyItems", new { inputName = ObsSetupPlan.CameraInput, propertyName = "video_device_id" }, StepWait, token);
+        return ObsJson.Succeeded(list) ? CameraPluggedIn(device, Cameras(ObsJson.Data(list))) : null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="deviceId"/> is among the cameras OBS lists. The
+    /// same name counts too: the same camera in another USB socket has another
+    /// id, and OBS finds it by name. An empty list says nothing (null).
+    /// </summary>
+    public static bool? CameraPluggedIn(string deviceId, IReadOnlyList<ObsCamera> cameras)
+    {
+        if (cameras.Count == 0)
+        {
+            // OBS lists no cameras at all: either every camera's gone or it
+            // didn't answer properly - the picture check decides.
+            return null;
+        }
+
+        // WHY (30 Nov 2026, Asher's real cord pull): OBS doesn't take an
+        // unplugged camera off the list. It keeps the one the source is set to,
+        // greyed out (itemEnabled false), so counting any match as plugged in
+        // never noticed the pull. Only a camera OBS can use counts.
+        // Bug hunt 26, merged with the camera watch: the match itself is ListedCamera, the one rule for every caller.
+        return ListedCamera(deviceId, cameras) is not null;
+    }
+
+    /// <summary>
+    /// THE ONE RULE FOR "IS THIS CAMERA IN OBS'S LIST": the camera OBS lists
+    /// and can use (not greyed out) for <paramref name="deviceId"/> - the one
+    /// with that exact id, else one of the same name (CameraNameOf), since
+    /// the same camera in another USB socket has another id and OBS finds it
+    /// by name. Null when there is none, or no id was given. Pure.
+    ///
+    /// WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): the
+    /// match was made three times by two rules. The watch (CameraPluggedIn)
+    /// took the id or the same name; the once-a-minute look (CameraStateOf)
+    /// and Go live (StreamNightRules.SavedCameraIsAway) took the exact id
+    /// only. So a camera moved to another socket was "plugged in" to one and
+    /// "no camera picked" to the other, over a moving picture, and Go live
+    /// treated the club's own camera as a stand-in. All three ask this now.
+    /// </summary>
+    public static ObsCamera? ListedCamera(string? deviceId, IReadOnlyList<ObsCamera> cameras)
+    {
+        if (deviceId is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        if (cameras.FirstOrDefault(c => c.Enabled && c.DeviceId == deviceId) is { } exact)
+        {
+            return exact;
+        }
+
+        var name = CameraNameOf(deviceId);
+        return name.Length > 0 ? cameras.FirstOrDefault(c => c.Enabled && CameraNameOf(c.DeviceId) == name) : null;
+    }
+
+    /// <summary>The camera's name from a video_device_id ("Elgato Facecam 4K:\\?\usb..." is "Elgato Facecam 4K").</summary>
+    public static string CameraNameOf(string deviceId)
+    {
+        var colon = deviceId.IndexOf(':');
+        return colon > 0 ? deviceId[..colon] : string.Empty;
+    }
+
+    /// <summary>
+    /// Whether OBS is drawing the camera source now (GetSourceActive's
+    /// videoActive), or null when it didn't say. A source OBS isn't drawing
+    /// can give an old picture, which mustn't be called frozen.
+    /// </summary>
+    public static async Task<bool?> CameraActiveAsync(IObsRequests obs, CancellationToken token)
+    {
+        var answer = await obs.RequestAsync("GetSourceActive", new { sourceName = ObsSetupPlan.CameraInput }, StepWait, token);
+        return ObsJson.Succeeded(answer) && ObsJson.Data(answer) is { ValueKind: JsonValueKind.Object } data
+            && data.TryGetProperty("videoActive", out var a) && a.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? a.GetBoolean()
+            : null;
+    }
+
     /// <summary>
     /// What people see (29 Nov 2026, Stream page L1): OBS's program scene,
     /// and a picture of it. Gets only. Nulls when OBS doesn't say.
@@ -1060,6 +1156,7 @@ public static class ObsSetup
         return (scene, ObsJson.Succeeded(answer) ? ObsJson.Text(ObsJson.Data(answer), "imageData") : null);
     }
 
+    /// <summary>A small screenshot of the camera source (S11.1), as OBS's imageData, or null.</summary>
     public static async Task<string?> CameraScreenshotAsync(IObsRequests obs, CancellationToken token, int width = ObsFrameCheck.ShotWidth)
     {
         var answer = await obs.RequestAsync("GetSourceScreenshot", new

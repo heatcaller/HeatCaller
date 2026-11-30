@@ -792,11 +792,19 @@ internal sealed class StreamNightFlow
 
         if (state == ObsCameraState.Listed)
         {
-            var current = cameras.FirstOrDefault(c => c.DeviceId == device && c.Enabled);
+            // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch):
+            // these looked the camera up by its exact id. With the club's
+            // camera moved to another USB socket (OBS lists it under a new
+            // id and finds it by name) nothing was found: the Camera box
+            // showed no pick, and the club's camera coming back in another
+            // socket never took the stand-in's place. Now the one rule
+            // (ObsSetup.ListedCamera), so the camera found by name is the
+            // club's own and is remembered under its new id - not a stand-in.
+            var current = ObsSetup.ListedCamera(device, cameras);
 
             // The club's camera is back: it goes into OBS again in place of the stand-in.
             if (StreamNightRules.GoesBackToSavedCamera(device, _standInCamera, saved, cameras)
-                && cameras.FirstOrDefault(c => c.DeviceId == saved && c.Enabled) is { } back)
+                && ObsSetup.ListedCamera(saved, cameras) is { } back)
             {
                 var put = await Task.Run(() => ObsSetup.SetCameraAsync(obs, back.DeviceId, token), token);
 
@@ -835,7 +843,10 @@ internal sealed class StreamNightFlow
             return StreamNightRules.CameraAwayWords(S.StreamCameraName, null);
         }
 
-        var picked = CameraPick.Choose(cameras, S.StreamCameraDeviceId);
+        // Bug hunt 26, merged with the camera watch: the saved camera listed
+        // under another id (another USB socket) is still the saved camera,
+        // and is the pick before any other.
+        var picked = ObsSetup.ListedCamera(saved, cameras) ?? CameraPick.Choose(cameras, S.StreamCameraDeviceId);
         _screen.ShowCameras(cameras, picked);
 
         if (picked is null)
@@ -1899,8 +1910,17 @@ internal static class StreamNightRules
     /// does not hold it or holds it greyed out (bug hunt 26 #4, lookback):
     /// unplugged, or OBS opened before it was plugged in. Pure.
     /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): this
+    /// wanted the saved camera's exact id. The club's camera plugged into
+    /// another USB socket has another id, so it read as away: Go live and
+    /// Find cameras treated the club's own camera as a stand-in and would
+    /// not remember it, and the tick said "isn't plugged in" over its
+    /// picture. The same name, listed and usable, counts now (the one rule,
+    /// ObsSetup.ListedCamera), as it does for the camera watch.
+    /// </remarks>
     internal static bool SavedCameraIsAway(string? saved, IReadOnlyList<ObsCamera> cameras) =>
-        saved is { Length: > 0 } && !cameras.Any(c => c.DeviceId == saved && c.Enabled);
+        saved is { Length: > 0 } && ObsSetup.ListedCamera(saved, cameras) is null;
 
     /// <summary>
     /// Whether the club's saved camera goes back into OBS in place of the
@@ -1914,8 +1934,16 @@ internal static class StreamNightRules
     /// <param name="standIn">The stand-in HeatCaller put in this run, or null.</param>
     internal static bool GoesBackToSavedCamera(string? inObs, string? standIn, string? saved, IReadOnlyList<ObsCamera> cameras)
     {
+        // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): the
+        // saved camera was looked for by its exact id. Back in another USB
+        // socket it was "not away" (SavedCameraIsAway) and yet never found
+        // here, so the stand-in stayed in OBS and was then remembered over
+        // the club's camera. Found by the one rule now; and when the camera
+        // in OBS and the saved one are the same listed camera (the same
+        // camera under its old and new id), there is nothing to go back to.
         if (saved is not { Length: > 0 } || inObs is not { Length: > 0 } || inObs == saved
-            || cameras.FirstOrDefault(c => c.DeviceId == saved && c.Enabled) is not { } club)
+            || ObsSetup.ListedCamera(saved, cameras) is not { } club
+            || ObsSetup.ListedCamera(inObs, cameras) == club)
         {
             return false;
         }
@@ -2021,7 +2049,10 @@ internal static class StreamNightRules
         {
             if (id is { Length: > 0 } && ObsSetup.CameraStateOf(id, cameras) != ObsCameraState.NotListed)
             {
-                return id;
+                // Bug hunt 26, merged with the camera watch: a camera found
+                // by its name under a new id (another USB socket) is written
+                // back under the id OBS lists it by now, not the old one.
+                return cameras is null ? id : ObsSetup.ListedCamera(id, cameras)?.DeviceId ?? id;
             }
         }
 

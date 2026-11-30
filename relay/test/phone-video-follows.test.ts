@@ -160,11 +160,9 @@ describe("the small video follows you from tab to tab (Part 2)", () => {
     assert.match(rule, /z-index: 16/, "over the tab's page");
     assert.match(shell, /html\.hcheld \.hcdock:not\(\[hidden\]\) \{[^}]*position: fixed[^}]*z-index: 16/);
 
-    // The Sound switch is one row of three, not three full-width bars (seen live, 30 Nov 2026).
-    const row = /\.hcvsound \.go \{([^}]*)\}/.exec(shell)?.[1] ?? "";
-    assert.match(row, /width: auto/);
-    assert.match(row, /flex: 1 1 0/);
-    assert.match(row, /display: inline-flex/);
+    // No Sound switch under the video (30 Nov 2026, removed): Tap for sound sits over the player's corner, so the small window stays small.
+    assert.doesNotMatch(shell, /hcvslabel|hcvsoundrow/);
+    assert.match(shell, /\.hcvplayer \.hcvsound \{[^}]*position: absolute/);
   });
 });
 

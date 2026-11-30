@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createContext, runInContext } from "node:vm";
 import { afterEach, describe, it } from "node:test";
-import { appShellPage, homePage, livePage } from "../src/pages.js";
+import { DEFAULT_CONTEXT, appShellPage, livePage } from "../src/pages.js";
 import { MemoryStore } from "../src/store.js";
 import { FakePage, pageParts, type FakeNode } from "./driverexp-rp1-fakepage.js";
 import { ACME_TOKEN, call, start, type Harness } from "./helpers.js";
@@ -14,7 +14,12 @@ import { pageScriptMatch, withSharedInline } from "./pagescript.js";
  *    20-second look put it back, so two pictures showed (in the home-screen
  *    app with Listen on, inside a frame nobody could see).
  *  - #10: the page's own Listen live button, tapped while the docked video
- *    had its sound, started Listen without muting the video.
+ *    had its sound, started Listen over it: the announcer twice. Fixed on
+ *    this branch by muting the video; main then took the Sound switch away
+ *    (30 Nov 2026, Asher: "tapping one or the other should auto stop the
+ *    other"), so a tap on Listen now closes the video and a tap on the video
+ *    stops Listen. The tests here prove the announcer is still never heard
+ *    twice, on the page as it now is.
  *  - #36: "Watch the last race" tapped in the small window of the
  *    home-screen app opened nothing.
  */
@@ -36,8 +41,10 @@ interface Answers { live: string | null; last?: { title: string; video: typeof R
  * asked (this.asked) and answers "is a race video showing?" from
  * this.raceShown.
  */
-async function live(answers: Answers, framed = false): Promise<FakePage> {
-  const { html, script } = pageParts(livePage("acme-rc", "Acme RC"));
+async function live(answers: Answers, framed = false, listening = false): Promise<FakePage> {
+  const { html, script } = pageParts(listening
+    ? livePage("acme-rc", "Acme RC", { ...DEFAULT_CONTEXT, look: { ...DEFAULT_CONTEXT.look, listening: true } })
+    : livePage("acme-rc", "Acme RC"));
   const page = new FakePage(html, async (url) => (url.endsWith("/video/live")
     ? { status: 200, body: { ok: true, live: answers.live, last: answers.last } }
     : { status: 404 }), {});
@@ -383,64 +390,61 @@ describe("bug hunt 26 #36: Watch the last race in the small window", () => {
 
 // ---------------------------------------------------------------- #10
 
-const HOME = withSharedInline(homePage("acme-rc", "Acme RC"));
-
-function fn(source: string, name: string): string {
-  const match = new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`).exec(source);
-  assert.ok(match, `the page has ${name}()`);
-  return match[0];
-}
-
 interface Posted { event?: string; func?: string; args?: unknown[] }
 
-/** hcVideoAutoplay against a stand-in for YouTube's frame, on a page with a Listen that can be on or off. */
-function player(options: string, loaded = true) {
-  const posted: Posted[] = [];
-  let onMessage: ((e: unknown) => void) | undefined;
-  let onLoad: (() => void) | undefined;
-  const made: { className: string; textContent: string; click: (() => void) | undefined }[] = [];
-  const listen = { on: false, stops: 0 };
-  const contentWindow = { postMessage: (text: string) => { posted.push(JSON.parse(text) as Posted); } };
-  const frame = {
-    isConnected: true,
-    contentWindow,
-    addEventListener: (type: string, run: () => void) => { if (type === "load") onLoad = run; },
-  };
-  const window: { hcListening: () => boolean; hcStopListen: () => void; hcStartListen: () => void; hcVideoQuiet?: () => void } = {
-    hcListening: () => listen.on,
-    hcStopListen: () => { listen.on = false; listen.stops += 1; },
-    hcStartListen: () => { listen.on = true; },
-  };
-  const context = createContext({
-    HC_YT, frame, box: { appendChild() {} }, JSON, Date, window,
-    document: {
-      createElement: () => {
-        const e = { hidden: false, className: "", textContent: "", type: "", click: undefined as (() => void) | undefined, setAttribute() {}, addEventListener(type: string, run: () => void) { if (type === "click") e.click = run; }, appendChild() {} };
-        made.push(e);
-        return e;
-      },
-    },
-    addEventListener: (type: string, run: (e: unknown) => void) => { if (type === "message") onMessage = run; },
-    removeEventListener() {},
-    setInterval: () => 1,
-    clearInterval() {},
+/**
+ * The Live page with its real Listen player, on a stand-in phone that can
+ * play sound, and with YouTube's frame stood in for: what the page says to
+ * the player is written down, and the test speaks as the player.
+ */
+async function liveWithListen(answers: Answers) {
+  const page = await live(answers, false, true);
+  const sound = new FakeAudioWorld();
+  const { AudioContext, Audio, atob } = sound.globals();
+  sound.bufferLength = 3 * 44100;
+  const world = page.eval("this") as Record<string, unknown> & { window: Record<string, unknown> };
+  const heard: ((e: unknown) => void)[] = [];
+  Object.assign(world, { Audio, atob });
+  Object.assign(world.window, {
+    AudioContext,
+    setInterval: world.setInterval,
+    clearInterval: world.clearInterval,
   });
-  const consts = [...new Set([...HOME.matchAll(/^const HC_VIDEO_[A-Z_]+ = \d+;$/gm)].map((m) => m[0]))];
-  runInContext([...consts, ...["hcVideoRefused", "hcVel", "hcVideoAutoplay"].map((n) => fn(HOME, n)), `hcVideoAutoplay(frame, box, ${options});`].join("\n"), context);
-  if (loaded) onLoad?.();
+  // Messages from YouTube's frame reach the page as they do on a phone.
+  world.addEventListener = (type: string, run: (e: unknown) => void) => { if (type === "message") heard.push(run); };
+  world.removeEventListener = (type: string, run: (e: unknown) => void) => { if (type === "message" && heard.includes(run)) heard.splice(heard.indexOf(run), 1); };
+
+  const posted = new Map<FakeNode, Posted[]>();
+  /** The docked player's frame, made to behave as a phone's does: in the page or not, and able to be spoken to. */
+  const frame = (): FakeNode | undefined => {
+    const f = page.get("hcdock").find((n) => n.tagName === "IFRAME")[0];
+    if (f && !posted.has(f)) {
+      const said: Posted[] = [];
+      posted.set(f, said);
+      Object.defineProperty(f, "isConnected", { get: () => page.get("hcdock").all().includes(f) });
+      Object.assign(f, { contentWindow: { postMessage: (text: string) => { said.push(JSON.parse(text) as Posted); } } });
+    }
+    return f;
+  };
 
   return {
-    window, frame, listen,
-    /** YouTube's frame finishes loading (for a player made with loaded = false). */
-    load(): void { onLoad!(); },
-    /** A tap on one of the Sound switch's buttons: Video, Listen or Off. */
-    pick(label: string): void { made.find((m) => m.textContent === label)!.click!(); },
-    get sound(): string { return made[0]!.className; },
-    says(info: Record<string, unknown>): void {
-      onMessage!({ origin: HC_YT, source: contentWindow, data: JSON.stringify({ event: "infoDelivery", info }) });
+    page, frame,
+    listening: () => page.eval("window.hcListening()") === true,
+    /** A tap on Listen live (or Stop listening). */
+    async tapListen(): Promise<void> {
+      sound.inPress = true;
+      try { page.get("listenbtn").click(); } finally { sound.inPress = false; }
+      await settle();
     },
-    commands: () => posted.filter((p) => p.event === "command").map((p) => p.func),
-    forget(): void { posted.length = 0; },
+    /** YouTube's frame finishes loading. */
+    load(f: FakeNode): void { f.fire("load"); },
+    /** YouTube's player saying something about itself. */
+    says(f: FakeNode, info: Record<string, unknown>): void {
+      const source = (f as unknown as { contentWindow: unknown }).contentWindow;
+      for (const run of [...heard]) run({ origin: HC_YT, source, data: JSON.stringify({ event: "infoDelivery", info }) });
+    },
+    /** What this player has been told to do. */
+    commands: (f: FakeNode) => (posted.get(f) ?? []).filter((x) => x.event === "command").map((x) => x.func),
   };
 }
 
@@ -471,7 +475,7 @@ async function listenPage(canPlay = true) {
   const sound = new FakeAudioWorld();
   const { AudioContext, Audio, atob } = sound.globals();
   sound.bufferLength = 3 * 44100;
-  const quiet = { asked: 0 };
+  const video = { closed: 0, shut: [] as unknown[][] };
 
   const context = createContext({
     CLUB: "acme-rc",
@@ -488,9 +492,10 @@ async function listenPage(canPlay = true) {
       setInterval: (run: () => void, ms: number) => intervals.push({ run, ms }),
       clearInterval: () => { intervals.length = 0; },
       addEventListener() {},
-      // The docked live player's hook (hcVideoAutoplay).
-      hcVideoQuiet: () => { quiet.asked += 1; },
     },
+    // The page's own ways to close the live video and a race video's sheet.
+    hcCloseLiveVideo: () => { video.closed += 1; },
+    hcVideoShut: (...how: unknown[]) => { video.shut.push(how); },
     setTimeout: (run: () => void, ms: number) => setTimeout(run, ms >= 5000 ? ms : 0),
     clearTimeout,
     Date,
@@ -499,7 +504,7 @@ async function listenPage(canPlay = true) {
   runInContext(script.slice(from), context);
 
   return {
-    btn, note, quiet,
+    btn, note, video,
     listening: () => runInContext("window.hcListening()", context) === true,
     async press(): Promise<void> {
       sound.inPress = true;
@@ -510,148 +515,152 @@ async function listenPage(canPlay = true) {
   };
 }
 
-describe("bug hunt 26 #10: a tap on Listen live mutes the docked video", () => {
-  it("the live player mutes on Listen's word, and the Sound switch shows Listen", () => {
-    const p = player("{ listen: true }");
-    p.says({ playerState: 1, muted: false });
-    assert.ok(p.sound.startsWith("hcvsound video"), "the video has its sound");
-    assert.equal(typeof p.window.hcVideoQuiet, "function", "the live player offers Listen a way to mute it");
+describe("bug hunt 26 #10: the announcer is never heard twice (one tap, one sound)", () => {
+  it("a tap on Listen live while the docked video has its sound closes the video, and Listen plays", async () => {
+    const p = await liveWithListen({ live: "AAAAAAAAAAA" });
+    buttonIn(p.page.get("hcwatch"), /Watch live/).click();
+    const f = p.frame()!;
+    assert.doesNotMatch(f.src, /mute=1/, "tapped: the video has its sound");
+    p.load(f);
+    p.says(f, { playerState: 1, muted: false });
+    assert.equal(p.listening(), false);
 
-    // The driver taps Listen live on the page: Listen is on, and says so.
-    p.forget();
-    p.listen.on = true;
-    p.window.hcVideoQuiet!();
+    await p.tapListen();
 
-    assert.deepEqual(p.commands(), ["mute"], "the video goes quiet, still playing");
-    assert.equal(p.sound, "hcvsound listen muted", "the switch shows Listen");
-    assert.equal(p.listen.stops, 0, "Listen is never stopped by this");
+    assert.equal(p.listening(), true, "Listen is on");
+    assert.equal(watching(p.page), false, "the video closed");
+    assert.equal(p.frame(), undefined, "no player left to be heard under Listen");
+    assert.equal(p.page.get("hcwatch").hidden, false, "Watch live is there to tap again");
   });
 
-  it("drops a hand-over still waiting, so the video's sound starting does not stop the Listen just chosen", () => {
-    const p = player("{ listen: true, handOver: true }");
-    p.listen.on = true;
-    p.window.hcVideoQuiet!();
+  // The lookback's hole: Listen tapped in the second or two after Watch live,
+  // before YouTube's player has loaded and answered. A mute said then was
+  // said to nobody, and the player started with its sound. Now there is no
+  // player: it is taken away, loaded or not.
+  it("Listen live tapped before the player has loaded or answered leaves no player to start with sound", async () => {
+    const p = await liveWithListen({ live: "AAAAAAAAAAA" });
+    buttonIn(p.page.get("hcwatch"), /Watch live/).click();
+    const f = p.frame()!;
 
-    // The player's sound starts a moment later all the same.
-    p.says({ playerState: 1, muted: false });
+    // Not loaded, not answered: the tap comes first.
+    await p.tapListen();
+    assert.equal(p.listening(), true);
+    assert.equal(p.frame(), undefined, "the frame is out of the page before it ever loads");
+    assert.equal((f as unknown as { isConnected: boolean }).isConnected, false);
 
-    assert.equal(p.listen.stops, 0);
-    assert.equal(p.listen.on, true);
+    // Whatever the frame taken away might still say changes nothing.
+    p.says(f, { playerState: 1, muted: false });
+    assert.equal(p.listening(), true, "Listen plays on");
+    assert.ok(!p.commands(f).includes("unMute"), "and it is never given its sound");
+    assert.equal(p.frame(), undefined);
   });
 
-  it("still hands over from Listen to the video when nobody taps Listen (S2)", () => {
-    const p = player("{ listen: true, handOver: true }");
-    p.listen.on = true;
-    p.says({ playerState: 1, muted: false });
-    assert.equal(p.listen.stops, 1);
+  it("the same early tap after the frame loaded but before the player's first answer", async () => {
+    const p = await liveWithListen({ live: "AAAAAAAAAAA" });
+    buttonIn(p.page.get("hcwatch"), /Watch live/).click();
+    const f = p.frame()!;
+    p.load(f);
+
+    await p.tapListen();
+    const before = p.commands(f).length;
+    // The player wakes a moment later and says it is playing with its sound.
+    p.says(f, { playerState: -1, muted: false });
+    p.says(f, { playerState: 1, muted: false });
+
+    assert.equal(p.frame(), undefined, "it is not in the page to be heard");
+    assert.equal(p.commands(f).length, before, "a player that has gone is told nothing more");
+    assert.equal(p.listening(), true);
   });
 
-  it("lookback: Listen live tapped before the frame has loaded is said again once it loads", () => {
-    const p = player("{ listen: true }", false);
-    p.listen.on = true;
-    p.window.hcVideoQuiet!();
+  it("when the live video comes back by itself while Listen is on, it comes back without sound and Listen is left alone", async () => {
+    const p = await liveWithListen({ live: "AAAAAAAAAAA" });
+    buttonIn(p.page.get("hcwatch"), /Watch live/).click();
+    await p.tapListen();
+    assert.equal(p.frame(), undefined);
 
-    p.forget();
-    p.load();
-    const said = p.commands();
-    assert.ok(said.includes("mute"), "the new player is told to mute");
-    assert.ok(said.indexOf("mute") < said.indexOf("playVideo"), "before it is asked to play");
-  });
+    // The Live page's own looks, for a minute. Whether it docks the video
+    // again is main's choice, not this test's; what matters is the sound.
+    await p.page.advance(61_000);
 
-  it("lookback: Listen live tapped before the player's first answer is said again at that answer, and its own 'not muted' does not light Video", () => {
-    const p = player("{ listen: true }");
-    p.listen.on = true;
-    p.window.hcVideoQuiet!();
-
-    // The player wakes: it never heard the mute, and starts with its sound.
-    p.forget();
-    p.says({ playerState: -1, muted: false });
-    assert.deepEqual(p.commands().filter((c) => c === "mute" || c === "playVideo").slice(0, 2), ["mute", "playVideo"], "muted again, then asked to play");
-    p.forget();
-    p.says({ playerState: 1, muted: false });
-    assert.deepEqual(p.commands(), ["mute"], "and told again each time it says it has its sound");
-    assert.equal(p.sound, "hcvsound listen muted", "the switch still shows Listen");
-    assert.equal(p.listen.stops, 0, "and Listen plays on");
-
-    // Once it has said it is muted, a later 'not muted' is the driver's own doing.
-    p.says({ playerState: 1, muted: true });
-    p.says({ playerState: 1, muted: false });
-    assert.ok(p.sound.startsWith("hcvsound video"), "the driver turned the video's sound on in the player");
-    assert.equal(p.listen.stops, 0, "which never switches Listen off");
-    p.forget();
-    p.load();
-    assert.ok(!p.commands().includes("mute"), "and a frame loaded again is not muted against that choice");
-  });
-
-  it("lookback: the switch's own Listen and Off, picked before the first answer, are said again too", () => {
-    for (const label of ["Listen", "Off"]) {
-      const p = player("{ listen: true }");
-      p.pick(label);
-      p.forget();
-      p.says({ playerState: 1, muted: false });
-      assert.ok(p.commands().includes("mute"), label + ": muted again at the first answer");
-      assert.ok(p.sound.endsWith(" muted"), label + ": the video is not shown as having its sound");
+    const again = p.frame();
+    if (again) {
+      assert.match(again.src, /autoplay=1&mute=1/, "put back by itself: muted in its own address, before it can hear anything");
+      p.load(again);
+      const said = p.commands(again);
+      assert.ok(said.includes("mute") && said.indexOf("mute") < said.indexOf("playVideo"), "and told to mute as it loads, before it is asked to play");
+      p.says(again, { playerState: 1, muted: true });
+      assert.ok(!p.commands(again).includes("unMute"));
     }
+    assert.equal(p.listening(), true, "Listen plays on either way");
   });
 
-  it("lookback: the Video pick clears it, so the player is not muted again and its sound counts", () => {
-    const p = player("{ listen: true }", false);
-    p.listen.on = true;
-    p.window.hcVideoQuiet!();
-    p.pick("Video");
-    assert.equal(p.listen.on, false, "Video stops Listen, as before");
+  it("a tap on Watch live while Listen is on stops Listen at once", async () => {
+    const p = await liveWithListen({ live: "AAAAAAAAAAA" });
+    await p.tapListen();
+    assert.equal(p.listening(), true);
 
-    p.forget();
-    p.load();
-    p.says({ playerState: 1, muted: false });
-    assert.ok(!p.commands().includes("mute"), "no mute after the driver chose the video's sound");
-    assert.equal(p.sound, "hcvsound video", "Video is lit");
+    buttonIn(p.page.get("hcwatch"), /Watch live/).click();
+
+    assert.equal(p.listening(), false, "the video's sound is this tap's sound");
+    assert.doesNotMatch(p.frame()!.src, /mute=1/);
   });
 
-  it("lookback: a player put back by itself, muted, still never switches Listen off", () => {
-    const p = player("{ listen: true, startMuted: true }");
-    p.listen.on = true;
-    p.window.hcVideoQuiet!();
-    p.says({ playerState: 1, muted: false });
-    p.says({ playerState: 1, muted: true });
-    assert.equal(p.listen.stops, 0);
-    assert.equal(p.sound, "hcvsound listen muted");
+  it("a video put back by itself plays under Listen without sound, and its Tap for sound stops Listen", async () => {
+    const p = await liveWithListen({ live: "AAAAAAAAAAA" });
+    await p.tapListen();
+    assert.equal(p.listening(), true);
+    // As when the race video's sheet shuts (#9): the live video is put back by itself.
+    p.page.store.set("hc-video-dock:acme-rc", JSON.stringify({ day: p.page.eval("new Date().toDateString()"), state: "open" }));
+    p.page.eval("window.hcVideoBack();");
+    const f = p.frame()!;
+    assert.ok(f, "docked by itself");
+    assert.match(f.src, /autoplay=1&mute=1/, "muted");
+    p.load(f);
+    p.says(f, { playerState: 1, muted: true });
+    assert.equal(p.listening(), true, "Listen is never stopped by a player nobody tapped");
+    assert.match(p.page.get("hcdock").textContent, /Listen is still on\. The video plays without sound/);
+
+    buttonIn(p.page.get("hcdock"), /Tap for sound/).click();
+
+    assert.equal(p.listening(), false, "Listen stops as the video gets its sound");
+    assert.ok(p.commands(f).includes("unMute"));
   });
 
-  it("does nothing once the player has gone, and a race video's player offers no such thing", () => {
-    const p = player("{ listen: true }");
-    p.frame.isConnected = false;
-    p.forget();
-    p.window.hcVideoQuiet!();
-    assert.deepEqual(p.commands(), []);
+  it("a tap on Listen live shuts a race video too, and does not put the live video back in the same tap (#9)", async () => {
+    const p = await liveWithListen({ live: "AAAAAAAAAAA" });
+    buttonIn(p.page.get("hcwatch"), /Watch live/).click();
+    assert.equal(nightMemory(p.page), "open");
+    p.page.eval(`hcVideoSheet(${JSON.stringify(RACE)}, { title: 'A Main' })`);
+    assert.equal(p.page.body.find((n) => n.className === "hcvideo").length, 1, "the race video is open");
 
-    assert.equal(player("{}").window.hcVideoQuiet, undefined, "Watch this race has Video and Off only");
+    await p.tapListen();
+
+    assert.equal(p.listening(), true);
+    assert.equal(p.page.body.find((n) => n.className === "hcvideo").length, 0, "the race video's sheet shut");
+    assert.equal(watching(p.page), false, "and no live video docked by the tap that asked for Listen");
+    assert.equal(p.page.eval("hcRaceVideoHere()"), false);
   });
 
-  it("Listen live asks the video to go quiet on the tap that turns Listen on, and only that tap", async () => {
+  it("the page has no way left to mute the video under Listen, and no Sound switch", () => {
+    const html = livePage("acme-rc", "Acme RC", { ...DEFAULT_CONTEXT, look: { ...DEFAULT_CONTEXT.look, listening: true } });
+    assert.doesNotMatch(html, /hcVideoQuiet|wantQuiet|quietHeard|Sound from Listen|hcvslabel/);
+  });
+
+  it("Listen live closes the videos on the tap that turns Listen on, and only that tap", async () => {
     const page = await listenPage();
 
     await page.press();
     assert.equal(page.listening(), true);
-    assert.equal(page.quiet.asked, 1, "muted inside the tap");
+    assert.equal(page.video.closed, 1, "the live video closed inside the tap");
+    assert.deepEqual(page.video.shut, [[false, true]], "a race video shut as replaced, so the live one is not put back by this tap");
 
     await page.press();
     assert.equal(page.listening(), false);
-    assert.equal(page.quiet.asked, 1, "turning Listen off leaves the video alone");
+    assert.equal(page.video.closed, 1, "turning Listen off leaves the video alone");
 
-    // The Sound switch's own Listen pick comes through the same tap.
     await page.press();
     await page.stopFromElsewhere();
-    assert.equal(page.quiet.asked, 2, "Listen stopped from elsewhere never touches the video");
-  });
-
-  it("leaves the video its sound when this phone cannot play Listen at all", async () => {
-    const page = await listenPage(false);
-
-    await page.press();
-
-    assert.match(page.note.textContent, /This browser cannot play it\./);
-    assert.equal(page.listening(), false);
-    assert.equal(page.quiet.asked, 0);
+    assert.equal(page.video.closed, 2, "Listen stopped from elsewhere never touches the video");
+    assert.equal(page.video.shut.length, 2);
   });
 });
