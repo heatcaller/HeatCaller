@@ -876,6 +876,9 @@ public sealed partial class RaceProgramControl : UserControl
             .Where(r => MixedHeats.RunsClass(r, className))
             .ToList();
 
+    /// <summary>Tonight's rounds of a class, shared heats included - what its protest windows are read from (see ResultsFinal).</summary>
+    internal IReadOnlyList<RoundDefinition> ClassRoundsTonight(string className) => DayRoundsForClass(className);
+
     /// <summary>
     /// When the class's protest window closes tonight (11 Nov 2026) - once
     /// every one of its qualifiers today is in - or null: no race day open,

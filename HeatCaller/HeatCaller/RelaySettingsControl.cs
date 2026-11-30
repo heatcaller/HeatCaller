@@ -103,6 +103,10 @@ public sealed partial class RelaySettingsControl : UserControl
     private readonly NumericUpDown _numProtestMinutes = new();
     private FieldGrid _protestGrid = null!;
     private Label _lblProtestHint = null!;
+
+    /// <summary>"Only the race director makes results final" (29 Nov 2026) - AppSettings.ResultsFinalByDirectorOnly.</summary>
+    private readonly CheckBox _chkDirectorFinal = new ThemedCheckBox();
+    private Label _lblDirectorFinalHint = null!;
     private readonly CheckBox _chkRelayCaptions = new ThemedCheckBox();
     private readonly CheckBox _chkNightEmail = new ThemedCheckBox();
     private readonly CheckBox _chkNightEmailAuto = new ThemedCheckBox();
@@ -872,6 +876,8 @@ public sealed partial class RelaySettingsControl : UserControl
         StepIn(card.Add(lblQueriesHint));
         StepIn(card.Add(_protestGrid, gapBelow: UiLayout.HintGap));
         StepIn(card.Add(_lblProtestHint));
+        StepIn(card.Add(_chkDirectorFinal, stretch: false, gapBelow: UiLayout.HintGap));
+        StepIn(card.Add(_lblDirectorFinalHint));
 
         card.Add(_chkNightEmail, stretch: false, gapBelow: UiLayout.HintGap);
         card.Add(lblNightEmailHint);
@@ -1059,7 +1065,28 @@ public sealed partial class RelaySettingsControl : UserControl
             $"{ProtestWindow.DefaultMinutes} minutes unless you change it; 0 turns it off. Once each qualifying round "
             + "of a class is in, and each main, its results show \"Provisional until\" a time on the phones and the "
             + "Big Screen, the announcer says queries go to the desk, and when the time is up \"Something wrong?\" goes "
-            + "from those races.");
+            + "from those races. Drivers' result alerts wait until the results are final: the time is up and every "
+            + "query about those races has been answered. Make Results Final on Next Steps sends them sooner.");
+
+        // 29 Nov 2026, Asher: "have the option to do it 100% director
+        // approval". Not greyed with the queries: it holds the alerts either way.
+        _chkDirectorFinal.Text = "Only the race director makes results final";
+        _chkDirectorFinal.AutoSize = true;
+        _chkDirectorFinal.CheckedChanged += (_, _) =>
+        {
+            if (_loading)
+            {
+                return;
+            }
+
+            _settings.ResultsFinalByDirectorOnly = _chkDirectorFinal.Checked;
+            _settings.Save();
+            _publisher.SettingsChanged();
+        };
+
+        _lblDirectorFinalHint = HintLabel(
+            "Off by default. Ticked, drivers' result alerts go only when you press Make Results Final on Next Steps "
+            + "for that round - the protest window running out is not enough.");
 
         _chkNightEmail.Text = "Offer drivers their night by email";
         _chkNightEmail.AutoSize = true;
@@ -3532,6 +3559,7 @@ public sealed partial class RelaySettingsControl : UserControl
             _chkDriverRequests.Checked = _settings.RelayDriverRequests;
             _chkResultQueries.Checked = _settings.RelayResultQueries;
             _numProtestMinutes.Value = Math.Clamp(_settings.ProtestMinutesFor(null), (int)_numProtestMinutes.Minimum, (int)_numProtestMinutes.Maximum);
+            _chkDirectorFinal.Checked = _settings.ResultsFinalByDirectorOnly;
             _numUnpublishYears.Value = Math.Clamp(_settings.RelayUnpublishAfterYears, (int)_numUnpublishYears.Minimum, (int)_numUnpublishYears.Maximum);
             _chkNightEmail.Checked = _settings.NightEmailOffered;
             _chkNightEmailAuto.Checked = _settings.NightEmailAutomatic;

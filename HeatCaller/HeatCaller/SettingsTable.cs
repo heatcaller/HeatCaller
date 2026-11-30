@@ -365,6 +365,7 @@ internal static class SettingsTable
             nameof(AppSettings.RelayDriverRequests),
             nameof(AppSettings.RelayResultQueries),
             nameof(AppSettings.ProtestMinutes),
+            nameof(AppSettings.ResultsFinalByDirectorOnly),
             nameof(AppSettings.ClubNotesFromTheRelay),
             nameof(AppSettings.RoomVoteFromTheRelay),
             nameof(AppSettings.RelaySiteTheme),

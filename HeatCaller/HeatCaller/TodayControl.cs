@@ -89,6 +89,84 @@ public sealed class TodayControl : UserControl
     /// <summary>The card's Call to the Stand, for the tests.</summary>
     internal Button CallButton => _card.CallButton;
 
+    /// <summary>
+    /// The rounds whose results are held right now, in the strip's order
+    /// (29 Nov 2026, see ResultsFinal) - drivers' result alerts wait for
+    /// them. Null or empty: no strip.
+    /// </summary>
+    internal Func<IReadOnlyList<ResultsFinal.Held>>? HeldResults { get; set; }
+
+    /// <summary>Raised by the held-results strip's Make Results Final, with the round it names.</summary>
+    internal event Action<ResultsFinal.Held>? MakeResultsFinalRequested;
+
+    /// <summary>The strip under the pace strip while results are held: what is waiting, and Make Results Final.</summary>
+    private readonly Panel _heldStrip = new() { Visible = false, Tag = AppTheme.KeepBackColor };
+    private readonly Label _lblHeld = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill };
+    private readonly Button _btnMakeFinal = new() { Text = ResultsFinal.MakeFinalCaption, AutoSize = true, Dock = DockStyle.Right };
+
+    /// <summary>The round the strip names, for its button.</summary>
+    private ResultsFinal.Held? _heldShown;
+
+    /// <summary>
+    /// Whether the strip is meant to show. Kept rather than read back from
+    /// Visible, which says false for a strip on a page not on screen - and
+    /// the tick refreshes it from every page.
+    /// </summary>
+    private bool _heldStripOn;
+
+    /// <summary>The strip's words as shown, for the tests.</summary>
+    internal string HeldStripText => _heldStripOn ? _lblHeld.Text : string.Empty;
+
+    /// <summary>Presses Make Results Final, for the tests.</summary>
+    internal void PressMakeResultsFinal() => MakeShownResultsFinal();
+
+    private void MakeShownResultsFinal()
+    {
+        if (_heldShown is { } held)
+        {
+            MakeResultsFinalRequested?.Invoke(held);
+            RefreshHeldResults();
+        }
+    }
+
+    /// <summary>Shows, updates or hides the held-results strip from HeldResults.</summary>
+    public void RefreshHeldResults()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        IReadOnlyList<ResultsFinal.Held> held;
+
+        try
+        {
+            held = HeldResults?.Invoke() ?? Array.Empty<ResultsFinal.Held>();
+        }
+        catch (Exception)
+        {
+            held = Array.Empty<ResultsFinal.Held>(); // a strip is never worth a broken page
+        }
+
+        _heldShown = held.Count > 0 ? held[0] : null;
+
+        var show = _heldShown is not null;
+        var text = _heldShown is { } first ? ResultsFinal.StripWords(first, held.Count - 1) : string.Empty;
+
+        if (_lblHeld.Text != text)
+        {
+            _lblHeld.Text = text;
+            _lblHeld.AccessibleName = text;
+        }
+
+        if (_heldStripOn != show)
+        {
+            _heldStripOn = show;
+            _heldStrip.Visible = show;
+            FitParts();
+        }
+    }
+
     /// <summary>Whether a demo race files its result against its heat ("Let a demo fill in the race program" on Demo Mode).</summary>
     public Func<bool>? DemoFillsTheProgram { get; set; }
 
@@ -345,6 +423,20 @@ public sealed class TodayControl : UserControl
         // The clock isn't on the page: the host puts it in the Race Day tab
         // row, beside "Next Steps", where the mockup has it (Clock).
         page.Add(_strip, gapBelow: UiLayout.RowGap);
+
+        // Results held for the protest window or the director (29 Nov 2026,
+        // see ResultsFinal): what is waiting, and the button that ends it.
+        _heldStrip.BackColor = RaceProgramControl.Blend(AppTheme.Warning, AppTheme.Surface, 0.84f);
+        _heldStrip.Padding = new Padding(UiLayout.AtTextSize(10), UiLayout.AtTextSize(6), UiLayout.AtTextSize(6), UiLayout.AtTextSize(6));
+        _lblHeld.ForeColor = AppTheme.TextDark;
+        _lblHeld.Font = AppTheme.BoldFont;
+        AppTheme.StyleButton(_btnMakeFinal, AppTheme.ButtonKind.Primary);
+        _btnMakeFinal.Click += (_, _) => MakeShownResultsFinal();
+        _tips.SetToolTip(_btnMakeFinal, "Makes these results final now. Drivers' result alerts go to their phones straight away.");
+        _heldStrip.Controls.Add(_lblHeld);
+        _heldStrip.Controls.Add(_btnMakeFinal);
+        page.Add(_heldStrip, gapBelow: UiLayout.RowGap);
+
         page.AddFill(middle, middle.LeastHeight, gapBelow: UiLayout.RowGap);
         page.Add(new SplitBar(_leftBar, rightBar), gapBelow: 0);
 
@@ -439,6 +531,7 @@ public sealed class TodayControl : UserControl
             RefreshStep();
             RefreshFixes();
             RefreshPace();
+            RefreshHeldResults();
             RefreshChecks(day);
             RefreshFooter(day);
             FitParts();
@@ -469,6 +562,14 @@ public sealed class TodayControl : UserControl
         Fit(_strip);
         Fit(_fixList);
         Fit(_checkList);
+
+        // A panel has no height of its own to give: its button's, padded.
+        var held = _btnMakeFinal.GetPreferredSize(Size.Empty).Height + _heldStrip.Padding.Vertical;
+
+        if (_heldStrip.Height != held)
+        {
+            _heldStrip.Height = held;
+        }
     }
 
     private void RefreshHeader(RaceEvent? day)
