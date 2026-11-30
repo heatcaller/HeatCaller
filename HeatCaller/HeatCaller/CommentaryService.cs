@@ -359,8 +359,10 @@ public sealed class CommentaryService
     }
 
     /// <summary>
-    /// Told, on whatever thread wrote the interview, when a driver's goal
-    /// held for the next night is in a line the commentary has written: the
+    /// Told when a driver's goal held for the next night is in a line the
+    /// announcer has spoken - on the voice loop's thread; or, with no
+    /// announcer reporting (AnnouncerReportsLines), in a line the commentary
+    /// has written, on the thread that wrote it: the
     /// driver's main transponder and the club's clock at that moment. The
     /// handler saves it as tonight's goal on the UI thread
     /// (DriverCrew.SaveLandedGoal) - see GoalWasSaid. Null: nothing is saved.
@@ -386,6 +388,10 @@ public sealed class CommentaryService
     /// note back - but the goal was already used up, and on the next race
     /// night nobody said it. Now it is saved only once a written line is seen
     /// to carry it (the intro's GoalSaid check, the principal's interview).
+    ///
+    /// AND ONLY ONCE SPOKEN (30 Nov 2026, bug hunt 25 #32, open items): a
+    /// written line can still be dropped at the speaker, so this is now run
+    /// when the announcer reports the line spoken - see GoalWritten.
     internal void GoalWasSaid(string? transponder, DateTime? nowLocal = null)
     {
         if (string.IsNullOrWhiteSpace(transponder) || HeldGoalGiven is not { } given)
@@ -412,6 +418,179 @@ public sealed class CommentaryService
     internal static bool InterviewSaysGoal(IReadOnlyList<InterviewExchange>? exchanges, string goal) =>
         exchanges is { Count: > 0 }
         && GoalSaid(string.Join(" ", exchanges.Select(e => e.Question + " " + e.Answer)), string.Empty, goal);
+
+    // WHY (30 Nov 2026, bug hunt 25 #32, open items): a line WRITTEN with the
+    // goal in it counted as the goal said. But a written line can still be
+    // dropped at the speaker - a flag clearing the queue, a mute, the
+    // countdown, the race starting, a voice that would not render - and the
+    // goal was used up for a line the room never heard. So the line is now
+    // only remembered here as carrying the goal (GoalWritten); the announcer
+    // asks about every line it is handed (GoalCarriedBy) and tells this
+    // service what became of it: spoken lands the goal (GoalWasSaid), lost
+    // hands the note back (ReleaseNote) so another segment may have it.
+
+    /// <summary>
+    /// Whether the announcer has been told to ask <see cref="GoalCarriedBy"/>
+    /// about the lines it is handed (AnnouncementService.LineWatch) - set
+    /// where the two are joined. While false nobody would ever report a line
+    /// as spoken, so a goal lands when its line is written, as it did before.
+    /// </summary>
+    public bool AnnouncerReportsLines { get; set; }
+
+    /// <summary>A written line that carries a driver's goal and has not been spoken or lost yet.</summary>
+    private sealed record CarriedGoal(string Line, string Transponder, string Segment, DateTime Night);
+
+    /// <summary>The lines written tonight that carry a goal and are still to be heard of. Under the notes lock.</summary>
+    private readonly List<CarriedGoal> _goalsCarried = new();
+
+    /// <summary>
+    /// A line that carries this driver's goal has been written for
+    /// <paramref name="segment"/>. Remembered until the announcer says what
+    /// became of it; with no announcer reporting, the goal lands now. Any thread.
+    /// </summary>
+    internal void GoalWritten(string? line, string transponder, string segment, DateTime? nowLocal = null)
+    {
+        if (!AnnouncerReportsLines || string.IsNullOrWhiteSpace(line))
+        {
+            GoalWasSaid(transponder, nowLocal);
+            return;
+        }
+
+        var night = TonightAtTheTrack.NightOf(nowLocal ?? DateTime.Now);
+
+        lock (_notesGate)
+        {
+            // Last night's are of no use, and a segment written again (an
+            // intro written ahead, thrown away and written fresh) has one line.
+            _goalsCarried.RemoveAll(c => c.Night != night
+                || (string.Equals(c.Segment, segment, StringComparison.Ordinal)
+                    && string.Equals(c.Transponder, transponder, StringComparison.OrdinalIgnoreCase)));
+            _goalsCarried.Add(new CarriedGoal(line, transponder, segment, night));
+        }
+    }
+
+    /// <summary>
+    /// Asked by the announcer of each line it is handed: when the line is one
+    /// remembered as carrying a driver's goal, what to run once it is spoken
+    /// and what to run if it is dropped unsaid. Null for any other line. The
+    /// first of the two to run settles it; the other then does nothing. Any
+    /// thread - Spoken tells the window through HeldGoalGiven, which saves on
+    /// the UI thread.
+    /// </summary>
+    public (Action Spoken, Action Lost)? GoalCarriedBy(string? spokenText, DateTime? nowLocal = null)
+    {
+        if (string.IsNullOrWhiteSpace(spokenText))
+        {
+            return null;
+        }
+
+        CarriedGoal carried;
+
+        lock (_notesGate)
+        {
+            var at = _goalsCarried.FindIndex(c => CarriesLine(spokenText, c.Line));
+
+            if (at < 0)
+            {
+                return null;
+            }
+
+            carried = _goalsCarried[at];
+            _goalsCarried.RemoveAt(at);
+        }
+
+        var settled = 0;
+
+        Action spoken = () =>
+        {
+            if (Interlocked.Exchange(ref settled, 1) == 0)
+            {
+                GoalWasSaid(carried.Transponder, nowLocal);
+            }
+        };
+
+        Action lost = () =>
+        {
+            if (Interlocked.Exchange(ref settled, 1) == 0)
+            {
+                ReleaseNote(carried.Transponder, CrewNote.Goal, carried.Segment, nowLocal);
+            }
+        };
+
+        return (spoken, lost);
+    }
+
+    /// <summary>
+    /// Whether the line handed to the announcer is the written one: the same
+    /// words in the same order, with at most one run of other words put in
+    /// or on the end. Not word for word, because On Air puts the announcer's
+    /// own name in after the opening's first sentence (AnnouncerIntro), and
+    /// punctuation, capitals and spacing are the voice's business.
+    /// </summary>
+    internal static bool CarriesLine(string? spoken, string? written)
+    {
+        // Voice tags ("[excited]") are not words the room hears: the written
+        // line can carry them and the line handed to the announcer may have
+        // had them taken out (StripAudioTags), or the other way round. Left
+        // in, a tagged line never matched and its goal was never landed.
+        static List<string> Words(string? text) => Regex.Matches(AudioTagPattern.Replace(text ?? string.Empty, " ").ToLowerInvariant(), @"[\p{L}\p{N}]+")
+            .Select(m => m.Value)
+            .ToList();
+
+        var wanted = Words(written);
+        var said = Words(spoken);
+
+        if (wanted.Count == 0 || said.Count < wanted.Count)
+        {
+            return false;
+        }
+
+        var head = 0;
+
+        while (head < wanted.Count && wanted[head] == said[head])
+        {
+            head++;
+        }
+
+        var tail = 0;
+
+        while (tail < wanted.Count - head && wanted[wanted.Count - 1 - tail] == said[said.Count - 1 - tail])
+        {
+            tail++;
+        }
+
+        return head + tail == wanted.Count;
+    }
+
+    /// <summary>
+    /// Which line of a principal's interview carries the goal, for the
+    /// announcer to report on: the first question or answer that says it by
+    /// itself, or - when its words are spread over several - the last answer,
+    /// by which time all of it has been heard. Null when the interview does
+    /// not say the goal (see <see cref="InterviewSaysGoal"/>).
+    /// </summary>
+    internal static string? GoalLine(IReadOnlyList<InterviewExchange>? said, string goal)
+    {
+        if (said is null || !InterviewSaysGoal(said, goal))
+        {
+            return null;
+        }
+
+        foreach (var exchange in said)
+        {
+            if (GoalSaid(exchange.Question, string.Empty, goal))
+            {
+                return exchange.Question;
+            }
+
+            if (GoalSaid(exchange.Answer, string.Empty, goal))
+            {
+                return exchange.Answer;
+            }
+        }
+
+        return said[^1].Answer;
+    }
 
     /// <summary>The drivers whose held goal HeldGoalGiven has been raised for tonight, by "night|transponder".</summary>
     private readonly HashSet<string> _goalsLanded = new(StringComparer.OrdinalIgnoreCase);
@@ -2689,7 +2868,13 @@ public sealed class CommentaryService
         {
             // The line carries it: a goal held for tonight is used now, and
             // not before (29 Nov 2026, bug hunt 25 #32) - see GoalWasSaid.
-            GoalWasSaid(introGoalDriver);
+            //
+            // WHY (30 Nov 2026, bug hunt 25 #32, open items): "now" was when
+            // the line was written, and a written intro can still be dropped
+            // unsaid - the race moved on, a flag, a mute. The goal was used
+            // up and nobody heard it. It lands once the announcer has spoken
+            // this line, and the note comes back if it is lost - GoalWritten.
+            GoalWritten(answer, introGoalDriver, introSegment);
         }
 
         if (!remember)
@@ -6342,7 +6527,14 @@ public sealed class CommentaryService
         {
             if (InterviewSaysGoal(kept, DriverCrew.GoalTonight(_profiles.GetForAnyThread(focus), DateTime.Now)))
             {
-                GoalWasSaid(focus);
+                // WHY (30 Nov 2026, bug hunt 25 #32, open items): the goal
+                // landed here, as the interview was written - and the
+                // countdown or a flag can still cut the interview before the
+                // line that says it. It lands when the announcer has spoken
+                // that line, and the note comes back if it is lost.
+                GoalWritten(
+                    GoalLine(kept, DriverCrew.GoalTonight(_profiles.GetForAnyThread(focus), DateTime.Now)),
+                    focus, principalSegment);
             }
             else
             {

@@ -34,7 +34,7 @@ const HC_YT = "https://www.youtube-nocookie.com";
 
 // ---------------------------------------------------------------- #10
 
-interface Posted { event?: string; func?: string }
+interface Posted { event?: string; func?: string; args?: unknown[] }
 
 /** hcVideoAutoplay run against a stand-in for YouTube's frame, on a clock the test moves. */
 function player() {
@@ -90,6 +90,13 @@ function player() {
       assert.ok(onMessage, "messages are listened for");
       onMessage({ origin: HC_YT, source: contentWindow, data: JSON.stringify({ event: "infoDelivery", info }) });
     },
+    /** Anything else YouTube's player sends, as it is. */
+    sends(data: unknown): void {
+      assert.ok(onMessage, "messages are listened for");
+      onMessage({ origin: HC_YT, source: contentWindow, data });
+    },
+    /** What the player was asked to tell us about. */
+    asked: () => posted.filter((p) => p.event === "command" && p.func === "addEventListener").map((p) => (p.args ?? [])[0]),
     advance(ms: number): void {
       const until = clock + ms;
 
@@ -105,8 +112,8 @@ function player() {
     },
     funcs: () => posted.filter((p) => p.event === "command").map((p) => p.func),
     hellos: () => posted.filter((p) => p.event === "listening").length,
-    refused: (answered: boolean, state: number, stillMs: number, waitedMs: number) =>
-      (context as unknown as { hcVideoRefused: (...a: unknown[]) => boolean }).hcVideoRefused(answered, state, stillMs, waitedMs),
+    refused: (answered: boolean, state: number, stillMs: number, waitedMs: number, blocked?: boolean) =>
+      (context as unknown as { hcVideoRefused: (...a: unknown[]) => boolean }).hcVideoRefused(answered, state, stillMs, waitedMs, blocked),
   };
 }
 
@@ -164,9 +171,10 @@ describe("bug hunt 25 #10: a video that is only slow to load keeps its sound", (
     p.load();
     p.advance(300);
     p.says({ playerState: -1, muted: false });
+    // Open items (30 Nov 2026): "not started" now gets 5 s, not 2.
+    p.advance(4500);
+    assert.equal(p.funcs().includes("mute"), false, "four and a half seconds is not yet a refusal");
     p.advance(1000);
-    assert.equal(p.funcs().includes("mute"), false, "a second is not yet a refusal");
-    p.advance(2000);
 
     const funcs = p.funcs();
     assert.equal(funcs.includes("mute"), true);
@@ -188,8 +196,8 @@ describe("bug hunt 25 #10: a video that is only slow to load keeps its sound", (
 
     const before = p.funcs().length;
     p.says({ playerState: -1, muted: false });
-    assert.equal(p.funcs().length, before + 1);
-    assert.equal(p.funcs().at(-1), "playVideo", "asked again now it can hear");
+    // Open items (30 Nov 2026): two asks now, to be told of a block and to play.
+    assert.deepEqual(p.funcs().slice(before), ["addEventListener", "playVideo"], "asked again now it can hear");
 
     const hellos = p.hellos();
     p.says({ playerState: 3 });
@@ -221,12 +229,132 @@ describe("bug hunt 25 #10: a video that is only slow to load keeps its sound", (
     assert.equal(p.refused(true, 1, 60_000, 60_000), false);
     assert.equal(p.refused(true, 3, 0, 14_999), false);
     assert.equal(p.refused(true, 3, 0, 15_000), true);
-    assert.equal(p.refused(true, -1, 1999, 60_000), false);
-    assert.equal(p.refused(true, -1, 2000, 2500), true);
+    // Open items (30 Nov 2026): "not started" waits 5 s, was 2.
+    assert.equal(p.refused(true, -1, 4999, 60_000), false);
+    assert.equal(p.refused(true, -1, 5000, 5500), true);
+    assert.equal(p.refused(true, 5, 1999, 2500), false);
     assert.equal(p.refused(true, 5, 2000, 2500), true);
     assert.equal(p.refused(true, 2, 2000, 2500), true);
     assert.equal(p.refused(false, -1, 60_000, 7999), false);
     assert.equal(p.refused(false, -1, 0, 8000), true);
+  });
+});
+
+describe("bug hunt 25 #10, open items: a phone that says it blocked the video is muted at once, a slow one keeps its sound", () => {
+  it("asks the player to say when the phone blocks it, with every hello and at its first answer", () => {
+    const p = player();
+    p.load();
+    assert.deepEqual(p.asked(), ["onAutoplayBlocked"]);
+    p.advance(500);
+    assert.equal(p.asked().length, p.hellos(), "asked again with each hello");
+    assert.ok(p.asked().every((a) => a === "onAutoplayBlocked"));
+
+    const asks = p.asked().length;
+    p.says({ playerState: -1, muted: false });
+    assert.equal(p.asked().length, asks + 1, "and once more now it can hear");
+    p.says({ playerState: 3 });
+    p.advance(2000);
+    assert.equal(p.asked().length, asks + 1, "no more once it has answered");
+  });
+
+  it("plays muted, with Tap for sound, the moment the player says the phone blocked it", () => {
+    const p = player();
+    p.load();
+    p.advance(300);
+    p.says({ playerState: -1, muted: false });
+    p.advance(200);
+    assert.equal(p.funcs().includes("mute"), false);
+
+    // No clock moved after this: it is not the wait that mutes it.
+    p.sends(JSON.stringify({ event: "onAutoplayBlocked", info: null, id: "hc", channel: "widget" }));
+
+    assert.deepEqual(p.funcs().slice(-2), ["mute", "playVideo"]);
+    assert.equal(p.sound.hidden, false, "Tap for sound shows");
+
+    // Said again, or the wait running out after, does not mute it twice.
+    p.sends(JSON.stringify({ event: "onAutoplayBlocked" }));
+    p.advance(20_000);
+    assert.equal(p.funcs().filter((f) => f === "mute").length, 1);
+  });
+
+  it("does so whatever comes with the word, and before the player has said anything else", () => {
+    for (const data of [JSON.stringify({ event: "onAutoplayBlocked" }), { event: "onAutoplayBlocked", info: 1 }, JSON.stringify({ event: "onAutoplayBlocked", info: { reason: "x" } })]) {
+      const p = player();
+      p.load();
+      p.advance(100);
+      p.sends(data);
+      assert.equal(p.funcs().includes("mute"), true);
+      assert.equal(p.sound.hidden, false);
+    }
+  });
+
+  it("is not muted by the word once it is playing, or by one from somewhere else", () => {
+    const p = player();
+    p.load();
+    p.advance(300);
+    p.says({ playerState: 1, muted: false });
+    p.sends(JSON.stringify({ event: "onAutoplayBlocked" }));
+    assert.equal(p.funcs().includes("mute"), false);
+    assert.equal(p.sound.hidden, true);
+
+    const q = player();
+    q.load();
+    q.advance(300);
+    q.sends(JSON.stringify({ event: "onStateChange", info: -1 }));
+    q.sends(JSON.stringify({ event: "onReady", info: null }));
+    assert.equal(q.funcs().includes("mute"), false, "another word is not a block");
+  });
+
+  it("keeps its sound when it says not started for four seconds before it first says loading", () => {
+    const p = player();
+    p.load();
+    p.advance(300);
+    p.says({ playerState: -1, muted: false });
+
+    // A live stream on a weak signal: well past the old 2 s, nothing new said.
+    p.advance(4000);
+    assert.equal(p.funcs().includes("mute"), false, "not muted at the old two seconds");
+    p.says({ playerState: 3 });
+    p.advance(6000);
+    assert.equal(p.funcs().includes("mute"), false, "loading has its own, longer, wait");
+    p.says({ playerState: 1 });
+    p.advance(20_000);
+    assert.equal(p.funcs().includes("mute"), false);
+    assert.equal(p.sound.hidden, true, "playing with its sound");
+  });
+
+  it("is muted when it says not started past the wait and nothing else", () => {
+    const p = player();
+    p.load();
+    p.advance(300);
+    p.says({ playerState: -1, muted: false });
+    p.advance(4700);
+    assert.equal(p.funcs().includes("mute"), false);
+    p.advance(600);
+    assert.equal(p.funcs().includes("mute"), true);
+    assert.equal(p.sound.hidden, false);
+  });
+
+  it("still gives a player that has its video and is not playing it only two seconds", () => {
+    for (const state of [5, 2]) {
+      const p = player();
+      p.load();
+      p.advance(300);
+      p.says({ playerState: state, muted: false });
+      p.advance(1700);
+      assert.equal(p.funcs().includes("mute"), false);
+      p.advance(600);
+      assert.equal(p.funcs().includes("mute"), true, "state " + state);
+    }
+  });
+
+  it("the rule: blocked is a refusal at once, unless it is playing", () => {
+    const p = player();
+    assert.equal(p.refused(true, -1, 0, 0, true), true);
+    assert.equal(p.refused(true, 3, 0, 0, true), true);
+    assert.equal(p.refused(false, -1, 0, 0, true), true);
+    assert.equal(p.refused(true, 1, 0, 0, true), false);
+    assert.equal(p.refused(true, -1, 0, 0, false), false);
   });
 });
 

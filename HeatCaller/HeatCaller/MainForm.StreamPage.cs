@@ -373,46 +373,138 @@ public sealed partial class MainForm
     /// could start Go live on top of a Fix all still running.
     /// <paramref name="button"/> is the pressed button when it has its own
     /// off-while-it-runs look (StreamRun gives it that).
+    /// WHY (30 Nov 2026, bug hunt 25 #15, open items): Set up OBS, Test the
+    /// stream, Lower the quality, the club's stream key and Measure did not
+    /// come through here, so each could be started on top of a Go live or a
+    /// Fix all still running, and Go live on top of them. They all come
+    /// through here now (<paramref name="what"/> says which, see
+    /// StreamPageLayout.LongRun), their buttons are off while any of them
+    /// runs, and a row's fix pressed meanwhile is told what to wait for.
+    /// Stop, Be right back and the scene buttons never come through here.
     /// </summary>
-    private void StreamRunMain(Func<CancellationToken, Task> work, Button? button = null)
+    private void StreamRunMain(Func<CancellationToken, Task> work, Button? button = null, StreamPageLayout.LongRun what = StreamPageLayout.LongRun.GoLive)
     {
         // A button already off is running its own work: StreamRun would turn
         // the press away without running anything, and the hold below would
         // never be let go.
         if (_streamMainRunning || button is { Enabled: false })
         {
+            if (StreamPageLayout.LongRunHeld(_streamLongRun, what))
+            {
+                StreamSayWait(what);
+            }
+
             return;
         }
 
         _streamMainRunning = true;
+        _streamLongRun = what;
 
-        if (_streamPage is { } page)
-        {
-            page.MainRunning = true;
-        }
-
+        // Nothing may come after StreamRun here: the work can finish before it returns.
         StreamRun(button, async ct =>
         {
+            // The other long buttons go off in here, after StreamRun has
+            // turned the pressed one off: turned off before, StreamRun would
+            // take the pressed button for one already running and run nothing.
+            var off = new List<Button>();
+
             try
             {
+                foreach (var other in new[] { _btnSetUpObs, _btnClubKey, _btnMeasure })
+                {
+                    if (other is { IsDisposed: false, Enabled: true })
+                    {
+                        other.Enabled = false;
+                        off.Add(other);
+                    }
+                }
+
+                if (_streamPage is { IsDisposed: false } page)
+                {
+                    page.MainRunning = true;
+                }
+
                 await work(ct);
             }
             finally
             {
                 _streamMainRunning = false;
+                _streamLongRun = StreamPageLayout.LongRun.None;
+
+                foreach (var other in off)
+                {
+                    if (!other.IsDisposed)
+                    {
+                        other.Enabled = true;
+                    }
+                }
 
                 if (_streamPage is { IsDisposed: false } shown)
                 {
                     shown.MainRunning = false;
                 }
+
+                StreamWaitOver();
             }
         });
+    }
+
+    /// <summary>Which long work holds the others (StreamPageLayout.LongRun); None when nothing runs.</summary>
+    private StreamPageLayout.LongRun _streamLongRun;
+
+    /// <summary>The line a turned-away press was answered on, and what it said before.</summary>
+    private Label? _streamWaitLine;
+    private string _streamWaitWas = string.Empty;
+    private string _streamWaitWords = string.Empty;
+
+    /// <summary>
+    /// A press turned away says what to wait for, on the line beside the
+    /// button pressed: the YouTube row's for its Go live, the Upload row's
+    /// for Lower the quality, the Camera and OBS row's for the rest. Not on
+    /// the Going live line, which the work still
+    /// running is writing its steps to.
+    /// </summary>
+    private void StreamSayWait(StreamPageLayout.LongRun asked)
+    {
+        var words = StreamPageLayout.WaitWords(_streamLongRun);
+        var line = asked switch
+        {
+            StreamPageLayout.LongRun.GoLive => _ytSays,
+            StreamPageLayout.LongRun.LowerQuality => _uploadSays,
+            _ => _obsSays,
+        };
+
+        if (words.Length == 0 || line.IsDisposed || line.Text == words)
+        {
+            return;
+        }
+
+        StreamWaitOver();
+        _streamWaitLine = line;
+        _streamWaitWas = line.Text;
+        _streamWaitWords = words;
+        line.Text = words;
+    }
+
+    /// <summary>The wait is over: the line says what it said before, unless something newer is on it.</summary>
+    private void StreamWaitOver()
+    {
+        if (_streamWaitLine is { IsDisposed: false } line && _streamWaitWords.Length > 0 && line.Text == _streamWaitWords)
+        {
+            line.Text = _streamWaitWas;
+        }
+
+        _streamWaitLine = null;
+        _streamWaitWas = string.Empty;
+        _streamWaitWords = string.Empty;
     }
 
     /// <summary>The one main button (StreamPageLayout.Main).</summary>
     private void OnStreamMain(StreamPageLayout.MainButton main)
     {
         // Bug hunt 25 #15: Go live or Fix all is still running; not again on top of it.
+        // Open items (30 Nov 2026): nor a fix that is long work itself (Set up OBS,
+        // Lower the quality, the club's stream key), while any long work runs.
         if (StreamPageLayout.MainHeld(_streamMainRunning, main))
         {
             return;
@@ -450,7 +542,7 @@ public sealed partial class MainForm
                 }
 
                 // F3: what Go live does before YouTube, in order, stopping only at a person's step.
-                StreamRunMain(async ct => await Flow.FixWhatItCanAsync(ct));
+                StreamRunMain(async ct => await Flow.FixWhatItCanAsync(ct), what: StreamPageLayout.LongRun.FixAll);
                 break;
             case StreamPageLayout.MainAction.BeRightBack:
                 _autoBrbOn = false;

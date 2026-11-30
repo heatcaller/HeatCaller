@@ -2503,17 +2503,42 @@ function hcVideoSeek(frame, t) {
 // sits there not started is played muted, as is one that never answers at
 // all, or says "loading" and never plays, after a longer wait - so nobody
 // is left with a frozen picture and no button.
+//
+// WHY (30 Nov 2026, bug hunt 25 #10, open items): a player that had
+// answered but said "not started" for 2 seconds before its first "loading"
+// was still muted, and a live stream fetching its list of pieces on a slow
+// connection can sit exactly there - so Watch live played silent on a phone
+// that would have allowed the sound. Two changes. The player is now asked
+// to tell us when the phone blocks it (YouTube's onAutoplayBlocked, asked
+// for with the same kind of message as every other command here); when it
+// says so, the video is played muted at once, no waiting. And because that
+// word may never come on some phones, the wait is kept, but "not started"
+// now gets 5 seconds, not 2. Why 5: it has to be longer than a slow phone
+// takes to get from "not started" to "loading" (a stream's first fetch on
+// a weak signal is a few seconds), and shorter than the 8 seconds given to
+// a player that never answers at all, so a player that answers is never
+// kept waiting longer than one that says nothing. The cost is that a phone
+// which refuses, and does not say so, shows a still picture for 5 seconds
+// before it plays muted rather than 2; the other way round a driver loses
+// the sound for the whole race. A player that says "ready to play" (cued)
+// or "paused" after being asked to play has its video and is not playing
+// it, which is what a refusal looks like, so those keep the 2 seconds.
 const HC_VIDEO_REFUSED_MS = 2000;
+const HC_VIDEO_UNSTARTED_MS = 5000;
 const HC_VIDEO_SILENT_MS = 8000;
 const HC_VIDEO_LOADING_MS = 15000;
 // Whether to give up on sound and play muted. answered: the player has
-// said anything at all; state: its last word (1 playing, 3 loading);
-// stillMs: how long it has been neither since it answered or last loaded;
-// waitedMs: how long since its frame loaded.
-function hcVideoRefused(answered, state, stillMs, waitedMs) {
-  if (!answered) return waitedMs >= HC_VIDEO_SILENT_MS;
+// said anything at all; state: its last word (-1 not started, 1 playing,
+// 3 loading, 5 ready to play); stillMs: how long it has been neither
+// playing nor loading since it answered or last loaded; waitedMs: how long
+// since its frame loaded; blocked: the player has said the phone blocked
+// it.
+function hcVideoRefused(answered, state, stillMs, waitedMs, blocked) {
   if (state === 1) return false;
+  if (blocked === true) return true;
+  if (!answered) return waitedMs >= HC_VIDEO_SILENT_MS;
   if (state === 3) return waitedMs >= HC_VIDEO_LOADING_MS;
+  if (state === -1) return stillMs >= HC_VIDEO_UNSTARTED_MS;
   return stillMs >= HC_VIDEO_REFUSED_MS;
 }
 function hcVideoAutoplay(frame, box) {
@@ -2522,6 +2547,20 @@ function hcVideoAutoplay(frame, box) {
   };
   let playing = false, muted = false;
   let answered = false, state = -1, stillAt = 0, watch = null;
+  let blocked = false, gaveUp = false, loadedAt = 0;
+  // Asks the player to say when the phone blocks it (bug hunt 25 #10, open
+  // items). Asked with every hello and again at its first answer, as
+  // playVideo is, since an ask made before it could hear is lost.
+  const askBlocked = () => say('addEventListener', ['onAutoplayBlocked']);
+  // Gives up on sound, once: muted, asked to play, Tap for sound shown.
+  const giveUp = () => {
+    if (gaveUp) return;
+    gaveUp = true;
+    if (watch !== null) { clearInterval(watch); watch = null; }
+    say('mute');
+    say('playVideo');
+    sound.hidden = false;
+  };
   const sound = hcVel('button', 'go quiet hcvsound', 'Tap for sound');
   sound.type = 'button';
   sound.hidden = true;
@@ -2533,6 +2572,14 @@ function hcVideoAutoplay(frame, box) {
     if (e.origin !== HC_YT || e.source !== frame.contentWindow) return;
     let d = null;
     try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch (x) { return; }
+    // The phone blocked it, in the player's own words: muted at once, not
+    // after the wait. Whatever comes with the word is not read. Left alone
+    // if it is already playing, or was already muted by us.
+    if (d && d.event === 'onAutoplayBlocked') {
+      blocked = true;
+      if (!playing && hcVideoRefused(answered, state, Date.now() - stillAt, Date.now() - loadedAt, blocked)) giveUp();
+      return;
+    }
     const info = d && d.info;
     if (!info || typeof info !== 'object') return;
     if (typeof info.playerState === 'number') state = info.playerState;
@@ -2541,6 +2588,7 @@ function hcVideoAutoplay(frame, box) {
       // the ask at load may have come before it could hear.
       answered = true;
       stillAt = Date.now();
+      askBlocked();
       if (state !== 1 && state !== 3) say('playVideo');
     }
     if (state === 3) stillAt = Date.now();
@@ -2554,20 +2602,20 @@ function hcVideoAutoplay(frame, box) {
       try { frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'hc', channel: 'widget' }), HC_YT); } catch (e) { /* not there */ }
     };
     hello();
+    askBlocked();
     say('playVideo');
-    const loadedAt = Date.now();
+    loadedAt = Date.now();
+    // A frame loaded again is a new player: nothing is known of it yet.
+    blocked = false;
+    gaveUp = false;
     if (watch !== null) clearInterval(watch);
     watch = setInterval(() => {
       if (playing || !frame.isConnected) { clearInterval(watch); watch = null; return; }
       const now = Date.now();
       // Not heard from yet: told again, and asked again, until it answers.
-      if (!answered) { hello(); say('playVideo'); }
-      if (!hcVideoRefused(answered, state, now - stillAt, now - loadedAt)) return;
-      clearInterval(watch);
-      watch = null;
-      say('mute');
-      say('playVideo');
-      sound.hidden = false;
+      if (!answered) { hello(); askBlocked(); say('playVideo'); }
+      if (!hcVideoRefused(answered, state, now - stillAt, now - loadedAt, blocked)) return;
+      giveUp();
     }, 250);
   });
 }

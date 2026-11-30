@@ -67,6 +67,9 @@ public sealed partial class MainForm
     private readonly Button _btnClubKey = new() { Text = "Use the club's stream key instead", AutoSize = true, Visible = false };
     private readonly Label _obsSays = StreamLine(string.Empty);
 
+    /// <summary>The Upload row's Measure button, once built: off while other long work runs (bug hunt 25 #15, open items).</summary>
+    private Button? _btnMeasure;
+
     // YouTube (S5).
     private readonly Label _ytWho = StreamLine(string.Empty);
     private readonly Button _btnSignIn = new() { Text = "Sign in with YouTube", AutoSize = true };
@@ -214,7 +217,11 @@ public sealed partial class MainForm
             Flow.ToggleBeRightBack();
             page.BeRightBackButton.Focus();
         };
-        page.TestButton.Click += (_, _) => StreamRun(page.TestButton, Flow.TestTheStreamAsync);
+        // WHY (30 Nov 2026, bug hunt 25 #15, open items): Test the stream
+        // only held itself, so it could be started on top of a Go live still
+        // running (a test stream started in OBS while tonight's broadcast
+        // was being made), and Go live on top of a test. One at a time now.
+        page.TestButton.Click += (_, _) => StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream);
 
         LoadStreamCards();
         _streamSetupTimer.Tick += (_, _) => StreamSetupTick();
@@ -381,7 +388,11 @@ public sealed partial class MainForm
         card.Add(_chkRecord, stretch: false);
         card.Add(_diskWords);
 
-        _btnSetUpObs.Click += (_, _) => StreamRun(_btnSetUpObs, SetUpObsStartingItFirstAsync);
+        // WHY (30 Nov 2026, bug hunt 25 #15, open items): Set up OBS only
+        // held itself, so it could run on top of a Go live or a Fix all that
+        // was setting OBS up or starting its stream, and Go live on top of
+        // it. One at a time with them now (StreamRunMain).
+        _btnSetUpObs.Click += (_, _) => StreamRunMain(SetUpObsStartingItFirstAsync, _btnSetUpObs, StreamPageLayout.LongRun.SetUpObs);
         _btnStartObs.Click += (_, _) =>
         {
             if (_btnStartObs.Tag is ObsLauncher.CardButton.GetObs)
@@ -394,7 +405,8 @@ public sealed partial class MainForm
             }
         };
         AppTheme.StyleButton(_btnStartObs, AppTheme.ButtonKind.Primary);
-        _btnClubKey.Click += (_, _) => StreamRun(_btnClubKey, Flow.UseClubStreamKeyAsync);
+        // Open items, as above: this puts a stream key into OBS, where Go live puts YouTube's.
+        _btnClubKey.Click += (_, _) => StreamRunMain(Flow.UseClubStreamKeyAsync, _btnClubKey, StreamPageLayout.LongRun.ClubStreamKey);
         AppTheme.StyleButton(_btnSetUpObs, AppTheme.ButtonKind.Primary);
         card.Add(new ButtonBar().With(_btnStartObs, _btnSetUpObs));
         card.Add(_obsSays);
@@ -425,7 +437,12 @@ public sealed partial class MainForm
         // A typed speed is the club's: the auto speed check never measures over it.
         _numUpload.ValueChanged += (_, _) => { if (!_streamCardsLoading) { _settings.StreamUploadMbps = (double)_numUpload.Value; _settings.StreamUploadMeasuredUtc = null; _settings.Save(); ShowQualityWords(); } };
         var measure = new Button { Text = "Measure", AutoSize = true };
-        measure.Click += (_, _) => StreamRun(measure, async ct => await Flow.MeasureUploadAsync(words => _uploadSays.Text = words, ct));
+        // WHY (30 Nov 2026, bug hunt 25 #15, open items): Measure only held
+        // itself, so it could run while Go live or Set up OBS was measuring
+        // too: two measurements sharing the line, each reading about half the
+        // speed, and a lower quality picked than the line can carry.
+        _btnMeasure = measure;
+        measure.Click += (_, _) => StreamRunMain(async ct => await Flow.MeasureUploadAsync(words => _uploadSays.Text = words, ct), measure, StreamPageLayout.LongRun.MeasureUpload);
         _cmbQuality.Width = UiLayout.AtTextSize(240);
         _cmbQuality.Items.Add("From the upload speed");
         foreach (var q in StreamWiring.Ladder)
@@ -1322,14 +1339,19 @@ public sealed partial class MainForm
     {
         switch (fix)
         {
+            // WHY (30 Nov 2026, bug hunt 25 #15, open items): the rows' Set
+            // up OBS, club's stream key and Lower the quality (which runs Set
+            // up OBS) held nothing but their own button, so each could run on
+            // top of a Go live, a Fix all or a test still going. One at a
+            // time with them now; a press meanwhile is told what to wait for.
             case StreamChain.Fix.SetUpObs:
-                StreamRun(_btnSetUpObs, SetUpObsStartingItFirstAsync);
+                StreamRunMain(SetUpObsStartingItFirstAsync, _btnSetUpObs, StreamPageLayout.LongRun.SetUpObs);
                 return true;
             case StreamChain.Fix.RestartCamera:
                 StreamRun(null, RestartCameraAsync);
                 return true;
             case StreamChain.Fix.UseClubStreamKey:
-                StreamRun(_btnClubKey, Flow.UseClubStreamKeyAsync);
+                StreamRunMain(Flow.UseClubStreamKeyAsync, _btnClubKey, StreamPageLayout.LongRun.ClubStreamKey);
                 return true;
             case StreamChain.Fix.PasteLink:
                 if (_clubWebsite?.FocusOpenPieceLink() != true)
@@ -1342,7 +1364,7 @@ public sealed partial class MainForm
                 StreamRun(_btnSignIn, ct => SignInToYouTubeAsync(chooseAccount: false, ct));
                 return true;
             case StreamChain.Fix.LowerQuality:
-                StreamRun(null, LowerQualityAsync);
+                StreamRunMain(LowerQualityAsync, what: StreamPageLayout.LongRun.LowerQuality);
                 return true;
             case StreamChain.Fix.StartObs:
                 StartObsHere();

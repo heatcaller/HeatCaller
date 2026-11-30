@@ -366,7 +366,23 @@ internal sealed class StreamPageControl : UserControl
         {
             _main.Enabled = on;
         }
+
+        // WHY (30 Nov 2026, bug hunt 25 #15, open items): Test the stream
+        // and the small Go live stayed pressable while Go live, Fix all or
+        // Set up OBS ran, so a test stream could be started on top of the
+        // real one being made. Both are off while any of that long work
+        // runs. Stop and Be right back are never touched here.
+        foreach (var b in new[] { GoLiveButton, TestButton })
+        {
+            if (b.Enabled == _mainRunning)
+            {
+                b.Enabled = !_mainRunning;
+            }
+        }
     }
+
+    /// <summary>Whether Test the stream and the small Go live can be pressed (the tests).</summary>
+    internal bool LongButtonsEnabled => GoLiveButton.Enabled && TestButton.Enabled;
 
     /// <summary>The Back to the stream button above the Studio.</summary>
     public event Action? StudioClosed;
