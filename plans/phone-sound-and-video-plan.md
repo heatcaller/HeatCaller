@@ -5,7 +5,7 @@
 - "if it helps plan out a way to have listen now and the video feed play nice with each other and the user having a good experience switching"
 - "add to the plan that the minimized video window should follow the user from tab to tab"
 
-Part 1 is built on `claude/phone-player-autoplay`. Part 2 is planned, not built.
+Both parts are built on `claude/phone-player-autoplay` (Part 2 on 30 Nov 2026, Asher: "Build Part 2 too"). Not yet tried on a real phone.
 
 ## The problem
 
@@ -23,7 +23,7 @@ The live video's sound is the stream mix: the announcer, the effects and the saf
 | S6 | **Listen turned on or off elsewhere** on the page: the switch keeps up within a second. | a one-second redraw while the player is there |
 | S7 | A player put back by itself never switches Listen off behind the driver's back (bug hunt 19 #39 still holds). | tested |
 
-## Part 2: the small video follows you from tab to tab (planned)
+## Part 2: the small video follows you from tab to tab (built)
 
 **What Asher asked for.** When you leave the Live tab with the video playing, it shouldn't stop or disappear. It stays on screen as the small video window, in the corner above the tab bar, on whichever tab you're on.
 
@@ -57,3 +57,10 @@ Neither keeps a page that is only *watching*, and neither shows the kept page.
 - A phone's own picture-in-picture is a different thing. The `allow` list already permits it, and the small window doesn't replace it.
 - Tab switches inside the Live page's held stage: the stage covers the whole screen (`z-index: 14`), so the floating dock needs a higher `z-index` than the stage and a lower one than the tab bar's sheets.
 - Slow phones: two pages alive at once (the kept Live, the tab shown). Already true for Listen, so no new cost.
+
+## Build notes (Part 2)
+
+- T1-T5 as planned: `hcWatchingIn` / `hcPlayingIn` in the tabs' code; `hcKeep` shows a watching frame as `hckept hcmini` and calls its `hcMini(true)`; `hcBringBack` calls `hcMini(false)`; `hcMiniGone` lets the frame go unless it listens; `hcDropKept` (lap times) stops its Listen but keeps its video; `hcWouldHold` holds for a watching page; `hcVideoSheet` closes the live video first (`hcCloseLiveVideo`) and quiets Listen once its own sound starts.
+- T6 changed: not a drag. A frame-in-a-frame drag is fragile on phones, so the small window has a **Move the player to the other corner** button (⇄), remembered for the night on the phone as `hc-mini-corner`. The cookie policy names it (version 6).
+- Tests: `test/phone-video-follows.test.ts` (9). Relay suite 2573 of 2573.
+- Left to check on a real iPhone and Android: the kept frame keeps playing while small (it is never hidden); the small window's buttons take taps; the hand-over from Listen to the video's sound.

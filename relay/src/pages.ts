@@ -473,6 +473,22 @@ html.hcshell body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
    it listens (html.hcheld) and shows the other tabs in a frame over itself,
    as the home-screen icon's page does. */
 .hcstage iframe.hckept { visibility: hidden; pointer-events: none; z-index: -1; }
+/* THE SMALL VIDEO FOLLOWS YOU (30 Nov 2026, Asher: "the minimized video
+   window should follow the user from tab to tab"; plans/phone-sound-and-
+   video-plan.md Part 2). A Live page playing video is kept like a listening
+   one, but shown: in the home-screen app as a small window in the corner
+   above the tab bar (the kept frame, hcmini), and in a phone's browser as
+   Live's own dock floating over the other tabs (html.hcheld). Never hidden,
+   since an iPhone pauses a video it can't see. */
+.hcstage iframe.hckept.hcmini { visibility: visible; pointer-events: auto; z-index: 16; position: fixed; left: auto; top: auto;
+                                right: 10px; bottom: calc(70px + var(--sa-b)); width: 46vw; max-width: 280px;
+                                height: calc(min(46vw, 280px) * 0.5625 + 46px); border-radius: 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
+.hcstage iframe.hckept.hcmini.left { right: auto; left: 10px; }
+html.hcmini body { overflow: hidden; background: #000; }
+html.hcmini body * { visibility: hidden; }
+html.hcmini #hcdock, html.hcmini #hcdock * { visibility: visible; }
+html.hcmini #hcdock { position: fixed; inset: 0; width: 100%; max-width: none; padding: 0; border-radius: 0; box-shadow: none; z-index: 30; }
+html.hcmini #hcdock .hcdnote { display: none; }
 html.hcheld body { overflow: hidden; }
 html.hcheld .hcstage { height: 100%; z-index: 14; }
 .hcprobe { position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
@@ -1604,6 +1620,17 @@ a.hcvopen { display: flex; align-items: center; justify-content: center; min-hei
                 border-radius: 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
 .hcdock.small .hcdnote { display: none; }
 .hcdock.small .hcdbar { top: 4px; right: 4px; }
+.hcdock.small.left { right: auto; left: 10px; }
+/* In a phone's browser, Live's dock over the other tabs (Part 2, T3). */
+html.hcheld .hcdock:not([hidden]) { position: fixed; top: auto; right: 10px; bottom: calc(70px + var(--sa-b)); width: 46vw; max-width: 280px;
+                                    padding: 0; border-radius: 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); z-index: 16; }
+html.hcheld .hcdock.left:not([hidden]) { right: auto; left: 10px; }
+html.hcheld .hcdock .hcdnote { display: none; }
+html.hcheld .hcdock .hcdbar, html.hcmini .hcdock .hcdbar { top: 4px; right: 4px; }
+.hcdock .hcdcorner { display: none; }
+.hcdock.small .hcdcorner, html.hcheld .hcdock .hcdcorner, html.hcmini .hcdock .hcdcorner { display: inline-flex; }
+.hcdock.small .hcvsound, html.hcheld .hcdock .hcvsound, html.hcmini .hcdock .hcvsound { margin: 4px 6px; gap: 4px; font-size: 0.8rem; }
+.hcdock.small .hcvsound button, html.hcheld .hcdock .hcvsound button, html.hcmini .hcdock .hcvsound button { min-height: 32px; padding: 2px 8px; }
 .hcwatch { margin: 8px 0; }
 .hcwatch .hcvbtn { margin: 0; width: 100%; }
 .hcvmore { margin: 12px 0 0; }
@@ -2665,6 +2692,11 @@ function hcVideoAutoplay(frame, under, o) {
       handOver = false;
       stopListen();
     }
+    if (o.onSound && playing && !muted) {
+      const said = o.onSound;
+      o.onSound = null;
+      said();
+    }
     drawSound();
   };
   try { addEventListener('message', heard); } catch (e) { /* no messages: YouTube's own player is all there is */ }
@@ -2721,6 +2753,8 @@ function hcVideoSheet(v, o) {
   // An open-only video (S4.3) never gets the embedded player.
   if (!hcVideoOk(v) || hcVideoOpenOnly(v)) return null;
   if (hcVideoShut) hcVideoShut(false);
+  // One video at a time (Part 2, T5): the live one, wherever it is, closes.
+  hcCloseLiveVideo();
   o = o || {};
   const back = document.activeElement;
   const wrap = hcVel('div', 'hcvideo');
@@ -2755,7 +2789,8 @@ function hcVideoSheet(v, o) {
     frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     box.appendChild(frame);
     soundRow.textContent = '';
-    hcVideoAutoplay(frame, soundRow);
+    // One sound at a time: Listen, here or kept, goes once this video's sound starts.
+    hcVideoAutoplay(frame, soundRow, { onSound: () => { try { hcHushListen(); } catch (e) { /* not listening */ } } });
   };
   // Saving data (V8): say what it costs, and wait for a second tap.
   const saving = typeof navigator === 'object' && navigator.connection && navigator.connection.saveData === true;
@@ -4186,12 +4221,60 @@ function hcFrameFor(path) {
 function hcListeningIn(w) {
   try { return !!w && typeof w.hcListening === 'function' && w.hcListening() === true; } catch (e) { return false; }
 }
-// Out of sight, still playing. Only one page is ever kept.
+// Whether the page in a frame (or this one) is playing the live video (Part 2, T1).
+function hcWatchingIn(w) {
+  try { return !!w && typeof w.hcWatching === 'function' && w.hcWatching() === true; } catch (e) { return false; }
+}
+// Listening or watching: a page worth keeping when another tab is shown.
+function hcPlayingIn(w) {
+  return hcListeningIn(w) || hcWatchingIn(w);
+}
+// The small window's corner, left or right, for the night on this phone (T6).
+function hcMiniLeft() {
+  try { return localStorage.getItem('hc-mini-corner') === 'left'; } catch (e) { return false; }
+}
+// Out of sight, still playing; or, playing video, the small window in the
+// corner (T2). Only one page is ever kept.
 function hcKeep(f) {
   if (hcKept && hcKept !== 'self' && hcKept !== f) hcKept.remove();
   hcKept = f;
-  f.className = 'hckept';
+  const watching = hcWatchingIn(f.contentWindow);
+  f.className = 'hckept' + (watching ? ' hcmini' + (hcMiniLeft() ? ' left' : '') : '');
+  try { if (typeof f.contentWindow.hcMini === 'function') f.contentWindow.hcMini(watching); } catch (e) { /* not the Live page */ }
 }
+// The kept page's video was closed in the small window: kept hidden while
+// it still listens, let go when it doesn't (T4).
+function hcMiniGone() {
+  if (!hcKept || hcKept === 'self') return;
+  try { if (typeof hcKept.contentWindow.hcMini === 'function') hcKept.contentWindow.hcMini(false); } catch (e) { /* going anyway */ }
+  if (hcListeningIn(hcKept.contentWindow)) {
+    hcKept.className = 'hckept';
+  } else {
+    hcKept.remove();
+    hcKept = null;
+  }
+}
+window.hcMiniGone = hcMiniGone;
+// The small window moved to the other corner (T6).
+window.hcMiniCorner = (left) => {
+  try { localStorage.setItem('hc-mini-corner', left ? 'left' : 'right'); } catch (e) { /* this visit only */ }
+  if (hcKept && hcKept !== 'self' && /hcmini/.test(hcKept.className)) hcKept.className = 'hckept hcmini' + (left ? ' left' : '');
+};
+// One video at a time (T5): a race video opened anywhere closes the live
+// one, here, in the frame kept small, or in the Live page holding the bar.
+function hcCloseLiveVideo() {
+  try { if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(); } catch (e) { /* no live video here */ }
+  try { if (FRAMED && typeof parent.hcCloseKeptVideo === 'function') parent.hcCloseKeptVideo(); } catch (e) { /* no bar's page */ }
+}
+window.hcCloseKeptVideo = () => {
+  if (hcKept === 'self') {
+    try { if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(); } catch (e) { /* none */ }
+    return;
+  }
+  if (!hcKept) return;
+  try { if (typeof hcKept.contentWindow.hcCloseVideo === 'function') hcKept.contentWindow.hcCloseVideo(); } catch (e) { /* going anyway */ }
+  hcMiniGone();
+};
 // The old page stays underneath for two more frames, so there is never a
 // frame with neither.
 function hcLetGo(old) {
@@ -4205,7 +4288,7 @@ function hcLanded(f) {
     hcShown = f;
     f.className = '';
     if (old) {
-      if (hcListeningIn(old.contentWindow)) hcKeep(old); else hcLetGo(old);
+      if (hcPlayingIn(old.contentWindow)) hcKeep(old); else hcLetGo(old);
     }
   } else if (f !== hcShown) {
     return;
@@ -4239,6 +4322,7 @@ function hcBringBack() {
   hcKept = null;
   hcShown = f;
   f.className = '';
+  try { if (typeof f.contentWindow.hcMini === 'function') f.contentWindow.hcMini(false); } catch (e) { /* not the Live page */ }
   if (old) hcLetGo(old);
   hcSync();
 }
@@ -4286,7 +4370,7 @@ function hcTop() {
 // bottom of the screen, holds the bar rather than being left (hcHold). A
 // wider screen, whose tabs scroll with the page, leaves as it always did.
 function hcWouldHold() {
-  if (SHELL || FRAMED || hcHeld || !hcListeningIn(window)) return false;
+  if (SHELL || FRAMED || hcHeld || !hcPlayingIn(window)) return false;
   const nav = document.querySelector('nav.tabs');
   try { return !!nav && getComputedStyle(nav).position === 'fixed'; } catch (e) { return false; }
 }
@@ -4314,6 +4398,7 @@ function hcHold(own) {
   hcStage.className = 'hcstage';
   document.body.appendChild(hcStage);
   document.documentElement.classList.add('hcheld');
+  try { if (typeof window.hcVideoAway === 'function') window.hcVideoAway(); } catch (e) { /* no video here */ }
 }
 // Back to this page's own tab: the frames go, and it is a page again.
 function hcUnhold() {
@@ -4331,6 +4416,7 @@ function hcUnhold() {
     if (a === hcHeldLit) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   meTab();
+  try { if (typeof window.hcVideoAway === 'function') window.hcVideoAway(); } catch (e) { /* no video here */ }
 }
 // Lap times turned on stop Listen: here, and in the page kept out of sight.
 function hcDropKept() {
@@ -4340,6 +4426,8 @@ function hcDropKept() {
     return;
   }
   try { if (typeof hcKept.contentWindow.hcStopListen === 'function') hcKept.contentWindow.hcStopListen(); } catch (e) { /* going anyway */ }
+  // Its Listen stops; a video it's playing stays, small (Part 2).
+  if (hcWatchingIn(hcKept.contentWindow)) return;
   hcKept.remove();
   hcKept = null;
 }
@@ -10114,24 +10202,70 @@ const LIVE_VIDEO_JS = `
     b.addEventListener('click', onTap);
     return b;
   }
+  // On another tab (Part 2): the kept frame shown small (html.hcmini), or
+  // this page holding the bar under another tab (html.hcheld).
+  function htmlHas(c) {
+    try { return document.documentElement.classList.contains(c); } catch (e) { return false; }
+  }
+  function away() {
+    return htmlHas('hcmini') || htmlHas('hcheld');
+  }
+  function corner() { return typeof hcMiniLeft === 'function' && hcMiniLeft(); }
+  function dockClass() {
+    return 'hcdock' + (small ? ' small' : '') + (corner() ? ' left' : '');
+  }
+  let drawSize = null;
   function controls() {
     const bar = hcVel('div', 'hcdbar');
-    // Only the size changes: the player keeps playing.
+    // Only the size changes: the player keeps playing. On another tab,
+    // bigger is back to Live with it (T4).
     const size = button('', '', () => {
+      if (away()) {
+        small = false;
+        keep('open');
+        if (htmlHas('hcheld') && typeof hcUnhold === 'function') {
+          hcUnhold();
+        } else {
+          try { if (FRAMED && typeof parent.hcGo === 'function') parent.hcGo(location.pathname + location.search); } catch (e) { /* no bar's page */ }
+        }
+        dock.className = dockClass();
+        label();
+        return;
+      }
       small = !small;
       keep(small ? 'small' : 'open');
-      dock.className = 'hcdock' + (small ? ' small' : '');
+      dock.className = dockClass();
       label();
     });
     const label = () => {
-      size.textContent = small ? '\\u2197' : '\\u2013';
-      size.setAttribute('aria-label', small ? 'Make the player bigger' : 'Make the player smaller');
+      const little = small || away();
+      size.textContent = little ? '\\u2197' : '\\u2013';
+      size.setAttribute('aria-label', little ? 'Make the player bigger' : 'Make the player smaller');
     };
+    drawSize = label;
     label();
+    // The other corner (T6): remembered for the night on this phone.
+    const move = button('\\u21C4', 'Move the player to the other corner', () => {
+      const left = !corner();
+      try { if (FRAMED && typeof parent.hcMiniCorner === 'function') parent.hcMiniCorner(left); else localStorage.setItem('hc-mini-corner', left ? 'left' : 'right'); } catch (e) { /* this visit only */ }
+      dock.className = dockClass();
+    });
+    move.className = 'page hcdcorner';
+    bar.appendChild(move);
     bar.appendChild(size);
     bar.appendChild(button('\\u2715', 'Close the player', () => close(true)));
     return bar;
   }
+  // For the tabs (Part 2): whether a video is playing here, showing only it
+  // in the small window, closing it, and drawing the buttons for away.
+  window.hcWatching = () => shown !== null;
+  window.hcMini = (on) => {
+    try { document.documentElement.classList.toggle('hcmini', !!on); } catch (e) { /* no class list here */ }
+    dock.className = dockClass();
+    if (drawSize) drawSize();
+  };
+  window.hcCloseVideo = () => { if (shown !== null) close(false); };
+  window.hcVideoAway = () => { dock.className = dockClass(); if (drawSize) drawSize(); };
   // Whether Listen was playing when Watch live was tapped (put back on Close).
   var listenBefore = false;
   function open(id, byTap) {
@@ -10140,7 +10274,7 @@ const LIVE_VIDEO_JS = `
     shown = id;
     gone = false;
     dock.hidden = false;
-    dock.className = 'hcdock' + (small ? ' small' : '');
+    dock.className = dockClass();
     dock.textContent = '';
     const box = hcVel('div', 'hcvplayer');
     const f = document.createElement('iframe');
@@ -10183,6 +10317,10 @@ const LIVE_VIDEO_JS = `
       try { window.hcStartListen(); } catch (e) { /* no Listen here */ }
     }
     listenBefore = false;
+    // Closed in the small window on another tab: the tabs let it go (T4).
+    if (htmlHas('hcmini')) {
+      try { if (typeof parent.hcMiniGone === 'function') parent.hcMiniGone(); } catch (e) { /* no bar's page */ }
+    }
     if (byUser) keep('closed');
     drawButton();
   }

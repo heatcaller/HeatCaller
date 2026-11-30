@@ -18,7 +18,7 @@
  */
 
 /** The policy's version and date, shown at its top and named by Part 3 of the terms. */
-export const COOKIE_POLICY_VERSION = "Version 5, 23 November 2026";
+export const COOKIE_POLICY_VERSION = "Version 6, 30 November 2026";
 
 /** The policy as the page shows it - static, no driver or club data in it. */
 export const COOKIE_POLICY_HTML = `<div class="policy">
@@ -62,6 +62,7 @@ export const COOKIE_POLICY_HTML = `<div class="policy">
 <li><b>hg-coming-&lt;club&gt;</b> and <b>hg-nn-gone-&lt;club&gt;</b> (this phone): the date of the next race night you said you are coming to, and of one whose card you dismissed on Home, so Home shows Dismiss instead of asking again. Until <b>Sign out</b>.</li>
 <li><b>hc-clubs</b> (this phone): the clubs where a driver is signed in on this phone (up to eight, club names only), so Me can link to them. A club comes off it when its last driver signs out.</li>
 <li><b>hc-video-dock:&lt;club&gt;</b> (this phone): whether the live video player was open, small or closed.</li>
+<li><b>hc-mini-corner</b> (this phone): which corner the small video window sits in, left or right.</li>
 <li><b>hg-picks-&lt;club&gt;</b> (this phone): your picks in the <b>Who wins?</b> game and how they turned out.</li>
 <li><b>hg-install-&lt;club&gt;</b> (this phone): that you said "Not now" (for 14 days) or "Don't ask again" to adding the club to your home screen.</li>
 </ul>
@@ -109,6 +110,7 @@ export const COOKIE_POLICY_HTML = `<div class="policy">
 
 <h2>What changed</h2>
 <ul>
+<li><b>Version 6, 30 November 2026</b>: the small live video window remembers which corner you moved it to (hc-mini-corner). Nothing else is new.</li>
 <li><b>Version 5, 23 November 2026</b>: a family link's page keeps the pass it was given (hc-fampass-&lt;club&gt;-&lt;code&gt;), so it keeps working if wrong codes close the club's family links for a while.</li>
 <li><b>Version 4, 19 November 2026</b>: the anonymous counts also say which page was opened (by its name, such as Live or Results) and how long a visit lasted, in three bands. Nothing new is kept on the phone.</li>
 <li><b>Version 3, 16 November 2026</b>: a junior signed in on a phone is signed out after 30 days (hg-me-at-&lt;club&gt;); push addresses unused for 180 days are forgotten; juniors can't be followed by name.</li>
