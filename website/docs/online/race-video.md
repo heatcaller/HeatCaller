@@ -96,7 +96,7 @@ From the moment OBS connects, live or not, HeatCaller checks every few seconds:
 
 While you're live, a problem with any of these is red. Before you go live, a camera problem is amber, so setting up with the lens cap on doesn't shout at you. Each change in the camera is written to the log, for example "The camera (Elgato Facecam 4K) isn't in OBS's list of cameras: unplugged?".
 
-**On every page.** While you're live, a red or amber light shows as a strip across the top of HeatCaller, whichever page you're on, with **Open Stream**. It goes when the light is green again. Once you've been live, a red light keeps showing there after the stream stops (OBS closed, or OBS giving up on YouTube). If HeatCaller isn't the window in front when the strip goes red, its taskbar button flashes. With race video off, the strip never shows.
+**On every page.** While you're live, a red light shows as a strip across the top of HeatCaller, whichever page you're on, with **Open Stream**. An amber light shows there only if it turned amber after the stream went live: a warning that was already there when you went live stays on the **Stream** page. The strip goes when the light is green again. Once you've been live, a red light keeps showing there after the stream stops (OBS closed, or OBS giving up on YouTube). If HeatCaller isn't the window in front when the strip goes red, its taskbar button flashes. With race video off, the strip never shows.
 
 After **Stop**, the guide shows **Stream ended**: how long the stream ran, the most watching, where **Copy chapters** is, and the night's problems, for example "2 problems tonight: Camera and OBS 1:12 (Restart camera), Upload 0:20". It stays until you go live again.
 
@@ -362,7 +362,7 @@ What each light says when it isn't green, and what to do.
 | "HeatCaller can't reach ... at all." | Check the address, and that both PCs are on the same network (a cable or travel router helps). |
 | "This OBS ... is too old." | Update OBS to version 28 or later. |
 | "The phone pages server is off ..." | Press **Start it**. |
-| "The camera ... isn't plugged in, or Windows can't see it." | Plug the camera back in. If the picture doesn't come back, press **Restart camera**. |
+| "The camera ... isn't plugged in, or Windows can't see it." | Plug the camera back in. When OBS can see another camera, the light also offers **Find cameras**, which puts that camera on the stream until yours is back. |
 | "The camera picture has frozen." or "The camera picture is black." | Check the camera's cable and cover, or press **Restart camera**. |
 | "OBS isn't giving HeatCaller a picture from the camera." | Check the camera is plugged in, or press **Restart camera**. |
 | "This laptop is struggling to stream and time at once ..." | Press **Lower the quality**, or stream from a second PC. |

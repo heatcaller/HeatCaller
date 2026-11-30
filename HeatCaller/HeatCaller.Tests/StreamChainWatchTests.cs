@@ -51,7 +51,12 @@ public class StreamChainWatchTests
         Assert.Equal(StreamChain.Light.Red, s.Light);
         Assert.Contains("Elgato Facecam 4K", s.Words);
         Assert.Contains("isn't plugged in", s.Words);
-        Assert.Equal(StreamChain.Fix.RestartCamera, s.Fix);
+
+        // CHANGED (30 Nov 2026, stream follow-ups, asked by Asher): this pinned Restart camera beside an
+        // unplugged camera. No button brings back a camera that isn't there, so with no other camera listed
+        // there is none; with another one listed it is Find cameras (StreamFollowUps_CameraTests).
+        Assert.Equal(StreamChain.Fix.None, s.Fix);
+        Assert.DoesNotContain("Restart camera", s.Words);
     }
 
     [Fact]

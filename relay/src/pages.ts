@@ -4205,17 +4205,25 @@ window.hcMiniCorner = (left) => {
 };
 // One video at a time (T5): a race video opened anywhere closes the live
 // one, here, in the frame kept small, or in the Live page holding the bar.
-function hcCloseLiveVideo() {
-  try { if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(); } catch (e) { /* no live video here */ }
-  try { if (FRAMED && typeof parent.hcCloseKeptVideo === 'function') parent.hcCloseKeptVideo(); } catch (e) { /* no bar's page */ }
+// WHY (30 Nov 2026, asked by Asher after bug hunt 26): byDriver is true only
+// for the tap that turns Listen on. That tap closed the live video without
+// anything remembering it, so the Live page's own 20-second look put the
+// video back by itself. It is now passed on to the Live page, which keeps it
+// as the driver's own Close (see hcCloseVideo). A race video opening still
+// calls this with nothing: that close is never remembered (bug hunt 26 #9).
+function hcCloseLiveVideo(byDriver) {
+  const theirs = byDriver === true;
+  try { if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(theirs); } catch (e) { /* no live video here */ }
+  try { if (FRAMED && typeof parent.hcCloseKeptVideo === 'function') parent.hcCloseKeptVideo(theirs); } catch (e) { /* no bar's page */ }
 }
-window.hcCloseKeptVideo = () => {
+window.hcCloseKeptVideo = (byDriver) => {
+  const theirs = byDriver === true;
   if (hcKept === 'self') {
-    try { if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(); } catch (e) { /* none */ }
+    try { if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(theirs); } catch (e) { /* none */ }
     return;
   }
   if (!hcKept) return;
-  try { if (typeof hcKept.contentWindow.hcCloseVideo === 'function') hcKept.contentWindow.hcCloseVideo(); } catch (e) { /* going anyway */ }
+  try { if (typeof hcKept.contentWindow.hcCloseVideo === 'function') hcKept.contentWindow.hcCloseVideo(theirs); } catch (e) { /* going anyway */ }
   hcMiniGone();
 };
 // WHY (30 Nov 2026, bug hunt 26 #9): a race video closed the small live
@@ -10257,7 +10265,29 @@ const LIVE_VIDEO_JS = `
     dock.className = dockClass();
     if (drawSize) drawSize();
   };
-  window.hcCloseVideo = () => { if (shown !== null) close(false); };
+  // WHY (30 Nov 2026, asked by Asher after bug hunt 26): a tap on Listen
+  // live closed this player without it being remembered, so the 20-second
+  // look below opened it again by itself, muted, up to 20 seconds later,
+  // with a note that Listen was still on. Tapping Listen means "I'm done
+  // with the video": that close (byDriver) is now kept for the night just as
+  // the driver's own Close is, and only Watch live (or a Watch link from
+  // Home) brings the video back. It is kept even when no player is docked
+  // at that moment - a race video had closed it, or the first look has not
+  // answered yet - since the night's memory still saying open is what would
+  // put it back. A race video closing this player passes nothing, and is
+  // never remembered (bug hunt 26 #9).
+  let listenShut = false;
+  window.hcCloseVideo = (byDriver) => {
+    if (shown !== null) { close(byDriver === true); return; }
+    if (byDriver === true) {
+      // A Watch link from Home still waiting for the stream (?watch=1, not
+      // yet honoured) is given up as well: it would have docked the player
+      // by itself, under Listen, the moment the stream came on.
+      listenShut = true;
+      const was = kept();
+      if (was === 'open' || was === 'small') keep('closed');
+    }
+  };
   window.hcVideoAway = () => { dock.className = dockClass(); if (drawSize) drawSize(); };
   // WHY (30 Nov 2026, bug hunt 26 #9): a race video closes this player, and
   // the 20-second look below put it straight back beside the race video,
@@ -10306,6 +10336,10 @@ const LIVE_VIDEO_JS = `
     // One tap, one sound (30 Nov 2026): Watch live tapped stops Listen at
     // once. A player put back by itself plays muted and leaves Listen on
     // (bug hunt 19 #39); its Tap for sound is the tap that stops it.
+    // A tap on Listen no longer leads here by itself (30 Nov 2026, asked by
+    // Asher): that tap keeps the video closed. The note below is left for a
+    // player put back while Listen is on for another reason - the night's
+    // memory set to open by another window of the same browser, say.
     if (listenOn) {
       if (byTap) {
         try { window.hcStopListen(); } catch (e) { /* not listening */ }
@@ -10409,7 +10443,8 @@ const LIVE_VIDEO_JS = `
       // docked earlier tonight - without playing until they tap it.
       const was = kept();
       const asked = /[?&]watch=1(&|$)/.test(location.search || '');
-      if (asked || was === 'open' || was === 'small') {
+      // Not for a Watch link given up by a tap on Listen (listenShut).
+      if ((asked && !listenShut) || was === 'open' || was === 'small') {
         small = was === 'small';
         open(liveId, false);
       }
@@ -11339,13 +11374,27 @@ const LISTEN_JS = `
     gaveUp = false;
 
     if (on) {
+      // WHY (30 Nov 2026, asked by Asher after bug hunt 26): a phone that
+      // cannot play Listen was only found out after the videos had been
+      // closed, so its driver was left with neither - and now that this tap
+      // keeps the live video closed for the night, it would have stayed
+      // away. Asked first: that phone keeps its video, untouched.
+      if (ctx === null && typeof (window.AudioContext || window.webkitAudioContext) !== 'function') {
+        on = false;
+        btn.textContent = 'Listen live';
+        say('This browser cannot play it.');
+        return;
+      }
+
       btn.textContent = 'Stop listening';
       say('Listening...');
 
       // One tap, one sound (30 Nov 2026, Asher: "tapping one or the other
       // should auto stop the other"): the live video closes, here, small on
       // another tab or kept, and so does a race video's sheet.
-      try { if (typeof hcCloseLiveVideo === 'function') hcCloseLiveVideo(); else if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(); } catch (e) { /* no video here */ }
+      // The live video is closed as the driver's own Close (true): it stays
+      // closed until Watch live is tapped, see hcCloseVideo.
+      try { if (typeof hcCloseLiveVideo === 'function') hcCloseLiveVideo(true); else if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(true); } catch (e) { /* no video here */ }
       // WHY (30 Nov 2026, bug hunt 26 #9 and #10): shutting a race video's
       // sheet now puts the live video back (#9), so this tap, which is meant
       // to close the video, would have docked the live one in the same

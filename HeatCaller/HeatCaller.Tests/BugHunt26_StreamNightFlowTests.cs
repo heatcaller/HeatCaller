@@ -915,7 +915,12 @@ public sealed class BugHunt26_StreamNightFlowTests
         Assert.Null(rig.CameraSet());
         Assert.Equal("c920", rig.Settings.StreamCameraDeviceId);
         Assert.Equal("Logitech C920", rig.Settings.StreamCameraName);
-        Assert.Equal("Your camera (Logitech C920) isn't plugged in, or OBS was opened before it was. Plug it in, then press Find cameras in the Camera and OBS row.", doubt);
+        // CHANGED (30 Nov 2026, stream follow-ups, asked by Asher): this pinned "Your camera (Logitech C920)
+        // isn't plugged in, or OBS was opened before it was. Plug it in, then press Find cameras in the
+        // Camera and OBS row." The line is now the Camera and OBS light's own sentence, and names the camera
+        // Find cameras would put in (OBS lists the Facecam here).
+        Assert.Equal("The camera (Logitech C920) isn't plugged in, or Windows can't see it. Plug it back in, or press Find cameras in the Stream page's Camera and OBS row to put Elgato Facecam 4K on the stream until it's back.", doubt);
+        Assert.Equal(StreamChain.CameraUnpluggedWords("Logitech C920", "Elgato Facecam 4K"), doubt);
         Assert.Null(rig.Screen.CamerasShown?.Picked);
 
         // No saved camera at all (a first set-up): the tick still fills an empty source with the one there's no doubt about.
@@ -988,7 +993,9 @@ public sealed class BugHunt26_StreamNightFlowTests
         Assert.False(StreamNightRules.GoesBackToSavedCamera(laptop, laptop, string.Empty, seen));
 
         // The words read right with no name saved.
-        Assert.StartsWith("Your camera isn't plugged in, or OBS was opened before it was.", StreamNightRules.CameraAwayWords(string.Empty, null));
+        // CHANGED (30 Nov 2026, stream follow-ups, asked by Asher): with nothing showing in its place this
+        // began "Your camera isn't plugged in, or OBS was opened before it was." It is the light's sentence now.
+        Assert.Equal("The camera isn't plugged in, or Windows can't see it. Plug it back in.", StreamNightRules.CameraAwayWords(string.Empty, null));
         Assert.StartsWith("Your camera (Elgato Facecam 4K) isn't plugged in", StreamNightRules.CameraAwayWords("Elgato Facecam 4K", "Integrated Camera"));
     }
 

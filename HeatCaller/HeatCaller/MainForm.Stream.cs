@@ -371,7 +371,8 @@ public sealed partial class MainForm
             // graphics. What the once-a-minute look found missing is passed
             // on, so the light names it.
             ObsMissing = _obsMissingWords,
-            CameraName = _cameraName,
+            // 30 Nov 2026 (asked by Asher after bug hunt 26): an unplugged camera isn't in the Camera box, so its name comes from the camera watch.
+            CameraName = StreamNightRules.CameraNameToSay(_cameraName, _cameraUnplugged, _cameraAwayName),
             Picture = (StreamChain.Picture)_cameraPicture,
             SkippedFramesPercent = _skippedPercent,
             WebServerRunning = _webServer.IsRunning,
@@ -386,6 +387,9 @@ public sealed partial class MainForm
 
             // 30 Nov 2026 (the pulled cord): the camera's plug and OBS's pictures of it, and OBS giving up on YouTube.
             CameraUnplugged = _cameraUnplugged && (_obsLink?.Status.Connected == true),
+
+            // 30 Nov 2026 (asked by Asher after bug hunt 26): what Find cameras could put in an unplugged camera's place, so the light offers it only then.
+            OtherCamera = _cameraUnplugged && (_obsLink?.Status.Connected == true) ? _cameraOther : null,
             CameraShotsFailing = StreamWiring.CameraShotsFailing(_cameraShotsFailed) && (_obsLink?.Status.Connected == true),
             ObsGaveUpUtc = _obsLink?.Status.GaveUpUtc,
 

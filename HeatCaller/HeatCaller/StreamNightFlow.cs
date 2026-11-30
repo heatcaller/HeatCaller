@@ -840,7 +840,8 @@ internal sealed class StreamNightFlow
         if (savedAway && !pickIfMissing)
         {
             _screen.ShowCameras(cameras, null);
-            return StreamNightRules.CameraAwayWords(S.StreamCameraName, null);
+            // 30 Nov 2026 (asked by Asher after bug hunt 26): Find cameras is only offered when OBS lists a camera it could put in.
+            return StreamNightRules.CameraAwayWords(S.StreamCameraName, null, StreamNightRules.CameraToFind(saved, cameras));
         }
 
         // Bug hunt 26, merged with the camera watch: the saved camera listed
@@ -1962,7 +1963,18 @@ internal static class StreamNightRules
     /// lookback), with its name when one was saved, and the camera OBS is
     /// showing in its place when there is one.
     /// </summary>
-    internal static string CameraAwayWords(string? savedName, string? showingName)
+    /// <remarks>
+    /// WHY (30 Nov 2026, asked by Asher after bug hunt 26): with no camera
+    /// in its place this always said "Plug it in, then press Find cameras",
+    /// while the Camera and OBS light, for the same unplugged camera, said
+    /// to press Restart camera - and with no other camera listed Find
+    /// cameras has nothing to find. With nothing showing in its place it is
+    /// now the light's own sentence (StreamChain.CameraUnpluggedWords), by
+    /// what OBS lists (<paramref name="otherToFind"/>, CameraToFind). The
+    /// words for a camera already standing in are as they were.
+    /// </remarks>
+    /// <param name="otherToFind">Only read with nothing showing: CameraToFind's answer. Null, no other camera, says only "Plug it back in".</param>
+    internal static string CameraAwayWords(string? savedName, string? showingName, string? otherToFind = null)
     {
         var name = (savedName ?? string.Empty).Trim();
         var away = (name.Length > 0 ? $"Your camera ({name})" : "Your camera") + " isn't plugged in, or OBS was opened before it was.";
@@ -1970,7 +1982,57 @@ internal static class StreamNightRules
 
         return showing.Length > 0
             ? $"{away} OBS is showing {showing} until it's back. To keep {showing} instead, pick it in Camera: in the Camera and OBS row."
-            : $"{away} Plug it in, then press Find cameras in the Camera and OBS row.";
+            : StreamChain.CameraUnpluggedWords(name, otherToFind);
+    }
+
+    /// <summary>
+    /// The camera name the Camera and OBS light is given: the Camera box's
+    /// pick, or, while the camera is unplugged and the box has no pick (it
+    /// only lists cameras OBS can use), the unplugged camera's own name as
+    /// the camera watch read it. So the light and the row's line name the
+    /// same camera (30 Nov 2026, asked by Asher after bug hunt 26). Pure.
+    /// </summary>
+    internal static string CameraNameToSay(string boxName, bool unplugged, string awayName) =>
+        unplugged && boxName.Length == 0 ? awayName : boxName;
+
+    /// <summary>
+    /// Whether Find cameras, having found nothing to pick, says the
+    /// unplugged-camera sentence instead of "Pick the camera": the club's
+    /// saved camera is away, and OBS's list (not empty) holds nothing Find
+    /// cameras could put in its place. Pure.
+    /// WHY (30 Nov 2026, asked by Asher after bug hunt 26): with only the
+    /// club's camera listed, greyed out, Find cameras said "Pick the camera.
+    /// Set up OBS puts it in every race scene." over an empty Camera box - a
+    /// third wording for the same unplugged camera, with nothing to pick.
+    /// An empty list keeps its own words ("OBS can't see a camera...").
+    /// </summary>
+    internal static bool FindCamerasSaysPlugItIn(string? saved, IReadOnlyList<ObsCamera> cameras) =>
+        cameras.Count > 0 && SavedCameraIsAway(saved, cameras) && CameraToFind(saved, cameras) is null;
+
+    /// <summary>
+    /// What Find cameras could put on the stream while the camera in OBS is
+    /// unplugged, from OBS's list as just read (30 Nov 2026, asked by Asher
+    /// after bug hunt 26; StreamChain.Input.OtherCamera). The name of the
+    /// camera Find cameras would put in by itself - by its own rule: the
+    /// club's saved camera when OBS lists it, else the one there's no doubt
+    /// about (CameraPick.Choose). Empty when OBS lists real cameras and a
+    /// person has to pick between them. Null when it lists none it can use
+    /// (a pretend camera such as OBS Virtual Camera is not one), or the list
+    /// wasn't read: no button helps then. Pure.
+    /// </summary>
+    internal static string? CameraToFind(string? saved, IReadOnlyList<ObsCamera>? cameras)
+    {
+        if (cameras is null)
+        {
+            return null;
+        }
+
+        if ((ObsSetup.ListedCamera(saved, cameras) ?? CameraPick.Choose(cameras, saved)) is { Name.Length: > 0 } pick)
+        {
+            return pick.Name;
+        }
+
+        return cameras.Any(c => c.Enabled && c.DeviceId.Length > 0 && !CameraPick.IsVirtual(c.Name)) ? string.Empty : null;
     }
 
     /// <summary>

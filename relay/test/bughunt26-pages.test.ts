@@ -572,26 +572,25 @@ describe("bug hunt 26 #10: the announcer is never heard twice (one tap, one soun
     assert.equal(p.listening(), true);
   });
 
-  it("when the live video comes back by itself while Listen is on, it comes back without sound and Listen is left alone", async () => {
+  // WHY (30 Nov 2026, stream follow-ups, asked by Asher): this test used to
+  // allow the Live page's own look to dock the video again, muted, after a
+  // tap on Listen ("main's choice"). The choice is now made: tapping Listen
+  // means done with the video, so it is kept closed as the driver's own
+  // Close is, and nothing comes back by itself. More in
+  // test/stream-follow-ups.test.ts.
+  it("the live video does not come back by itself after a tap on Listen, and Listen is left alone", async () => {
     const p = await liveWithListen({ live: "AAAAAAAAAAA" });
     buttonIn(p.page.get("hcwatch"), /Watch live/).click();
     await p.tapListen();
     assert.equal(p.frame(), undefined);
+    assert.equal(nightMemory(p.page), "closed", "kept as the driver's own Close");
 
-    // The Live page's own looks, for a minute. Whether it docks the video
-    // again is main's choice, not this test's; what matters is the sound.
+    // The Live page's own looks, for a minute.
     await p.page.advance(61_000);
 
-    const again = p.frame();
-    if (again) {
-      assert.match(again.src, /autoplay=1&mute=1/, "put back by itself: muted in its own address, before it can hear anything");
-      p.load(again);
-      const said = p.commands(again);
-      assert.ok(said.includes("mute") && said.indexOf("mute") < said.indexOf("playVideo"), "and told to mute as it loads, before it is asked to play");
-      p.says(again, { playerState: 1, muted: true });
-      assert.ok(!p.commands(again).includes("unMute"));
-    }
-    assert.equal(p.listening(), true, "Listen plays on either way");
+    assert.equal(p.frame(), undefined, "no player put back");
+    assert.equal(watching(p.page), false);
+    assert.equal(p.listening(), true, "Listen plays on");
   });
 
   it("a tap on Watch live while Listen is on stops Listen at once", async () => {
@@ -609,7 +608,10 @@ describe("bug hunt 26 #10: the announcer is never heard twice (one tap, one soun
     const p = await liveWithListen({ live: "AAAAAAAAAAA" });
     await p.tapListen();
     assert.equal(p.listening(), true);
-    // As when the race video's sheet shuts (#9): the live video is put back by itself.
+    // The safety net (30 Nov 2026, stream follow-ups): a tap on Listen no
+    // longer leads here, since it keeps the video closed. The night's memory
+    // is set to open by hand, as another window of the same browser could,
+    // and the live video is put back by itself as when a race video shuts (#9).
     p.page.store.set("hc-video-dock:acme-rc", JSON.stringify({ day: p.page.eval("new Date().toDateString()"), state: "open" }));
     p.page.eval("window.hcVideoBack();");
     const f = p.frame()!;
