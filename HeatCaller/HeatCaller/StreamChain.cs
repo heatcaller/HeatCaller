@@ -106,6 +106,8 @@ public static class StreamChain
         public string? OtherCamera { get; init; }
         /// <summary>OBS has failed to give a picture of the camera several times running (30 Nov 2026).</summary>
         public bool CameraShotsFailing { get; init; }
+        /// <summary>An app open on this laptop that may be holding the camera (StreamWiring.CameraAppOpen), or empty (30 Nov 2026).</summary>
+        public string CameraHeldBy { get; init; } = string.Empty;
         /// <summary>When OBS lost YouTube, tried again, gave up and stopped the stream, or null (30 Nov 2026).</summary>
         public DateTime? ObsGaveUpUtc { get; init; }
         /// <summary>Share of frames OBS skipped while rendering or encoding over the last minute, 0-100.</summary>
@@ -323,16 +325,29 @@ public static class StreamChain
                 "The camera picture has frozen. Unplug and plug the camera in again, or press Restart camera.", Fix.RestartCamera);
         }
 
+        // WHY (30 Nov 2026, Asher: closing Elgato Studio brought the picture
+        // back): with another app holding the camera, the words said to
+        // check the cable or press Restart camera, and neither helps. The app
+        // is named first (only for OBS on this laptop, where it can be the
+        // one holding it).
+        var heldBy = i.ObsOnThisPc && i.CameraHeldBy.Length > 0
+            ? $"{Capital(i.CameraHeldBy)} is open and may be using the camera: close it, then press Restart camera."
+            : null;
+
         if (i.Picture == Picture.Black)
         {
             return new(LinkId.CameraAndObs, name, bad,
-                "The camera picture is black. Check the camera is plugged in and its cover is off.", Fix.RestartCamera);
+                heldBy is null ? "The camera picture is black. Check the camera is plugged in and its cover is off." : "The camera picture is black. " + heldBy,
+                Fix.RestartCamera);
         }
 
         if (i.CameraShotsFailing)
         {
             return new(LinkId.CameraAndObs, name, bad,
-                "OBS isn't giving HeatCaller a picture from the camera. Check the camera is plugged in, or press Restart camera.", Fix.RestartCamera);
+                heldBy is null
+                    ? "OBS isn't giving HeatCaller a picture from the camera. Check the camera is plugged in, or press Restart camera."
+                    : "OBS isn't giving HeatCaller a picture from the camera. " + heldBy,
+                Fix.RestartCamera);
         }
 
         if (i.ObsOnThisPc && i.SkippedFramesPercent >= 2)
@@ -624,6 +639,9 @@ public static class StreamChain
     /// <summary>What the OBS to YouTube light says when OBS gave up reconnecting and stopped the stream.</summary>
     internal static string GaveUpWords(DateTime gaveUpUtc) =>
         $"OBS lost YouTube, tried again, and gave up at {AppTime.TimeOfDay(gaveUpUtc.ToLocalTime())}, so the stream stopped. Check the internet, then press Go live.";
+
+    /// <summary>The words with their first letter a capital ("the Windows Camera app" starting a sentence).</summary>
+    private static string Capital(string words) => words.Length == 0 ? words : char.ToUpperInvariant(words[0]) + words[1..];
 
     /// <summary>
     /// THE ONE SENTENCE FOR AN UNPLUGGED CAMERA: what the Camera and OBS

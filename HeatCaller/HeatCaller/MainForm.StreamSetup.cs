@@ -205,6 +205,16 @@ public sealed partial class MainForm
     private volatile string? _cameraOther;
     private volatile string _cameraAwayName = string.Empty;
     private volatile int _cameraShotsFailed;
+
+    // 30 Nov 2026 (Asher, with Elgato Studio holding the Facecam): an app that may be holding the camera, named on the light (StreamWiring.CameraAppOpen).
+    private volatile string _cameraHeldBy = string.Empty;
+
+    // 30 Nov 2026 (Asher): Camera card pictures missed in a row (StreamWiring.CameraCardShowsPicture).
+    private int _cameraCardFails;
+
+    // 30 Nov 2026 (Asher: "I had to click find cameras for the elgato to show"): the club's camera is back in OBS's list while a stand-in is in the source, and whether the swap back was asked for.
+    private volatile bool _cameraBackDue;
+    private bool _cameraBackAsked;
     private (StreamChain.Picture Picture, bool Unplugged, bool Failing) _cameraLogged = (StreamChain.Picture.Unknown, false, false);
 
     // Between OBS's snapshots (StreamWiring.KbpsBetween, SkippedPercentBetween).
@@ -832,6 +842,36 @@ public sealed partial class MainForm
                 _cameraOther = null;
                 _cameraAwayName = string.Empty;
                 _cameraShotsFailed = 0;
+                _cameraHeldBy = string.Empty;
+                _cameraBackDue = false;
+                _cameraBackAsked = false;
+            }
+
+            // WHY (30 Nov 2026, Asher: "I had to click find cameras for the
+            // elgato to show"): the club's camera plugged back in only went
+            // back into OBS on a press or the next connection to OBS, so the
+            // laptop's webcam (the stand-in) stayed on the stream. The camera
+            // watch now sees the club's camera back in OBS's list within 5 s,
+            // and the same fill a connection runs puts it back, once per
+            // return. It only ever puts the club's own saved camera back
+            // (StreamNightRules.GoesBackToSavedCamera); a camera a person
+            // picked in OBS is left alone.
+            if (obs is not null && status.Connected && _cameraBackDue && !_cameraBackAsked)
+            {
+                _cameraBackAsked = true;
+                StreamRun(null, async ct =>
+                {
+                    if (await Flow.FillCameraAsync(obs, ct, pickIfMissing: false) is { } doubt)
+                    {
+                        _obsSays.Text = doubt;
+                    }
+
+                    _obsLookNextUtc = DateTime.MinValue;
+                });
+            }
+            else if (!_cameraBackDue)
+            {
+                _cameraBackAsked = false;
             }
 
             var picture = (StreamChain.Picture)_cameraPicture;
@@ -1449,6 +1489,22 @@ public sealed partial class MainForm
         return FollowDue(samePc, has, wantedBase, baseBefore, port);
     }
 
+    /// <summary>The Camera card is showing "No picture from OBS" (set again only when that changes).</summary>
+    private bool _cameraCardBlank;
+
+    /// <summary>The Camera card with no picture: the card's colour and "No picture from OBS" in the middle.</summary>
+    private static Bitmap NoPictureCard(Size size)
+    {
+        var width = Math.Max(size.Width, 160);
+        var height = Math.Max(size.Height, 90);
+        var image = new Bitmap(width, height);
+        using var g = Graphics.FromImage(image);
+        g.Clear(AppTheme.SecondaryButton);
+        TextRenderer.DrawText(g, StreamWiring.NoPictureWords, AppTheme.BoldFont, new Rectangle(0, 0, width, height), AppTheme.TextMuted,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+        return image;
+    }
+
     /// <summary>C6: a 320-wide picture of the camera source onto the OBS card. Never throws.</summary>
     private async Task UpdateCameraPreviewAsync(IObsRequests obs)
     {
@@ -1456,10 +1512,29 @@ public sealed partial class MainForm
         {
             var token = _streamWatchStop.Token;
             var shot = await Task.Run(() => ObsSetup.CameraScreenshotAsync(obs, token, 320), token);
+            var got = ObsFrameCheck.ImageBytes(shot);
+            _cameraCardFails = got is null ? Math.Min(_cameraCardFails + 1, 1000) : 0;
+
+            // WHY (30 Nov 2026, Asher, with Elgato Studio holding the Facecam):
+            // a failed picture left the last good one up, so the card showed
+            // a live-looking camera beside a light saying OBS had none.
+            if (!StreamWiring.CameraCardShowsPicture(got is not null, _cameraCardFails, _cameraShotsFailed, _cameraUnplugged))
+            {
+                if (!IsDisposed && StreamPicturesWanted() && !_cameraCardBlank)
+                {
+                    _cameraCardBlank = true;
+                    var old = _cameraPreview.Image;
+                    _cameraPreview.Image = NoPictureCard(_cameraPreview.ClientSize);
+                    old?.Dispose();
+                }
+
+                return;
+            }
 
             // Bug hunt 26 #27: a picture that lands after Race video was turned off, or after OBS went, isn't shown.
-            if (ObsFrameCheck.ImageBytes(shot) is { } bytes && !IsDisposed && StreamPicturesWanted())
+            if (got is { } bytes && !IsDisposed && StreamPicturesWanted())
             {
+                _cameraCardBlank = false;
                 _cameraStill = bytes;
 
                 // WHY (30 Nov 2026, bug hunt 26 #30): the picture box was
@@ -1531,6 +1606,10 @@ public sealed partial class MainForm
             // is by the same rule (ObsSetup.ListedCamera) one the look
             // calls listed, so that flag comes down here too.
             _cameraSourceEmpty = CameraMissingAfterWatch(pluggedIn, _cameraSourceEmpty);
+
+            // The club's camera back in the list with a stand-in in OBS: the tick puts it back (_cameraBackDue).
+            _cameraBackDue = pluggedIn && plug.Cameras is { } cameras
+                && StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras);
         }
 
         // WHY (30 Nov 2026, the cord pulled): a camera source OBS isn't
@@ -1551,11 +1630,40 @@ public sealed partial class MainForm
         if (frame is null)
         {
             _cameraShotsFailed = Math.Min(_cameraShotsFailed + 1, 1000);
+            _cameraHeldBy = CameraAppOpenNow();
             return;
         }
 
         _cameraShotsFailed = 0;
         _cameraPicture = (int)StreamWiring.PictureFor(_cameraWatch.Add(DateTime.UtcNow, frame));
+
+        // Looked for only while the picture is wrong: a moving picture names nothing.
+        _cameraHeldBy = (StreamChain.Picture)_cameraPicture == StreamChain.Picture.Black ? CameraAppOpenNow() : string.Empty;
+    }
+
+    /// <summary>An app open on this laptop that may be holding the camera (StreamWiring.CameraAppOpen), or empty. Never throws.</summary>
+    private static string CameraAppOpenNow()
+    {
+        try
+        {
+            var processes = System.Diagnostics.Process.GetProcesses();
+
+            try
+            {
+                return StreamWiring.CameraAppOpen(processes.Select(p => p.ProcessName)) ?? string.Empty;
+            }
+            finally
+            {
+                foreach (var p in processes)
+                {
+                    p.Dispose();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            return string.Empty;
+        }
     }
 
     /// <summary>A line in the log each time the camera's picture or plug changes, so the next pulled cord is on record.</summary>

@@ -391,6 +391,9 @@ public sealed partial class MainForm
             // 30 Nov 2026 (asked by Asher after bug hunt 26): what Find cameras could put in an unplugged camera's place, so the light offers it only then.
             OtherCamera = _cameraUnplugged && (_obsLink?.Status.Connected == true) ? _cameraOther : null,
             CameraShotsFailing = StreamWiring.CameraShotsFailing(_cameraShotsFailed) && (_obsLink?.Status.Connected == true),
+
+            // 30 Nov 2026 (Asher, with Elgato Studio holding the Facecam): the app that may be holding the camera.
+            CameraHeldBy = _obsLink?.Status.Connected == true ? _cameraHeldBy : string.Empty,
             ObsGaveUpUtc = _obsLink?.Status.GaveUpUtc,
 
             // S4.10: how long the laptop's last post to the relay took.
