@@ -1596,12 +1596,8 @@ html.framed .hcvideo .sheet { padding-bottom: calc(18px + 58px + var(--sa-b)); }
              display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
 .hcvplayer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .hcvplayer .note { color: #FFFFFF; margin: 0; }
-.hcvsound { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
-.hcvsound .hcvslabel { font-weight: 600; }
-/* One row of three under the video (30 Nov 2026: the kit's .go is a full-width block, which stacked
-   Video, Listen and Off as three bars and made the small window 250 px tall). */
-.hcvsound .go { display: inline-flex; align-items: center; justify-content: center; width: auto; max-width: none; flex: 1 1 0;
-               min-width: 0; margin: 0; padding: 8px 6px; min-height: 44px; }
+.hcvplayer .hcvsound { position: absolute; z-index: 2; right: 10px; bottom: 10px; margin: 0; width: auto; max-width: none; }
+.hcvplayer .hcvsound[hidden] { display: none; }
 .hcvlaps { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
 .hcvlaps .best { border-color: var(--primary); color: var(--primary); font-weight: 700; }
 .hcvideo .hcvyt { display: block; margin: 12px 0 6px; text-align: center; }
@@ -1632,9 +1628,7 @@ html.hcheld .hcdock .hcdnote { display: none; }
 html.hcheld .hcdock .hcdbar, html.hcmini .hcdock .hcdbar { top: 4px; right: 4px; }
 .hcdock .hcdcorner { display: none; }
 .hcdock.small .hcdcorner, html.hcheld .hcdock .hcdcorner, html.hcmini .hcdock .hcdcorner { display: inline-flex; }
-.hcdock.small .hcvsound, html.hcheld .hcdock .hcvsound, html.hcmini .hcdock .hcvsound { margin: 4px 6px; gap: 4px; font-size: 0.8rem; }
-.hcdock.small .hcvsound .go, html.hcheld .hcdock .hcvsound .go, html.hcmini .hcdock .hcvsound .go { min-height: 36px; padding: 2px 4px; }
-.hcdock.small .hcvslabel, html.hcheld .hcdock .hcvslabel, html.hcmini .hcdock .hcvslabel { display: none; }
+.hcdock.small .hcvsound, html.hcheld .hcdock .hcvsound, html.hcmini .hcdock .hcvsound { right: 6px; bottom: 6px; min-height: 32px; padding: 2px 10px; font-size: 0.8rem; }
 .hcwatch { margin: 8px 0; }
 .hcwatch .hcvbtn { margin: 0; width: 100%; }
 .hcvmore { margin: 12px 0 0; }
@@ -2573,31 +2567,24 @@ function hcVideoRefused(answered, state, stillMs, waitedMs, blocked) {
   if (state === -1) return stillMs >= HC_VIDEO_UNSTARTED_MS;
   return stillMs >= HC_VIDEO_REFUSED_MS;
 }
-// ONE SOUND AT A TIME (30 Nov 2026, Asher: "auto start isn't reliable. when
-// i click to another tab and back it presents a youtube play button. it
-// should just start. also put the sound toggle right below the video feed",
-// and "plan out a way to have listen now and the video feed play nice with
-// each other"). The video's sound carries the announcer a few seconds late
-// and Listen carries it live, so the two together talk over each other.
-// Under the video is a Sound switch - Video, Listen, Off - and only one
-// plays. o.under: where the switch goes (below the player); o.startMuted:
-// play without sound (a player put back by itself, with no tap to allow
-// sound); o.listen: offer Listen too (the live player); o.handOver: Listen
-// is playing now and stops only once the video's sound has really started,
-// so there's no silence in between and none at all if the phone won't play
-// the video with sound.
-function hcVideoAutoplay(frame, under, o) {
+// ONE TAP, ONE SOUND (30 Nov 2026, Asher: "I want the listen and audio
+// buttons we just created removed. If a club has both listen live and
+// video, tapping one or the other should auto stop the other. I think
+// that's more intuitive"). The Sound switch under the video (Video, Listen,
+// Off) is gone: tapping Watch live or a race video stops Listen, and
+// tapping Listen closes the video. All that is left under a video is Tap
+// for sound, over its corner, when it is playing without sound - the phone
+// refused to start it with sound, or it was put back by itself. That tap
+// stops Listen too. box: the player, which the button sits over;
+// o.startMuted: play without sound (a player put back by itself, with no
+// tap to allow sound - bug hunt 19 #39: it never stops Listen).
+function hcVideoAutoplay(frame, box, o) {
   o = o || {};
   const say = (func, args) => {
     try { frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: args || [] }), HC_YT); } catch (e) { /* not there yet */ }
   };
   let playing = false, muted = o.startMuted === true;
   let answered = false, state = -1, stillAt = 0, watch = null;
-  const hasListen = () => o.listen === true && typeof window === 'object' && typeof window.hcListening === 'function';
-  const listening = () => { try { return hasListen() && window.hcListening() === true; } catch (e) { return false; } };
-  const stopListen = () => { try { if (hasListen() && typeof window.hcStopListen === 'function') window.hcStopListen(); } catch (e) { /* not listening */ } };
-  const startListen = () => { try { if (hasListen() && typeof window.hcStartListen === 'function') window.hcStartListen(); } catch (e) { /* no Listen here */ } };
-  let handOver = o.handOver === true;
   let blocked = false, gaveUp = false, loadedAt = 0;
   // Asks the player to say when the phone blocks it (bug hunt 25 #10, open
   // items). Asked with every hello and again at its first answer, as
@@ -2611,59 +2598,18 @@ function hcVideoAutoplay(frame, under, o) {
     say('mute');
     say('playVideo');
     muted = true;
-    // The video can't have its sound: Listen, if it was playing, carries on.
-    handOver = false;
-    drawSound();
+    sound.hidden = false;
   };
-  const sound = hcVel('div', 'hcvsound');
-  sound.setAttribute('role', 'group');
-  sound.setAttribute('aria-label', 'Sound');
-  const choice = (label, spoken, pick) => {
-    const b = hcVel('button', 'go quiet', label);
-    b.type = 'button';
-    b.setAttribute('aria-label', spoken);
-    b.addEventListener('click', pick);
-    sound.appendChild(b);
-    return b;
-  };
-  sound.appendChild(hcVel('span', 'hcvslabel', 'Sound:'));
-  const onVideo = choice('Video', 'Sound from the video', () => {
-    handOver = false;
-    stopListen();
+  const sound = hcVel('button', 'go quiet hcvsound', 'Tap for sound');
+  sound.type = 'button';
+  sound.hidden = true;
+  sound.setAttribute('aria-label', 'Turn the video\u2019s sound on');
+  sound.addEventListener('click', () => {
+    // The video's sound is this tap's sound: Listen stops.
+    try { if (typeof hcHushListen === 'function') hcHushListen(); else if (typeof window.hcStopListen === 'function') window.hcStopListen(); } catch (e) { /* not listening */ }
     say('unMute'); say('setVolume', [100]); say('playVideo');
-    muted = false;
-    drawSound();
   });
-  const onListen = o.listen === true ? choice('Listen', 'Sound from Listen, live', () => {
-    handOver = false;
-    say('mute');
-    muted = true;
-    startListen();
-    drawSound();
-  }) : null;
-  const onOff = choice('Off', 'No sound', () => {
-    handOver = false;
-    say('mute');
-    muted = true;
-    stopListen();
-    drawSound();
-  });
-  // What is playing now: the video's sound, Listen, or nothing. The class
-  // says it too, with "muted" while the video has no sound (the tests).
-  function drawSound() {
-    const now = playing && !muted ? 'video' : listening() ? 'listen' : 'off';
-    sound.className = 'hcvsound ' + now + (muted ? ' muted' : '');
-    [[onVideo, 'video'], [onListen, 'listen'], [onOff, 'off']].forEach((pair) => {
-      const b = pair[0];
-      if (!b) return;
-      b.className = pair[1] === now ? 'go' : 'go quiet';
-      b.setAttribute('aria-pressed', pair[1] === now ? 'true' : 'false');
-    });
-  }
-  under.appendChild(sound);
-  drawSound();
-  // Listen turned on or off elsewhere on the page: the switch keeps up.
-  const keepUp = setInterval(() => { if (!frame.isConnected) { clearInterval(keepUp); return; } drawSound(); }, 1000);
+  box.appendChild(sound);
   const heard = (e) => {
     if (!frame.isConnected) { try { removeEventListener('message', heard); } catch (x) { /* gone */ } return; }
     if (e.origin !== HC_YT || e.source !== frame.contentWindow) return;
@@ -2691,17 +2637,7 @@ function hcVideoAutoplay(frame, under, o) {
     if (state === 3) stillAt = Date.now();
     if (info.playerState === 1) playing = true;
     if (typeof info.muted === 'boolean') muted = info.muted;
-    // The video's own sound has started: now Listen can stop (o.handOver).
-    if (handOver && playing && !muted) {
-      handOver = false;
-      stopListen();
-    }
-    if (o.onSound && playing && !muted) {
-      const said = o.onSound;
-      o.onSound = null;
-      said();
-    }
-    drawSound();
+    sound.hidden = !(playing && muted);
   };
   try { addEventListener('message', heard); } catch (e) { /* no messages: YouTube's own player is all there is */ }
   frame.addEventListener('load', () => {
@@ -2779,9 +2715,6 @@ function hcVideoSheet(v, o) {
 
   const box = hcVel('div', 'hcvplayer');
   sheet.appendChild(box);
-  // The Sound switch, right below the video, the same one each time it plays.
-  const soundRow = hcVel('div', 'hcvsoundrow');
-  sheet.appendChild(soundRow);
   let frame = null;
   const from = typeof o.from === 'number' ? o.from : v.t;
   const play = (at) => {
@@ -2792,9 +2725,9 @@ function hcVideoSheet(v, o) {
     frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
     frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     box.appendChild(frame);
-    soundRow.textContent = '';
-    // One sound at a time: Listen, here or kept, goes once this video's sound starts.
-    hcVideoAutoplay(frame, soundRow, { onSound: () => { try { hcHushListen(); } catch (e) { /* not listening */ } } });
+    // One tap, one sound: Listen, here or kept, stops as the video starts.
+    try { hcHushListen(); } catch (e) { /* not listening */ }
+    hcVideoAutoplay(frame, box);
   };
   // Saving data (V8): say what it costs, and wait for a second tap.
   const saving = typeof navigator === 'object' && navigator.connection && navigator.connection.saveData === true;
@@ -10270,8 +10203,6 @@ const LIVE_VIDEO_JS = `
   };
   window.hcCloseVideo = () => { if (shown !== null) close(false); };
   window.hcVideoAway = () => { dock.className = dockClass(); if (drawSize) drawSize(); };
-  // Whether Listen was playing when Watch live was tapped (put back on Close).
-  var listenBefore = false;
   function open(id, byTap) {
     if (!id || liveOpenOnly) return;
     hcCount('video_live_opened');
@@ -10294,18 +10225,22 @@ const LIVE_VIDEO_JS = `
     f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     box.appendChild(f);
     dock.appendChild(box);
-    if (byTap) listenBefore = listenOn;
-    hcVideoAutoplay(f, dock, { startMuted: quiet, listen: true, handOver: byTap && listenOn });
+    hcVideoAutoplay(f, box, { startMuted: quiet });
     dock.appendChild(controls());
     const notes = [lowLatency ? 'The video runs a few seconds behind the timing.' : 'The video runs about 20 s behind the timing.'];
     if (testing) notes.unshift('Test stream. Only people with this link can see it.');
     // Listen goes off only for a tap on Watch live (bug hunt 19 #39): a
     // player docked again by itself is not playing, so Listen carries on.
-    // One sound at a time: Listen hands over to the video once its sound
-    // has started (bug hunt 19 #39 still holds - a player put back by itself
-    // never switches Listen off behind the driver's back).
+    // One tap, one sound (30 Nov 2026): Watch live tapped stops Listen at
+    // once. A player put back by itself plays muted and leaves Listen on
+    // (bug hunt 19 #39); its Tap for sound is the tap that stops it.
     if (listenOn) {
-      notes.push(byTap ? 'Listen plays until the video\u2019s sound starts.' : 'Listen is still on. The video plays without sound: pick Video under it for its sound.');
+      if (byTap) {
+        try { window.hcStopListen(); } catch (e) { /* not listening */ }
+        notes.push('Listen is off while you watch.');
+      } else {
+        notes.push('Listen is still on. The video plays without sound: Tap for sound turns Listen off.');
+      }
     }
     dock.appendChild(hcVel('p', 'note hcdnote', notes.join(' ')));
     drawButton();
@@ -10315,12 +10250,6 @@ const LIVE_VIDEO_JS = `
     gone = false;
     dock.hidden = true;
     dock.textContent = '';
-    // Listen was playing before Watch live took the sound: it comes back
-    // (inside this tap on Close, which lets the phone play it).
-    if (byUser && listenBefore && typeof window.hcStartListen === 'function') {
-      try { window.hcStartListen(); } catch (e) { /* no Listen here */ }
-    }
-    listenBefore = false;
     // Closed in the small window on another tab: the tabs let it go (T4).
     if (htmlHas('hcmini')) {
       try { if (typeof parent.hcMiniGone === 'function') parent.hcMiniGone(); } catch (e) { /* no bar's page */ }
@@ -11139,8 +11068,6 @@ const LISTEN_JS = `
   // whether to keep this page playing when another tab is shown, and the
   // stop that lap times turned on anywhere asks for.
   window.hcListening = () => on;
-  // The video's Sound switch (30 Nov 2026): Listen picked there is this tap.
-  window.hcStartListen = () => { if (!on) btn.click(); };
   window.hcStopListen = () => {
     if (on) {
       on = false;
@@ -11325,6 +11252,12 @@ const LISTEN_JS = `
     if (on) {
       btn.textContent = 'Stop listening';
       say('Listening...');
+
+      // One tap, one sound (30 Nov 2026, Asher: "tapping one or the other
+      // should auto stop the other"): the live video closes, here, small on
+      // another tab or kept, and so does a race video's sheet.
+      try { if (typeof hcCloseLiveVideo === 'function') hcCloseLiveVideo(); else if (typeof window.hcCloseVideo === 'function') window.hcCloseVideo(); } catch (e) { /* no video here */ }
+      try { if (typeof hcVideoShut === 'function') hcVideoShut(false); } catch (e) { /* no race video open */ }
 
       // All of this inside the press, which is the only place a phone lets
       // sound start.

@@ -15,6 +15,8 @@ The live video's sound is the stream mix: the announcer, the effects and the saf
 
 | # | Rule | How |
 |---|---|---|
+> **30 Nov 2026, later: the switch is removed.** Asher: "I want the listen and audio buttons we just created removed. If a club has both listen live and video, tapping one or the other should auto stop the other. I think that's more intuitive." So S1, S2, S4, S5 and S6 are gone: no Video / Listen / Off under the video, no hand-over, no Listen coming back on Close (`hcStartListen` and `listenBefore` are deleted). Now a tap on **Watch live**, a race video's play, or **Tap for sound** stops Listen at once, and a tap on **Listen live** closes the live video (here, small on another tab, or kept) and any race video sheet. **Tap for sound** is back over the player's corner, shown only while the video plays muted. S3 and S7 stand: a player put back by itself plays muted and never stops Listen. Part 2 (the small window following the tabs) is unchanged.
+
 | S1 | **A Sound switch right under the video**: **Video**, **Listen**, **Off**. Only one plays; the one playing is lit (`aria-pressed`). | `hcVideoAutoplay(frame, under, o)` draws it; the race sheet (**Watch my race**) gets **Video** and **Off** |
 | S2 | **Watch live gives the video its sound.** With Listen on, Listen keeps playing until the video's own sound has started, then stops: no silence in between, and none at all if the phone won't play the video with sound. | `o.handOver`: Listen stops on the player's first "playing, not muted" |
 | S3 | **Put back by itself, the video plays, muted** (back from another tab, or sent by Home's Watch). No YouTube play button; a muted video never talks over Listen, and every phone plays a muted video by itself. | `autoplay=1&mute=1`, `o.startMuted` |
