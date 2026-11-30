@@ -1158,6 +1158,15 @@ public sealed class AppSettings
     public int ProtestMinutesFor(RaceEvent? day) => ProtestWindow.Minutes(ProtestMinutes, day?.ProtestMinutes);
 
     /// <summary>
+    /// "Only the race director makes results final" (29 Nov 2026, Asher):
+    /// off, a round's results go final - and drivers' result alerts go out -
+    /// once the protest window has run out and its queries are answered. On,
+    /// only when the director presses Make Results Final on Next Steps. See
+    /// ResultsFinal.
+    /// </summary>
+    public bool ResultsFinalByDirectorOnly { get; set; }
+
+    /// <summary>
     /// Publish what the announcer says as text captions on the club's live
     /// page, for drivers who can't hear the PA. Names of drivers who asked
     /// for initials only are redacted.

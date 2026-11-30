@@ -183,6 +183,15 @@ export function followResultIsFresh(result: unknown, nowMs: number): boolean {
     return Number.isFinite(ms) && new Date(ms).getUTCFullYear() >= 1990 ? ms : NaN;
   };
 
+  // A result that was held is news from when it went final (29 Nov 2026):
+  // a long protest window, or a director who signed off an hour later,
+  // must not make the alert look stale.
+  const final = at(result["finalAt"]);
+
+  if (Number.isFinite(final)) {
+    return nowMs - final <= FOLLOW_RESULT_FRESH_MS;
+  }
+
   const ended = at(result["endedUtc"]);
 
   if (Number.isFinite(ended)) {
@@ -198,9 +207,16 @@ export function followResultIsFresh(result: unknown, nowMs: number): boolean {
  * they finished, in plain words. Only for a result that is new - one
  * republished (a correction) says nothing again - and only while it is
  * still news (followResultIsFresh).
+ *
+ * 29 Nov 2026 (see nightAlerts): a result still provisional comes marked
+ * "held" and says nothing; it is told once it comes again without the mark.
  */
 export function followResultAlerts(before: unknown, after: unknown, name: string, url: string, nowMs: number = Date.now()): PushMessage[] {
-  if (before !== undefined || !isObject(after) || !Array.isArray(after["results"])) {
+  if (!isObject(after) || !Array.isArray(after["results"]) || isHeld(after)) {
+    return [];
+  }
+
+  if (before !== undefined && !isHeld(before)) {
     return [];
   }
 
@@ -644,20 +660,56 @@ function racesOf(night: unknown): unknown[] {
   return isObject(night) && Array.isArray(night["races"]) ? night["races"] : [];
 }
 
-/** A race of theirs just filed on their night: "Your result is in". Nothing when the same night has no more races than before. */
+/** Whether the laptop sent a race (or a result) still provisional - see nightAlerts. Anything else, an older laptop's included, is final. */
+export function isHeld(item: unknown): boolean {
+  return isObject(item) && item["held"] === true;
+}
+
+/** A race's key on a night: its session id, or where it sits for one without. */
+function nightRaceKey(race: unknown, at: number): string {
+  return isObject(race) && typeof race["sid"] === "string" && race["sid"] !== "" ? race["sid"] : "#" + at;
+}
+
+/**
+ * A race of theirs whose result is now final on their night: "Your result
+ * is in". Nothing for a race already told, or one still held.
+ *
+ * WHY (29 Nov 2026, Asher: "results notification should only go out once
+ * the race director has closed the provisional period ... and after the
+ * director signs off on any changes"): this used to go the moment a race
+ * was filed - by the night's race count growing - while the result was still
+ * provisional, so a query upheld a minute later left the driver told the
+ * wrong place. The laptop now sends a provisional race marked "held" and
+ * sends it again without the mark once it is final; that is when this
+ * alerts, with the final place. A race with no mark (no window, or an older
+ * laptop) alerts as soon as it is on the night, as before.
+ */
 export function nightAlerts(before: unknown, after: unknown, url: string): PushMessage[] {
   // A driver's night is one item kept from meeting to meeting, so `before`
   // can be last week's. A new night starts from no races (6 Nov 2026), or a
   // returning driver heard nothing until they passed last week's count.
   const sameNight = (isObject(before) ? before["night"] : undefined) === (isObject(after) ? after["night"] : undefined);
-  const was = sameNight ? racesOf(before).length : 0;
   const races = racesOf(after);
 
-  if (races.length <= was) {
-    return [];
+  if (!sameNight) {
+    // A new night: its latest race, as before - once it is final.
+    const last = races[races.length - 1];
+    return races.length > 0 && !isHeld(last) ? [nightAlert(last, url)] : [];
   }
 
-  const r = races[races.length - 1];
+  const was = new Map<string, unknown>();
+  racesOf(before).forEach((r, i) => was.set(nightRaceKey(r, i), r));
+
+  return races
+    .filter((r, i) => {
+      const key = nightRaceKey(r, i);
+      return !isHeld(r) && (!was.has(key) || isHeld(was.get(key)));
+    })
+    .map((r) => nightAlert(r, url));
+}
+
+/** "Your result is in" for one race on a driver's night. */
+function nightAlert(r: unknown, url: string): PushMessage {
   const race = isObject(r) ? r : {};
   const label = typeof race["label"] === "string" ? race["label"] : "";
   const out = typeof race["out"] === "string" && race["out"] !== "" ? race["out"] : "";
@@ -666,7 +718,7 @@ export function nightAlerts(before: unknown, after: unknown, url: string): PushM
   // Nov 2026) and said so here, so nobody takes a rehearsal for a result.
   const run = race["kind"] === "demo" ? " (demo)" : race["kind"] === "practice" ? " (practice)" : "";
 
-  return [{
+  return {
     title: "Your result is in" + run,
     body: [[label, out || placed].filter((s) => s !== "").join(" - "), ...leaderboardLines(race)].join("\n"),
     tag: "hc-result",
@@ -674,7 +726,7 @@ export function nightAlerts(before: unknown, after: unknown, url: string): PushM
     // just Me: a tap lands on the thing the alert was about. A demo race is
     // never sent to results, so its tap stays on their night, where it is.
     url: race["kind"] !== "demo" && typeof race["sid"] === "string" && /^[0-9a-f]{32}$/.test(race["sid"]) ? url.replace(/\/mynight$/, `/results/${race["sid"]}`) : url,
-  }];
+  };
 }
 
 /**

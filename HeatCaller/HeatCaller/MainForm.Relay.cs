@@ -1819,6 +1819,16 @@ public partial class MainForm
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? LapLimit { get; init; }
 
+        /// <summary>True while any class in the race is still provisional (29 Nov 2026, see ResultsFinal): followers hear once it goes. Left out once final.</summary>
+        [JsonPropertyName("held")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Held { get; init; }
+
+        /// <summary>When a held result went final, UTC - see NightRace.FinalAt. Left out otherwise.</summary>
+        [JsonPropertyName("finalAt")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? FinalAt { get; init; }
+
         [JsonPropertyName("results")]
         public List<RelayResultRow> Results { get; init; } = new();
 
@@ -2462,6 +2472,7 @@ public partial class MainForm
             var isRace = session.SessionType == RaceSessionType.Race;
             var positions = isRace ? LapByLap.Positions(session.Results) : null;
             var classPlaces = MixedHeats.ClassPlacesOf(session.Results, null);
+            var hold = ResultDocumentHold(session);
 
             var document = JsonSerializer.Serialize(new RelayResultDocument
             {
@@ -2475,6 +2486,10 @@ public partial class MainForm
                 Year = IndexYearOnResult(session),
                 LengthS = session.TimeLimitSeconds is > 0 ? session.TimeLimitSeconds : null,
                 LapLimit = session.LapLimit is > 0 ? session.LapLimit : null,
+                // Held while provisional (29 Nov 2026, see ResultsFinal):
+                // followers hear once the mark goes.
+                Held = hold.Held,
+                FinalAt = hold.FinalAt,
                 Results = session.Results.Select((r, i) => new RelayResultRow
                 {
                     Pos = r.Position,
@@ -2957,7 +2972,9 @@ public partial class MainForm
         }
 
         return (
-            WithQueryWindows(who, DriverNightExtras.Races(who, tonight, roundOf, runs, _settings.RelayAbbreviateNames, history, t => _profiles.Get(t)?.DriverName)),
+            // Held while provisional (29 Nov 2026, see ResultsFinal): the
+            // relay says "Your result is in" once the mark goes.
+            WithResultHolds(who, WithQueryWindows(who, DriverNightExtras.Races(who, tonight, roundOf, runs, _settings.RelayAbbreviateNames, history, t => _profiles.Get(t)?.DriverName))),
             DriverNightExtras.Improvement(who, paces),
             DriverNightExtras.Progress(who, history, latest?.TrackLayoutName, _pbResets, nowLocal));
     }

@@ -271,6 +271,16 @@ public sealed class RaceEvent
     /// </summary>
     public List<string> LateEntriesDeclined { get; set; } = new();
 
+    /// <summary>
+    /// The rounds whose results are final tonight (29 Nov 2026, Asher: result
+    /// alerts wait for the director's sign-off), as ResultsFinal.Key -
+    /// "Stock|Q2" - with when they went final, UTC. Kept so a round stays
+    /// final: a later Edit Result or a re-opened query never holds its
+    /// drivers' alerts, or sends them, again. Tonight only: a new day starts
+    /// empty.
+    /// </summary>
+    public Dictionary<string, DateTime> FinalResults { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     // --- Rolling into the next race -------------------------------------
     //
     // Whether finishing a race arms the next one by itself, and which race
@@ -476,6 +486,14 @@ public sealed class RaceEventStore
             e.Breaks = (e.Breaks ?? new List<PlannedBreak>()).Where(b => b is not null).ToList();
             e.ClassRunningOrder = (e.ClassRunningOrder ?? new List<string>()).Where(n => n is not null).ToList();
             e.LateEntriesDeclined = (e.LateEntriesDeclined ?? new List<string>()).Where(n => n is not null).ToList();
+            var finals = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (key, at) in e.FinalResults ?? new Dictionary<string, DateTime>())
+            {
+                finals.TryAdd(key, at);
+            }
+
+            e.FinalResults = finals;
 
             foreach (var b in e.Breaks)
             {
