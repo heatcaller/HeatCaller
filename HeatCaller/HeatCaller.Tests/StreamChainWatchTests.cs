@@ -127,6 +127,27 @@ public class StreamChainWatchTests
         Assert.False(ObsSetup.CameraPluggedIn(device, ObsSetup.Cameras(json).Where(c => c.Name != "Elgato Facecam 4K").ToList()));
     }
 
+    [Fact]
+    public void The_real_OBS_list_with_the_cord_pulled_reads_as_unplugged()
+    {
+        // What Asher's OBS 33 answered on 30 Nov 2026 with the Facecam's cord out:
+        // the camera is still listed, greyed out (itemEnabled false).
+        var json = JsonDocument.Parse("""
+            {"propertyItems":[
+              {"itemEnabled":true,"itemName":"HP True Vision 5MP Camera","itemValue":"HP True Vision 5MP Camera:\\\\?\\display#22int3480#224&25b66ba4&0&uid144512#22{65e8773d-8f56-11d0-a3b9-00a0c9223196}\\{bd89b7f2-631c-44fb-a505-17ef8b0e2c53}"},
+              {"itemEnabled":false,"itemName":"Elgato Facecam 4K","itemValue":"Elgato Facecam 4K:\\\\?\\usb#22vid_0fd9&pid_0092&mi_00#226&4d45f09&0&0000#22{65e8773d-8f56-11d0-a3b9-00a0c9223196}\\global"}
+            ]}
+            """).RootElement;
+        var device = "Elgato Facecam 4K:\\\\?\\usb#22vid_0fd9&pid_0092&mi_00#226&4d45f09&0&0000#22{65e8773d-8f56-11d0-a3b9-00a0c9223196}\\global";
+        Assert.False(ObsSetup.CameraPluggedIn(device, ObsSetup.Cameras(json)));
+    }
+
+    [Fact]
+    public void A_greyed_out_camera_by_name_is_not_plugged_in_either()
+    {
+        Assert.False(ObsSetup.CameraPluggedIn(FacecamOtherSocket, [new("HP True Vision 5MP Camera", HpCamera, true), new("Elgato Facecam 4K", Facecam, false)]));
+    }
+
     // ---------------------------------------------------------------- the log
 
     [Fact]
