@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { schedulePage } from "../src/pages.js";
 import { FOLLOW_RESULT_FRESH_MS, followResultAlerts, followResultIsFresh, isHeld, nightAlerts } from "../src/push.js";
+import { FakePage, pageParts, type Answerer } from "./driverexp-rp1-fakepage.js";
 
 /**
  * 29 Nov 2026, Asher: "results notification should only go out once the race
@@ -102,5 +104,42 @@ describe("a follower's result alert waits for the result to be final", () => {
     assert.equal(followResultIsFresh(late, now), true);
     assert.equal(followResultAlerts(result({ endedUtc: longAgo, held: true }), late, "Sam P", "/r", now).length, 1);
     assert.equal(followResultIsFresh(result({ finalAt: longAgo }), now), false);
+  });
+});
+
+describe("the Schedule's provisional line follows the round's state, not only the clock", () => {
+  const MIN = 60_000;
+
+  async function schedule(extra: Record<string, unknown>): Promise<FakePage> {
+    const start = Date.parse("2026-11-29T19:00:00.000Z");
+    const qual = {
+      classes: [{
+        name: "Stock",
+        provisionalUntil: start + MIN,
+        rows: [{ pos: 1, name: "Sam P.", main: "A", laps: 18, timeMs: 302103 }],
+        ...extra,
+      }],
+    };
+    const answer: Answerer = async (url) => url.endsWith("/snapshot/qualifying")
+      ? { status: 200, body: { seq: 1, publishedAt: new Date(start).toISOString(), body: qual } }
+      : { status: 404 };
+    const { html, script } = pageParts(schedulePage("acme-rc", "Acme RC"));
+    const page = new FakePage(html, answer);
+    page.clock = start;
+    page.run(script);
+    await page.settle();
+    return page;
+  }
+
+  it("keeps a held line up past the window's time - a query is still being checked", async () => {
+    const page = await schedule({ provisional: "Provisional - a query is being checked", provisionalHeld: true });
+    await page.advance(90_000);
+    assert.match(page.get("qual").innerHTML, /a query is being checked/);
+  });
+
+  it("still takes an unheld line down at the time, as before", async () => {
+    const page = await schedule({ provisional: "Provisional until 20:42" });
+    await page.advance(90_000);
+    assert.doesNotMatch(page.get("qual").innerHTML, /Provisional/);
   });
 });

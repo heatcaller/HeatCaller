@@ -611,6 +611,17 @@ While results are held, a strip at the top of **Next Steps** says which, and why
 
 To make every round wait for you, tick **Only the race director makes results final** on the **Club Website** page, under **Protest window (min):**. Then a round's alerts go only when you press **Make Results Final**, even after the window has run out. This works with a window of 0 too.
 
+The screens and the announcer say the same:
+
+| While results are | The phones say | The Big Screen says |
+|---|---|---|
+| in the protest window | "Provisional until 20:42" | "PROVISIONAL UNTIL 20:42" |
+| waiting on a query | "Provisional - a query is being checked" | "PROVISIONAL - QUERY BEING CHECKED" |
+| waiting for you (with the option ticked) | "Provisional until the race director makes it final" | "PROVISIONAL - AWAITING RACE DIRECTOR" |
+| final | nothing | nothing |
+
+With the option ticked, the announcer says "Results are provisional until the race director makes them final" in place of "for five minutes". When a round's results go final, the announcer says so, for example "Q2 results for Stock are now final." It says it only for a round it saw held since HeatCaller was opened, so a round that went final while the laptop was shut isn't announced later. After **Make Results Final**, **Something wrong?** goes from those races on drivers' phones straight away.
+
 A practice, a demo race and a race outside a race day aren't held. With a window of 0 and the option unticked, alerts go as soon as the race is filed, as before. Closing the race day makes everything still held final, and drivers are sent their alerts then; someone following a driver isn't told about a race that ended more than an hour before.
 
 !!! note

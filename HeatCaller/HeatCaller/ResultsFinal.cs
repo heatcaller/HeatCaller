@@ -183,6 +183,75 @@ internal static class ResultsFinal
         return $"{head} {why}. Drivers' result alerts are held until they're final.{more}";
     }
 
+    // ------------------------------------------------------------ the words everywhere else
+    //
+    // WHY (29 Nov 2026, Asher: "how do we do this ... yes same branch, and
+    // announce when results are final"): the phones, the Big Screen and the
+    // announcer said "provisional until 20:42" or "for five minutes" from
+    // the clock alone - so with a query still open, with the director yet to
+    // sign off, or after an early Make Results Final, they said something
+    // untrue. They now say the round's own state.
+
+    /// <summary>The phones' qualifying line for a held round - null once it is final (or never held).</summary>
+    public static string? PhoneWords(Hold hold, DateTime closesAtUtc) => hold switch
+    {
+        Hold.Window => ProtestWindow.PhoneWords(closesAtUtc),
+        Hold.Query => QueryPhoneWords,
+        Hold.Director => DirectorPhoneWords,
+        _ => null,
+    };
+
+    public const string QueryPhoneWords = "Provisional - a query is being checked";
+    public const string DirectorPhoneWords = "Provisional until the race director makes it final";
+
+    /// <summary>The Big Screen's finished-board line for a held round - null once it is final.</summary>
+    public static string? BoardWords(Hold hold, DateTime closesAtUtc) => hold switch
+    {
+        Hold.Window => ProtestWindow.BoardWords(closesAtUtc),
+        Hold.Query => "PROVISIONAL - QUERY BEING CHECKED",
+        Hold.Director => "PROVISIONAL - AWAITING RACE DIRECTOR",
+        _ => null,
+    };
+
+    /// <summary>Whether the line stays up after the window's time is past: the phones take it down at that time otherwise.</summary>
+    public static bool HeldPastTheTime(Hold hold) => hold is Hold.Query or Hold.Director;
+
+    /// <summary>
+    /// Of a class's held rounds (or a heat's classes), the one the screens
+    /// speak for: one in its window first (the latest closing), then one with
+    /// a query waiting, then one waiting for the director. Null with none held.
+    /// </summary>
+    public static (Hold Hold, ProtestWindow.RoundWindow Window)? MostProvisional(IEnumerable<(Hold Hold, ProtestWindow.RoundWindow? Window)> rounds)
+    {
+        var held = rounds
+            .Where(r => r.Window is not null && CanMakeFinal(r.Hold))
+            .Select(r => (r.Hold, Window: r.Window!))
+            .ToList();
+
+        if (held.Count == 0)
+        {
+            return null;
+        }
+
+        static int Rank(Hold h) => h switch { Hold.Window => 0, Hold.Query => 1, _ => 2 };
+
+        return held.OrderBy(r => Rank(r.Hold)).ThenByDescending(r => r.Window.ClosesAtUtc).First();
+    }
+
+    /// <summary>
+    /// The announcer's line once a round goes final: "Q2 results for Stock
+    /// are now final." - "The A-Main results for Stock...", "Qualifying
+    /// results for Stock...".
+    /// </summary>
+    public static string FinalAnnouncement(string className, ProtestWindow.RoundWindow window)
+    {
+        var name = string.IsNullOrWhiteSpace(className) ? string.Empty : $" for {className.Trim()}";
+        var what = window.Kind == RoundKind.Main ? $"the {window.What}" : window.What;
+        var line = $"{what} results{name} are now final.";
+
+        return char.ToUpperInvariant(line[0]) + line[1..];
+    }
+
     /// <summary>The caption of the strip's button.</summary>
     public const string MakeFinalCaption = "Make Results Final";
 

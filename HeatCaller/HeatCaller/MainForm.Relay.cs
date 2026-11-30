@@ -1158,13 +1158,17 @@ public partial class MainForm
                 invitational: raceClass.Invitational);
 
             // The protest window (11 Nov 2026) - see MainForm.ProtestWindow.
-            var (provisional, provisionalUntil) = ProvisionalFor(raceClass.Name);
+            var (provisional, provisionalUntil, provisionalHeld) = ProvisionalFor(raceClass.Name);
 
             classes.Add(new
             {
                 name = raceClass.Name,
                 provisional,
                 provisionalUntil,
+
+                // 29 Nov 2026: true while a query or the director holds the
+                // results past provisionalUntil - the page keeps the line up.
+                provisionalHeld,
                 method = raceClass.QualifyingMethod.ToString(),
                 consecutive = raceClass.ConsecutiveLapCount,
                 mainSize = plan.MainSize,

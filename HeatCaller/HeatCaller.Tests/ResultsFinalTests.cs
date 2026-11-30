@@ -295,6 +295,87 @@ public sealed class ResultsFinalTests
         Assert.Contains("_chkDirectorFinal.Text = \"Only the race director makes results final\";", Source("RelaySettingsControl.cs"));
     }
 
+    // ------------------------------------------------------------ the words on the phones, the Big Screen and from the announcer
+
+    [Fact]
+    public void The_phones_and_the_Big_Screen_say_the_round_s_own_state()
+    {
+        Assert.StartsWith("Provisional until ", ResultsFinal.PhoneWords(ResultsFinal.Hold.Window, T0));
+        Assert.Equal("Provisional - a query is being checked", ResultsFinal.PhoneWords(ResultsFinal.Hold.Query, T0));
+        Assert.Equal("Provisional until the race director makes it final", ResultsFinal.PhoneWords(ResultsFinal.Hold.Director, T0));
+        Assert.Null(ResultsFinal.PhoneWords(ResultsFinal.Hold.None, T0));
+        Assert.Null(ResultsFinal.PhoneWords(ResultsFinal.Hold.RoundRunning, T0));
+
+        Assert.StartsWith("PROVISIONAL UNTIL ", ResultsFinal.BoardWords(ResultsFinal.Hold.Window, T0));
+        Assert.Equal("PROVISIONAL - QUERY BEING CHECKED", ResultsFinal.BoardWords(ResultsFinal.Hold.Query, T0));
+        Assert.Equal("PROVISIONAL - AWAITING RACE DIRECTOR", ResultsFinal.BoardWords(ResultsFinal.Hold.Director, T0));
+        Assert.Null(ResultsFinal.BoardWords(ResultsFinal.Hold.None, T0));
+
+        // Only a hold past the time keeps the phone's line up after it.
+        Assert.False(ResultsFinal.HeldPastTheTime(ResultsFinal.Hold.Window));
+        Assert.True(ResultsFinal.HeldPastTheTime(ResultsFinal.Hold.Query));
+        Assert.True(ResultsFinal.HeldPastTheTime(ResultsFinal.Hold.Director));
+    }
+
+    [Fact]
+    public void The_screens_speak_for_a_round_in_its_window_first_then_a_query_then_the_director()
+    {
+        var early = Window(T0);
+        var late = Window(T0.AddMinutes(9));
+
+        Assert.Equal((ResultsFinal.Hold.Window, late), ResultsFinal.MostProvisional(new (ResultsFinal.Hold, ProtestWindow.RoundWindow?)[]
+        {
+            (ResultsFinal.Hold.Director, early), (ResultsFinal.Hold.Window, early), (ResultsFinal.Hold.Window, late), (ResultsFinal.Hold.Query, late),
+        }));
+        Assert.Equal(ResultsFinal.Hold.Query, ResultsFinal.MostProvisional(new (ResultsFinal.Hold, ProtestWindow.RoundWindow?)[]
+        {
+            (ResultsFinal.Hold.Director, early), (ResultsFinal.Hold.Query, early),
+        })!.Value.Hold);
+
+        // Final, or a round still running: nothing to say.
+        Assert.Null(ResultsFinal.MostProvisional(new (ResultsFinal.Hold, ProtestWindow.RoundWindow?)[]
+        {
+            (ResultsFinal.Hold.None, early), (ResultsFinal.Hold.RoundRunning, null),
+        }));
+    }
+
+    [Fact]
+    public void The_announcer_says_when_a_round_s_results_are_final()
+    {
+        Assert.Equal("Q2 results for Stock are now final.", ResultsFinal.FinalAnnouncement("Stock", Window(T0)));
+        Assert.Equal("The A-Main results for Mod are now final.", ResultsFinal.FinalAnnouncement("Mod", Window(T0, RoundKind.Main, "A-Main")));
+        Assert.Equal("Qualifying results for Stock are now final.", ResultsFinal.FinalAnnouncement("Stock", Window(T0, what: "qualifying")));
+    }
+
+    [Fact]
+    public void With_director_only_the_announcer_does_not_promise_a_number_of_minutes()
+    {
+        var q1 = new ProtestWindow.RoundWindow("Q1", T0, RoundKind.Qualifier, false, "QQ1");
+
+        Assert.Equal("That's Q1 done for Stock. Results are provisional for five minutes - any queries to the race desk, please.",
+            ProtestWindow.Announcement("Stock", 5, q1));
+        Assert.Equal("That's Q1 done for Stock. Results are provisional until the race director makes them final - any queries to the race desk, please.",
+            ProtestWindow.Announcement("Stock", 5, q1, directorOnly: true));
+        Assert.Equal("That's qualifying done for Stock. Results are provisional until the race director makes them final - any queries to the race desk, please.",
+            ProtestWindow.Announcement("Stock", 5, directorOnly: true));
+    }
+
+    [Fact]
+    public void The_screens_and_the_final_call_are_wired_to_the_round_s_state()
+    {
+        var protest = Source("MainForm.ProtestWindow.cs");
+        Assert.Contains("ResultsFinal.PhoneWords(held.Hold, held.Window.ClosesAtUtc)", protest);
+        Assert.Contains("ResultsFinal.BoardWords(held.Hold, held.Window.ClosesAtUtc)", protest);
+        Assert.Contains("ProtestWindow.Announcement(className, minutes, window, _settings.ResultsFinalByDirectorOnly)", protest);
+        Assert.Contains("if (ResultsHoldFor(session, who).FinalAt is { } final && final < closes)", protest);
+
+        var glue = Source("MainForm.ResultsFinal.cs");
+        Assert.Contains("seen ? ResultsFinal.FinalAnnouncement(className, window) : null", glue);
+        Assert.Contains("_announcer?.SpeakReminder(announcement, showOnScreens: true, onAir: \"Notice\");", glue);
+
+        Assert.Contains("provisionalHeld,", Source("MainForm.Relay.cs"));
+    }
+
     private static string Source(string file)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

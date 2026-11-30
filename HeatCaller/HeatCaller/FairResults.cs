@@ -388,11 +388,16 @@ public static class ProtestWindow
     /// please." The last qualifying round says qualifying is done, as
     /// before; a main says "That's the A-Main done for Stock".
     /// </summary>
-    public static string Announcement(string className, int minutes, RoundWindow window)
+    /// <remarks>
+    /// 29 Nov 2026 (see ResultsFinal): with <paramref name="directorOnly"/> - "Only
+    /// the race director makes results final" - the results are provisional
+    /// until the director says, not for so many minutes, and the line says so.
+    /// </remarks>
+    public static string Announcement(string className, int minutes, RoundWindow window, bool directorOnly = false)
     {
         if (window.Kind == RoundKind.Qualifier && window.LastQualifying && window.What == "qualifying")
         {
-            return Announcement(className, minutes);
+            return Announcement(className, minutes, directorOnly);
         }
 
         var name = string.IsNullOrWhiteSpace(className) ? string.Empty : $" for {className.Trim()}";
@@ -400,7 +405,7 @@ public static class ProtestWindow
         var what = window.Kind == RoundKind.Main ? $"the {window.What}" : window.What;
         var andQualifying = window.Kind == RoundKind.Qualifier && window.LastQualifying ? ", and that's qualifying" : string.Empty;
 
-        return $"That's {what} done{name}{andQualifying}. Results are provisional for {span} - any queries to the race desk, please.";
+        return $"That's {what} done{name}{andQualifying}. Results are {ProvisionalFor(span, directorOnly)} - any queries to the race desk, please.";
     }
 
     /// <summary>"PROVISIONAL UNTIL 20:42" for the Big Screen's results - local time, as AppTime shows it.</summary>
@@ -424,13 +429,16 @@ public static class ProtestWindow
     /// any queries to the race desk, please." Queries off on the phones, the
     /// desk is still where they go.
     /// </summary>
-    public static string Announcement(string className, int minutes)
+    public static string Announcement(string className, int minutes, bool directorOnly = false)
     {
         var name = string.IsNullOrWhiteSpace(className) ? string.Empty : $" for {className.Trim()}";
         var span = minutes == 1 ? "one minute" : $"{SpokenNumber(minutes)} minutes";
 
-        return $"That's qualifying done{name}. Results are provisional for {span} - any queries to the race desk, please.";
+        return $"That's qualifying done{name}. Results are {ProvisionalFor(span, directorOnly)} - any queries to the race desk, please.";
     }
+
+    private static string ProvisionalFor(string span, bool directorOnly) =>
+        directorOnly ? "provisional until the race director makes them final" : $"provisional for {span}";
 
     private static string SpokenNumber(int n) => n switch
     {

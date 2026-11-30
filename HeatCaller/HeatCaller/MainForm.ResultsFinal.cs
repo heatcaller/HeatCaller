@@ -23,6 +23,14 @@ public partial class MainForm
     /// </summary>
     private readonly Dictionary<string, HashSet<string>> _heldSent = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The rounds this session has seen held, as ResultsFinal.Key. Only those
+    /// get "results are now final" said: a round whose window ran out while
+    /// the app was shut, found final at startup, is old news (stale calls
+    /// are dropped, never said late).
+    /// </summary>
+    private readonly HashSet<string> _roundsSeenHeld = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Looks for held rounds that have gone final. Runs only while something is held.</summary>
     private System.Windows.Forms.Timer? _heldTick;
 
@@ -61,10 +69,26 @@ public partial class MainForm
             var decision = ResultsFinal.Decide(race, round, tonight, className, classRounds, _sessionHistory.Get,
                 _settings.ProtestMinutesFor(day), _settings.ResultsFinalByDirectorOnly, day.FinalResults, queries, DateTime.UtcNow);
 
-            if (decision is { JustWentFinal: true, Key: { } key, FinalAt: { } at })
+            if (decision is { Key: { } heldKey } && ResultsFinal.CanMakeFinal(decision.Hold))
             {
-                // Final by the timer just now: kept, so it stays final.
-                NoteResultsFinal(day.Id, key, at, $"{className} {decision.Window?.What}".Trim());
+                lock (_heldGate)
+                {
+                    _roundsSeenHeld.Add(heldKey);
+                }
+            }
+
+            if (decision is { JustWentFinal: true, Key: { } key, FinalAt: { } at, Window: { } window })
+            {
+                // Final by the timer just now: kept, so it stays final - and
+                // said, if this session saw it held.
+                bool seen;
+
+                lock (_heldGate)
+                {
+                    seen = _roundsSeenHeld.Contains(key);
+                }
+
+                NoteResultsFinal(day.Id, key, at, $"{className} {window.What}".Trim(), seen ? ResultsFinal.FinalAnnouncement(className, window) : null);
             }
 
             return new ResultsHoldInfo(decision.Hold, decision.Window, queries, decision.FinalAt, className);
@@ -94,7 +118,7 @@ public partial class MainForm
     }
 
     /// <summary>Keeps a round final on its race day, on this thread: the store is the window's.</summary>
-    private void NoteResultsFinal(string dayId, string key, DateTime atUtc, string words)
+    private void NoteResultsFinal(string dayId, string key, DateTime atUtc, string words, string? announcement)
     {
         void Note()
         {
@@ -102,6 +126,12 @@ public partial class MainForm
             {
                 _raceEvents.Save();
                 OnClientRawMessage($"{AppTime.LogStampNow()}  [program] {words} results are final - drivers' result alerts can go.");
+
+                // Asked for on 29 Nov 2026: the room hears it too.
+                if (announcement is not null)
+                {
+                    _announcer?.SpeakReminder(announcement, showOnScreens: true, onAir: "Notice");
+                }
             }
         }
 
@@ -368,7 +398,7 @@ public partial class MainForm
             return;
         }
 
-        NoteResultsFinal(day.Id, held.Key, DateTime.UtcNow, $"{held.ClassName} {held.Window.What}".Trim());
+        NoteResultsFinal(day.Id, held.Key, DateTime.UtcNow, $"{held.ClassName} {held.Window.What}".Trim(), ResultsFinal.FinalAnnouncement(held.ClassName, held.Window));
         SendWhatWentFinal();
     }
 }
