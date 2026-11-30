@@ -48,11 +48,12 @@ describe("the docked live player (V4)", () => {
     assert.match(frame.src, /^https:\/\/www\.youtube-nocookie\.com\/embed\/AAAAAAAAAAA\?autoplay=1&playsinline=1/);
     assert.match(dock.textContent, /The video runs about 20 s behind the timing\./);
     assert.equal(page.get("hcwatch").hidden, true, "the button goes while it's docked");
-    // 29 Nov 2026, Asher: no YouTube controls, and it plays on the tap - muted, with Tap for sound, if the phone won't start it with sound.
+    // 29-30 Nov 2026, Asher: no YouTube controls, it plays on the tap, and the Sound switch is right below the video.
     assert.match(frame.src, /controls=0/);
     assert.match(frame.src, /enablejsapi=1/);
     assert.equal((frame as unknown as { getAttribute(n: string): string | null }).getAttribute("referrerpolicy"), "strict-origin-when-cross-origin");
-    assert.equal(dock.find((n) => n.tagName === "BUTTON" && /Tap for sound/.test(n.textContent)).length, 1, "a Tap for sound button");
+    for (const pick of ["Video", "Listen", "Off"]) assert.equal(dock.find((n) => n.tagName === "BUTTON" && n.textContent === pick).length, 1, pick);
+    assert.doesNotMatch(frame.src, /mute=1/, "a tap plays it with its sound");
   });
 
   it("shrinks to a corner and closes", async () => {
@@ -77,10 +78,10 @@ describe("the docked live player (V4)", () => {
     assert.doesNotMatch(livePage("acme-rc", "Acme RC"), /hcdock[^]*setTimeout\([^)]*board/);
   });
 
-  it("docks by itself, not playing, when Home's Watch sent them", async () => {
+  it("docks by itself playing, muted, when Home's Watch sent them (30 Nov 2026: no YouTube play button to press)", async () => {
     const page = await live({ live: "AAAAAAAAAAA" }, "?watch=1");
     const frame = page.get("hcdock").find((n) => n.tagName === "IFRAME")[0]! as unknown as { src: string };
-    assert.match(frame.src, /autoplay=0/);
+    assert.match(frame.src, /autoplay=1&mute=1/);
   });
 
   it("turns Listen off while watching, and says so", async () => {
@@ -92,7 +93,8 @@ describe("the docked live player (V4)", () => {
     page.eval("window.hcListening = () => true; window.hcStopListen = () => { window.__stopped = (window.__stopped || 0) + 1; };");
     buttonIn(page.get("hcwatch"), /Watch live/).click();
     stopped = Number(page.eval("window.__stopped || 0"));
-    assert.equal(stopped, 1);
-    assert.match(page.get("hcdock").textContent, /Listen is off while you watch\./);
+    // One sound at a time (30 Nov 2026): Listen plays on until the video's own sound has started, then stops.
+    assert.equal(stopped, 0, "no gap: Listen isn't stopped before the video has its sound");
+    assert.match(page.get("hcdock").textContent, /Listen plays until the video.s sound starts\./);
   });
 });
