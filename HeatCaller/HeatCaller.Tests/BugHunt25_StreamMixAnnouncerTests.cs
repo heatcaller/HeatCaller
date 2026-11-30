@@ -178,9 +178,22 @@ public sealed class BugHunt25_StreamMixAnnouncerTests : IDisposable
 
     private sealed class Catcher : AudioBus.IMixListener
     {
+        // WHY (29 Nov 2026, bug hunt 25): the bus's listener slots are static,
+        // so in the full suite the real bus's own audio thread (left running
+        // by an earlier test) also called this while the test was reading
+        // Heard: "Collection was modified", once in 11,792 tests. Only the
+        // read the test itself makes, on its own thread, is kept.
+        private readonly int _thread = Environment.CurrentManagedThreadId;
+
         public List<float> Heard { get; } = new();
 
-        public void Mixed(float[] buffer, int offset, int count) => Heard.AddRange(buffer.Skip(offset).Take(count));
+        public void Mixed(float[] buffer, int offset, int count)
+        {
+            if (Environment.CurrentManagedThreadId == _thread)
+            {
+                Heard.AddRange(buffer.Skip(offset).Take(count));
+            }
+        }
     }
 
     private sealed class Steady : ISampleProvider
