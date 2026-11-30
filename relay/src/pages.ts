@@ -1598,7 +1598,10 @@ html.framed .hcvideo .sheet { padding-bottom: calc(18px + 58px + var(--sa-b)); }
 .hcvplayer .note { color: #FFFFFF; margin: 0; }
 .hcvsound { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
 .hcvsound .hcvslabel { font-weight: 600; }
-.hcvsound button { margin: 0; }
+/* One row of three under the video (30 Nov 2026: the kit's .go is a full-width block, which stacked
+   Video, Listen and Off as three bars and made the small window 250 px tall). */
+.hcvsound .go { display: inline-flex; align-items: center; justify-content: center; width: auto; max-width: none; flex: 1 1 0;
+               min-width: 0; margin: 0; padding: 8px 6px; min-height: 44px; }
 .hcvlaps { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
 .hcvlaps .best { border-color: var(--primary); color: var(--primary); font-weight: 700; }
 .hcvideo .hcvyt { display: block; margin: 12px 0 6px; text-align: center; }
@@ -1630,7 +1633,8 @@ html.hcheld .hcdock .hcdbar, html.hcmini .hcdock .hcdbar { top: 4px; right: 4px;
 .hcdock .hcdcorner { display: none; }
 .hcdock.small .hcdcorner, html.hcheld .hcdock .hcdcorner, html.hcmini .hcdock .hcdcorner { display: inline-flex; }
 .hcdock.small .hcvsound, html.hcheld .hcdock .hcvsound, html.hcmini .hcdock .hcvsound { margin: 4px 6px; gap: 4px; font-size: 0.8rem; }
-.hcdock.small .hcvsound button, html.hcheld .hcdock .hcvsound button, html.hcmini .hcdock .hcvsound button { min-height: 32px; padding: 2px 8px; }
+.hcdock.small .hcvsound .go, html.hcheld .hcdock .hcvsound .go, html.hcmini .hcdock .hcvsound .go { min-height: 36px; padding: 2px 4px; }
+.hcdock.small .hcvslabel, html.hcheld .hcdock .hcvslabel, html.hcmini .hcdock .hcvslabel { display: none; }
 .hcwatch { margin: 8px 0; }
 .hcwatch .hcvbtn { margin: 0; width: 100%; }
 .hcvmore { margin: 12px 0 0; }

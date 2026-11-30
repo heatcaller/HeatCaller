@@ -159,6 +159,12 @@ describe("the small video follows you from tab to tab (Part 2)", () => {
     assert.match(rule, /bottom: calc\(70px \+ var\(--sa-b\)\)/, "sits above the tab bar");
     assert.match(rule, /z-index: 16/, "over the tab's page");
     assert.match(shell, /html\.hcheld \.hcdock:not\(\[hidden\]\) \{[^}]*position: fixed[^}]*z-index: 16/);
+
+    // The Sound switch is one row of three, not three full-width bars (seen live, 30 Nov 2026).
+    const row = /\.hcvsound \.go \{([^}]*)\}/.exec(shell)?.[1] ?? "";
+    assert.match(row, /width: auto/);
+    assert.match(row, /flex: 1 1 0/);
+    assert.match(row, /display: inline-flex/);
   });
 });
 
