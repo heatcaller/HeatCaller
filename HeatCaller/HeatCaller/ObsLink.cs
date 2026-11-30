@@ -108,6 +108,28 @@ public sealed record ObsStatus
     /// <summary>When OBS last answered anything, on this laptop's clock.</summary>
     public DateTime? HeardUtc { get; init; }
 
+    /// <summary>OBS has said, on this connection, whether it is streaming (an answer to GetStreamStatus, or the stream starting or stopping).</summary>
+    public bool StreamKnown { get; init; }
+
+    /// <summary>OBS has said, on this connection, whether it is recording (an answer to GetRecordStatus, or the recording starting or stopping).</summary>
+    public bool RecordKnown { get; init; }
+
+    /// <summary>
+    /// True once OBS has said both whether it streams and whether it records
+    /// on the connection that is up now. Until then Streaming and Recording
+    /// are only "not heard yet", not "no".
+    /// WHY (30 Nov 2026, bug hunt 26 #22): a new connection starts as
+    /// "connected, not streaming, not recording" and two separate loops fill
+    /// the two answers in. A rule that read the snapshot in between took
+    /// "not heard yet" for "no": the keep-a-copy rule saw a live stream as
+    /// stopped and started (HeatCaller's own recording stopped mid-stream and
+    /// a second file begun), or asked OBS to start a recording that was
+    /// already running and left "Starting the recording didn't work" on the
+    /// OBS card. Anything that acts on Streaming or Recording waits for this.
+    /// False on every new connection and once the link has gone (LinkGone).
+    /// </summary>
+    public bool StreamAndRecordKnown => Connected && StreamKnown && RecordKnown;
+
     /// <summary>
     /// This snapshot once the link has dropped: not connected, and nothing
     /// known about OBS's stream or recording any more.
@@ -121,7 +143,8 @@ public sealed record ObsStatus
     /// last recording's file) is kept; the next connection asks again.
     /// </summary>
     public ObsStatus LinkGone() =>
-        this with { Connected = false, Streaming = false, Reconnecting = false, Recording = false, Congestion = 0 };
+        // Bug hunt 26 #22: and neither answer has been heard on the next connection yet.
+        this with { Connected = false, Streaming = false, Reconnecting = false, Recording = false, Congestion = 0, StreamKnown = false, RecordKnown = false };
 
     /// <summary>This snapshot with GetStreamStatus' responseData folded in.</summary>
     public ObsStatus WithStreamStatus(JsonElement responseData, DateTime nowUtc)
@@ -135,6 +158,7 @@ public sealed record ObsStatus
         return this with
         {
             Streaming = active.GetBoolean(),
+            StreamKnown = true,
             Reconnecting = responseData.TryGetProperty("outputReconnecting", out var r) && r.ValueKind == JsonValueKind.True,
             Congestion = ObsJson.Number(responseData, "outputCongestion"),
             Bytes = (long)ObsJson.Number(responseData, "outputBytes"),
@@ -779,12 +803,16 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     /// <summary>One live connection's sending queue and the requests waiting on OBS.</summary>
     private sealed class Live
     {
-        public Live(bool samePc)
+        public Live(bool samePc, System.Net.IPAddress? localAddress = null)
         {
             SamePc = samePc;
+            LocalAddress = localAddress;
         }
 
         public bool SamePc { get; }
+
+        /// <summary>This laptop's address on the socket that reached OBS, or null when it couldn't be read.</summary>
+        public System.Net.IPAddress? LocalAddress { get; }
 
         /// <summary>Everything sent once the link is up goes through here: one sender, so sends never overlap.</summary>
         public Channel<byte[]> Outgoing { get; } = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
@@ -811,14 +839,67 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     /// <inheritdoc />
     public bool ObsIsThisPc => _live?.SamePc ?? false;
 
+    /// <summary>
+    /// This laptop's own address on the connection that is talking to OBS
+    /// now: the address OBS's PC can certainly reach the laptop at, because
+    /// it is answering it there. Null while the link is down, or when the
+    /// connection didn't say.
+    /// WHY (30 Nov 2026, bug hunt 26 #23): an OBS on a second PC was given
+    /// the laptop's best-guess address for the overlay, the card and the
+    /// sound. With two networks up (venue Wi-Fi and a cable to the OBS PC)
+    /// the guess prefers the one with a gateway, which is not always the one
+    /// the OBS PC is on, so the graphics and the sound never arrived; with no
+    /// router at all (a direct cable, 169.254.x.x) the guess was "localhost",
+    /// which on the other PC means the other PC. ObsHost.HostForAnotherPc
+    /// puts this first and the guess second.
+    /// </summary>
+    public System.Net.IPAddress? LocalAddress => _live?.LocalAddress;
+
+    /// <summary>The local end of a connected socket as an address: IPv4 out of its IPv6 wrapping, and null for anything that isn't an address.</summary>
+    internal static System.Net.IPAddress? LocalAddressOf(System.Net.EndPoint? local) =>
+        local is System.Net.IPEndPoint { Address: var address }
+            ? address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address
+            : null;
+
     private async Task ConnectedAsync(Target target, bool samePc, CancellationToken token)
     {
         using var socket = new ClientWebSocket();
         socket.Options.AddSubProtocol("obswebsocket.json");
+
+        // WHY (30 Nov 2026, bug hunt 26 #23): ClientWebSocket never says which
+        // of the laptop's addresses its connection left from, and that is the
+        // one address the OBS PC is known to reach (LocalAddress). So the
+        // connection is opened here, the same way ClientWebSocket opens its
+        // own (one TCP socket to the host, no delay, never pooled), only so
+        // the socket's local end can be read once it is connected.
+        System.Net.IPAddress? localAddress = null;
+        using var opener = new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.Zero,
+            UseCookies = false,
+            ConnectCallback = async (context, connectToken) =>
+            {
+                var tcp = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+
+                try
+                {
+                    await tcp.ConnectAsync(context.DnsEndPoint, connectToken).ConfigureAwait(false);
+                    localAddress = LocalAddressOf(tcp.LocalEndPoint);
+                    return new NetworkStream(tcp, ownsSocket: true);
+                }
+                catch
+                {
+                    tcp.Dispose();
+                    throw;
+                }
+            },
+        };
+        using var invoker = new HttpMessageInvoker(opener);
+
         using (var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
             connectTimeout.CancelAfter(_options.ConnectTimeout);
-            await socket.ConnectAsync(new Uri($"ws://{target.Host}:{target.Port}"), connectTimeout.Token);
+            await socket.ConnectAsync(new Uri($"ws://{target.Host}:{target.Port}"), invoker, connectTimeout.Token);
         }
 
         using (var hello = await ReceiveAsync(socket, token))
@@ -841,12 +922,14 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             }
         }
 
-        var live = new Live(samePc);
+        var live = new Live(samePc, localAddress);
         _identified = true;
         _lastStreaming = null;
         AnsweredOnPort = target.Port;
         Problem = ObsProblem.None;
         State = "connected";
+        // Bug hunt 26 #22: ObsStatus.Off has heard neither answer, so
+        // StreamAndRecordKnown is false until both arrive on this connection.
         SetStatus(_ => ObsStatus.Off with { Connected = true, HeardUtc = DateTime.UtcNow });
         _log?.Invoke("[video] OBS link connected.");
 
@@ -979,7 +1062,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             && ObsJson.Data(record) is { ValueKind: JsonValueKind.Object } data
             && data.TryGetProperty("outputActive", out var active) && active.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
-            SetStatus(s => s with { Recording = active.GetBoolean() });
+            SetStatus(s => s with { Recording = active.GetBoolean(), RecordKnown = true });
         }
     }
 
@@ -1243,7 +1326,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                 if (started) { _stream.Started(DateTime.UtcNow); State = "streaming"; }
                 else { _stream.Stopped(DateTime.UtcNow); State = "connected"; }
                 _lastStreaming = started;
-                SetStatus(s => s with { Streaming = started, Reconnecting = false });
+                SetStatus(s => s with { Streaming = started, Reconnecting = false, StreamKnown = true });
                 _log?.Invoke(started ? "[video] The stream went live." : "[video] The stream stopped.");
             }
 
@@ -1268,6 +1351,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                     SetStatus(s => s with
                     {
                         Recording = state == "OBS_WEBSOCKET_OUTPUT_STARTED",
+                        RecordKnown = true,
                         LastRecordPath = path.Length > 0 ? path : s.LastRecordPath,
                     });
                 }

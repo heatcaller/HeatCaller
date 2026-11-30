@@ -319,9 +319,36 @@ internal static class StreamPageLayout
     /// frames" made Be right back the main button with "Viewers see it now",
     /// while viewers were watching the race.
     /// </summary>
-    public static bool ViewersSeeIt(IReadOnlyList<FixStep> steps, StreamChain.Picture picture) =>
-        picture is StreamChain.Picture.Black or StreamChain.Picture.Frozen
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #8): a black or frozen picture counted
+    /// at any time, though the Camera and OBS light and the automatic Be
+    /// right back only count it while racing. Between races, a camera on an
+    /// empty track is a still picture: the main button turned from Stop to
+    /// Be right back with every light green, and with any other row amber
+    /// the guide said "The camera picture froze N seconds ago. Viewers see
+    /// it now." Now the picture counts only while racing; the Upload row
+    /// counts at any time, as before.
+    /// </remarks>
+    public static bool ViewersSeeIt(IReadOnlyList<FixStep> steps, StreamChain.Picture picture, bool racing) =>
+        (racing && picture is StreamChain.Picture.Black or StreamChain.Picture.Frozen)
         || steps.Any(s => s.Row is Row.Upload);
+
+    /// <summary>
+    /// F4: whether the last problem has just been fixed, so the guide says
+    /// "Fixed: everything's working again" for ten seconds.
+    /// WHY (30 Nov 2026, bug hunt 26 #34): the count of problems dropping to
+    /// none was taken for a fix whatever emptied it. Turning race video off
+    /// (every light goes off) and the stream stopping or starting (lights
+    /// that only matter one side of it go off) both showed "Fixed:
+    /// everything's working again. Go live when you're ready." with nothing
+    /// fixed. Only a drop with race video still on, and the stream neither
+    /// started nor stopped at that moment, is a fix.
+    /// </summary>
+    public static bool JustFixed(int problemsBefore, int problemsNow, bool videoOn, bool wasLive, bool live) =>
+        problemsBefore > 0 && problemsNow == 0 && videoOn && wasLive == live;
+
+    /// <summary>Whether a "Fixed" line already showing stays up: not once race video is off or the stream has started or stopped under it.</summary>
+    public static bool FixedStillTrue(bool videoOn, bool wasLive, bool live) => videoOn && wasLive == live;
 
     /// <summary>F5's first line while live: what viewers see, and for how long.</summary>
     public static string LiveProblemWords(StreamChain.Picture picture, TimeSpan forHowLong, string words)

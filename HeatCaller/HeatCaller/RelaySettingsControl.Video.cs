@@ -40,6 +40,58 @@ public sealed partial class RelaySettingsControl
     /// </summary>
     internal static bool ManualPieceButtonsShown(string? obsState, bool signedInToYouTube) => !signedInToYouTube && ManualPieceButtonsShown(obsState);
 
+    /// <summary>
+    /// Whether unticking Race video is turned away: tonight's stream has a
+    /// piece open, or OBS is streaming (bug hunt 26 #32). Ticking it is
+    /// never refused, nor unticking it with nothing going out.
+    /// </summary>
+    internal static bool VideoOffRefused(bool ticked, bool pieceOpen, string? obsState) =>
+        !ticked && (pieceOpen || obsState == "streaming");
+
+    /// <summary>What a refused untick of Race video says.</summary>
+    internal const string VideoOffRefusedWords =
+        "Tonight's stream is still going out. Press Stop at the top of the Stream page first, then turn race video off.";
+
+    /// <summary>
+    /// Which piece's link box Paste the link goes to, and whether what is in
+    /// it is selected for typing over; null when there is no piece.
+    /// While live, the open (last) piece, selected: that is tonight's link.
+    /// Not live, the first piece that isn't hidden and has no link. With no
+    /// such piece, the last one with nothing selected, so a paste can never
+    /// replace a good link in one go.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #6): it was always the last piece's box
+    /// with its text selected. After the night, with piece 1 missing its
+    /// link and piece 2 holding a good one, Paste the link selected piece
+    /// 2's good link, and the paste replaced it - piece 2's races then
+    /// opened in the wrong video, and piece 1 still had none.
+    /// </remarks>
+    internal static (int Index, bool Select)? LinkBoxFor(IReadOnlyList<StreamTonight.Piece> pieces)
+    {
+        if (pieces.Count == 0)
+        {
+            return null;
+        }
+
+        var last = pieces.Count - 1;
+
+        if (pieces[last].EndedUtc is null)
+        {
+            return (last, true);
+        }
+
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            if (!pieces[i].Hidden && string.IsNullOrEmpty(pieces[i].VideoId))
+            {
+                return (i, true);
+            }
+        }
+
+        return (last, false);
+    }
+
     /// <summary>Whether this laptop is signed in to YouTube (the Stream page says).</summary>
     public Func<bool>? SignedInToYouTube { get; set; }
 
@@ -71,7 +123,41 @@ public sealed partial class RelaySettingsControl
     {
         _chkVideo.Text = "Race video: put each race's moment in the club's YouTube stream on the drivers' pages";
         _chkVideo.AutoSize = true;
-        _chkVideo.CheckedChanged += (_, _) => { if (!_loading) { _settings.VideoEnabled = _chkVideo.Checked; _settings.Save(); } };
+        _chkVideo.CheckedChanged += (_, _) =>
+        {
+            if (_loading)
+            {
+                return;
+            }
+
+            // WHY (30 Nov 2026, bug hunt 26 #32): unticking this while the
+            // stream was going out turned every light off and left Turn it on
+            // as the page's only button - OBS kept streaming and YouTube
+            // stayed live with no Stop and no Be right back, and the camera
+            // was no longer watched. The untick is refused while a piece is
+            // open or OBS is streaming, and says why; with nothing streaming
+            // it turns race video off as it always did.
+            if (VideoOffRefused(_chkVideo.Checked, Stream?.Live == true, Obs?.State))
+            {
+                var was = _loading;
+                _loading = true;
+
+                try
+                {
+                    _chkVideo.Checked = true;
+                }
+                finally
+                {
+                    _loading = was;
+                }
+
+                AppDialog.Show(this, VideoOffRefusedWords, "Race video");
+                return;
+            }
+
+            _settings.VideoEnabled = _chkVideo.Checked;
+            _settings.Save();
+        };
 
         _chkVideoPublic.Text = "Show it on the public results too (juniors' races stay on their own night)";
         _chkVideoPublic.AutoSize = true;
@@ -237,18 +323,56 @@ public sealed partial class RelaySettingsControl
     }
 
     /// <summary>
-    /// The open piece's link box, scrolled into view and focused (the Stream
-    /// page's Paste the link, S4.4). Found when asked: the rows are rebuilt
-    /// whenever the stream changes. False when no piece has a box.
+    /// The link box Paste the link is for (<see cref="LinkBoxFor"/>), with
+    /// its row on the Stream page opened, scrolled into view and focused
+    /// (S4.4). Found when asked: the rows are rebuilt whenever the stream
+    /// changes. False when no piece has a box.
     /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #5): the box sits in the Drivers' phones
+    /// row, which is closed unless it is the row that's wrong. Paste the link
+    /// is on the YouTube row and the main button, so the box was hidden when
+    /// pressed: a hidden box takes no keyboard, this still answered true, and
+    /// the press did nothing and said nothing. The row is opened first now,
+    /// and handed back once the keyboard has left it.
+    /// </remarks>
     internal bool FocusOpenPieceLink()
     {
-        var box = _pieces.Controls.OfType<FlowLayoutPanel>().SelectMany(r => r.Controls.OfType<TextBox>()).LastOrDefault();
+        // The rows as the stream is now, so piece N is row N.
+        if (_piecesStale)
+        {
+            DrawPiecesWhenFree();
+        }
+
+        var rows = _pieces.Controls.OfType<FlowLayoutPanel>().ToList();
+        var pick = LinkBoxFor(Stream?.Pieces ?? Array.Empty<StreamTonight.Piece>());
+
+        if (pick is not { } chosen || rows.Count == 0)
+        {
+            return false;
+        }
+
+        // A row not drawn yet for the piece chosen: the last box, nothing selected.
+        var inStep = chosen.Index < rows.Count;
+        var box = rows[inStep ? chosen.Index : rows.Count - 1].Controls.OfType<TextBox>().FirstOrDefault();
 
         if (box is null)
         {
             return false;
         }
+
+        StreamPageControl? page = null;
+
+        for (var parent = box.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent is StreamPageControl found)
+            {
+                page = found;
+                break;
+            }
+        }
+
+        page?.OpenRowFromOutside(StreamPageLayout.Row.Phones);
 
         for (var parent = box.Parent; parent is not null; parent = parent.Parent)
         {
@@ -259,8 +383,24 @@ public sealed partial class RelaySettingsControl
             }
         }
 
-        box.Focus();
-        box.SelectAll();
+        if (box.Focus())
+        {
+            // The row stays open while the keyboard is anywhere in it (the
+            // box, a nudge, Hide), then goes back to what was open before.
+            var card = VideoCard;
+            page?.HoldOutsideRowWhile(() => card is { IsDisposed: false } && card.ContainsFocus);
+        }
+
+        if (inStep && chosen.Select)
+        {
+            box.SelectAll();
+        }
+        else
+        {
+            box.SelectionStart = box.TextLength;
+            box.SelectionLength = 0;
+        }
+
         return true;
     }
 

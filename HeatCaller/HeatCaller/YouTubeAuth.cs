@@ -144,7 +144,7 @@ internal sealed class YouTubeAuth : IYouTubeAccess
             _token = token;
         }
 
-        public Task<string> GetAccessTokenAsync(CancellationToken ct) => Task.FromResult(_token);
+        public Task<string> GetAccessTokenAsync(CancellationToken ct, DirectorsPress? press = null) => Task.FromResult(_token);
 
         public void ForgetAccessToken()
         {
@@ -190,7 +190,7 @@ internal sealed class YouTubeAuth : IYouTubeAccess
     // ---- Access tokens ----
 
     /// <summary>A current access token: the cached one, or a fresh one from the refresh token.</summary>
-    public async Task<string> GetAccessTokenAsync(CancellationToken ct)
+    public async Task<string> GetAccessTokenAsync(CancellationToken ct, DirectorsPress? press = null)
     {
         lock (_gate)
         {
@@ -211,7 +211,7 @@ internal sealed class YouTubeAuth : IYouTubeAccess
                 ["client_secret"] = _client.ClientSecret,
                 ["refresh_token"] = saved.RefreshToken,
                 ["grant_type"] = "refresh_token",
-            }, mayRetry: true, ct).ConfigureAwait(false);
+            }, mayRetry: true, ct, press).ConfigureAwait(false);
         }
         catch (YouTubeException ex) when (ex.Reason == "invalid_grant")
         {
@@ -275,9 +275,9 @@ internal sealed class YouTubeAuth : IYouTubeAccess
 
     // ---- Plumbing ----
 
-    private async Task<JsonObject> TokenCallAsync(Dictionary<string, string> fields, bool mayRetry, CancellationToken ct)
+    private async Task<JsonObject> TokenCallAsync(Dictionary<string, string> fields, bool mayRetry, CancellationToken ct, DirectorsPress? press = null)
     {
-        var json = await _http.SendAsync("oauth.token", () => GoogleHttp.Form(_client.TokenUri, fields), mayRetry, ct).ConfigureAwait(false);
+        var json = await _http.SendAsync("oauth.token", () => GoogleHttp.Form(_client.TokenUri, fields), mayRetry, ct, press).ConfigureAwait(false);
         return json as JsonObject ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
     }
 

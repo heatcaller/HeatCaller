@@ -63,7 +63,13 @@ public class StreamSetupWiringObsTests
         var look = await StreamObsLook.LookAsync(away, CancellationToken.None);
 
         Assert.False(look!.TakesDesktopAudio);
-        Assert.DoesNotContain("GetSpecialInputs", obs.RequestTypes);
+
+        // Bug hunt 26 #3 (30 Nov 2026): a second PC inside HeatCaller's own
+        // collection IS asked now, so a stream with every sound muted can be
+        // seen there too. It still never reads as "takes this laptop's sound".
+        // (Before: Assert.DoesNotContain("GetSpecialInputs", obs.RequestTypes).)
+        Assert.True(look.OwnSoundMuted);
+        Assert.All(obs.RequestTypes, t => Assert.StartsWith("Get", t));
     }
 
     [Fact]

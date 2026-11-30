@@ -45,6 +45,9 @@ public static class StreamChain
         GetObs,
         FindCameras,
         GoLiveAgain,
+
+        /// <summary>Ticks Stream sound on the Sound row (bug hunt 26 #3): the Sound light's fix while HeatCaller isn't making the stream's sound.</summary>
+        TurnOnStreamSound,
     }
 
     /// <summary>One link's light, what it says, and the button beside it.</summary>
@@ -121,6 +124,8 @@ public static class StreamChain
         // --- HeatCaller ---
         public DateTime? OpenPieceSinceUtc { get; init; }
         public string OpenPieceVideoId { get; init; } = string.Empty;
+        /// <summary>The open piece is ticked Hide on the Drivers' phones row, so the relay leaves it out of live (bug hunt 26 #31).</summary>
+        public bool OpenPieceHidden { get; init; }
         public int PiecesWithoutLink { get; init; }
         public bool Racing { get; init; }
         /// <summary>How long the laptop's last post to the relay took; null when not known.</summary>
@@ -261,6 +266,18 @@ public static class StreamChain
 
         var obs = i.ObsVersion.Length > 0 ? "OBS " + i.ObsVersion : "OBS";
 
+        // WHY (30 Nov 2026, bug hunt 26 #33): while OBS streamed, this light
+        // still said "Press Set up OBS" with the button beside it, and the fix
+        // guide added "HeatCaller can do this itself" - but Set up OBS is
+        // always refused while OBS streams, so the press did nothing but get
+        // written down as a fix tried. Still amber; the button and the promise
+        // wait until the stream has stopped.
+        if (!i.ObsSetUp && i.Obs == ObsState.Streaming)
+        {
+            return new(LinkId.CameraAndObs, name, Light.Amber,
+                $"{obs} on {where} is streaming without HeatCaller's scenes, camera and graphics. Once the stream has stopped, Set up OBS adds them.");
+        }
+
         if (!i.ObsSetUp)
         {
             return new(LinkId.CameraAndObs, name, Light.Amber,
@@ -302,6 +319,46 @@ public static class StreamChain
         : noneSinceUtc is { } since && nowUtc - since >= SoundUntakenGrace ? 0
         : (int?)null;
 
+    /// <summary>What every "OBS takes the laptop's whole sound" line starts with.</summary>
+    internal const string WholeSoundWords = "OBS takes this laptop's whole sound, so every Windows ding goes on the stream.";
+
+    /// <summary>
+    /// The Sound light while OBS takes the laptop's whole sound: amber in
+    /// every case, with a fix that works in the state it shows in.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 26 #3 and #33): this always said "Set up
+    /// OBS takes HeatCaller's sound only" with a Set up OBS button. With
+    /// Stream sound unticked (the default) Set up OBS adds no HeatCaller
+    /// sound and mutes nothing, so every club on defaults had an amber light
+    /// its own button could never clear. And while OBS streamed, Set up OBS
+    /// is refused, so the button did nothing then either. Now: Stream sound
+    /// off, the fix is turning it on (Set up OBS follows, as this light's
+    /// next fix); streaming, there is no button, and the words say when.
+    /// </remarks>
+    private static Status WholeSound(Input i)
+    {
+        const string name = "Sound";
+        var streaming = i.Obs == ObsState.Streaming;
+
+        if (!i.StreamMixOn)
+        {
+            return streaming
+                ? new(LinkId.Sound, name, Light.Amber,
+                    WholeSoundWords + " To send HeatCaller's sound only, turn on Stream sound in this row, then press Set up OBS once the stream has stopped.")
+                : new(LinkId.Sound, name, Light.Amber,
+                    WholeSoundWords + " To send HeatCaller's sound only, turn on Stream sound, then press Set up OBS.",
+                    Fix.TurnOnStreamSound);
+        }
+
+        return streaming
+            ? new(LinkId.Sound, name, Light.Amber,
+                WholeSoundWords + " Once the stream has stopped, Set up OBS takes HeatCaller's sound only.")
+            : new(LinkId.Sound, name, Light.Amber,
+                WholeSoundWords + " Set up OBS takes HeatCaller's sound only.",
+                Fix.SetUpObs);
+    }
+
     internal static Status Sound(Input i)
     {
         const string name = "Sound";
@@ -313,9 +370,7 @@ public static class StreamChain
 
         if (i.ObsTakesDesktopAudio && i.ObsOnThisPc)
         {
-            return new(LinkId.Sound, name, Light.Amber,
-                "OBS takes this laptop's whole sound, so every Windows ding goes on the stream. Set up OBS takes HeatCaller's sound only.",
-                Fix.SetUpObs);
+            return WholeSound(i);
         }
 
         if (i.Racing && i.SilentSeconds >= 30)
@@ -504,6 +559,14 @@ public static class StreamChain
         if (i.OpenPieceSinceUtc is { } since)
         {
             var when = AppTime.TimeOfDay(since.ToLocalTime());
+
+            // Bug hunt 26 #31: the Drivers' phones row shows this line while
+            // the phones light is off, so a hidden piece is said here too.
+            if (i.OpenPieceHidden)
+            {
+                return new(LinkId.HeatCaller, name, Light.Green, $"Tonight's stream since {when} · hidden from phones (Hide is ticked in this row)");
+            }
+
             return new(LinkId.HeatCaller, name, Light.Green,
                 i.SignedInToYouTube && i.BroadcastState == "live"
                     ? $"Tonight's stream since {when} · races line up from YouTube's own start"
@@ -540,6 +603,17 @@ public static class StreamChain
             return new(LinkId.Phones, name, Light.Off, "Phones show video once tonight's link is in.");
         }
 
+        // WHY (30 Nov 2026, bug hunt 26 #31): with the live piece ticked
+        // Hide, the relay leaves it out of live, so phones never show it -
+        // and this light said "Phones will see it within a minute" in amber
+        // all night, with the fix guide open on a step nothing could clear.
+        // Hiding it was the director's own choice: off, not a problem, and
+        // the words say how to bring it back.
+        if (i.OpenPieceHidden)
+        {
+            return new(LinkId.Phones, name, Light.Off, HiddenPieceWords);
+        }
+
         if (i.RelayLiveVideo is null || i.RelayAskedUtc is null)
         {
             return new(LinkId.Phones, name, Light.Amber, "Phones will see it within a minute...");
@@ -551,11 +625,34 @@ public static class StreamChain
         // S4.3 (28 Nov 2026): phones have the stream, as a link to YouTube.
         if (i.RelayLiveVideo == i.OpenPieceVideoId && i.RelayLiveOpenOnly)
         {
-            return new(LinkId.Phones, name, Light.Amber, $"Phones show Open in YouTube, not the player · checked {agoWords}");
+            return new(LinkId.Phones, name, Light.Amber, $"Phones show Open in YouTube, not the player{CheckedMark}{agoWords}");
         }
 
         return i.RelayLiveVideo == i.OpenPieceVideoId
-            ? new(LinkId.Phones, name, Light.Green, $"Watch live is showing · checked {agoWords}")
-            : new(LinkId.Phones, name, Light.Amber, $"Phones will see it within a minute · checked {agoWords}");
+            ? new(LinkId.Phones, name, Light.Green, $"Watch live is showing{CheckedMark}{agoWords}")
+            : new(LinkId.Phones, name, Light.Amber, $"Phones will see it within a minute{CheckedMark}{agoWords}");
+    }
+
+    /// <summary>What the Drivers' phones light says while the live piece is ticked Hide.</summary>
+    internal const string HiddenPieceWords =
+        "Tonight's stream is hidden, so phones don't show it. Untick Hide beside it in this row to show it.";
+
+    /// <summary>What comes before "20 s ago" on a light whose words say when it was last checked.</summary>
+    internal const string CheckedMark = " · checked ";
+
+    /// <summary>
+    /// A light's words without "checked 20 s ago": what it says, less the
+    /// part that counts.
+    /// WHY (30 Nov 2026, bug hunt 26 #31): the Stream page drew the whole
+    /// page again whenever a problem's words changed, and an amber Drivers'
+    /// phones light carries "checked N s ago" - so the page was drawn again
+    /// every second for as long as that light stayed amber. The row's own
+    /// line still counts; what decides a full drawing, and the fix guide's
+    /// list, use these.
+    /// </summary>
+    internal static string SteadyWords(string words)
+    {
+        var at = words.IndexOf(CheckedMark, StringComparison.Ordinal);
+        return at < 0 ? words : words[..at];
     }
 }

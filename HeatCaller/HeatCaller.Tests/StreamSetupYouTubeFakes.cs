@@ -130,7 +130,7 @@ internal sealed class FakeAccess : IYouTubeAccess
 
     public string Token { get; set; } = "fake-access-1";
 
-    public Task<string> GetAccessTokenAsync(CancellationToken ct) => Task.FromResult(Token);
+    public Task<string> GetAccessTokenAsync(CancellationToken ct, DirectorsPress? press = null) => Task.FromResult(Token);
 
     public void ForgetAccessToken()
     {

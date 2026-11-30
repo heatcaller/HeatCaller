@@ -116,6 +116,40 @@ internal sealed class QuotaGuard
         }
     }
 
+    /// <summary>
+    /// Whether <paramref name="call"/> may be sent at <paramref name="now"/>
+    /// for a director's own press (Go live, Stop): Go unless the day's quota
+    /// is gone. Ask only after May has said Wait or TooManyRetries, and only
+    /// once for each press.
+    /// WHY (30 Nov 2026, bug hunt 26 #19): a call's backoff is kept by its
+    /// name, and the director's Go live and Stop use the same name as the
+    /// unattended "is it live yet?" asking. A few minutes of dead Wi-Fi while
+    /// waiting left a wait of up to five minutes, and once the internet was
+    /// back a Go live or a Stop was refused without ever being sent. The
+    /// backoff is there so a laptop left alone can't use up every club's
+    /// allowance; one send for a press by a person does not do that. It is
+    /// counted with the retries, the wait is left as it was, and if it fails
+    /// the backoff goes on from where it was.
+    /// </summary>
+    public QuotaVerdict MayForAPress(string call, TimeSpan now)
+    {
+        lock (_gate)
+        {
+            if (QuotaGone)
+            {
+                return QuotaVerdict.QuotaGone;
+            }
+
+            if (_calls.TryGetValue(call, out var state) && state.Failures > 0)
+            {
+                state.Retries.RemoveAll(at => now - at >= RetryWindow);
+                state.Retries.Add(now);
+            }
+
+            return QuotaVerdict.Go;
+        }
+    }
+
     /// <summary>The call failed in a way worth trying again later (a dropped connection, a 5xx, a rate limit).</summary>
     public void Failed(string call, TimeSpan now)
     {

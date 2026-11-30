@@ -77,6 +77,33 @@ internal sealed class YouTubeNightRecord
 
     /// <summary>YouTube's actualStartTime (Google's clock), once live.</summary>
     public DateTime? ActualStartUtc { get; set; }
+
+    /// <summary>
+    /// The channel signed in when it was saved (bug hunt 26 #1), so it is
+    /// never re-attached under another account. Empty in a record saved
+    /// before this was kept, or when the channel wasn't known.
+    /// </summary>
+    public string ChannelId { get; set; } = string.Empty;
+}
+
+/// <summary>How re-attaching to the saved broadcast went (YouTubeNight.TryResumeAsync).</summary>
+internal enum YouTubeResume
+{
+    /// <summary>The night holds the saved broadcast again (or already did).</summary>
+    Attached,
+
+    /// <summary>Nothing to go back to: no record, or it was let go, or it is another channel's. Don't ask again.</summary>
+    NothingToResume,
+
+    /// <summary>YouTube didn't answer and the record is kept: ask again after YouTubeNight.ResumeAgainAfter.</summary>
+    NoAnswer,
+
+    /// <summary>
+    /// YouTube said no (sign in again, the day's allowance is gone, something
+    /// else) and the record is kept. Asking again by the clock won't help;
+    /// ask again after the next sign-in.
+    /// </summary>
+    Refused,
 }
 
 /// <summary>Where the night's record is kept. YouTubeNightFile in the app; a fake in tests.</summary>
@@ -152,9 +179,13 @@ internal sealed class YouTubeNightPlan
 
     public string Laptop { get; init; } = Environment.MachineName;
 
+    /// <summary>The signed-in channel's id (YouTubeSignedIn.ChannelId), or empty when it isn't known (bug hunt 26 #1).</summary>
+    public string ChannelId { get; init; } = string.Empty;
+
     /// <summary>Tonight's plan from the club's settings: title from the club name and the race night (6am to 6am).</summary>
-    internal static YouTubeNightPlan For(AppSettings settings, string? clubName, DateTime nowLocal) => new()
+    internal static YouTubeNightPlan For(AppSettings settings, string? clubName, DateTime nowLocal, string? channelId = null) => new()
     {
+        ChannelId = channelId?.Trim() ?? string.Empty,
         Title = BroadcastTitle.For(clubName, nowLocal),
         NightId = NightIdFor(nowLocal),
         StreamId = settings.YouTubeReusableStreamId,
@@ -229,6 +260,12 @@ internal sealed class YouTubeNight
     // The light and words now showing came from a call that got no answer
     // (Said, TryLater), not from YouTube saying something about the night.
     private bool _saidTryLater;
+
+    // The next "is it live yet?" is sent even while that call is backing
+    // off (bug hunt 26 #19): set by Go live pressed again and by OBS seen
+    // to begin streaming, the second at most once a minute (_freshAskAt).
+    private bool _askFresh;
+    private TimeSpan? _freshAskAt;
 
     public YouTubeNight(YouTubeLive api, IYouTubeNightStore store, YouTubeNightPlan plan)
     {
@@ -386,34 +423,83 @@ internal sealed class YouTubeNight
 
     /// <summary>
     /// On start-up (S5.12): re-attaches to tonight's saved broadcast if it's
-    /// still there and not over. True when it did. A record from another night,
-    /// or for a broadcast that's over, is let go.
+    /// still there and not over. True when it did. A record from an earlier
+    /// night whose broadcast is no longer on air, or for a broadcast that's
+    /// over, is let go. TryResumeAsync says which way a false went.
     /// </summary>
-    public async Task<bool> ResumeAsync(CancellationToken ct)
+    public async Task<bool> ResumeAsync(CancellationToken ct) =>
+        await TryResumeAsync(ct).ConfigureAwait(false) == YouTubeResume.Attached;
+
+    /// <summary>
+    /// ResumeAsync, saying how it went, so the caller knows whether to ask
+    /// again. Safe to call at any time and more than once: a night already
+    /// going live, waiting or live is left exactly as it is.
+    ///
+    /// WHY (30 Nov 2026, bug hunt 26 #14): ResumeAsync answered false both
+    /// when there was nothing to go back to and when YouTube simply didn't
+    /// answer, so its one caller tried once. HeatCaller restarted mid-stream
+    /// before the internet was back stayed off tonight's broadcast all night
+    /// - no viewer count, Stop never reached YouTube, no chapters - under the
+    /// words "HeatCaller will try again", which it never did. NoAnswer now
+    /// means "ask again after ResumeAgainAfter"; every call still goes through
+    /// the quota guard like any other.
+    ///
+    /// WHY (30 Nov 2026, bug hunt 26 #12): a record from another race night
+    /// was let go before YouTube was asked. A restart after 6am, with the
+    /// stream that began before 6am still live, dropped it, and the next Go
+    /// live made a second broadcast beside it. A record from the night just
+    /// before is now asked about once, and kept only if YouTube says that
+    /// broadcast is still on air. An older one, or one not on air, is let go
+    /// as before.
+    ///
+    /// WHY (30 Nov 2026, bug hunt 26 #1): a record saved under one channel
+    /// is not asked about, taken or thrown away while another channel is
+    /// signed in. Asked as the wrong account YouTube says "not there", which
+    /// used to let the record go for the right account too.
+    /// </summary>
+    public async Task<YouTubeResume> TryResumeAsync(CancellationToken ct)
     {
         await _busy.WaitAsync(ct).ConfigureAwait(false);
 
         try
         {
+            // Go live got there first (or an earlier try did): taking the
+            // broadcast again would start the piece and the checks again.
+            if (Broadcast is not null && State is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live)
+            {
+                return YouTubeResume.Attached;
+            }
+
             var record = _store.Load();
 
             if (record is null || record.BroadcastId.Length == 0)
             {
-                return false;
+                NothingToGoBackTo();
+                return YouTubeResume.NothingToResume;
             }
 
-            if (record.NightId != _plan.NightId)
+            var tonights = record.NightId == _plan.NightId;
+
+            if (!tonights && !IsTheNightBefore(record.NightId, _plan.NightId))
             {
                 _store.Clear();
-                return false;
+                NothingToGoBackTo();
+                return YouTubeResume.NothingToResume;
+            }
+
+            if (AnotherChannels(record.ChannelId, _plan.ChannelId))
+            {
+                NothingToGoBackTo();
+                return YouTubeResume.NothingToResume;
             }
 
             var broadcast = await _api.GetBroadcastAsync(record.BroadcastId, ct).ConfigureAwait(false);
 
-            if (broadcast is null || broadcast.IsOver)
+            if (broadcast is null || broadcast.IsOver || (!tonights && !broadcast.IsOnAir))
             {
                 _store.Clear();
-                return false;
+                NothingToGoBackTo();
+                return YouTubeResume.NothingToResume;
             }
 
             Broadcast = broadcast;
@@ -431,17 +517,67 @@ internal sealed class YouTubeNight
                 Set(YouTubeNightState.Scheduled, YouTubeLight.None, null);
             }
 
-            return true;
+            return YouTubeResume.Attached;
         }
         catch (YouTubeException ex)
         {
             // The record stays, so a later try can still re-attach.
             Said(ex);
-            return false;
+            return ex.Failure == YouTubeFailure.TryLater ? YouTubeResume.NoAnswer : YouTubeResume.Refused;
         }
         finally
         {
             _busy.Release();
+        }
+    }
+
+    /// <summary>
+    /// How long to wait before the next TryResumeAsync after <paramref name="tries"/>
+    /// in a row answered NoAnswer: a minute and a half, two minutes, then
+    /// every five. Never sooner, so a laptop with no internet asks a handful
+    /// of times an hour, not in a loop (bug hunt 26 #14). The first is longer
+    /// than the quota guard's one-minute retry window, so the try is really
+    /// sent, and five minutes is the guard's longest wait.
+    /// </summary>
+    internal static TimeSpan ResumeAgainAfter(int tries) => tries switch
+    {
+        <= 1 => TimeSpan.FromSeconds(90),
+        2 => TimeSpan.FromMinutes(2),
+        _ => TimeSpan.FromMinutes(5),
+    };
+
+    /// <summary>
+    /// True when <paramref name="recordNight"/> (yyyy-MM-dd) is the race night
+    /// just before <paramref name="planNight"/>: the only earlier night whose
+    /// broadcast can still be on air (bug hunt 26 #12).
+    /// </summary>
+    internal static bool IsTheNightBefore(string? recordNight, string? planNight)
+    {
+        const string format = "yyyy-MM-dd";
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+
+        return DateTime.TryParseExact(recordNight, format, culture, System.Globalization.DateTimeStyles.None, out var record)
+            && DateTime.TryParseExact(planNight, format, culture, System.Globalization.DateTimeStyles.None, out var plan)
+            && plan.Date - record.Date == TimeSpan.FromDays(1);
+    }
+
+    /// <summary>
+    /// True when a record was saved under one channel and another is signed
+    /// in now. An empty id on either side can't tell, so it is false (bug
+    /// hunt 26 #1).
+    /// </summary>
+    internal static bool AnotherChannels(string? recordChannel, string? signedInChannel) =>
+        !string.IsNullOrWhiteSpace(recordChannel) && !string.IsNullOrWhiteSpace(signedInChannel)
+        && !string.Equals(recordChannel.Trim(), signedInChannel.Trim(), StringComparison.Ordinal);
+
+    // An earlier try said "YouTube didn't answer... HeatCaller will try
+    // again" on a night that is still off. There is nothing left to try
+    // for, so the words go (bug hunt 26 #14).
+    private void NothingToGoBackTo()
+    {
+        if (_saidTryLater && State == YouTubeNightState.Off)
+        {
+            Set(YouTubeNightState.Off, YouTubeLight.None, null);
         }
     }
 
@@ -495,6 +631,11 @@ internal sealed class YouTubeNight
 
         await _busy.WaitAsync(ct).ConfigureAwait(false);
 
+        // WHY (30 Nov 2026, bug hunt 26 #19): the director's own press. After
+        // an outage the calls below were refused unsent for up to five
+        // minutes, behind the backoff the unattended asking had run up.
+        var press = new DirectorsPress();
+
         try
         {
             if (State is YouTubeNightState.WaitingForLive or YouTubeNightState.Live && Broadcast is not null)
@@ -508,39 +649,51 @@ internal sealed class YouTubeNight
                 // minutes and phones kept no video. While Live, Go live now
                 // asks YouTube whether the broadcast is over; if it is, it is
                 // let go and a new one is made below.
-                if (State != YouTubeNightState.Live || !await OverOnYouTubeAsync(Broadcast.Id, ct).ConfigureAwait(false))
+                if (State != YouTubeNightState.Live || !await OverOnYouTubeAsync(Broadcast.Id, ct, press).ConfigureAwait(false))
                 {
                     // Pressed twice: already on its way. The caller starts
                     // OBS next, so "is it live yet?" is asked quickly again.
                     AskQuicklyAgain();
+
+                    // The press's one fresh send goes to that asking (#19).
+                    _askFresh = State == YouTubeNightState.WaitingForLive;
                     return true;
                 }
 
                 _store.Clear();
-
-                // WHY (29 Nov 2026, bug hunt 25 #21, lookback): only the
-                // saved record was let go. The video id, its start times and
-                // its viewer count stayed the ended broadcast's until the
-                // new one was seen live - for good if it never was. Show
-                // viewers opened the ended video, the count shown was the
-                // old one, and a Stop while waiting noted the old video as
-                // the one stopped here. (The night's peak stays: it is for
-                // the whole night.)
-                VideoId = null;
-                ActualStartUtc = null;
-                ActualStartLaptopUtc = null;
-                CurrentViewers = null;
-                _liveAt = null;
-                _lastViewers = null;
             }
+
+            // WHY (29 Nov 2026, bug hunt 25 #21, lookback): only the
+            // saved record was let go. The video id, its start times and
+            // its viewer count stayed the ended broadcast's until the
+            // new one was seen live - for good if it never was. Show
+            // viewers opened the ended video, the count shown was the
+            // old one, and a Stop while waiting noted the old video as
+            // the one stopped here. (The night's peak stays: it is for
+            // the whole night.)
+            // WHY (30 Nov 2026, bug hunt 26 #18): this sat inside the branch
+            // above, so it ran only when YouTube had ended a live broadcast.
+            // Go live after HeatCaller's own Stop (a break, then on again the
+            // same night), or after the night had seen the end or failed,
+            // kept the first broadcast's video, start and viewer count while
+            // waiting on the second, and the count for ten minutes after it
+            // was live. Now every Go live that starts afresh lets them go.
+            // Here, not in Stop: the chapters are written after Stop and
+            // read the video and its start.
+            VideoId = null;
+            ActualStartUtc = null;
+            ActualStartLaptopUtc = null;
+            CurrentViewers = null;
+            _liveAt = null;
+            _lastViewers = null;
 
             Set(YouTubeNightState.Preparing, YouTubeLight.None, null);
 
-            var broadcast = await FindOrMakeAsync(_api.Http.UtcNow, goLive: true, ct).ConfigureAwait(false);
+            var broadcast = await FindOrMakeAsync(_api.Http.UtcNow, goLive: true, ct, press).ConfigureAwait(false);
 
             if (broadcast.BoundStreamId != _plan.StreamId)
             {
-                broadcast = await _api.BindAsync(broadcast.Id, _plan.StreamId, ct).ConfigureAwait(false);
+                broadcast = await _api.BindAsync(broadcast.Id, _plan.StreamId, ct, press).ConfigureAwait(false);
             }
 
             Broadcast = broadcast;
@@ -572,11 +725,11 @@ internal sealed class YouTubeNight
     /// as "still on": a press on a bad connection must not throw away a
     /// broadcast that is live.
     /// </summary>
-    private async Task<bool> OverOnYouTubeAsync(string broadcastId, CancellationToken ct)
+    private async Task<bool> OverOnYouTubeAsync(string broadcastId, CancellationToken ct, DirectorsPress? press)
     {
         try
         {
-            var now = await _api.GetBroadcastAsync(broadcastId, ct).ConfigureAwait(false);
+            var now = await _api.GetBroadcastAsync(broadcastId, ct, press).ConfigureAwait(false);
             return now is null || now.IsOver;
         }
         catch (YouTubeException)
@@ -585,21 +738,31 @@ internal sealed class YouTubeNight
         }
     }
 
-    private async Task<YouTubeBroadcast> FindOrMakeAsync(DateTime startUtc, bool goLive, CancellationToken ct)
+    private async Task<YouTubeBroadcast> FindOrMakeAsync(DateTime startUtc, bool goLive, CancellationToken ct, DirectorsPress? press = null)
     {
         // 1. The one saved tonight, if YouTube still has it.
+        // WHY (30 Nov 2026, bug hunt 26 #12, #1): the same two rules as
+        // TryResumeAsync, so a Go live pressed before the re-attach has
+        // happened does not make a second broadcast beside one still live
+        // from before 6am, and never takes one saved under another channel.
         var record = _store.Load();
 
-        if (record is { BroadcastId.Length: > 0 } && record.NightId == _plan.NightId
-            && await _api.GetBroadcastAsync(record.BroadcastId, ct).ConfigureAwait(false) is { IsOver: false } saved)
+        if (record is { BroadcastId.Length: > 0 } && !AnotherChannels(record.ChannelId, _plan.ChannelId))
         {
-            Keep(saved, goLive || record.GoLivePressed);
-            return saved;
+            var tonights = record.NightId == _plan.NightId;
+
+            if ((tonights || IsTheNightBefore(record.NightId, _plan.NightId))
+                && await _api.GetBroadcastAsync(record.BroadcastId, ct, press).ConfigureAwait(false) is { IsOver: false } saved
+                && (tonights || saved.IsOnAir))
+            {
+                Keep(saved, goLive || record.GoLivePressed);
+                return saved;
+            }
         }
 
         // 2. One made earlier tonight (scheduled in the afternoon, or by a
         //    timed-out insert), found by tonight's title.
-        if (TonightsBroadcast(await _api.ListMyOpenBroadcastsAsync(ct).ConfigureAwait(false), _plan.Title) is { } found)
+        if (TonightsBroadcast(await _api.ListMyOpenBroadcastsAsync(ct, press).ConfigureAwait(false), _plan.Title) is { } found)
         {
             Keep(found, goLive);
             return found;
@@ -620,14 +783,14 @@ internal sealed class YouTubeNight
         {
             try
             {
-                var made = await _api.InsertBroadcastAsync(request, ct).ConfigureAwait(false);
+                var made = await _api.InsertBroadcastAsync(request, ct, press).ConfigureAwait(false);
                 DroppedOptions = made.DroppedOptions;
                 Keep(made.Broadcast, goLive);
                 return made.Broadcast;
             }
             catch (YouTubeException ex) when (ex.TimedOut)
             {
-                if (TonightsBroadcast(await _api.ListMyOpenBroadcastsAsync(ct).ConfigureAwait(false), _plan.Title) is { } after)
+                if (TonightsBroadcast(await _api.ListMyOpenBroadcastsAsync(ct, press).ConfigureAwait(false), _plan.Title) is { } after)
                 {
                     Keep(after, goLive);
                     return after;
@@ -654,6 +817,7 @@ internal sealed class YouTubeNight
             GoLivePressed = goLive,
             SavedUtc = _api.Http.UtcNow,
             ActualStartUtc = broadcast.ActualStartUtc,
+            ChannelId = _plan.ChannelId,
         });
     }
 
@@ -684,7 +848,17 @@ internal sealed class YouTubeNight
             if (due.HasFlag(YouTubeDue.LiveCheck))
             {
                 _lastLiveCheck = now;
-                var broadcast = await _api.GetBroadcastAsync(Broadcast.Id, ct).ConfigureAwait(false);
+
+                // WHY (30 Nov 2026, bug hunt 26 #19): after an outage this
+                // asking was held back for up to five minutes by its own
+                // backoff, so a stream that went live when the Wi-Fi came
+                // back was not seen for that long. The first ask after Go
+                // live is pressed again, or after OBS is seen to begin
+                // streaming, is sent whatever the backoff says. Every other
+                // ask keeps the backoff and the three-a-minute limit.
+                var fresh = _askFresh ? new DirectorsPress() : null;
+                _askFresh = false;
+                var broadcast = await _api.GetBroadcastAsync(Broadcast.Id, ct, fresh).ConfigureAwait(false);
 
                 if (broadcast is null)
                 {
@@ -779,6 +953,12 @@ internal sealed class YouTubeNight
     {
         await _busy.WaitAsync(ct).ConfigureAwait(false);
 
+        // WHY (30 Nov 2026, bug hunt 26 #19): the director's own press. After
+        // an outage Stop was refused unsent for up to five minutes, behind
+        // the backoff the unattended asking had run up, and the broadcast
+        // stayed on air.
+        var press = new DirectorsPress();
+
         try
         {
             if (Broadcast is null)
@@ -787,14 +967,14 @@ internal sealed class YouTubeNight
                 return true;
             }
 
-            var now = await _api.GetBroadcastAsync(Broadcast.Id, ct).ConfigureAwait(false);
+            var now = await _api.GetBroadcastAsync(Broadcast.Id, ct, press).ConfigureAwait(false);
             string? words = null;
 
             if (now is not null && !now.IsOver)
             {
                 if (now.IsOnAir)
                 {
-                    if (!await _api.CompleteAsync(now.Id, ct).ConfigureAwait(false))
+                    if (!await _api.CompleteAsync(now.Id, ct, press).ConfigureAwait(false))
                     {
                         Set(State, YouTubeLight.Amber, YouTubeWords.SomethingElse);
                         return false;
@@ -875,6 +1055,19 @@ internal sealed class YouTubeNight
         try
         {
             AskQuicklyAgain();
+
+            // Bug hunt 26 #19: OBS beginning to stream earns the next "is it
+            // live yet?" one send past the backoff - but OBS can stop and
+            // start by itself on a bad connection, so never more than once
+            // in the guard's retry window.
+            var now = _api.Http.Monotonic;
+
+            if (State == YouTubeNightState.WaitingForLive && (_freshAskAt is not { } last || now - last >= QuotaGuard.RetryWindow))
+            {
+                _askFresh = true;
+                _freshAskAt = now;
+            }
+
             return true;
         }
         finally

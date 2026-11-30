@@ -46,6 +46,18 @@ internal static class YouTubeWords
 
     internal const string SlowDown = "YouTube asked HeatCaller to slow down; it will try again in a moment.";
 
+    /// <summary>
+    /// HeatCaller itself is holding a call back after ones that didn't work
+    /// (QuotaGuard's backoff): nothing was sent this time.
+    /// WHY (30 Nov 2026, bug hunt 26 #19): this said SlowDown, "YouTube asked
+    /// HeatCaller to slow down", when YouTube had asked nothing - the wait
+    /// was HeatCaller's own, usually after the internet dropped. The longest
+    /// wait is five minutes (QuotaGuard.LongestWait). It promises no try by
+    /// itself, because not every caller makes one (Schedule doesn't).
+    /// </summary>
+    internal const string WaitingToAskAgain =
+        "YouTube didn't answer or asked HeatCaller to slow down, so HeatCaller is waiting up to five minutes before it asks again. Check the laptop's internet.";
+
     internal const string NotGettingPicture = "YouTube isn't getting anything from OBS.";
 
     internal const string PoorPicture = "YouTube is getting a poor picture; lower the quality.";
@@ -85,6 +97,7 @@ internal static class YouTubeWords
         "invalid_grant" or "unauthorized_client" or "authError" or "unauthorized" => SignInAgain,
         "quotaExceeded" or "dailyLimitExceeded" => QuotaGone,
         "rateLimitExceeded" or "userRateLimitExceeded" => SlowDown,
+        "waitingToAskAgain" => WaitingToAskAgain,
         "noClientConfig" => NoClientConfig,
         "noChannel" => NoChannel,
         "access_denied" => SignInCancelled,

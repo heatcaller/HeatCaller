@@ -124,8 +124,8 @@ public sealed class StreamTonight
     }
 
     /// <summary>
-    /// Only tonight's: when every piece started more than 20 hours ago they
-    /// are another night's, and so are their hidden races. At load, and while
+    /// Only tonight's: when every piece is an earlier race night's
+    /// (EarlierNights) they are let go, and so are their hidden races. At load, and while
     /// the app runs (bug hunt 19, #10 and #32: a laptop left on overnight, or
     /// a two-day meeting), so last night's pieces never fill tonight's cap or
     /// tonight's closing checklist. The relay keeps last night's own copy.
@@ -179,9 +179,123 @@ public sealed class StreamTonight
     /// piece instead. A race night is 6am to 6am. A piece still open counts
     /// as tonight's while it started inside 20 hours (a stream running past
     /// 6am isn't cut off), and one left open longer is an earlier night's.
+    ///
+    /// WHY (30 Nov 2026, bug hunt 26 #11): an ended piece was judged by when
+    /// it STARTED, so a stream that began before 6am and stopped after it
+    /// became an earlier night's the moment it stopped. The next send to the
+    /// relay forgot the night first, so the relay never heard the piece had
+    /// ended (it kept it open, and "Videos from tonight are up" never went);
+    /// and OBS stopping and starting again after 6am wiped the night's
+    /// pieces, hidden races and test link, so the new piece stood alone and
+    /// was never joined back onto its broadcast. An ended piece that started
+    /// in an earlier race night now stays tonight's for half an hour after
+    /// it ended (EndedGrace), and is let go after that as it always was.
+    /// Not until the next 6am: a lid closed while live on Saturday and opened
+    /// on Sunday morning would then hold Saturday's pieces all Sunday, and
+    /// Sunday's stream would get Saturday's night, its ten pieces and its
+    /// link - what the 6am rule above was written to stop. Yesterday's
+    /// pieces ended hours ago, so they still go at 6am; the 20 hours are
+    /// still only for a piece left open.
     /// </summary>
     internal static bool EarlierNights(Piece p, DateTime nowUtc) =>
-        NightOf(p.StartedUtc) < NightOf(nowUtc) && !(p.EndedUtc is null && nowUtc - p.StartedUtc < TimeSpan.FromHours(20));
+        NightOf(p.StartedUtc) < NightOf(nowUtc)
+        && (p.EndedUtc is { } ended ? nowUtc - ended >= EndedGrace : nowUtc - p.StartedUtc >= TimeSpan.FromHours(20));
+
+    /// <summary>
+    /// How long a piece from an earlier race night is kept after it ends
+    /// (30 Nov 2026, bug hunt 26 #11). Half an hour: the end goes to the
+    /// relay on the next 2-second tick and everything is sent again every
+    /// ten minutes, so that is three sends even over a poor connection; and
+    /// it is long enough to restart OBS or the streaming PC and have the
+    /// stream join back onto its broadcast. Far shorter than a race night,
+    /// so a stream later the same day always gets a night of its own.
+    /// </summary>
+    internal static readonly TimeSpan EndedGrace = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Tonight's pieces as they stand at <paramref name="nowUtc"/>: none when
+    /// every piece held is an earlier night's, without letting anything go.
+    /// WHY (30 Nov 2026, bug hunt 26 #11): the closing checklist called
+    /// ForgetEarlierNight to get this, which could let a night go before its
+    /// last piece's end had been sent to the relay. Letting go is now done in
+    /// one place, after the document is built (MainForm.StreamDocument).
+    /// </summary>
+    public IReadOnlyList<Piece> PiecesTonight(DateTime nowUtc)
+    {
+        lock (_gate)
+        {
+            if (_saved.Pieces.Count > 0 && _saved.Pieces.All(p => EarlierNights(p, nowUtc)))
+            {
+                return Array.Empty<Piece>();
+            }
+
+            return _saved.Pieces.Select(Copy).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Whether an ended piece still needs its YouTube link pasted: it has
+    /// ended, has no video, isn't hidden, and isn't the director's test.
+    /// WHY (30 Nov 2026, bug hunt 26 #7): the Stream page and the closing
+    /// checklist each counted "pieces with no link" their own way, and both
+    /// counted the piece a failed Test the stream left behind, so the page
+    /// said "One piece of tonight's stream has no YouTube link" and offered
+    /// Paste the link for the rest of the night, for a video nobody was meant
+    /// to see. A test piece the director carried on as the real stream is
+    /// marked real again (Test is false), so it still counts.
+    /// </summary>
+    internal static bool StillNeedsLink(Piece p) =>
+        p.EndedUtc is not null && !p.Hidden && !p.Test && string.IsNullOrEmpty(p.VideoId);
+
+    /// <summary>
+    /// The closing checklist's "paste the YouTube link for N stream pieces"
+    /// (bug hunt 26 #7): the ended pieces that still need a link, and, as the
+    /// checklist always has, a piece still streaming with no link yet - but
+    /// never the director's test, running or left behind.
+    /// </summary>
+    internal static int UnlinkedAtClose(IEnumerable<Piece> pieces) =>
+        pieces.Count(p => StillNeedsLink(p) || (p.EndedUtc is null && !p.Hidden && !p.Test && string.IsNullOrEmpty(p.VideoId)));
+
+    /// <summary>
+    /// Marks every piece that started at or after <paramref name="sinceUtc"/>
+    /// as the director's test, open or ended. For Test the stream when it
+    /// started OBS's stream itself and the test finished before its piece
+    /// was marked. False when there was nothing to mark.
+    /// WHY (30 Nov 2026, bug hunt 26 #7): a test that failed on its first
+    /// look ended before the piece was marked, so its leftover piece looked
+    /// like a real one with no link.
+    /// </summary>
+    public bool MarkTestSince(DateTime sinceUtc)
+    {
+        lock (_gate)
+        {
+            var changed = false;
+
+            foreach (var p in _saved.Pieces)
+            {
+                if (p.StartedUtc >= sinceUtc && !p.Test)
+                {
+                    p.Test = true;
+                    changed = true;
+                }
+            }
+
+            if (!changed)
+            {
+                return false;
+            }
+
+            if ((_saved.TestToken ?? string.Empty).Length == 0)
+            {
+                _saved.TestToken = NewTestToken();
+            }
+
+            Save();
+        }
+
+        Raise();
+        return true;
+    }
 
     private bool LetGoOfEarlierNight(DateTime nowUtc)
     {
