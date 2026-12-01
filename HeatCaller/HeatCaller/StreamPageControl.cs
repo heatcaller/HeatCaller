@@ -495,6 +495,9 @@ internal sealed class StreamPageControl : UserControl
     /// <summary>The button's work is over (YouTube showing the stream may still be waited for).</summary>
     public void RunEnded() => Run.End(UtcNow());
 
+    /// <summary>The stream was stopped: Go live's wait on YouTube ends quietly (bug hunt 28 page-1).</summary>
+    public void RunTailDropped() => Run.TailDropped(UtcNow());
+
     /// <summary>The look last worked out (the tests).</summary>
     internal StreamWaitLook.Look MotionShown { get; private set; } = StreamWaitLook.Look.Nothing;
 
@@ -995,6 +998,23 @@ internal sealed class StreamPageControl : UserControl
     /// </summary>
     internal void OpenRowForLink(StreamChain.LinkId link)
     {
+        // WHY (30 Nov 2026, bug hunt 28 page-4): the lights stay under the
+        // header while the Studio is open, but the rows are hidden behind it.
+        // A click opened the row out of sight, so nothing seemed to happen,
+        // and after Back to the stream the page was found unfolded with that
+        // row open. A click now closes the Studio first, as Back to the
+        // stream does (the Studio saves as it goes), so the row shows. If
+        // nothing closes it, the click changes nothing.
+        if (StudioShown)
+        {
+            StudioClosed?.Invoke();
+
+            if (StudioShown)
+            {
+                return;
+            }
+        }
+
         var row = StreamPageLayout.RowForLink(link);
 
         if (_open != row)
@@ -1077,6 +1097,13 @@ internal sealed class StreamPageControl : UserControl
         // W13: Go live's work is over; YouTube showing the stream ends the run, or its limit does.
         if (Run.Tail && Run.Current is { } tail)
         {
+            // WHY (30 Nov 2026, bug hunt 28 page-1): a stream that stopped
+            // (Stop in OBS, OBS failing) left the page waiting on YouTube
+            // for the rest of the minute, then saying to check YouTube
+            // Studio. OBS no longer sending ends the wait quietly.
+            // (TailOver does nothing once the wait has ended here.)
+            Run.TailWatchObs(input.Obs == StreamChain.ObsState.Streaming, UtcNow());
+
             if (input.BroadcastState == "live")
             {
                 Run.TailOver(shown: true, UtcNow());

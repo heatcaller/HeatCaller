@@ -532,8 +532,10 @@ public sealed partial class MainForm
                 catch (StreamStoppedTrying)
                 {
                     // D1: stopped between steps, as asked. Said where the run's words go.
-                    _streamPage?.RunReport(new HeatCaller.StreamRun.Report(null, HeatCaller.StreamRun.State.Stopped, StreamNightFlow.StoppedTryingWords));
-                    ShowLiveWords(StreamNightFlow.StoppedTryingWords);
+                    // Bug hunt 28 page-2: Fix all's words send the director back to Fix, not Go live.
+                    var stopped = StreamPageLayout.StoppedTryingWords(what);
+                    _streamPage?.RunReport(new HeatCaller.StreamRun.Report(null, HeatCaller.StreamRun.State.Stopped, stopped));
+                    ShowLiveWords(stopped);
                 }
             }
             finally
@@ -679,6 +681,13 @@ public sealed partial class MainForm
                     {
                         _stopAskedSince = since;
                         _stopAsked = true;
+
+                        // WHY (30 Nov 2026, bug hunt 28 page-1): a Stop
+                        // inside Go live's first minute left the page
+                        // waiting on YouTube, then saying to check YouTube
+                        // Studio, with the sidebar's working dot on. The
+                        // wait ends quietly now: the stream was stopped.
+                        _streamPage?.RunTailDropped();
 
                         // Bug hunt 26 #17: a Stop here ends the stream YouTube
                         // had ended; "YouTube ended tonight's broadcast" is

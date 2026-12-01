@@ -240,12 +240,19 @@ internal static class StreamPageLayout
         badSinceUtc is { } since && nowUtc - since >= (startingUp ? StartingUpGrace : Grace);
 
     /// <summary>Fixes HeatCaller can do by itself (F3): one press does all of them in order.</summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 page-3): Restart camera and Check the
+    /// link again were counted here, so a lens cap and the phone pages server
+    /// off gave "Fix both: does them in order". But Fix both / Fix all runs
+    /// only what Go live does before YouTube (FixWhatItCanAsync), which never
+    /// restarts the camera or checks the link, so the camera row was still
+    /// amber after the press. Every fix left here is one that run does; the
+    /// other two are their own button, one press each.
+    /// </remarks>
     public static bool FixesItself(StreamChain.Fix fix) => fix is StreamChain.Fix.StartObs
         or StreamChain.Fix.SetUpObs
         or StreamChain.Fix.StartWebServer
-        or StreamChain.Fix.FindCameras
-        or StreamChain.Fix.RestartCamera
-        or StreamChain.Fix.CheckLinkAgain;
+        or StreamChain.Fix.FindCameras;
 
     /// <summary>
     /// F1: one step per row that's wrong (and past its grace), in row order.
@@ -480,6 +487,19 @@ internal static class StreamPageLayout
     /// here and are never held.
     /// </summary>
     public enum LongRun { None, GoLive, FixAll, SetUpObs, TestTheStream, LowerQuality, ClubStreamKey, MeasureUpload }
+
+    /// <summary>What Stop trying says after Fix both / Fix all (bug hunt 28 page-2).</summary>
+    internal const string FixAllStoppedTryingWords = "Stopped. Everything done so far stays done, and nothing went live: press the Fix button again to carry on.";
+
+    /// <summary>
+    /// What Stop trying says, by the run it stopped.
+    /// WHY (30 Nov 2026, bug hunt 28 page-2): Fix both and Fix all said
+    /// "press Go live again to carry on" too. Go live doesn't only finish the
+    /// fixes: it makes tonight's YouTube broadcast and starts the stream, so a
+    /// director setting up early who did as told went live on Starting soon.
+    /// </summary>
+    public static string StoppedTryingWords(LongRun what) =>
+        what == LongRun.FixAll ? FixAllStoppedTryingWords : StreamNightFlow.StoppedTryingWords;
 
     /// <summary>The long work a fix button starts, or None for a quick fix (Find cameras, Restart camera, Sign in, Start OBS...).</summary>
     public static LongRun LongRunFor(StreamChain.Fix fix) => fix switch
