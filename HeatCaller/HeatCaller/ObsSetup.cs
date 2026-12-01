@@ -803,11 +803,24 @@ public static class ObsSetup
         {
             var source = ObsJson.Text(item, "sourceName");
 
-            if (!fills.Contains(source)
-                || !item.TryGetProperty("sceneItemId", out var id) || id.ValueKind != JsonValueKind.Number
-                || !item.TryGetProperty("sceneItemTransform", out var t) || t.ValueKind != JsonValueKind.Object)
+            if (!fills.Contains(source) || !item.TryGetProperty("sceneItemId", out var id) || id.ValueKind != JsonValueKind.Number)
             {
                 continue;
+            }
+
+            // obs-websocket's protocol doc doesn't list a scene item's fields, so
+            // an item without its transform is asked for it (GetSceneItemTransform).
+            // Not tried against a real OBS (1 Dec 2026).
+            if (!item.TryGetProperty("sceneItemTransform", out var t) || t.ValueKind != JsonValueKind.Object)
+            {
+                var asked = await obs.RequestAsync("GetSceneItemTransform", new { sceneName = scene, sceneItemId = id.GetInt32() }, StepWait, token);
+
+                if (!ObsJson.Succeeded(asked)
+                    || ObsJson.Data(asked) is not { ValueKind: JsonValueKind.Object } answered
+                    || !answered.TryGetProperty("sceneItemTransform", out t) || t.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
             }
 
             var placed = new ObsSetupPlan.Placement(Number(t, "positionX"), Number(t, "positionY"), Number(t, "scaleX"), Number(t, "scaleY"),

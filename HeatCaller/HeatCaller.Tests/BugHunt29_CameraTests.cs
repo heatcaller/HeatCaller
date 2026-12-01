@@ -239,7 +239,7 @@ public sealed class BugHunt29_CameraTests
     }
 
     /// <summary>A stand-in OBS for one scene item: its id, where it sits, and every request it is sent.</summary>
-    private sealed class PlacedObs(ObsSetupPlan.Placement placed) : IObsRequests
+    private sealed class PlacedObs(ObsSetupPlan.Placement placed, bool listGivesTransform = true) : IObsRequests
     {
         public List<(string Type, JsonElement Data)> Sent { get; } = new();
 
@@ -265,11 +265,14 @@ public sealed class BugHunt29_CameraTests
                 {
                     sceneItems = new object[]
                     {
-                        new { sceneItemId = 7, sourceName = ObsSetupPlan.CameraInput, sceneItemTransform = transform },
+                        listGivesTransform
+                            ? new { sceneItemId = 7, sourceName = ObsSetupPlan.CameraInput, sceneItemTransform = (object?)transform }
+                            : new { sceneItemId = 7, sourceName = ObsSetupPlan.CameraInput, sceneItemTransform = (object?)null },
                         new { sceneItemId = 8, sourceName = ObsSetupPlan.OverlayInput, sceneItemTransform = transform with { sourceWidth = 1920.0, sourceHeight = 1080.0 } },
                         new { sceneItemId = 9, sourceName = "The club's own logo", sceneItemTransform = transform },
                     },
                 },
+                "GetSceneItemTransform" => new { sceneItemTransform = transform },
                 _ => new { },
             };
 
@@ -298,6 +301,17 @@ public sealed class BugHunt29_CameraTests
         Assert.Equal(1080, t.GetProperty("boundsHeight").GetDouble());
         Assert.Equal(5, t.GetProperty("alignment").GetInt32());
         Assert.Equal(0, t.GetProperty("positionX").GetDouble());
+    }
+
+    [Fact]
+    public async Task C3_An_OBS_whose_list_leaves_out_where_the_camera_sits_is_asked_for_it()
+    {
+        var obs = new PlacedObs(AsOBSPutIt(640, 480), listGivesTransform: false);
+        var result = Assert.Single(await ObsSetup.FillThePictureAsync(obs, ObsSetupPlan.Racing, CancellationToken.None));
+
+        Assert.True(result.Done, result.Words);
+        Assert.Equal(7, Assert.Single(obs.Sent, s => s.Type == "GetSceneItemTransform").Data.GetProperty("sceneItemId").GetInt32());
+        Assert.Single(obs.Sent, s => s.Type == "SetSceneItemTransform");
     }
 
     [Fact]
