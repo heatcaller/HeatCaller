@@ -118,6 +118,11 @@ internal sealed class StreamPageControl : UserControl
     /// <summary>Go live as a second button, beside a fix (fix guide look-back).</summary>
     public Button GoLiveButton { get; } = new() { Text = "Go live", AutoSize = true };
     public Button TestButton { get; } = new() { Text = "Test the stream", AutoSize = true };
+
+    /// <summary>Print the notice, at the top of the page with the streamed-event line (1 Dec 2026); it was in the Sound row.</summary>
+    public Button PrintNoticeButton { get; } = new() { Text = "Print the notice", AutoSize = true };
+
+    private readonly ButtonBar _noticeBar = new();
     public Button StopButton { get; } = new() { Text = "Stop", AutoSize = true };
     public Button BeRightBackButton { get; } = new() { Text = "Be right back", AutoSize = true };
 
@@ -315,13 +320,22 @@ internal sealed class StreamPageControl : UserControl
 
         _textSize.Wear(_notice, () => AppTheme.SmallFont);
         _notice.ForeColor = AppTheme.TextMuted;
-        _notice.Text = "This event is streamed: put the notice on the door (Print the notice, under Sound), and keep the camera off the pits.";
+        _notice.Text = "This event is streamed: put the notice on the door, and keep the camera off the pits.";
+        AppTheme.StyleButton(PrintNoticeButton, AppTheme.ButtonKind.Secondary);
+        _noticeBar.With(PrintNoticeButton);
 
         // The Studio's bar: back to the stream (G3).
         var back = new Button { Text = "← Back to the stream", AutoSize = true };
         AppTheme.StyleButton(back, AppTheme.ButtonKind.Secondary);
         back.Click += (_, _) => StudioClosed?.Invoke();
         _studioBar.Add(new ButtonBar().With(back), gapBelow: 0);
+
+        // WHY (1 Dec 2026, Asher): the streamed-event notice is the top of
+        // the page, with Print the notice beside its words. The line sat
+        // under the buttons and sent the director to a button "under Sound",
+        // in a row that is shut most of the night.
+        _page.Add(_notice, gapBelow: UiLayout.HintGap);
+        _page.Add(_noticeBar, gapBelow: UiLayout.SectionGap);
 
         _page.Add(_headerLine, gapBelow: UiLayout.HintGap);
         _page.Add(new ButtonBar().With(_main, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
@@ -414,10 +428,8 @@ internal sealed class StreamPageControl : UserControl
 
         _built = true;
 
-        // WHY (29 Nov 2026, Asher): the streamed-event notice sat under the
-        // last row, where a director setting up never scrolled to it. It is
-        // the first thing under the buttons now.
-        _page.Add(_notice, gapBelow: UiLayout.SectionGap);
+        // (The streamed-event notice was added here, under the buttons, from
+        // 29 Nov 2026; it is the top of the page now - see the constructor.)
         _page.Add(_top, gapBelow: UiLayout.SectionGap);
         _page.Add(_guide, gapBelow: UiLayout.SectionGap);
         _page.Add(_lights, gapBelow: UiLayout.HintGap);
@@ -464,6 +476,7 @@ internal sealed class StreamPageControl : UserControl
         Show(_top, !on);
         Show(_guide, !on && _guideVisible);
         Show(_notice, !on);
+        Show(_noticeBar, !on);
 
         foreach (var r in _rows.Values)
         {
@@ -1024,6 +1037,7 @@ internal sealed class StreamPageControl : UserControl
         Show(_eachPart, !StudioShown && live && steps.Count == 0);
         SetText(_eachPart, _rowsVisible ? "Hide each part" : "Show each part");
         Show(_notice, !StudioShown && input.VideoOn && !live);
+        Show(_noticeBar, !StudioShown && input.VideoOn && !live);
         Show(_guide, !StudioShown && _guideVisible);
         Show(_top, !StudioShown);
         ApplyShows();
