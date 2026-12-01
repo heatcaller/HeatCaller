@@ -94,6 +94,50 @@ internal sealed class StreamPageControl : UserControl
     // Motion while it works (30 Nov 2026, plans/stream-wait-motion-plan.md, option H).
     private readonly StreamWaitLine _line = new();
     private readonly StreamGoingButton _going = new();
+    private readonly Button _stopTrying = new() { Text = StopTryingText, AutoSize = true, Visible = false };
+
+    /// <summary>D1's button, and what it says once pressed, until the step under way ends.</summary>
+    internal const string StopTryingText = "Stop trying";
+    internal const string StoppingText = "Stopping after this step";
+
+    /// <summary>Stop trying was pressed (D1).</summary>
+    public event Action? StopTryingRequested;
+
+    /// <summary>Whether Stop trying shows, and what it says (the tests).</summary>
+    internal (bool Shown, string Text, bool Enabled) StopTryingLook => (_shownNow.TryGetValue(_stopTrying, out var on) && on, _stopTrying.Text, _stopTrying.Enabled);
+
+    /// <summary>Presses Stop trying (the tests).</summary>
+    internal void PressStopTrying() => OnStopTrying();
+
+    private void OnStopTrying()
+    {
+        if (!_stopTrying.Enabled || !Run.Working)
+        {
+            return;
+        }
+
+        SetText(_stopTrying, StoppingText);
+        _stopTrying.Enabled = false;
+        StopTryingRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// D4 (30 Nov 2026, Asher: "All as suggested"): HeatCaller restarting the
+    /// camera by itself shows on the Camera and OBS row only: its light in
+    /// the working colour and the words saying which try it is. Not the
+    /// line or the strip, which are for work the director started. Null
+    /// gives the row back to the chain.
+    /// </summary>
+    public void RowWorking(StreamPageLayout.Row row, string? words)
+    {
+        if (_rows.TryGetValue(row, out var r) && r.WorkingWords != words)
+        {
+            r.WorkingWords = words;
+            Redraw(force: true);
+        }
+    }
+
+    internal string? RowWorkingWords(StreamPageLayout.Row row) => _rows.TryGetValue(row, out var r) ? r.WorkingWords : null;
     private readonly Label _ladder = new() { AutoSize = true, UseMnemonic = false, Visible = false };
     private readonly System.Windows.Forms.Timer _motion = new() { Interval = 33 };
 
@@ -349,7 +393,9 @@ internal sealed class StreamPageControl : UserControl
 
         _page.Add(_headerLine, gapBelow: UiLayout.HintGap);
         _going.AutoSize = true;
-        _page.Add(new ButtonBar().With(_main, _going, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
+        AppTheme.StyleButton(_stopTrying, AppTheme.ButtonKind.Secondary);
+        _stopTrying.Click += (_, _) => OnStopTrying();
+        _page.Add(new ButtonBar().With(_main, _going, _stopTrying, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
 
         // Under the header, always: the patience line, the lights, Show each part, and the line's words.
         _page.Add(_line, gapBelow: UiLayout.HintGap);
@@ -427,6 +473,8 @@ internal sealed class StreamPageControl : UserControl
     {
         _going.Font = _main.Font;
         _going.MinimumSize = _main.Size;
+        SetText(_stopTrying, StopTryingText);
+        _stopTrying.Enabled = true;
         Run.Start(kind, UtcNow());
     }
 
@@ -1165,7 +1213,7 @@ internal sealed class StreamPageControl : UserControl
                   + $"|{input.YesterdaysStillLive}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{counting}"
                   + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}"
-                  + $"|{Run.Working}";
+                  + $"|{Run.Working}|{Run.Kind}";
 
         if (key == _drawn && !force)
         {
@@ -1186,6 +1234,9 @@ internal sealed class StreamPageControl : UserControl
         var going = Run.Working && main.Action != StreamPageLayout.MainAction.Stop;
         Show(_main, !going);
         Show(_going, going);
+
+        // D1: only for Go live and Fix all, which run step after step.
+        Show(_stopTrying, going && Run.Kind is StreamPageLayout.LongRun.GoLive or StreamPageLayout.LongRun.FixAll);
         Show(GoLiveButton, input.VideoOn && !live && main.Action is StreamPageLayout.MainAction.Fix or StreamPageLayout.MainAction.FixAll);
         Show(TestButton, input.VideoOn && !live);
         Show(BeRightBackButton, live && main.Action != StreamPageLayout.MainAction.BeRightBack);
@@ -1646,31 +1697,37 @@ internal sealed class StreamRow
         Card.Add(body, gapBelow: 0);
     }
 
+    /// <summary>D4: HeatCaller is working on this row by itself (the camera restart); null when it isn't.</summary>
+    public string? WorkingWords { get; set; }
+
     public void Show(StreamPageLayout.RowLook look, bool open)
     {
-        _dot.ForeColor = look.Light switch
+        var working = WorkingWords is not null;
+        _dot.ForeColor = working ? StreamWaitColours.For(StreamWaitLook.Turn.Working) : look.Light switch
         {
             StreamChain.Light.Green => AppTheme.Success,
             StreamChain.Light.Amber => AppTheme.Warning,
             StreamChain.Light.Red => AppTheme.Danger,
             _ => AppTheme.TextMuted,
         };
-        _dot.AccessibleName = look.Light switch
+        _dot.AccessibleName = working ? "HeatCaller is working on it" : look.Light switch
         {
             StreamChain.Light.Green => "working",
             StreamChain.Light.Amber => "needs you",
             StreamChain.Light.Red => "not working",
             _ => "off",
         };
-        StreamPageControl.SetText(_words, look.Words);
+        StreamPageControl.SetText(_words, WorkingWords ?? look.Words);
         _fixShown = look.Fix;
         StreamPageControl.SetText(_fix, StreamPageControl.FixWords(look.Fix));
-        var fixShows = look.Fix != StreamChain.Fix.None && look.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
+
+        // While HeatCaller restarts the camera itself, its own button for the same thing is put away.
+        var fixShows = !working && look.Fix != StreamChain.Fix.None && look.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
         _fix.Visible = fixShows;
         _fixBar.Visible = fixShows;
 
         // L18: the row said in words for a screen reader.
-        Card.AccessibleName = $"{look.Name}, {_dot.AccessibleName}: {look.Words}";
+        Card.AccessibleName = $"{look.Name}, {_dot.AccessibleName}: {WorkingWords ?? look.Words}";
         StreamPageControl.SetText(_openIt, open ? "Close" : "Open");
         _openIt.Visible = _body is not null;
 

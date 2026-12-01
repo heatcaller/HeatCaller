@@ -1156,7 +1156,35 @@ internal sealed class StreamNightFlow
     public Task<bool> FixWhatItCanAsync(CancellationToken token) => GetReadyAsync(token, goingLive: false);
 
     /// <summary>A step of the run started (plans/stream-wait-motion-plan.md).</summary>
-    private void Step(StreamRun.Id id) => _screen.RunStep(new StreamRun.Report(id, StreamRun.State.Running));
+    private void Step(StreamRun.Id id)
+    {
+        // D1 (30 Nov 2026, Asher: "All as suggested"): Stop trying acts here,
+        // as the next step would start - never part-way through one, so OBS is
+        // never left half set up. YouTube showing the stream is the tail after
+        // OBS is already sending: too late to stop trying, so it is let be.
+        if (_stopTryingAsked && id != StreamRun.Id.YouTubeShows)
+        {
+            _stopTryingAsked = false;
+            throw new StreamStoppedTrying();
+        }
+
+        _screen.RunStep(new StreamRun.Report(id, StreamRun.State.Running));
+    }
+
+    private volatile bool _stopTryingAsked;
+
+    /// <summary>
+    /// Stop trying was pressed: Go live or Fix all stops as its next step
+    /// would start. Each step is safe to run again (one-click NE6), so
+    /// pressing Go live again carries on from there.
+    /// </summary>
+    public void StopTrying() => _stopTryingAsked = true;
+
+    /// <summary>A long run is starting: a Stop trying pressed too late for the last one (its final step) doesn't stop this one.</summary>
+    public void ForgetStopTrying() => _stopTryingAsked = false;
+
+    /// <summary>What the strip says once it has stopped trying.</summary>
+    internal const string StoppedTryingWords = "Stopped. Everything done so far stays done: press Go live again to carry on.";
 
     /// <summary>The run stopped at the step under way, saying why; <paramref name="person"/> when it waits on the person to do something.</summary>
     private void StepStopped(string words, bool person = false) =>
@@ -1164,6 +1192,9 @@ internal sealed class StreamNightFlow
 
     private async Task<bool> GetReadyAsync(CancellationToken token, bool goingLive)
     {
+        // A Stop trying left over from a run that had already finished doesn't stop this one.
+        _stopTryingAsked = false;
+
         bool Stop(string words, bool person = false)
         {
             StepStopped(words, person);
@@ -2328,6 +2359,15 @@ internal static class StreamNightRules
         {
             return null;
         }
+    }
+}
+
+/// <summary>Go live or Fix all stopped, between steps, because Stop trying was pressed (D1).</summary>
+internal sealed class StreamStoppedTrying : Exception
+{
+    public StreamStoppedTrying()
+        : base(StreamNightFlow.StoppedTryingWords)
+    {
     }
 }
 

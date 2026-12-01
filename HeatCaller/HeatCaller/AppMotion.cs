@@ -55,6 +55,16 @@ internal static class AppMotion
         }
     }
 
+    /// <summary>
+    /// Whether Focus and Restore animate (D5, 30 Nov 2026, Asher: "Add D5").
+    /// WHY: they went still only for Windows' older UI effects switch
+    /// (SPI_GETUIEFFECTS), while the Stream page reads Animation effects, the
+    /// one Windows 11 shows - so turning Animation effects off stilled the
+    /// Stream page but maybe not Focus, though the docs said it did. Either
+    /// switch off now stills both.
+    /// </summary>
+    public static bool FocusMoves(bool uiEffects, bool animations) => uiEffects && animations;
+
     private static bool Read()
     {
         try

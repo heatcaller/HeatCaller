@@ -105,7 +105,7 @@ public partial class MainForm
 
         if (!TryPlayFocusStage(target, entering: !focused))
         {
-            ApplyFocusView(target, slide: SystemInformation.UIEffectsEnabled && !LayoutCheckMode, restoring: focused);
+            ApplyFocusView(target, slide: AppMotion.FocusMoves(SystemInformation.UIEffectsEnabled, AppMotion.On) && !LayoutCheckMode, restoring: focused);
             NoteFocusView();
         }
     }
@@ -252,7 +252,7 @@ public partial class MainForm
     private bool TryPlayFocusStage(FocusViewState target, bool entering)
     {
         if (LayoutCheckMode || !IsHandleCreated || !Visible || WindowState == FormWindowState.Minimized
-            || !SystemInformation.UIEffectsEnabled || ClientSize.Width < 200 || ClientSize.Height < 200)
+            || !AppMotion.FocusMoves(SystemInformation.UIEffectsEnabled, AppMotion.On) || ClientSize.Width < 200 || ClientSize.Height < 200)
         {
             return false;
         }
