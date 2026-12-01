@@ -148,17 +148,17 @@ public class StreamPageLayoutTests
             new(R.Sound, "sound", StreamChain.Fix.SetUpObs, true, R.CameraAndObs),
         };
 
-        Assert.Equal(new StreamPageLayout.MainButton("Fix both", StreamPageLayout.MainAction.FixAll), StreamPageLayout.Main(true, false, false, both, false));
-        Assert.Equal("Fix all 3", StreamPageLayout.Main(true, false, false, [.. both, both[1] with { Row = R.Upload }], false).Text);
+        Assert.Equal(new StreamPageLayout.MainButton("Fix both", StreamPageLayout.MainAction.FixAll), StreamPageLayout.MainButtonFor(true, false, false, both, false));
+        Assert.Equal("Fix all 3", StreamPageLayout.MainButtonFor(true, false, false, [.. both, both[1] with { Row = R.Upload }], false).Text);
 
         var withPerson = new List<StreamPageLayout.FixStep> { both[0], new(R.YouTube, "sign in", StreamChain.Fix.SignInToYouTube, false, null) };
-        var main = StreamPageLayout.Main(true, false, false, withPerson, false);
+        var main = StreamPageLayout.MainButtonFor(true, false, false, withPerson, false);
         Assert.Equal(StreamPageLayout.MainAction.Fix, main.Action);
         Assert.Equal("Sign in with YouTube", main.Text);
 
-        Assert.Equal("Start OBS", StreamPageLayout.Main(true, false, false, [both[0]], false).Text);
-        Assert.Equal("Go live", StreamPageLayout.Main(true, false, false, [], false).Text);
-        Assert.Equal("Turn it on", StreamPageLayout.Main(false, false, false, both, false).Text);
+        Assert.Equal("Start OBS", StreamPageLayout.MainButtonFor(true, false, false, [both[0]], false).Text);
+        Assert.Equal("Go live", StreamPageLayout.MainButtonFor(true, false, false, [], false).Text);
+        Assert.Equal("Turn it on", StreamPageLayout.MainButtonFor(false, false, false, both, false).Text);
     }
 
     [Fact]
@@ -172,9 +172,9 @@ public class StreamPageLayoutTests
         Assert.False(StreamPageLayout.ViewersSeeIt(camera, StreamChain.Picture.Unknown, racing: true));
         Assert.False(StreamPageLayout.ViewersSeeIt([new(R.Sound, "s", StreamChain.Fix.None, false, null)], StreamChain.Picture.Moving, racing: true));
 
-        Assert.Equal(StreamPageLayout.MainAction.BeRightBack, StreamPageLayout.Main(true, true, false, camera, true).Action);
-        Assert.Equal(StreamPageLayout.MainAction.Stop, StreamPageLayout.Main(true, true, true, camera, true).Action);
-        Assert.Equal(StreamPageLayout.MainAction.Stop, StreamPageLayout.Main(true, true, false, [], false).Action);
+        Assert.Equal(StreamPageLayout.MainAction.BeRightBack, StreamPageLayout.MainButtonFor(true, true, false, camera, true).Action);
+        Assert.Equal(StreamPageLayout.MainAction.Stop, StreamPageLayout.MainButtonFor(true, true, true, camera, true).Action);
+        Assert.Equal(StreamPageLayout.MainAction.Stop, StreamPageLayout.MainButtonFor(true, true, false, [], false).Action);
 
         Assert.Equal("The camera went black 20 seconds ago.", StreamPageLayout.LiveProblemWords(StreamChain.Picture.Black, TimeSpan.FromSeconds(20), "x"));
         Assert.Equal("The camera picture froze 2 min ago.", StreamPageLayout.LiveProblemWords(StreamChain.Picture.Frozen, TimeSpan.FromMinutes(2.5), "x"));

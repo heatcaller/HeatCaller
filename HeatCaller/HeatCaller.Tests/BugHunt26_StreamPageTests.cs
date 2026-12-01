@@ -738,7 +738,7 @@ public sealed class BugHunt26_StreamPageTests
 
         var rows = StreamPageLayout.Rows(StreamChain.For(input), Facts().Graphics);
         var steps = StreamPageLayout.FixSteps(rows, _ => true, StreamPageLayout.ObsItselfWrong(input));
-        var main = StreamPageLayout.Main(input.VideoOn, live: false, beRightBackOn: false, steps, viewersSeeIt: false);
+        var main = StreamPageLayout.MainButtonFor(input.VideoOn, live: false, beRightBackOn: false, steps, viewersSeeIt: false);
 
         Assert.NotEqual(StreamPageLayout.MainAction.Stop, main.Action);
         Assert.True(StreamPageLayout.StopShown(live: false, input.YesterdaysStillLive, main.Action));

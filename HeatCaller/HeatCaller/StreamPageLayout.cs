@@ -318,7 +318,7 @@ internal static class StreamPageLayout
     /// HeatCaller can do every one (F3), else the first step's own fix.
     /// Otherwise Go live.
     /// </summary>
-    public static MainButton Main(bool videoOn, bool live, bool beRightBackOn, IReadOnlyList<FixStep> steps, bool viewersSeeIt)
+    public static MainButton MainButtonFor(bool videoOn, bool live, bool beRightBackOn, IReadOnlyList<FixStep> steps, bool viewersSeeIt)
     {
         if (!videoOn)
         {

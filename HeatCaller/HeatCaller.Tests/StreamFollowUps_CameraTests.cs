@@ -55,12 +55,12 @@ public sealed class StreamFollowUps_CameraTests
     private static StreamChain.Status Camera(StreamChain.Input i) => StreamChain.CameraAndObs(i);
 
     /// <summary>The page's main button for these lights, every problem past its grace.</summary>
-    private static StreamPageLayout.MainButton Main(StreamChain.Input i, bool live)
+    private static StreamPageLayout.MainButton AMain(StreamChain.Input i, bool live)
     {
         var rows = StreamPageLayout.Rows(StreamChain.For(i), new StreamPageLayout.GraphicsFacts(true, true, "Race night (auto)", true, 9, 16));
         var steps = StreamPageLayout.FixSteps(rows, _ => true, StreamPageLayout.ObsItselfWrong(i));
         var viewersSeeIt = StreamPageLayout.ViewersSeeIt(steps, i.Picture, i.Racing, i.CameraUnplugged, i.CameraShotsFailing);
-        return StreamPageLayout.Main(i.VideoOn, live, beRightBackOn: false, steps, viewersSeeIt);
+        return StreamPageLayout.MainButtonFor(i.VideoOn, live, beRightBackOn: false, steps, viewersSeeIt);
     }
 
     // ---------------------------------------------------------------- case 1: unplugged, and nothing else to use
@@ -90,13 +90,13 @@ public sealed class StreamFollowUps_CameraTests
     public void Unplugged_with_no_other_camera_never_makes_Restart_camera_the_main_button()
     {
         // Before going live. Before: "Restart camera" was the page's one main button.
-        var main = Main(SettingUp with { CameraUnplugged = true }, live: false);
+        var main = AMain(SettingUp with { CameraUnplugged = true }, live: false);
         Assert.NotEqual(StreamChain.Fix.RestartCamera, main.Fix);
         Assert.NotEqual("Restart camera", main.Text);
         Assert.Equal(new StreamPageLayout.MainButton("Go live", StreamPageLayout.MainAction.GoLive), main);
 
         // While live viewers see it, so the main button is Be right back, as before.
-        Assert.Equal(StreamPageLayout.MainAction.BeRightBack, Main(Live with { CameraUnplugged = true }, live: true).Action);
+        Assert.Equal(StreamPageLayout.MainAction.BeRightBack, AMain(Live with { CameraUnplugged = true }, live: true).Action);
     }
 
     // ---------------------------------------------------------------- case 3: unplugged, and another camera is listed
@@ -129,7 +129,7 @@ public sealed class StreamFollowUps_CameraTests
     [Fact]
     public void Unplugged_with_another_camera_listed_makes_Find_cameras_the_main_button_before_going_live()
     {
-        var main = Main(SettingUp with { CameraUnplugged = true, OtherCamera = "Integrated Camera" }, live: false);
+        var main = AMain(SettingUp with { CameraUnplugged = true, OtherCamera = "Integrated Camera" }, live: false);
 
         Assert.Equal(new StreamPageLayout.MainButton("Find cameras", StreamPageLayout.MainAction.Fix, StreamChain.Fix.FindCameras), main);
     }
@@ -149,7 +149,7 @@ public sealed class StreamFollowUps_CameraTests
                  })
         {
             Assert.Equal(StreamChain.Fix.RestartCamera, Camera(input).Fix);
-            Assert.Equal("Restart camera", Main(input, live: false).Text);
+            Assert.Equal("Restart camera", AMain(input, live: false).Text);
         }
     }
 

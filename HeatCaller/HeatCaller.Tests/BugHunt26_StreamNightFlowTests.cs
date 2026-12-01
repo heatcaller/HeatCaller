@@ -224,7 +224,7 @@ public sealed class BugHunt26_StreamNightFlowTests
         flow.NewNightStartsAgain(now.ToLocalTime());
         Assert.True(api.Http.Guard.QuotaGone);
         Assert.Same(night, flow.Night);
-        Assert.Empty(screen.YouTube.Where(w => w == StreamNightFlow.NewNightWords));
+        Assert.DoesNotContain(StreamNightFlow.NewNightWords, screen.YouTube);
 
         // It has now.
         now = Utc(2026, 11, 29, 8, 10);

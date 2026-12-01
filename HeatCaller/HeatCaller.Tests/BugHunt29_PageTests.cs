@@ -178,10 +178,10 @@ public sealed class BugHunt29_PageTests
 
         // And the main button's own words come from Main, which never says Fix both while live.
         var steps = new[] { Step(StreamPageLayout.Row.Sound, byItself: true, StreamChain.Fix.SetUpObs), Step(StreamPageLayout.Row.Graphics, byItself: true, StreamChain.Fix.SetUpObs) };
-        var live = StreamPageLayout.Main(true, live: true, beRightBackOn: false, steps, viewersSeeIt: false);
+        var live = StreamPageLayout.MainButtonFor(true, live: true, beRightBackOn: false, steps, viewersSeeIt: false);
         Assert.Equal(StreamPageLayout.MainAction.Stop, live.Action);
         Assert.DoesNotContain("in order", StreamPageLayout.FixGuideSub(false, live));
-        Assert.Contains("in order", StreamPageLayout.FixGuideSub(false, StreamPageLayout.Main(true, live: false, false, steps, false)));
+        Assert.Contains("in order", StreamPageLayout.FixGuideSub(false, StreamPageLayout.MainButtonFor(true, live: false, false, steps, false)));
     }
 
     // ---------------------------------------------------------------- P3

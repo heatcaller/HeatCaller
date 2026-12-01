@@ -2,8 +2,11 @@
 
 HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whole feature lands, *c* for fixes and smaller additions.
 
-## Unreleased
+## 0.65.0
 
+Released 1 Dec 2026. Everything since 0.64.0, newest first.
+
+- **No build warnings again (1 December).** Two names that looked like a program's starting point to the compiler are renamed, so the app and its tests build with no warnings. Nothing you use changes.
 - **Watch on Home between heats (1 December).** Home's **Live on YouTube now · Watch** showed only while a heat was on track, so between heats, before the first race and after the last, Home gave no sign the stream was on. It now shows whenever the club's stream is on, under whatever Home is showing. Update the relay.
 - **Captions no longer cut off along the bottom (30 November).** On the **Connection** page, **Status:** sat a few pixels below the status beside it and had the bottom of its letters cut off at the larger text sizes, and **Connect via:** and **Split loop:** were short too, every time HeatCaller started. They are now the height their text needs, level with what they name, at every text size.
 - **Bug hunt 29: the streaming work, a third time (1 December).** Another read of every part of streaming, cut by what goes wrong (a night left open, a link dropping, two presses at once), and fixes for the 29 things it found and the 26 a check of those fixes found.
