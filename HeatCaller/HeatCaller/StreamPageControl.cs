@@ -234,6 +234,13 @@ internal sealed class StreamPageControl : UserControl
 
         /// <summary>The Stream ended words (L15, F8), or empty.</summary>
         public string EndedWords { get; init; } = string.Empty;
+
+        /// <summary>
+        /// OBS is connected and has said, on this connection, that its stream
+        /// is stopped (bug hunt 28 lookback): not just a link that dropped or
+        /// has only just come back.
+        /// </summary>
+        public bool ObsSaidStreamStopped { get; init; }
     }
 
     public StreamPageControl()
@@ -1102,7 +1109,11 @@ internal sealed class StreamPageControl : UserControl
             // for the rest of the minute, then saying to check YouTube
             // Studio. OBS no longer sending ends the wait quietly.
             // (TailOver does nothing once the wait has ended here.)
-            Run.TailWatchObs(input.Obs == StreamChain.ObsState.Streaming, UtcNow());
+            //
+            // WHY (30 Nov 2026, bug hunt 28 lookback): but only when OBS has
+            // said so. A short drop of the link to OBS also read as "not
+            // sending" and ended the wait as done while OBS kept sending.
+            Run.TailWatchObs(input.Obs == StreamChain.ObsState.Streaming, facts.ObsSaidStreamStopped, UtcNow());
 
             if (input.BroadcastState == "live")
             {

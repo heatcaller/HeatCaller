@@ -445,6 +445,9 @@ public sealed partial class MainForm
             Quality = quality?.Name,
             OnAirScene = _onAirScene,
             EndedWords = _streamEndedWords,
+
+            // Bug hunt 28 lookback: a link that dropped or is just back doesn't end Go live's wait on YouTube.
+            ObsSaidStreamStopped = _obsLink?.Status is { Connected: true, StreamKnown: true, Streaming: false },
         };
     }
 

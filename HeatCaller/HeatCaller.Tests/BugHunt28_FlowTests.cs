@@ -95,7 +95,7 @@ public sealed class BugHunt28_FlowTests
                 ObsOnThisPc = () => true,
                 ServerRunning = () => true,
                 PageAnswers = (_, _) => Task.FromResult(true),
-                MeasureUpload = _ => Task.FromResult<double?>(null),
+                MeasureUpload = _ => { Measures++; return Task.FromResult(MeasureGives); },
                 Delay = (_, _) => Task.CompletedTask,
             }, Screen);
         }
@@ -108,6 +108,8 @@ public sealed class BugHunt28_FlowTests
         public StreamNightFlow Flow { get; }
         public bool CollectionCurrent { get; set; } = true;
         public bool? Whole { get; set; } = true;
+        public int Measures { get; set; }
+        public double? MeasureGives { get; set; }
 
         public async Task ConnectedAsync()
         {
@@ -299,7 +301,9 @@ public sealed class BugHunt28_FlowTests
         Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.Recording));
 
         Assert.False(await rig.Flow.FixWhatItCanAsync(CancellationToken.None));
-        Assert.Equal(new[] { StreamNightRules.RecordingStopsSetUp }, rig.Screen.Told);
+
+        // Bug hunt 28 lookback: Fix all's own words, never "press Go live again".
+        Assert.Equal(new[] { StreamNightRules.RecordingStopsSetUpFix }, rig.Screen.Told);
     }
 
     [Fact]
@@ -391,6 +395,145 @@ public sealed class BugHunt28_FlowTests
         Assert.Equal(StreamRun.State.Stopped, steps[^1].State);
         Assert.Equal(StreamNightFlow.StoppedTryingWords, steps[^1].Words);
         Assert.Equal(StreamRun.State.Stopped, rig.Screen.Run.Outcome);
+    }
+
+    // ================================================================ lookback
+
+    [Fact]
+    public async Task Lookback_Fix_all_with_obs_recording_says_press_the_fix_button_not_go_live()
+    {
+        using var rig = new ObsRig(new FakeObs { Recording = true });
+        rig.CollectionCurrent = false;
+        rig.Whole = false;
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.Recording));
+
+        Assert.False(await rig.Flow.FixWhatItCanAsync(CancellationToken.None));
+
+        // Before: "then press Go live again", which makes tonight's broadcast and starts the stream.
+        Assert.Equal(new[] { StreamNightRules.RecordingStopsSetUpFix }, rig.Screen.Told);
+        Assert.DoesNotContain(rig.Screen.Told, w => w.Contains("Go live", StringComparison.Ordinal));
+        Assert.Equal(
+            "OBS is recording, so HeatCaller can't set it up now. Stop the recording in OBS, then press the Fix button again.",
+            StreamNightRules.RecordingStopsSetUpFix);
+        Assert.Equal(0, rig.Count("StartStream"));
+    }
+
+    [Fact]
+    public void Lookback_Go_live_counts_as_coming_back_only_while_the_gave_up_light_offers_it()
+    {
+        var now = new DateTime(2026, 11, 30, 20, 0, 0, DateTimeKind.Utc);
+        Assert.True(StreamNightRules.GoLiveAfterObsGaveUp(now.AddMinutes(-2), string.Empty, now));
+        Assert.True(StreamNightRules.GoLiveAfterObsGaveUp(now.AddMinutes(-2), ObsSetupPlan.StartingSoon, now));
+
+        // Stop pressed since: a new stream, opened on Starting soon as usual.
+        Assert.False(StreamNightRules.GoLiveAfterObsGaveUp(now.AddMinutes(-2), ObsSetupPlan.ThatsIt, now));
+        Assert.False(StreamNightRules.GoLiveAfterObsGaveUp(now - StreamChain.GaveUpShownFor, string.Empty, now));
+        Assert.False(StreamNightRules.GoLiveAfterObsGaveUp(null, string.Empty, now));
+    }
+
+    [Fact]
+    public async Task Lookback_Go_live_after_obs_gave_up_mid_race_keeps_its_picture_and_wants_no_starting_soon()
+    {
+        using var rig = new ObsRig(new FakeObs { Streaming = true });
+        rig.Settings.ObsStartStopWithGoLive = false;
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.Streaming));
+
+        // OBS loses YouTube, tries again, and gives up: the stream stops by itself.
+        await rig.Fake.SendEventAsync("StreamStateChanged", new { outputActive = true, outputState = "OBS_WEBSOCKET_OUTPUT_RECONNECTING" });
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.Reconnecting));
+        await rig.Fake.StreamStateAsync(false);
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.GaveUpUtc is not null));
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+        await Task.Delay(300);
+
+        // Before: Starting soon went on air mid-heat, and the night "wanted" it until Racing was pressed.
+        Assert.False(rig.SceneAsked(ObsSetupPlan.StartingSoon));
+        Assert.Equal(string.Empty, rig.Flow.TopTailWanted);
+    }
+
+    [Fact]
+    public async Task Lookback_Go_live_after_obs_gave_up_and_then_stop_opens_on_starting_soon_not_the_closing_card()
+    {
+        using var rig = new ObsRig(new FakeObs { Streaming = true });
+        rig.Settings.ObsStartStopWithGoLive = false;
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.Streaming));
+        await rig.Fake.SendEventAsync("StreamStateChanged", new { outputActive = true, outputState = "OBS_WEBSOCKET_OUTPUT_RECONNECTING" });
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.Reconnecting));
+        await rig.Fake.StreamStateAsync(false);
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.GaveUpUtc is not null));
+
+        // The director presses Stop, sorts the internet out, then Go live.
+        await rig.Flow.StopStreamAsync(CancellationToken.None);
+        Assert.Equal(ObsSetupPlan.ThatsIt, rig.Flow.TopTailWanted);
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        // A new stream: not left on That's it for tonight.
+        Assert.True(await TestLinks.Within(Wait, () => rig.SceneAsked(ObsSetupPlan.StartingSoon)));
+        Assert.Equal(ObsSetupPlan.StartingSoon, rig.Flow.TopTailWanted);
+    }
+
+    [Fact]
+    public void Lookback_A_blip_on_the_link_to_obs_doesnt_end_the_wait_on_youtube()
+    {
+        var t0 = new DateTime(2026, 11, 30, 19, 0, 0, DateTimeKind.Utc);
+        var run = new StreamRunTracker();
+        run.Start(StreamPageLayout.LongRun.GoLive, t0);
+        run.Report(new StreamRun.Report(StreamRun.Id.YouTubeShows, StreamRun.State.Running), t0.AddSeconds(2));
+        run.End(t0.AddSeconds(2));
+        run.TailWatchObs(obsStreaming: true, obsSaidStopped: false, t0.AddSeconds(5));
+
+        // The link drops ("connecting") and comes back ("connected") before OBS says it streams.
+        run.TailWatchObs(obsStreaming: false, obsSaidStopped: false, t0.AddSeconds(10));
+        run.TailWatchObs(obsStreaming: false, obsSaidStopped: false, t0.AddSeconds(12));
+
+        // Before: the wait ended as done with no words, and "check YouTube Studio" was never said.
+        Assert.True(run.Tail);
+        run.TailOver(shown: false, t0.AddSeconds(2) + StreamRun.YouTubeShowsLimit);
+        Assert.Equal(StreamRun.YouTubeNotShownYet, run.Current!.Words);
+
+        // OBS itself saying the stream stopped still ends it quietly.
+        var stopped = new StreamRunTracker();
+        stopped.Start(StreamPageLayout.LongRun.GoLive, t0);
+        stopped.Report(new StreamRun.Report(StreamRun.Id.YouTubeShows, StreamRun.State.Running), t0.AddSeconds(2));
+        stopped.End(t0.AddSeconds(2));
+        stopped.TailWatchObs(obsStreaming: true, obsSaidStopped: false, t0.AddSeconds(5));
+        stopped.TailWatchObs(obsStreaming: false, obsSaidStopped: true, t0.AddSeconds(20));
+        Assert.False(stopped.Tail);
+        Assert.Equal(StreamRun.State.Done, stopped.Outcome);
+    }
+
+    [Fact]
+    public void Lookback_The_page_ends_the_wait_only_on_what_obs_said()
+    {
+        var page = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "StreamPageControl.cs"));
+        Assert.Contains("Run.TailWatchObs(input.Obs == StreamChain.ObsState.Streaming, facts.ObsSaidStreamStopped, UtcNow());", page);
+
+        var main = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "MainForm.StreamPage.cs"));
+        Assert.Contains("ObsSaidStreamStopped = _obsLink?.Status is { Connected: true, StreamKnown: true, Streaming: false },", main);
+    }
+
+    [Fact]
+    public async Task Lookback_With_obs_recording_and_set_up_the_upload_isnt_measured_and_thrown_away()
+    {
+        using var rig = new ObsRig(new FakeObs { Recording = true });
+        rig.MeasureGives = 4.0;
+        rig.Settings.StreamUploadMbps = 0;
+        rig.Settings.StreamUploadMeasuredUtc = null;
+        Assert.True(UploadCheck.Needed(rig.Settings.StreamQualityName, 0, null, DateTime.UtcNow));
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status.Recording));
+
+        await rig.Flow.FixWhatItCanAsync(CancellationToken.None);
+
+        // Before: measured and kept, the quality never put into OBS, and the next Go live didn't measure.
+        Assert.Equal(0, rig.Measures);
+        Assert.Equal(0, rig.Settings.StreamUploadMbps);
+        Assert.DoesNotContain(rig.Screen.Steps, s => s.Id == StreamRun.Id.MeasureUpload);
+        Assert.Contains(rig.Screen.Steps, s => s is { Id: StreamRun.Id.FillCamera, State: StreamRun.State.Running });
     }
 
     private static string RepoRoot()

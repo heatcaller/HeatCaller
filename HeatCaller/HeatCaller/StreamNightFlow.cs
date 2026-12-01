@@ -1315,7 +1315,11 @@ internal sealed class StreamNightFlow
         {
             StepStopped(words, person);
             SayLive(words);
-            _screen.Tell(words, "Go live");
+
+            // WHY (30 Nov 2026, bug hunt 28 lookback): a Fix both / Fix all
+            // that stopped showed its box titled "Go live", as if Go live had
+            // been pressed.
+            _screen.Tell(words, goingLive ? "Go live" : "Fix");
             return false;
         }
 
@@ -1327,8 +1331,15 @@ internal sealed class StreamNightFlow
         // Go live then did put the key in and start the stream. Only an OBS
         // that is streaming is left alone now; one that is only recording
         // and needs setting up stops at Set up OBS (below).
-        var recordingStopsSetUp = obs is { Status: { Connected: true, Streaming: false, Recording: true } }
-            && StreamNightRules.GoLiveSetsUpObs(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun);
+        //
+        // WHY (30 Nov 2026, bug hunt 28 lookback): with OBS only recording
+        // and set up already, the upload was still measured and kept, but
+        // the quality it picked was never put into OBS (OBS can't be set up
+        // while it records). Kept, it also stopped the next Go live from
+        // measuring, so the stream went out at the old quality on a weaker
+        // line. While OBS records the upload isn't measured at all: the
+        // first run after the recording stops measures it and puts it in.
+        var recordingNow = obs is { Status: { Connected: true, Streaming: false, Recording: true } };
 
         // What the run expects to do, so the page can sum the time left and
         // show what it passes over as already done.
@@ -1338,7 +1349,7 @@ internal sealed class StreamNightFlow
             SignedIn = TierTwo,
             ServerNeeded = _p.LaptopAddress(samePc) is null && !_p.ServerRunning(),
             ObsNeedsStarting = samePc && obs is not { Status.Connected: true },
-            MeasureNeeded = !recordingStopsSetUp && UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow()),
+            MeasureNeeded = !recordingNow && UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow()),
             ObsNeedsSettingUp = StreamNightRules.GoLiveSetsUpObs(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun),
             ObsStreaming = obs is { Status.Streaming: true },
             ObsStartsWithGoLive = S.ObsStartStopWithGoLive,
@@ -1453,7 +1464,12 @@ internal sealed class StreamNightFlow
         if (recording && StreamNightRules.GoLiveSetsUpObs(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun))
         {
             Step(StreamRun.Id.SetUpObs);
-            return Stop(StreamNightRules.RecordingStopsSetUp);
+
+            // WHY (30 Nov 2026, bug hunt 28 lookback): Fix both / Fix all
+            // stopping here said "then press Go live again" too. Go live
+            // makes tonight's broadcast and starts the stream, so a director
+            // fixing things early who did as told went live.
+            return Stop(goingLive ? StreamNightRules.RecordingStopsSetUp : StreamNightRules.RecordingStopsSetUpFix);
         }
 
         // Bug hunt 26 #23: OBS on another PC, the server running, and no
@@ -1468,7 +1484,8 @@ internal sealed class StreamNightFlow
         // WHY (29 Nov 2026, the build's review): measured whether or not OBS
         // is about to be set up - a club that set OBS up before has a blank
         // upload too, and a later night's venue is a different line.
-        var measured = await MeasureUploadIfNeededAsync(SayLive, token);
+        // Bug hunt 28 lookback: not while OBS records (see recordingNow above).
+        var measured = recording ? null : await MeasureUploadIfNeededAsync(SayLive, token);
 
         // WHY (30 Nov 2026, bug hunt 26 #2): Set up OBS was run only when
         // HeatCaller's collection was not the one in use. A Set up OBS that
@@ -1526,10 +1543,20 @@ internal sealed class StreamNightFlow
         // automatic scene switching off it stayed there until Racing was
         // pressed. An OBS that is already streaming keeps its picture now,
         // and the night doesn't "want" Starting soon either.
-        var startingSoon = StreamNightRules.GoLiveShowsStartingSoon(obs is not null && status.Connected, status.Streaming, _p.ObsCollectionCurrent());
+        //
+        // WHY (30 Nov 2026, bug hunt 28 lookback): that only covered OBS
+        // still sending. When OBS lost YouTube mid-race, tried again and gave
+        // up, the OBS to YouTube light offers Go live, and this put the
+        // stream back on Starting soon in the middle of a heat - and the
+        // night "wanted" it, so with automatic switching off it stayed until
+        // Racing was pressed. Coming back after OBS gave up keeps OBS's
+        // picture and what the night wanted, as a stream still sending does.
+        var cameBack = StreamNightRules.GoLiveAfterObsGaveUp(status.GaveUpUtc, TopTailWanted, _p.UtcNow());
+        var startingSoon = !cameBack
+            && StreamNightRules.GoLiveShowsStartingSoon(obs is not null && status.Connected, status.Streaming, _p.ObsCollectionCurrent());
 
         // Bug hunt 27 lookback: the night wants Starting soon now, reachable or not (TopTailWanted).
-        if (!status.Streaming)
+        if (!status.Streaming && !cameBack)
         {
             TopTailWanted = ObsSetupPlan.StartingSoon;
         }
@@ -2126,6 +2153,22 @@ internal static class StreamNightRules
     /// </summary>
     internal const string RecordingStopsSetUp =
         "OBS is recording, so HeatCaller can't set it up now. Stop the recording in OBS, then press Go live again.";
+
+    /// <summary>The same, when it stops Fix both or Fix all (bug hunt 28 lookback): never sent to Go live.</summary>
+    internal const string RecordingStopsSetUpFix =
+        "OBS is recording, so HeatCaller can't set it up now. Stop the recording in OBS, then press the Fix button again.";
+
+    /// <summary>
+    /// Whether this Go live is the stream coming back after OBS lost YouTube,
+    /// tried again and gave up (bug hunt 28 lookback): within the time the
+    /// OBS to YouTube light offers Go live for it (StreamChain.GaveUpShownFor).
+    /// The night is under way then, so Starting soon is not put on air -
+    /// unless Stop was pressed since (the night wants That's it for
+    /// tonight), when Go live opens on Starting soon as any new stream does.
+    /// </summary>
+    internal static bool GoLiveAfterObsGaveUp(DateTime? gaveUpUtc, string topTailWanted, DateTime nowUtc) =>
+        gaveUpUtc is { } gaveUp && nowUtc - gaveUp < StreamChain.GaveUpShownFor
+        && topTailWanted != ObsSetupPlan.ThatsIt;
 
     /// <summary>
     /// Whether Go live puts OBS on Starting soon (P8): connected, on

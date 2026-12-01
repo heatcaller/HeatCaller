@@ -115,6 +115,10 @@ public sealed class BugHunt28_PageTests
             var now = At(0);
             page.UtcNow = () => now;
             page.InputSource = () => Ready(now) with { Obs = obs };
+
+            // Bug hunt 28 lookback: OBS, still connected, says its stream stopped.
+            var facts = page.FactsSource!;
+            page.FactsSource = () => facts() with { ObsSaidStreamStopped = obs == StreamChain.ObsState.Connected };
             var changed = 0;
             page.Run.Changed += () => changed++;
 
