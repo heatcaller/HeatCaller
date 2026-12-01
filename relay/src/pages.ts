@@ -318,10 +318,23 @@ const STYLE = `
    pointer only, so a small, squashed window on a touch laptop or in the app
    was taken for a phone on its side. Now PORTRAIT_JS also has to find a
    phone-sized SCREEN (html.hc-phone), which no window size can fake. */
+/* THE VIDEO GOES WIDE (30 Nov 2026, Asher: "automatically go into landscape
+   when you turn the phone sideways on the live tab... only when the video is
+   docked"). html.hcwide is set by Live while its docked video plays there
+   (videoGoesWide), on Live's page and on the home-screen app's page holding
+   it: no notice, no tab bar, and the player fills the screen. */
 @media (orientation: landscape) and (max-height: 500px) and (hover: none) and (pointer: coarse) {
   html.hc-phone body::after { content: "Turn your phone upright"; position: fixed; inset: 0; z-index: 9999;
                 display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center;
                 background: var(--bg); color: var(--text); font-size: 1.2rem; font-weight: 600; }
+  html.hc-phone.hcwide body::after { display: none; }
+  html.hcwide body { overflow: hidden; }
+  html.hcwide nav.tabs { display: none; }
+  html.hcwide .hcdock:not([hidden]) { position: fixed; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: auto; max-width: none;
+                padding: 0 var(--sa-r) 0 var(--sa-l); border-radius: 0; box-shadow: none; z-index: 9998; background: #000;
+                display: flex; align-items: center; justify-content: center; }
+  html.hcwide .hcdock .hcvplayer { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+  html.hcwide .hcdock .hcdnote, html.hcwide .hcdock .hcdcorner, html.hcwide .hcdock .hcdsize { display: none; }
 }
 /* CLEAR OF THE CLOCK (30 Oct 2026, Asher: "all the pages on the relay load
    scrolled down a bit... hides the title of page"). viewport-fit=cover lets
@@ -1617,9 +1630,10 @@ a.hcvopen { display: flex; align-items: center; justify-content: center; min-hei
    scrolling under it; small, a corner player over the page. */
 .hcdock { position: sticky; top: calc(var(--stick-t) + var(--owe-h, 0px)); z-index: 20; background: var(--bg); padding: 6px 0 4px; }
 .hcdock[hidden] { display: none; }
-.hcdock .hcdbar { position: absolute; top: 12px; right: 6px; display: flex; gap: 6px; }
+.hcdock .hcdbar { position: absolute; z-index: 3; top: 6px; right: 6px; display: flex; gap: 6px; }
 .hcdock .hcdbar .page { min-width: 44px; min-height: 44px; padding: 0; background: rgba(0, 0, 0, 0.6); color: #FFFFFF; border-color: transparent; }
-.hcdock .hcdnote { font-size: 0.8rem; margin: 4px 0 0; }
+/* Above the player, close to it (30 Nov 2026, Asher). */
+.hcdock .hcdnote { font-size: 0.8rem; line-height: 1.3; margin: 0 0 3px; }
 .hcdock.small { position: fixed; top: auto; right: 10px; bottom: calc(70px + var(--sa-b)); width: 46vw; max-width: 280px; padding: 0;
                 border-radius: 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
 .hcdock.small .hcdnote { display: none; }
@@ -2000,6 +2014,18 @@ export function isPhoneScreen(width: number, height: number, touchPoints: number
   return touchPoints > 0 && width > 0 && height > 0 && Math.min(width, height) <= 500;
 }
 
+/**
+ * Whether Live's docked video fills a phone turned on its side (30 Nov 2026,
+ * Asher: "I want the video to automatically go into landscape when you turn
+ * the phone sideways on the live tab... only on the live tab when the video
+ * is docked"). Playing (not stopped), on Live itself (not the small window
+ * over another tab), on a phone. Plain JavaScript inside: it is put into the
+ * Live page as it is.
+ */
+export function videoGoesWide(watching: boolean, stopped: boolean, away: boolean, phone: boolean): boolean {
+  return watching && !stopped && !away && phone;
+}
+
 // Portrait only (7 Nov 2026, Asher: "disable landscape mode web app wide"):
 // ask the screen to stay upright. Only an installed app on Android grants
 // it; everywhere else it is refused, quietly, and the style's "Turn your
@@ -2013,9 +2039,37 @@ try {
 } catch (e) { /* not allowed here */ }
 // A phone: a touch screen whose short side is a phone's (screen, not window:
 // a laptop's window can be made as small as a phone, its screen can't).
+// WHY (30 Nov 2026, Asher: "it still shows turn your phone upright unless on
+// the live tab"): the small video on the other tabs of the home-screen app is
+// the Live page in a small frame, wider than it is tall, so the frame took
+// itself for a phone on its side and covered the video with the notice. Only
+// the top page marks a phone now; its notice covers every frame under it.
 try {
-  if ((${isPhoneScreen.toString()})(screen.width, screen.height, navigator.maxTouchPoints || 0)) document.documentElement.classList.add('hc-phone');
+  const hcTop = (function () { try { return window.top === window; } catch (e) { return false; } })();
+  if (hcTop && (${isPhoneScreen.toString()})(screen.width, screen.height, navigator.maxTouchPoints || 0)) document.documentElement.classList.add('hc-phone');
 } catch (e) { /* no screen size: no notice */ }
+// Free to turn, or held upright again (30 Nov 2026, Asher: the docked video
+// goes landscape when the phone turns, on Live only). Asked of the top page,
+// which is the one that asked to stay upright; refused quietly where a page
+// can't hold the screen.
+window.hcTurnFree = (free) => {
+  try {
+    const o = screen.orientation;
+    if (!o) return;
+    // Unlock alone goes back to the installed app's own setting, which is
+    // upright, so the screen is asked to follow the phone ('any') first.
+    if (free) {
+      const unlock = () => { try { if (typeof o.unlock === 'function') o.unlock(); } catch (e) { /* not allowed here */ } };
+      const asked = typeof o.lock === 'function' ? o.lock('any') : null;
+      if (asked && typeof asked.catch === 'function') asked.catch(unlock); else unlock();
+      return;
+    }
+    if (typeof o.lock === 'function') {
+      const asked = o.lock('portrait');
+      if (asked && typeof asked.catch === 'function') asked.catch(() => {});
+    }
+  } catch (e) { /* not allowed here */ }
+};
 `;
 
 /** Shared by every page: escaping, time formatting, and polling that stops when nobody is looking. */
@@ -10233,6 +10287,24 @@ const LIVE_VIDEO_JS = `
     return htmlHas('hcmini') || htmlHas('hcheld');
   }
   function corner() { return typeof hcMiniLeft === 'function' && hcMiniLeft(); }
+  // THE VIDEO GOES WIDE (see the style): marked on this page and, in the
+  // home-screen app, on the page holding it, whose notice and tab bar would
+  // otherwise sit over the player; and the screen is let turn while it is.
+  const PHONE = (function () {
+    try { return (${isPhoneScreen.toString()})(screen.width, screen.height, navigator.maxTouchPoints || 0); } catch (e) { return false; }
+  })();
+  function drawWide(leaving) {
+    const wide = !leaving && (${videoGoesWide.toString()})(shown !== null, gone, away(), PHONE);
+    try { document.documentElement.classList.toggle('hcwide', wide); } catch (e) { /* no class list here */ }
+    let top = window;
+    try { if (FRAMED) { parent.document.documentElement.classList.toggle('hcwide', wide); top = parent; } } catch (e) { /* no bar's page */ }
+    if (!PHONE) return;
+    try { if (typeof top.hcTurnFree === 'function') top.hcTurnFree(wide); } catch (e) { /* not allowed here */ }
+  }
+  try {
+    window.addEventListener('pagehide', () => drawWide(true));
+    window.addEventListener('pageshow', (e) => { if (e && e.persisted) drawWide(); });
+  } catch (e) { /* no page events here */ }
   function dockClass() {
     return 'hcdock' + (small ? ' small' : '') + (corner() ? ' left' : '');
   }
@@ -10266,6 +10338,7 @@ const LIVE_VIDEO_JS = `
     };
     drawSize = label;
     label();
+    size.className = 'page hcdsize';
     // The other corner (T6): remembered for the night on this phone.
     const move = button('\\u21C4', 'Move the player to the other corner', () => {
       const left = !corner();
@@ -10285,6 +10358,7 @@ const LIVE_VIDEO_JS = `
     try { document.documentElement.classList.toggle('hcmini', !!on); } catch (e) { /* no class list here */ }
     dock.className = dockClass();
     if (drawSize) drawSize();
+    drawWide();
   };
   // WHY (30 Nov 2026, asked by Asher after bug hunt 26): a tap on Listen
   // live closed this player without it being remembered, so the 20-second
@@ -10309,7 +10383,7 @@ const LIVE_VIDEO_JS = `
       if (was === 'open' || was === 'small') keep('closed');
     }
   };
-  window.hcVideoAway = () => { dock.className = dockClass(); if (drawSize) drawSize(); };
+  window.hcVideoAway = () => { dock.className = dockClass(); if (drawSize) drawSize(); drawWide(); };
   // WHY (30 Nov 2026, bug hunt 26 #9): a race video closes this player, and
   // the 20-second look below put it straight back beside the race video,
   // since the night's memory still said open. While a race video is open
@@ -10349,7 +10423,8 @@ const LIVE_VIDEO_JS = `
     box.appendChild(f);
     dock.appendChild(box);
     hcVideoAutoplay(f, box, { startMuted: quiet });
-    dock.appendChild(controls());
+    // On the video's own corner, so the note above it never sits under them.
+    box.appendChild(controls());
     const notes = [lowLatency ? 'The video runs a few seconds behind the timing.' : 'The video runs about 20 s behind the timing.'];
     if (testing) notes.unshift('Test stream. Only people with this link can see it.');
     // Listen goes off only for a tap on Watch live (bug hunt 19 #39): a
@@ -10369,8 +10444,12 @@ const LIVE_VIDEO_JS = `
         notes.push('Listen is still on. The video plays without sound: Tap for sound turns Listen off.');
       }
     }
-    dock.appendChild(hcVel('p', 'note hcdnote', notes.join(' ')));
+    // WHY (30 Nov 2026, Asher: "move the video runs a few seconds behind
+    // above the video. keep it pretty tight to the top of the video"): it
+    // was under the player, between the video and the board.
+    dock.insertBefore(hcVel('p', 'note hcdnote', notes.join(' ')), box);
     drawButton();
+    drawWide();
     // Docked by itself on a page kept out of sight (bug hunt 26 #9): the
     // tabs show it as the small window.
     if (!byTap) {
@@ -10388,9 +10467,11 @@ const LIVE_VIDEO_JS = `
     }
     if (byUser) keep('closed');
     drawButton();
+    drawWide();
   }
   function stopped() {
     gone = true;
+    drawWide();
     dock.className = 'hcdock' + (small ? ' small' : '');
     dock.textContent = '';
     const box = hcVel('div', 'hcvplayer');
@@ -10416,7 +10497,7 @@ const LIVE_VIDEO_JS = `
     res.href = '/c/' + encodeURIComponent(CLUB) + '/results';
     box.appendChild(res);
     dock.appendChild(box);
-    dock.appendChild(controls());
+    box.appendChild(controls());
   }
   function drawButton() {
     watch.textContent = '';
