@@ -91,7 +91,7 @@ public class CameraTrustTests
     public void A_black_picture_with_an_app_open_names_it_with_a_capital()
     {
         var light = StreamChain.CameraAndObs(SettingUp with { Picture = StreamChain.Picture.Black, CameraHeldBy = "the Windows Camera app" });
-        Assert.Equal("The camera picture is black. The Windows Camera app is using the camera: close it, then press Restart camera.", light.Words);
+        Assert.Equal("The camera picture is black. The Windows Camera app may be using it: if the picture doesn't come back, close that app, then press Restart camera.", light.Words); // bug hunt 28 lookback: a hint now
     }
 
     [Fact]

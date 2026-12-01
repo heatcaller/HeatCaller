@@ -322,7 +322,7 @@ public sealed class BugHunt27_CameraTests
     public void M7_The_light_says_the_app_is_using_the_camera()
     {
         var light = StreamChain.CameraAndObs(SettingUp with { Picture = StreamChain.Picture.Black, CameraHeldBy = "Microsoft Teams" });
-        Assert.Equal("The camera picture is black. Microsoft Teams is using the camera: close it, then press Restart camera.", light.Words);
+        Assert.Equal("The camera picture is black. Microsoft Teams may be using it: if the picture doesn't come back, close that app, then press Restart camera.", light.Words); // bug hunt 28 lookback: a call app is a hint
     }
 
     [Fact]

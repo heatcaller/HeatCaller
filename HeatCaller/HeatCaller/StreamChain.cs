@@ -347,9 +347,11 @@ public static class StreamChain
         // WHY (30 Nov 2026, bug hunt 27 M7): the app named is now one
         // Windows says is using the camera at this moment, not one that is
         // merely open, so the words say so plainly.
-        var heldBy = StreamWiring.AppHoldsCamera(i.ObsOnThisPc, i.CameraHeldBy)
-            ? $"{Capital(i.CameraHeldBy)} is using the camera: close it, then press Restart camera."
-            : null;
+        // WHY (30 Nov 2026, bug hunt 28 lookback): every app was told to be
+        // closed before pressing Restart camera, while HeatCaller restarted
+        // the camera itself for all but the camera makers' apps; the words
+        // follow the restart's own rule now (StreamWiring.CameraHeldByWords).
+        var heldBy = StreamWiring.CameraHeldByWords(i.ObsOnThisPc, i.CameraHeldBy);
 
         if (i.Picture == Picture.Black)
         {

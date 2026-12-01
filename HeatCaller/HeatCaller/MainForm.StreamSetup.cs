@@ -242,6 +242,10 @@ public sealed partial class MainForm
     // 30 Nov 2026 (Asher): restarts HeatCaller made by itself for the camera's current problem
     // (StreamWiring.AutoRestartCameraDue; bug hunt 27 M1: counted by StreamWiring.AutoRestartCountAfter).
     private StreamWiring.AutoRestartCount _autoRestart = StreamWiring.AutoRestartCount.Fresh;
+
+    // Bug hunt 28 lookback: the app last named as using the camera, and whether a try was given back this spell (StreamWiring.AutoRestartAfterAppGone).
+    private string _autoRestartHeldBy = string.Empty;
+    private bool _autoRestartGivenBack;
     private (StreamChain.Picture Picture, bool Unplugged, bool Failing) _cameraLogged = (StreamChain.Picture.Unknown, false, false);
 
     // Between OBS's snapshots (StreamWiring.KbpsBetween, SkippedPercentBetween).
@@ -899,7 +903,8 @@ public sealed partial class MainForm
             // camera never ran. Once a connection, before anything is
             // streamed in this run, Starting soon goes up so the camera is
             // checked (StreamWiring.PreLiveShowsStartingSoon).
-            if (status.Streaming)
+            // Bug hunt 28 lookback: a recording seen this run counts too (its closing card is tonight's own).
+            if (status.Streaming || status.Recording)
             {
                 _streamSeenThisRun = true;
             }
@@ -911,10 +916,21 @@ public sealed partial class MainForm
                     seenScene, Flow.BeRightBack, _autoBrbOn, _streamSeenThisRun || Flow.TopTailWanted.Length > 0, _streamMainRunning);
                 _preLiveSceneDone = true;
 
-                if (startingSoon)
+                // WHY (30 Nov 2026, bug hunt 28 lookback): OBS was switched with
+                // automatic scene switching off; now only with it on, else the
+                // director is told to press Starting soon (StreamWiring.PreLiveStepFor).
+                var step = StreamWiring.PreLiveStepFor(startingSoon, _settings.ObsSwitchScenes);
+
+                if (step == StreamWiring.PreLiveStep.SwitchToStartingSoon)
                 {
                     obs.SwitchTo(ObsSetupPlan.StartingSoon);
-                    var words = StreamWiring.PreLiveStartingSoonWords(seenScene);
+                }
+
+                if (step != StreamWiring.PreLiveStep.None)
+                {
+                    var words = step == StreamWiring.PreLiveStep.SwitchToStartingSoon
+                        ? StreamWiring.PreLiveStartingSoonWords(seenScene)
+                        : StreamWiring.PreLivePressStartingSoonWords(seenScene);
                     _obsSays.Text = words;
                     OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {words}");
                 }
@@ -947,6 +963,11 @@ public sealed partial class MainForm
                 // always try 1 of 3, every few seconds. Counted by the pure
                 // rule now, which resets only on a moving picture or a new problem.
                 _autoRestart = StreamWiring.AutoRestartCountAfter(_autoRestart, cameraLight, cameraInput.Picture, cameraInput.CameraShotsFailing);
+
+                // Bug hunt 28 lookback: an app named that didn't hold the restart back, now closed, gives one try back.
+                var heldByNow = cameraInput.ObsOnThisPc ? _cameraHeldBy : string.Empty;
+                (_autoRestart, _autoRestartGivenBack, _autoRestartHeldBy) = StreamWiring.AutoRestartAfterAppGone(_autoRestart, _autoRestartGivenBack, _autoRestartHeldBy, heldByNow,
+                    StreamWiring.CameraProblemOf(cameraLight, cameraInput.Picture, cameraInput.CameraShotsFailing) != StreamWiring.CameraProblem.None);
 
                 // Bug hunt 27 L4: an app here only holds the camera with OBS on this laptop.
                 // Bug hunt 27 L5: never under Go live, Set up OBS or Fix all.
@@ -1813,7 +1834,16 @@ public sealed partial class MainForm
 
         // WHY (30 Nov 2026, the cord pulled): a camera source OBS isn't
         // drawing can hand back an old picture, which isn't frozen.
-        if (await ObsSetup.CameraActiveAsync(obs, token) == false)
+        var cameraShown = await ObsSetup.CameraActiveAsync(obs, token);
+
+        // WHY (30 Nov 2026, bug hunt 28 lookback): the first watch OBS answers
+        // decides Starting soon before going live, camera shown or not
+        // (StreamWiring.PreLiveAfterWatch); it used to wait for the camera to
+        // leave the program scene, maybe hours later.
+        var (preLiveDone, readScene) = StreamWiring.PreLiveAfterWatch(_preLiveSceneDone, cameraShown);
+        _preLiveSceneDone = preLiveDone;
+
+        if (cameraShown == false)
         {
             _cameraWatch.Clear();
             _cameraShotsFailed = 0;
@@ -1837,7 +1867,7 @@ public sealed partial class MainForm
             }
 
             // Bug hunt 28 #2: OBS's program scene, once a connection, for the tick to decide on Starting soon.
-            if (!_preLiveSceneDone)
+            if (readScene)
             {
                 _notShownProgramScene = await ProgramSceneAsync(obs, token);
             }

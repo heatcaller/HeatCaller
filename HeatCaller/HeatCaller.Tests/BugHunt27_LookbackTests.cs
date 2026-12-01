@@ -79,7 +79,7 @@ public class BugHunt27_LookbackTests
             NowUtc = DateTime.UtcNow, VideoOn = true, Obs = StreamChain.ObsState.Connected, ObsHost = "localhost", ObsOnThisPc = true,
             ObsSetUp = true, CameraName = "Elgato Facecam 4K", CameraShotsFailing = true, CameraHeldBy = named!, WebServerRunning = true,
         });
-        Assert.StartsWith("OBS isn't giving HeatCaller a picture from the camera. Another app (msedge) is using the camera", light.Words);
+        Assert.StartsWith("OBS isn't giving HeatCaller a picture from the camera. Another app (msedge) may be using it", light.Words); // bug hunt 28 lookback: a hint now
     }
 
     // --- OBS: what the night wants now wins over a stale opening or closing scene ---
