@@ -216,6 +216,40 @@ public sealed class BugHunt29_YouTubeTests : IDisposable
     }
 
     [Fact]
+    public async Task Y1_A_broadcast_brought_back_waiting_for_live_is_checked_at_the_next_go_live()
+    {
+        // Go live pressed as Public, HeatCaller restarted, Who can watch changed to Unlisted.
+        SavedTonight(goLivePressed: true);
+        _google.On(IsGet, _ => FakeGoogle.Json(Items(Broadcast(privacy: "public", kids: false))));
+        UpdatesAnswer();
+
+        var night = Night();
+        Assert.Equal(YouTubeResume.Attached, await night.TryResumeAsync(CancellationToken.None));
+        Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
+        Assert.Equal(0, Updates);
+
+        // Before: "already on its way", and it went live Public.
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+        var update = Assert.Single(_google.Calls, IsUpdate);
+        Assert.Equal("unlisted", night.Broadcast!.PrivacyStatus);
+        Assert.Contains("made it Unlisted", night.PlanNote);
+
+        // Made for kids, when known, goes back as it was: an update never clears it.
+        Assert.False(JsonNode.Parse(update.Body)!["status"]!["selfDeclaredMadeForKids"]!.GetValue<bool>());
+
+        // Pressed again, all matches now: nothing more is sent.
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+        Assert.Equal(1, Updates);
+    }
+
+    [Fact]
+    public void Y8_The_test_can_be_stopped_from_before_obs_is_asked_to_start()
+    {
+        var test = Between(Source("StreamNightFlow.cs"), "public async Task TestTheStreamAsync(", "internal static class StreamNightRules");
+        Assert.True(test.IndexOf("_testStop = stop;", StringComparison.Ordinal) < test.IndexOf("ObsSetup.StartStreamAsync(obs, token)", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Y1_Latency_on_a_live_broadcast_is_said_as_for_the_next_one()
     {
         Assert.Contains("while it's live", YouTubeWords.LatencyDiffers("low", "ultraLow", onAir: true));

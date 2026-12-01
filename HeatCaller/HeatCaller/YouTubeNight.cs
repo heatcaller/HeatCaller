@@ -772,6 +772,15 @@ internal sealed class YouTubeNight
                     // got no answer) stayed unbound for every press, and
                     // YouTube never went live however long OBS streamed.
                     // Go live binds it now, then waits as before.
+                    // WHY (1 Dec 2026, bug hunt 29 #Y1, lookback): a broadcast
+                    // brought back after a restart as waiting for live never
+                    // went through FindOrMake, so a Who can watch changed before
+                    // the restart was never checked. Checked here too.
+                    if (State == YouTubeNightState.WaitingForLive)
+                    {
+                        Broadcast = await MatchPlanAsync(Broadcast, null, ct, press).ConfigureAwait(false);
+                    }
+
                     if (State == YouTubeNightState.WaitingForLive && NeedsBinding(Broadcast, goLivePressed: true, _plan.StreamId))
                     {
                         Broadcast = await _api.BindAsync(Broadcast.Id, _plan.StreamId, ct, press).ConfigureAwait(false);

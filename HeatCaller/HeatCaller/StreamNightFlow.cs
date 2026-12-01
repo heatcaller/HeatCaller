@@ -1669,6 +1669,8 @@ internal sealed class StreamNightFlow
     /// Ends Test the stream if it is running, and waits for it to tidy up.
     /// It then says nothing: Stop's words are the ones left (bug hunt 29 #Y8).
     /// </summary>
+    internal static readonly TimeSpan TestEndsWithin = TimeSpan.FromSeconds(30);
+
     internal async Task EndTheTestAsync()
     {
         if (_testStop is not { } stop)
@@ -1678,7 +1680,9 @@ internal sealed class StreamNightFlow
 
         var done = _testDone;
         stop.Cancel();
-        await done;
+
+        // Never held for good: a test that broke off before its tidy-up has nothing left to wait for.
+        await Task.WhenAny(done, Task.Delay(TestEndsWithin));
     }
 
     public async Task<bool> StopStreamAsync(CancellationToken token)
@@ -1970,6 +1974,12 @@ internal sealed class StreamNightFlow
         var startedObs = false;
         var marked = -1;
         _screen.ShowTesting(true);
+
+        // Bug hunt 29 #Y8: from here, so a Stop while OBS starts is seen too.
+        using var stop = new CancellationTokenSource();
+        var testEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _testStop = stop;
+        _testDone = testEnded.Task;
         SayLive("Testing the stream, from the camera to drivers' phones. This takes about a minute.");
 
         // Bug hunt 26 #7: from before OBS is asked to start, so the piece the test's own stream opens is after it.
@@ -1992,11 +2002,7 @@ internal sealed class StreamNightFlow
         // the stream to finish", then said "The test didn't pass: Not
         // finished in time" over Stop's own words. Stop now ends the test
         // (EndTheTestAsync): the loop leaves at once, tidies up as before,
-        // and says nothing.
-        using var stop = new CancellationTokenSource();
-        var testEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _testStop = stop;
-        _testDone = testEnded.Task;
+        // and says nothing. (Set up above, before OBS is asked to start.)
         _testing = true;
         long firstBytes = -1;
         StreamRun.Report? said = null;

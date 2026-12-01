@@ -360,8 +360,24 @@ internal sealed class YouTubeLive
         {
             ["id"] = broadcast.Id,
             ["snippet"] = snippet,
-            ["status"] = new JsonObject { ["privacyStatus"] = PrivacyFor(privacy) },
+            ["status"] = StatusForUpdate(broadcast, privacy),
         };
+    }
+
+    // Google's update page lists privacyStatus as the only status field an
+    // update takes; the brief for bug hunt 29 read it as taking made for kids
+    // too. Sent back as it is when known, so under either reading an update
+    // never clears it.
+    private static JsonObject StatusForUpdate(YouTubeBroadcast broadcast, string privacy)
+    {
+        var status = new JsonObject { ["privacyStatus"] = PrivacyFor(privacy) };
+
+        if (broadcast.MadeForKids is { } kids)
+        {
+            status["selfDeclaredMadeForKids"] = kids;
+        }
+
+        return status;
     }
 
     /// <summary>The broadcast by id, or null when it isn't there any more.</summary>
