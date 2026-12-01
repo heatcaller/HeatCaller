@@ -383,7 +383,8 @@ public sealed class BugHunt27_YouTubeTests : IDisposable
     [InlineData(false, null, "UC-B", "TakeIt")]
     [InlineData(true, "UC-A", "UC-A", "KeepTonightsNight")]
     [InlineData(true, "UC-A", "UC-B", "Refuse")]
-    [InlineData(true, null, "UC-A", "Refuse")]
+    // CHANGED (bug hunt 27 lookback): nobody signed in before, so no channel to keep: taken.
+    [InlineData(true, null, "UC-A", "KeepTonightsNight")]
     public void L15_A_sign_in_that_finishes_while_the_stream_goes_out_keeps_tonights_night(
         bool goingOut, string? before, string now, string finish)
     {

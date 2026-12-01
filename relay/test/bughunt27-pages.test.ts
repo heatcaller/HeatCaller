@@ -206,6 +206,20 @@ describe("bug hunt 27 L13: Home's Watch reaches the Live page kept for its Liste
     assert.equal(t.asked(), 1);
   });
 
+  // Lookback (30 Nov 2026): Home's Watch leaves ?watch=1 in the bar's address,
+  // so Back onto Live later went through hcGo with it and stopped Listen.
+  it("Back onto a Live address that still says watch=1 brings Live back as it was, still listening", () => {
+    const t = liveListeningUnderHome(false);
+    t.run("hcGo('/c/acme-rc/live?watch=1', true);");
+    assert.equal(t.liveTab!.className, "", "Live is on show");
+    assert.equal(t.asked(), 0, "Back is not a tap on Watch");
+  });
+
+  it("Back is passed as Back by the tabs' own history handler", () => {
+    assert.match(engine, /hcGo\(path, true\);\s*return;/);
+    assert.match(engine, /hcCount\('back_used'\); hcGo\(path, true\);/);
+  });
+
   it("the Live tab tapped on its own brings Live back as it was, still listening", () => {
     const t = liveListeningUnderHome(false);
     t.run("hcGo('/c/acme-rc/live');");

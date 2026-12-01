@@ -817,7 +817,11 @@ public static class StreamChain
         // above are only read while signed in), so nothing on the page led
         // back to Sign in with YouTube. Only while there is no video yet: a
         // pasted link is still what phones play.
-        if (i.YouTubeSignInLost && !i.SignedInToYouTube && i.OpenPieceVideoId.Length == 0)
+        // WHY (30 Nov 2026, bug hunt 27 lookback): this also held while live,
+        // above the row that asks for tonight's link, so a stream gone out
+        // through the paste-the-link path kept only a Sign in button all
+        // night and never offered Paste the link. Before going live only.
+        if (i.YouTubeSignInLost && !i.SignedInToYouTube && i.OpenPieceVideoId.Length == 0 && !Live(i))
         {
             return new(LinkId.YouTube, name, Light.Amber, YouTubeWords.SignInLost, Fix.SignInToYouTube);
         }

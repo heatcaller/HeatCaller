@@ -984,17 +984,19 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         if (unconfirmed.Length > 0)
         {
             string? sceneNow = null;
+            string? topTailNow = null;
 
             try
             {
                 sceneNow = SceneOnReconnect?.Invoke();
+                topTailNow = TopTailOnReconnect?.Invoke();
             }
             catch (Exception)
             {
                 // The window is closing; OBS is left as it is.
             }
 
-            if (SceneAfterReconnect(unconfirmed, sceneNow) is { Length: > 0 } scene)
+            if (SceneAfterReconnect(unconfirmed, sceneNow, topTailNow) is { Length: > 0 } scene)
             {
                 Ask(scene);
             }
@@ -1262,6 +1264,9 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     /// </summary>
     public Func<string?>? SceneOnReconnect { get; set; }
 
+    /// <summary>The opening or closing scene the night wants now, empty for none, null when not known (bug hunt 27 lookback). Called on the link's thread.</summary>
+    public Func<string?>? TopTailOnReconnect { get; set; }
+
     /// <summary>
     /// The scene to ask for as the link comes back: only when the last one
     /// asked for was never confirmed by OBS, and then the one for the race as
@@ -1277,13 +1282,34 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     /// moving on replaces them only by asking for a new scene, which then
     /// becomes the unconfirmed one.
     /// </summary>
-    internal static string SceneAfterReconnect(string? unconfirmed, string? sceneNow)
+    /// <param name="topTailNow">
+    /// The opening or closing scene the night wants now (StreamNightFlow.TopTailWanted):
+    /// empty for the race's own scenes, null when not known (no night yet),
+    /// which keeps the rule above.
+    /// WHY (30 Nov 2026, bug hunt 27 lookback): an unconfirmed Be right back
+    /// or That's it for tonight was asked for again after Stop or Go live had
+    /// moved the night on while the link was known to be down. What the night
+    /// wants now wins.
+    /// </param>
+    internal static string SceneAfterReconnect(string? unconfirmed, string? sceneNow, string? topTailNow = null)
     {
         var missed = (unconfirmed ?? string.Empty).Trim();
 
         if (missed.Length == 0)
         {
             return string.Empty;
+        }
+
+        if (topTailNow is not null)
+        {
+            if (topTailNow.Trim().Length > 0)
+            {
+                return topTailNow.Trim();
+            }
+
+            // The night is on the race's scenes: an opening or closing scene
+            // missed since has been let go (Back to the race, the first heat).
+            return string.IsNullOrWhiteSpace(sceneNow) ? string.Empty : sceneNow.Trim();
         }
 
         if (ObsSetupPlan.TopTailScenes.Contains(missed, StringComparer.Ordinal))

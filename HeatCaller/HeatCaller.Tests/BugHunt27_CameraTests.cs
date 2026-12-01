@@ -193,7 +193,7 @@ public sealed class BugHunt27_CameraTests
     public void M2_L2_The_tick_clears_the_camera_watch_only_after_a_swap_that_happened()
     {
         var tick = Source("MainForm.StreamSetup.cs");
-        var swap = tick.IndexOf("laptopCameraGivesWay: false);", tick.IndexOf("backStep == StreamWiring.CameraBackStep.SwapBack", StringComparison.Ordinal), StringComparison.Ordinal);
+        var swap = tick.IndexOf("laptopCameraGivesWay: _cameraBackLaptopGivesWay);", tick.IndexOf("backStep == StreamWiring.CameraBackStep.SwapBack", StringComparison.Ordinal), StringComparison.Ordinal);
         var put = tick.IndexOf("if (Flow.SavedCameraPutBack)", swap, StringComparison.Ordinal);
         var clear = tick.IndexOf("_cameraWatchClear = true;", put, StringComparison.Ordinal);
         Assert.True(swap > 0 && put > swap && clear > put && clear - put < 600, "the watch is cleared right after a swap that happened");
@@ -201,7 +201,10 @@ public sealed class BugHunt27_CameraTests
     }
 
     [Fact]
-    public async Task M2_The_stand_in_is_kept_until_the_clubs_camera_gives_a_moving_picture()
+    // CHANGED (30 Nov 2026, bug hunt 27 lookback): the stand-in was kept until the
+    // Facecam gave a picture, but nothing ever put it back, and keeping it re-armed
+    // the swap against a laptop camera then picked by hand. It is forgotten at once.
+    public async Task M2_The_stand_in_is_forgotten_once_the_clubs_camera_is_put_back()
     {
         using var rig = new Rig(Laptop, ("Integrated Camera", Laptop, true), ("Elgato Facecam 4K", Facecam, false));
         rig.Settings.StreamCameraDeviceId = Facecam;
@@ -215,19 +218,12 @@ public sealed class BugHunt27_CameraTests
         Assert.True(rig.Flow.SavedCameraPutBack);
         Assert.Equal(Facecam, rig.CameraSet());
 
-        // Before: the stand-in was forgotten here. Kept until the Facecam gives a picture.
-        Assert.Equal(Laptop, rig.Flow.StandInCamera);
-        Assert.True(rig.Flow.StandInAwaitingPicture);
-
-        // Looked at again (connect, Go live) with the Facecam in OBS: still kept.
-        rig.CamerasNow(Facecam, ("Integrated Camera", Laptop, true), ("Elgato Facecam 4K", Facecam, true));
-        Assert.Null(await rig.Flow.FillCameraAsync(rig.Link, CancellationToken.None, pickIfMissing: false));
-        Assert.False(rig.Flow.SavedCameraPutBack);
-        Assert.Equal(Laptop, rig.Flow.StandInCamera);
-
-        rig.Flow.SavedCameraGavePicture();
         Assert.Null(rig.Flow.StandInCamera);
         Assert.False(rig.Flow.StandInAwaitingPicture);
+
+        // The director then picks the laptop camera in OBS by hand: the watch's rule leaves it alone.
+        IReadOnlyList<ObsCamera> both = [new("Integrated Camera", Laptop, true), new("Elgato Facecam 4K", Facecam, true)];
+        Assert.False(StreamNightRules.GoesBackToSavedCamera(Laptop, rig.Flow.StandInCamera, Facecam, both, laptopCameraGivesWay: false));
     }
 
     [Fact]
@@ -278,8 +274,9 @@ public sealed class BugHunt27_CameraTests
     public void L3_The_watch_and_the_tick_pass_the_rule_off_and_a_saved_camera_forgets_the_stand_in()
     {
         var setup = Source("MainForm.StreamSetup.cs");
-        Assert.Contains("_settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: false);", setup, StringComparison.Ordinal);
-        Assert.Contains("Flow.FillCameraAsync(obs, ct, pickIfMissing: false, laptopCameraGivesWay: false)", setup, StringComparison.Ordinal);
+        // CHANGED (bug hunt 27 lookback): off unless this run has seen the club camera away (StreamWiring.LaptopCameraGivesWay).
+        Assert.Contains("_settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: _cameraBackLaptopGivesWay);", setup, StringComparison.Ordinal);
+        Assert.Contains("Flow.FillCameraAsync(obs, ct, pickIfMissing: false, laptopCameraGivesWay: _cameraBackLaptopGivesWay)", setup, StringComparison.Ordinal);
 
         // Find cameras or the Camera box saving a camera clears a stale stand-in.
         var saved = setup.IndexOf("_settings.StreamCameraName = picked.Camera.Name;", StringComparison.Ordinal);
@@ -312,7 +309,8 @@ public sealed class BugHunt27_CameraTests
     public void M7_OBS_itself_is_never_named_and_an_app_not_on_the_list_goes_by_its_file_name()
     {
         Assert.Null(StreamWiring.CameraAppInUse([new(@"C:#Program Files#obs-studio#bin#64bit#obs64.exe", 5, 0)]));
-        Assert.Equal("Discord", StreamWiring.CameraAppInUse(
+        // CHANGED (bug hunt 27 lookback): an app not on the list is "another app (name)".
+        Assert.Equal("another app (Discord)", StreamWiring.CameraAppInUse(
         [
             new(@"C:#Program Files#obs-studio#bin#64bit#obs64.exe", 5, 0),
             new(@"C:#Users#Pat#AppData#Local#Discord#app-1.0.9#Discord.exe", 5, 0),

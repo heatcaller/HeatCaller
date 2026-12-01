@@ -4443,7 +4443,11 @@ function hcBringBack() {
   if (old) hcLetGo(old);
   hcSync();
 }
-function hcGo(path) {
+// back: the move is Back through the tabs (popstate), not a tap. WHY (30 Nov
+// 2026, bug hunt 27 lookback): Home's Watch leaves ?watch=1 in the bar's own
+// address, so Back onto Live later counted as "asked to watch" - Back alone
+// stopped Listen and popped the video up. Only a tap passes the ask on.
+function hcGo(path, back) {
   if (!hcInside(path)) return;
   if (hcKept) {
     let keptPath = hcHeldPath;
@@ -4457,7 +4461,7 @@ function hcGo(path) {
       // here and the page never saw it. It is now passed on, and the Live
       // page does what its own Watch live does: Listen stops and the video
       // docks and plays.
-      if (/[?&]watch=1(&|#|$)/.test(path)) {
+      if (!back && /[?&]watch=1(&|#|$)/.test(path)) {
         try { if (w && typeof w.hcWatchAsked === 'function') w.hcWatchAsked(); } catch (e) { /* not the Live page */ }
       }
       return;
@@ -4482,11 +4486,11 @@ try {
       if (hcHeldOnce === '' || hcPathOf(path) === hcPathOf(hcHeldOnce) || !hcInside(path)) return;
       hcHold(hcHeldOnce);
       if (typeof hcCount === 'function') hcCount('back_used');
-      hcGo(path);
+      hcGo(path, true);
       return;
     }
     if (hcHeld && hcPathOf(path) === hcPathOf(hcHeldPath)) { hcUnhold(); return; }
-    if (hcInside(path)) { if (typeof hcCount === 'function') hcCount('back_used'); hcGo(path); }
+    if (hcInside(path)) { if (typeof hcCount === 'function') hcCount('back_used'); hcGo(path, true); }
   });
 } catch (e) { /* no window events here */ }
 function hcTop() {

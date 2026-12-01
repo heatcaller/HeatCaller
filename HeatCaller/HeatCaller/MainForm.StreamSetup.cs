@@ -217,6 +217,9 @@ public sealed partial class MainForm
 
     // Bug hunt 27 M2, L2 (30 Nov 2026): a swap back running, when one may next be tried, and whether the on-air words were said for this return (StreamWiring.CameraBackStepFor).
     private bool _cameraBackRunning;
+
+    // Bug hunt 27 lookback (30 Nov 2026): this run has seen the club's camera away, so a laptop camera in OBS gives way when it comes back (StreamWiring.LaptopCameraGivesWay).
+    private volatile bool _cameraBackLaptopGivesWay;
     private DateTime _cameraBackNextUtc = DateTime.MinValue;
     private bool _cameraBackSaidOnAir;
 
@@ -956,7 +959,7 @@ public sealed partial class MainForm
                     try
                     {
                         // Bug hunt 27 L3: the watch only swaps back a stand-in HeatCaller put in.
-                        var doubt = await Flow.FillCameraAsync(obs, ct, pickIfMissing: false, laptopCameraGivesWay: false);
+                        var doubt = await Flow.FillCameraAsync(obs, ct, pickIfMissing: false, laptopCameraGivesWay: _cameraBackLaptopGivesWay);
 
                         if (Flow.SavedCameraPutBack)
                         {
@@ -1723,8 +1726,22 @@ public sealed partial class MainForm
 
             // The club's camera back in the list with a stand-in in OBS: the tick puts it back (_cameraBackDue).
             // Bug hunt 27 L3: only a stand-in HeatCaller put in; a laptop camera picked in OBS by hand is left alone.
+            // WHY (30 Nov 2026, bug hunt 27 lookback): with L3 alone, a laptop
+            // camera left in OBS from an earlier session (HeatCaller opened,
+            // then the club's camera plugged in) was never swapped out by
+            // itself - Asher's "I had to click find cameras" again. The laptop
+            // camera gives way when this run has seen the club's camera away
+            // and it has come back (a plug-in), never for a pick made while
+            // the club's camera was already there (StreamWiring.LaptopCameraGivesWay).
+            if (plug.Cameras is { } listed)
+            {
+                var clubListed = ObsSetup.ListedCamera(_settings.StreamCameraDeviceId, listed) is { } club;
+                var clubInObs = clubListed && ObsSetup.ListedCamera(plug.Device, listed) == ObsSetup.ListedCamera(_settings.StreamCameraDeviceId, listed);
+                _cameraBackLaptopGivesWay = StreamWiring.LaptopCameraGivesWay(_cameraBackLaptopGivesWay, clubListed, clubInObs);
+            }
+
             _cameraBackDue = pluggedIn && plug.Cameras is { } cameras
-                && StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: false);
+                && StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: _cameraBackLaptopGivesWay);
         }
 
         // WHY (30 Nov 2026, the cord pulled): a camera source OBS isn't
@@ -2261,9 +2278,19 @@ public sealed partial class MainForm
     /// Pure: whether a sign-in that finished now is taken. <paramref name="streamGoingOut"/>
     /// is Go live running, or tonight's broadcast on its way or live.
     /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 27 lookback): with nobody signed in before
+    /// (Go live going out through the paste-the-link path), the sign-in was
+    /// refused with words about keeping "the channel it had" - there was
+    /// none - and the director's consent was thrown away. With no channel
+    /// before there is no night on YouTube to lose: it is taken, keeping
+    /// tonight's night as it is.
+    /// </remarks>
     internal static SignInFinish SignInFinishFor(bool streamGoingOut, string? channelBefore, string? channelNow) =>
         !streamGoingOut
             ? SignInFinish.TakeIt
+            : string.IsNullOrWhiteSpace(channelBefore)
+                ? SignInFinish.KeepTonightsNight
             : !string.IsNullOrWhiteSpace(channelBefore) && string.Equals(channelBefore.Trim(), channelNow?.Trim(), StringComparison.Ordinal)
                 ? SignInFinish.KeepTonightsNight
                 : SignInFinish.Refuse;
@@ -2374,7 +2401,9 @@ public sealed partial class MainForm
 
                 if (finish == SignInFinish.KeepTonightsNight)
                 {
-                    _ytSays.Text = $"Signed in again. Tonight's stream carries on to {channel.Title}.";
+                    _ytSays.Text = who is null
+                        ? $"Signed in as {channel.Title}. Tonight's stream carries on with the link you paste; the next Go live uses YouTube."
+                        : $"Signed in again. Tonight's stream carries on to {channel.Title}.";
                     return;
                 }
 

@@ -284,6 +284,40 @@ internal sealed class StreamNightFlow
     {
         BeRightBack = on;
         _screen.ShowBeRightBack(on);
+
+        if (on)
+        {
+            TopTailWanted = ObsSetupPlan.BeRightBack;
+        }
+        else if (TopTailWanted == ObsSetupPlan.BeRightBack)
+        {
+            TopTailWanted = string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// The opening or closing scene the night wants on OBS now (Starting
+    /// soon, Be right back, That's it for tonight), or empty for the race's
+    /// own scenes.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 27 lookback): a scene sent into a dead link
+    /// was put back on reconnect exactly as it was, even when the night had
+    /// moved on without asking OBS again - Go live and Stop only switch OBS
+    /// while the link is up. So Be right back came back after Stop (with
+    /// HeatCaller showing it off), and That's it for tonight opened the next
+    /// Go live's stream. The reconnect now asks for what this says
+    /// (ObsLink.SceneAfterReconnect), set whether or not OBS was reachable.
+    /// </remarks>
+    public string TopTailWanted { get; private set; } = string.Empty;
+
+    /// <summary>A race scene was asked for: Starting soon is over (Be right back and That's it for tonight stay until their own press).</summary>
+    public void RaceSceneAsked()
+    {
+        if (TopTailWanted == ObsSetupPlan.StartingSoon)
+        {
+            TopTailWanted = string.Empty;
+        }
     }
 
     /// <summary>A new sign-in, a sign-out or new sign-in details: tonight's broadcast object is made again.</summary>
@@ -857,8 +891,15 @@ internal sealed class StreamNightFlow
 
                 if (put.Done)
                 {
-                    // Bug hunt 27 M2: the stand-in is kept until the club's camera gives a picture.
-                    _standInAwaitingPicture = _standInCamera is not null;
+                    // WHY (30 Nov 2026, bug hunt 27 lookback): the stand-in
+                    // was kept until the club's camera gave a picture, but
+                    // nothing ever put it back - keeping it only meant that
+                    // a director who then picked the laptop camera in OBS by
+                    // hand (the club's camera black, held by another app) had
+                    // it swapped out again every 5 s. Once the club's camera
+                    // is back the stand-in is forgotten, as before M2.
+                    _standInCamera = null;
+                    _standInAwaitingPicture = false;
                     SavedCameraPutBack = true;
                     Remember(back);
                     _screen.ShowCameras(cameras, back);
@@ -1390,6 +1431,9 @@ internal sealed class StreamNightFlow
     {
         var startingSoon = obs is not null && status.Connected && _p.ObsCollectionCurrent();
 
+        // Bug hunt 27 lookback: the night wants Starting soon now, reachable or not (TopTailWanted).
+        TopTailWanted = ObsSetupPlan.StartingSoon;
+
         if (startingSoon)
         {
             obs!.SwitchTo(ObsSetupPlan.StartingSoon);
@@ -1475,6 +1519,9 @@ internal sealed class StreamNightFlow
         var obs = _p.Obs();
         var status = obs?.Status ?? ObsStatus.Off;
         var piece = _p.Tonight()?.Pieces.LastOrDefault(p => !p.Test);
+
+        // Bug hunt 27 lookback: the night wants That's it for tonight now, reachable or not (TopTailWanted).
+        TopTailWanted = ObsSetupPlan.ThatsIt;
 
         // P8: the close first, so viewers see it before the picture goes.
         if (obs is not null && status.Connected && _p.ObsCollectionCurrent())

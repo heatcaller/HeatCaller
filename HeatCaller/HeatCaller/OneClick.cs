@@ -32,7 +32,21 @@ internal static class CameraPick
     public static bool IsBuiltIn(string name)
     {
         var n = " " + name.ToLowerInvariant() + " ";
-        return BuiltInWords.Any(n.Contains) || IsBareHdWebcam(n);
+        return BuiltInWords.Any(n.Contains) || IsBareHdWebcam(n) || IsHpLaptopName(n);
+    }
+
+    /// <summary>
+    /// HP laptops' own cameras by their usual bare names (bug hunt 27
+    /// lookback, 30 Nov 2026): dropping "hp " for the USB HP 320 also lost
+    /// "HP Webcam", "HP HD Webcam" and "HP 5MP Camera", so an HP laptop plus
+    /// a Facecam stopped at "Pick the camera". HP plus the word webcam or
+    /// camera, with nothing but HD, FHD or a megapixel count beside it.
+    /// </summary>
+    private static bool IsHpLaptopName(string lowered)
+    {
+        var words = lowered.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return words.Length >= 2 && words[0] == "hp" && words[^1] is "webcam" or "camera"
+            && words[1..^1].All(w => w is "hd" or "fhd" || (w.EndsWith("mp", StringComparison.Ordinal) && w[..^2].All(char.IsDigit) && w.Length > 2));
     }
 
     /// <summary>"HD Webcam" with no letters left over once those words are taken out: no brand or model beside it.</summary>

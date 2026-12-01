@@ -932,6 +932,16 @@ public static class ObsSetup
             }
         }
 
+        // WHY (30 Nov 2026, bug hunt 27 lookback): an "off" OBS refused (no
+        // camera source by that name, say) also gets "on" refused, and that
+        // was reported as "OBS may have the camera turned off" - wrong, as it
+        // was never turned off, and OBS's own reason was lost. A refused
+        // "off" (an answer that says no, not no answer) is said as itself.
+        if (!cut && off is not null && !ObsJson.Succeeded(off) && !ObsJson.Succeeded(on))
+        {
+            return new ObsResult(false, Failed("Restarting the camera", off));
+        }
+
         if (!ObsJson.Succeeded(on))
         {
             return new ObsResult(false, CameraMayBeOff);

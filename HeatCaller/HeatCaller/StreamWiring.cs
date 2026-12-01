@@ -470,6 +470,19 @@ internal static class StreamWiring
         : nowUtc >= nextTryUtc ? CameraBackStep.SwapBack
         : CameraBackStep.None;
 
+    /// <summary>
+    /// Whether a laptop camera in OBS gives way to the club's camera, after
+    /// one camera watch (bug hunt 27 lookback, 30 Nov 2026): yes once this
+    /// run has seen the club's camera away (not in OBS's list), until the
+    /// club's camera is the one in OBS again. A laptop camera picked by hand
+    /// while the club's camera was there all along is left alone (L3); one
+    /// in OBS from an earlier session gives way when the club's camera is
+    /// plugged in (Asher: "I had to click find cameras for the elgato").
+    /// Pure.
+    /// </summary>
+    internal static bool LaptopCameraGivesWay(bool before, bool clubListed, bool clubInObs) =>
+        !clubListed || (!clubInObs && before);
+
     /// <summary>What the director is told when the club's camera is back while on air (bug hunt 27 M2).</summary>
     internal static string CameraBackOnAirWords(string clubCameraName) =>
         $"{(clubCameraName.Length > 0 ? $"Your camera ({clubCameraName})" : "Your camera")} is back. The stream stays on the camera it's on now: press Find cameras between races to put yours back.";
@@ -548,7 +561,11 @@ internal static class StreamWiring
                 ? program.StartsWith(a.Program, StringComparison.OrdinalIgnoreCase)
                 : string.Equals(a.Program, program, StringComparison.OrdinalIgnoreCase));
 
-            return known.Name ?? program;
+            // WHY (30 Nov 2026, bug hunt 27 lookback): an app not on the
+            // list was named by its bare file name ("Msedge is using the
+            // camera"). It is called another app now, with the name in
+            // brackets so the director can still find it.
+            return known.Name ?? $"another app ({program})";
         }
 
         return null;

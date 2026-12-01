@@ -143,7 +143,7 @@ public class CameraTrustTests
         // for a stand-in HeatCaller put in (a laptop camera picked by hand in
         // OBS is left alone), and the tick goes by StreamWiring.CameraBackStepFor:
         // never on air, and again 30 s later when it didn't happen, not once per return.
-        Assert.Contains("StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: false)", source);
+        Assert.Contains("StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: _cameraBackLaptopGivesWay)", source);
         Assert.Contains("StreamWiring.CameraBackStepFor(_cameraBackDue, StreamChain.CameraOnAir(cameraInput), _cameraBackRunning, _cameraBackSaidOnAir, _cameraBackNextUtc, now)", source);
     }
 
