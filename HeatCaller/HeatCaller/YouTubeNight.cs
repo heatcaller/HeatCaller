@@ -197,6 +197,19 @@ internal sealed class YouTubeNightPlan
     internal static string NightIdFor(DateTime nowLocal) =>
         TonightAtTheTrack.NightOf(nowLocal).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>The same plan with another "Who can watch" (bug hunt 29 lookback: a kept night follows the box).</summary>
+    internal YouTubeNightPlan WithPrivacy(string privacy) => new()
+    {
+        Title = Title,
+        NightId = NightId,
+        StreamId = StreamId,
+        Privacy = YouTubeLive.PrivacyFor(privacy),
+        MadeForKids = MadeForKids,
+        Latency = Latency,
+        Laptop = Laptop,
+        ChannelId = ChannelId,
+    };
+
     /// <summary>
     /// The first race of the race night <paramref name="nowLocal"/> is in,
     /// on the laptop's own clock, or null when no first race is set. Pure.
@@ -264,8 +277,13 @@ internal sealed class YouTubeNight
 
     private readonly YouTubeLive _api;
     private readonly IYouTubeNightStore _store;
-    private readonly YouTubeNightPlan _plan;
+    // Not readonly (bug hunt 29 lookback): Who can watch follows the box on a kept night (UsePrivacy).
+    private volatile YouTubeNightPlan _plan;
     private readonly SemaphoreSlim _busy = new(1, 1);
+
+    // Bug hunt 29 lookback: YouTube refused the latency when a broadcast was
+    // made, so one reading "normal" is not one YouTube took another latency for.
+    private bool _latencyNotTaken;
 
     private TimeSpan? _lastLiveCheck;
     private TimeSpan? _waitingSince;
@@ -750,6 +768,12 @@ internal sealed class YouTubeNight
         // press: still one fresh send for each call name, and no more.
         press ??= new DirectorsPress();
 
+        // WHY (1 Dec 2026, bug hunt 29 lookback): only FindOrMake cleared the
+        // note, and Go live pressed again on a night already Live returns
+        // before it. The last press's "HeatCaller made it Unlisted" was said
+        // again on the Going live card for a broadcast changed long before.
+        PlanNote = null;
+
         try
         {
             if (State is YouTubeNightState.WaitingForLive or YouTubeNightState.Live && Broadcast is not null)
@@ -763,7 +787,15 @@ internal sealed class YouTubeNight
                 // minutes and phones kept no video. While Live, Go live now
                 // asks YouTube whether the broadcast is over; if it is, it is
                 // let go and a new one is made below.
-                if (State != YouTubeNightState.Live || !await OverOnYouTubeAsync(Broadcast.Id, ct, press).ConfigureAwait(false))
+                // WHY (1 Dec 2026, bug hunt 29 lookback): a broadcast waiting
+                // for live was never looked for, only a Live one. Deleted in
+                // YouTube Studio while waiting, Go live answered "already on
+                // its way" for it every press (and checked it against Who can
+                // watch, an update YouTube then refused), and YouTube never
+                // went live. It is asked about too now; gone or over, it is
+                // let go and tonight's is found or made again below. No
+                // answer still counts as "still there".
+                if (!await OverOnYouTubeAsync(Broadcast.Id, ct, press).ConfigureAwait(false))
                 {
                     // WHY (30 Nov 2026, bug hunt 27 M5): "already on its way"
                     // was said without looking at the binding. A broadcast
@@ -894,7 +926,15 @@ internal sealed class YouTubeNight
     /// was: a club that scheduled in the afternoon as Public, then picked
     /// Unlisted because juniors race, went live Public with nothing saying so.
     /// </summary>
-    internal static PlanMatch MatchAgainstPlan(YouTubeBroadcast broadcast, YouTubeNightPlan plan, DateTime? wantedStartUtc)
+    /// <param name="latencyNotTaken">
+    /// YouTube refused the latency when HeatCaller made a broadcast tonight
+    /// (the insert was sent again without it). A broadcast reading "normal"
+    /// is then not said to differ: every new one is made the same way.
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): it was said to differ, with
+    /// "delete the Upcoming broadcast ... then press Go live" - which made
+    /// another "normal" one, and the same advice again.
+    /// </param>
+    internal static PlanMatch MatchAgainstPlan(YouTubeBroadcast broadcast, YouTubeNightPlan plan, DateTime? wantedStartUtc, bool latencyNotTaken = false)
     {
         if (broadcast.IsOver)
         {
@@ -913,19 +953,30 @@ internal sealed class YouTubeNight
 
         var kids = broadcast.MadeForKids is { } k && k != plan.MadeForKids;
         var latency = broadcast.Latency.Length > 0
-            && !string.Equals(broadcast.Latency, YouTubeLive.LatencyFor(plan.Latency), StringComparison.OrdinalIgnoreCase);
+            && !string.Equals(broadcast.Latency, YouTubeLive.LatencyFor(plan.Latency), StringComparison.OrdinalIgnoreCase)
+            && !(latencyNotTaken && IsNormalLatency(broadcast.Latency));
 
         return new PlanMatch(privacy, start, kids, latency);
     }
 
+    /// <summary>YouTube's own "normal": never one HeatCaller asks for (the Latency box has Ultra-low and Low).</summary>
+    internal static bool IsNormalLatency(string? latency) => string.Equals(latency?.Trim(), "normal", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
-    /// Pure: the start an update sends. Google wants one on every update, in
-    /// the future: the one asked for, else the broadcast's own while it is
-    /// still ahead, else two minutes from now (Google's clock).
+    /// Pure: the start an update sends. Google wants one on every update: the
+    /// one asked for while it is ahead and the broadcast isn't on air, else
+    /// the broadcast's own unchanged, else (it has none) two minutes from now
+    /// (Google's clock).
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): a privacy change on a
+    /// broadcast that was live, testing or past its start sent a start two
+    /// minutes from now. Nothing needed moving, and YouTube may refuse a new
+    /// start on one already on air - which made the privacy change fail
+    /// with it ("couldn't change it" while juniors were on the grid). Its
+    /// own start goes back as it was now.
     /// </summary>
     internal static DateTime UpdateStartFor(YouTubeBroadcast broadcast, DateTime? wantedStartUtc, DateTime googleNowUtc) =>
-        wantedStartUtc is { } wanted && wanted > googleNowUtc ? wanted
-        : broadcast.ScheduledStartUtc is { } had && had > googleNowUtc.AddMinutes(1) ? had
+        wantedStartUtc is { } wanted && wanted > googleNowUtc && !broadcast.IsOnAir && broadcast.LifeCycleStatus != "live" ? wanted
+        : broadcast.ScheduledStartUtc is { } had ? had
         : googleNowUtc.AddMinutes(2);
 
     /// <summary>
@@ -935,11 +986,74 @@ internal sealed class YouTubeNight
     /// </summary>
     public string? PlanNote { get; private set; }
 
+    /// <summary>YouTube refused the latency on a broadcast HeatCaller made tonight, on this night or another one this run (bug hunt 29 lookback).</summary>
+    private bool LatencyNotTaken => _latencyNotTaken || _api.LatencyRefused;
+
+    /// <summary>
+    /// The club changed "Who can watch" while this night was on its way or
+    /// live (the night is kept through it, StreamNightRules.KeepsTheNight):
+    /// tonight's broadcast is changed to it, and from now on this night
+    /// checks and makes broadcasts with it. The words for the YouTube card,
+    /// or null when nothing was sent (no broadcast yet, or YouTube already
+    /// has it so). One liveBroadcasts.update, only on a real change.
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): the kept night held the plan
+    /// it was made with. Unlisted picked once live (juniors seen on the
+    /// grid) never reached YouTube and nothing was said, though the box
+    /// could still be changed - and a Go live pressed again "brought the
+    /// broadcast into line" with the old choice.
+    /// </summary>
+    public async Task<string?> FollowPrivacyAsync(string privacy, CancellationToken ct)
+    {
+        var wanted = YouTubeLive.PrivacyFor(privacy);
+        UsePrivacy(wanted);
+        await _busy.WaitAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            // Re-read after the wait: a Go live may have found or let go of it meanwhile.
+            if (Broadcast is not { } broadcast || broadcast.IsOver
+                || !MatchAgainstPlan(broadcast, _plan, null, LatencyNotTaken).SendPrivacy)
+            {
+                return null;
+            }
+
+            var googleNow = _api.Http.UtcNow + (GoogleClockOffset ?? TimeSpan.Zero);
+
+            try
+            {
+                Broadcast = await _api.UpdateBroadcastAsync(broadcast, wanted, UpdateStartFor(broadcast, null, googleNow), ct, new DirectorsPress()).ConfigureAwait(false);
+                return YouTubeWords.PrivacyChanged(broadcast.PrivacyStatus, wanted);
+            }
+            catch (YouTubeException)
+            {
+                // Said, never Said(ex): a refused change must not fail a night that is live.
+                return YouTubeWords.PrivacyNotChanged(broadcast.PrivacyStatus, wanted);
+            }
+        }
+        finally
+        {
+            _busy.Release();
+        }
+    }
+
+    /// <summary>
+    /// From now on this night checks and makes broadcasts with this Who can
+    /// watch, before anything is sent: a Go live pressed while the change is
+    /// on its way never brings the broadcast back to the old one.
+    /// </summary>
+    public void UsePrivacy(string privacy)
+    {
+        if (!string.Equals(_plan.Privacy, YouTubeLive.PrivacyFor(privacy), StringComparison.Ordinal))
+        {
+            _plan = _plan.WithPrivacy(privacy);
+        }
+    }
+
     // Brings a broadcast found again into line with the plan where YouTube
     // lets it, and says plainly what it couldn't (bug hunt 29 #Y1, #Y2).
     private async Task<YouTubeBroadcast> MatchPlanAsync(YouTubeBroadcast broadcast, DateTime? wantedStartUtc, CancellationToken ct, DirectorsPress? press)
     {
-        var match = MatchAgainstPlan(broadcast, _plan, wantedStartUtc);
+        var match = MatchAgainstPlan(broadcast, _plan, wantedStartUtc, LatencyNotTaken);
         var notes = new List<string>();
 
         if (match.SendUpdate)
@@ -1058,6 +1172,7 @@ internal sealed class YouTubeNight
             {
                 var made = await _api.InsertBroadcastAsync(request, ct, press).ConfigureAwait(false);
                 DroppedOptions = made.DroppedOptions;
+                _latencyNotTaken |= made.DroppedOptions.Contains("latencyPreference");
                 return Took(made.Broadcast, goLive);
             }
             catch (YouTubeException ex) when (ex.TimedOut)

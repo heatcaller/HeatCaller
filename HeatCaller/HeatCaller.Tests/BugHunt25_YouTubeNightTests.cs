@@ -382,7 +382,9 @@ public sealed class BugHunt25_YouTubeNightTests
 
         // The second press: nothing new is made, and the flow starts OBS next.
         Assert.True(await night.GoLiveAsync(CancellationToken.None));
-        Assert.Equal(before, _google.Calls.Count);
+        // Bug hunt 29 lookback: one look that the broadcast is still there (deleted in YouTube Studio, it is made again), and nothing more.
+        Assert.Equal(before + 1, _google.Calls.Count);
+        Assert.True(IsGetById(_google.Calls[^1]));
         Assert.Equal(1, Inserts);
         Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
 

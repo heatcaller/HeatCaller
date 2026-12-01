@@ -450,6 +450,8 @@ internal sealed class StreamNightFlow
                 key == _planKey, current.State, plan.NightId == _nightMadeFor, _p.Tonight()?.Live == true,
                 StreamNightRules.EndedPieceStillCarries(_p.Tonight()?.Pieces, current.VideoId, current.ActualStartLaptopUtc, _p.UtcNow())))
         {
+            // Bug hunt 29 lookback: kept through a change of Who can watch, it follows it (before a Go live checks the broadcast).
+            KeptNightFollowsTheClub();
             return current;
         }
 
@@ -482,6 +484,8 @@ internal sealed class StreamNightFlow
         _night = night;
         _planKey = key;
         _nightMadeFor = plan.NightId;
+        _planMadeWith = plan;
+        _planSeen = plan;
         return night;
     }
 
@@ -519,6 +523,88 @@ internal sealed class StreamNightFlow
             _night = null;
             _planKey = string.Empty;
             _screen.SayYouTube(NewNightWords);
+        }
+
+        KeptNightFollowsTheClub();
+    }
+
+    // Bug hunt 29 lookback: the plan the night was made with, and the one
+    // whose change was last dealt with (KeptNightFollowsTheClub). Window's thread only.
+    private YouTubeNightPlan? _planMadeWith;
+    private YouTubeNightPlan? _planSeen;
+    private bool _following;
+
+    /// <summary>
+    /// The club changed Who can watch, Made for kids or the latency while
+    /// tonight's night is kept through it (on its way or live): the new Who
+    /// can watch goes to tonight's broadcast (YouTubeNight.FollowPrivacyAsync),
+    /// and a changed Made for kids or latency is said as being for the next
+    /// stream. On the page's tick, and whenever the night is asked for.
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): a kept night held the plan it
+    /// was made with. Unlisted picked once live, because juniors were seen
+    /// on the grid, never reached YouTube and nothing said so, though the
+    /// box could still be changed.
+    /// </summary>
+    private void KeptNightFollowsTheClub()
+    {
+        if (_following || _night is not { } night || _planMadeWith is not { } madeWith || _p.YouTube() is null
+            || night.State is not (YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live))
+        {
+            return;
+        }
+
+        var plan = _p.Plan();
+        var change = StreamNightRules.KeptNightChangeFor(madeWith, _planSeen ?? madeWith, plan);
+        _planSeen = plan;
+
+        if (!change.Any)
+        {
+            return;
+        }
+
+        if (change.Privacy)
+        {
+            // At once, on this thread: a Go live pressed now checks the broadcast against the new choice.
+            night.UsePrivacy(plan.Privacy);
+        }
+
+        _following = true;
+        _ = FollowAsync(night, plan, change);
+    }
+
+    private async Task FollowAsync(YouTubeNight night, YouTubeNightPlan plan, StreamNightRules.KeptNightChange change)
+    {
+        var said = new List<string>();
+
+        try
+        {
+            if (change.Privacy && await Task.Run(() => night.FollowPrivacyAsync(plan.Privacy, CancellationToken.None)) is { } words)
+            {
+                said.Add(words);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Nothing sent: the next change tries again.
+        }
+        finally
+        {
+            _following = false;
+        }
+
+        if (change.KidsForNextStream)
+        {
+            said.Add(YouTubeWords.MadeForKidsForNextStream(plan.MadeForKids));
+        }
+
+        if (change.LatencyForNextStream)
+        {
+            said.Add(YouTubeWords.LatencyForNextStream(plan.Latency));
+        }
+
+        if (said.Count > 0 && ReferenceEquals(night, _night))
+        {
+            _screen.SayYouTube(string.Join(" ", said));
         }
     }
 
@@ -1175,11 +1261,14 @@ internal sealed class StreamNightFlow
             // on past it; a new stream (a new key) is still shown.
             var step = StreamWiring.GoLiveObsStepFor(
                 status.Streaming, here, StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey),
-                StreamNightRules.KeyShownBefore(_keyShownForStream, S.YouTubeKeyShownForStreamId, stream.Id));
+                StreamNightRules.KeyShownBefore(_keyShownForStream, S.YouTubeKeyShownForStreamId, stream.Id, S.VideoObsHost));
 
-            if (step == StreamWiring.GoLiveObsStep.Go && !here && _keyShownForStream == stream.Id && S.YouTubeKeyShownForStreamId != stream.Id)
+            // Bug hunt 29 lookback: kept with the OBS PC's address (StreamNightRules.KeyShownFor).
+            var shownFor = StreamNightRules.KeyShownFor(stream.Id, S.VideoObsHost);
+
+            if (step == StreamWiring.GoLiveObsStep.Go && !here && _keyShownForStream == shownFor && S.YouTubeKeyShownForStreamId != shownFor)
             {
-                S.YouTubeKeyShownForStreamId = stream.Id;
+                S.YouTubeKeyShownForStreamId = shownFor;
                 S.Save();
             }
 
@@ -1198,7 +1287,7 @@ internal sealed class StreamNightFlow
             else if (step == StreamWiring.GoLiveObsStep.ShowKeyAndWait)
             {
                 _screen.ShowStreamKey(stream.RtmpsAddress, stream.StreamKey);
-                _keyShownForStream = stream.Id;
+                _keyShownForStream = shownFor;
                 _screen.RunStep(new StreamRun.Report(StreamRun.Id.KeyIntoObs, StreamRun.State.Person, "Paste the Server and Stream Key into OBS on the other PC."));
                 SayLive("OBS is on another PC: in OBS, Settings > Stream, choose Custom and paste the Server and Stream Key below, press OK, then press Go live again. OBS keeps them from night to night.");
                 return;
@@ -1673,21 +1762,13 @@ internal sealed class StreamNightFlow
 
     // ---------------------------------------------------------------- Stop (S5.7, S5.15, P8)
 
-    /// <summary>
-    /// Stop: asks first, then ends tonight's stream (or a broadcast left on
-    /// since yesterday). True when it went ahead; false when the director
-    /// answered No, or race video is off with no such broadcast to end.
-    /// WHY (29 Nov 2026, bug hunt 25 #39): this came back the same way for
-    /// No as for Yes, so the Stream page noted "Stop was asked" either way,
-    /// and a Stop cancelled at 40 minutes showed "Stream ended" when the
-    /// stream later ended by itself.
-    /// </summary>
+    /// <summary>The longest Stop waits for a running Test the stream to tidy up (bug hunt 29 #Y8).</summary>
+    internal static readonly TimeSpan TestEndsWithin = TimeSpan.FromSeconds(30);
+
     /// <summary>
     /// Ends Test the stream if it is running, and waits for it to tidy up.
     /// It then says nothing: Stop's words are the ones left (bug hunt 29 #Y8).
     /// </summary>
-    internal static readonly TimeSpan TestEndsWithin = TimeSpan.FromSeconds(30);
-
     internal async Task EndTheTestAsync()
     {
         if (_testStop is not { } stop)
@@ -1702,6 +1783,15 @@ internal sealed class StreamNightFlow
         await Task.WhenAny(done, Task.Delay(TestEndsWithin));
     }
 
+    /// <summary>
+    /// Stop: asks first, then ends tonight's stream (or a broadcast left on
+    /// since yesterday). True when it went ahead; false when the director
+    /// answered No, or race video is off with no such broadcast to end.
+    /// WHY (29 Nov 2026, bug hunt 25 #39): this came back the same way for
+    /// No as for Yes, so the Stream page noted "Stop was asked" either way,
+    /// and a Stop cancelled at 40 minutes showed "Stream ended" when the
+    /// stream later ended by itself.
+    /// </summary>
     public async Task<bool> StopStreamAsync(CancellationToken token)
     {
         // WHY (30 Nov 2026, bug hunt 26 #12, lookback): with race video
@@ -1826,11 +1916,6 @@ internal sealed class StreamNightFlow
         return true;
     }
 
-    /// <summary>
-    /// S5.15: the night's chapters. Tier 2 writes them into the video's
-    /// description (once a night, merged so a second Stop doesn't double
-    /// them); Tier 1, or a Tier 2 write that didn't take, gets Copy chapters.
-    /// </summary>
     /// <summary>The video the chapters go into, as it was when it was live: its id, its actualStartTime and Google's clock offset.</summary>
     internal sealed record ChapterVideo(string VideoId, DateTime ActualStartUtc, TimeSpan? GoogleClockOffset)
     {
@@ -1867,6 +1952,11 @@ internal sealed class StreamNightFlow
         return owed.VideoId;
     }
 
+    /// <summary>
+    /// S5.15: the night's chapters. Tier 2 writes them into the video's
+    /// description (once a night, merged so a second Stop doesn't double
+    /// them); Tier 1, or a Tier 2 write that didn't take, gets Copy chapters.
+    /// </summary>
     private async Task WriteChaptersAsync(StreamTonight.Piece piece, ChapterVideo? night, CancellationToken token)
     {
         var hidden = _p.Tonight()?.HiddenRaces ?? [];
@@ -2166,6 +2256,8 @@ internal sealed class StreamNightFlow
         // Bug hunt 29 #Y8: stopped by Stop, whose own words stay.
         if (stop.IsCancellationRequested)
         {
+            // Bug hunt 29 lookback: the step it was at closes as stopped, not done (StreamRun.StoppedByStop).
+            _screen.RunStep(StreamRun.StoppedByStop());
             return;
         }
 
@@ -2188,14 +2280,57 @@ internal sealed class StreamNightFlow
 /// </summary>
 internal static class StreamNightRules
 {
+    /// <summary>What of the club's YouTube choices changed for a kept night (bug hunt 29 lookback).</summary>
+    internal sealed record KeptNightChange(bool Privacy, bool KidsForNextStream, bool LatencyForNextStream)
+    {
+        public bool Any => Privacy || KidsForNextStream || LatencyForNextStream;
+    }
+
+    /// <summary>
+    /// Pure (bug hunt 29 lookback): what changed between the plan last dealt
+    /// with (<paramref name="seen"/>) and the club's settings now, for a night
+    /// kept through it. Who can watch goes to tonight's broadcast whenever it
+    /// changes (the night only sends it when YouTube has another). Made for
+    /// kids and the latency, which YouTube won't change on a broadcast
+    /// already made, are said as for the next stream - once each change,
+    /// and not at all when put back to what tonight's was made with
+    /// (<paramref name="madeWith"/>). Nothing else counts (the race night,
+    /// the title): those make a new night once this one is over.
+    /// </summary>
+    internal static KeptNightChange KeptNightChangeFor(YouTubeNightPlan madeWith, YouTubeNightPlan seen, YouTubeNightPlan now)
+    {
+        var privacy = !string.Equals(YouTubeLive.PrivacyFor(seen.Privacy), YouTubeLive.PrivacyFor(now.Privacy), StringComparison.Ordinal);
+        var kids = now.MadeForKids != seen.MadeForKids && now.MadeForKids != madeWith.MadeForKids;
+        var latency = YouTubeLive.LatencyFor(now.Latency) is var wanted
+            && wanted != YouTubeLive.LatencyFor(seen.Latency) && wanted != YouTubeLive.LatencyFor(madeWith.Latency);
+        return new KeptNightChange(privacy, kids, latency);
+    }
+
     /// <summary>
     /// Pure (bug hunt 29 #Y7): the club's stream key has been shown for this
     /// stream before - in this run, or in an earlier one that went on past it
-    /// (AppSettings.YouTubeKeyShownForStreamId).
+    /// (AppSettings.YouTubeKeyShownForStreamId) - to the same OBS PC.
+    /// <paramref name="shownThisRun"/> and <paramref name="shownBefore"/> are
+    /// what <see cref="KeyShownFor"/> gave when the key was shown.
     /// </summary>
-    internal static bool KeyShownBefore(string? shownThisRun, string? shownBefore, string streamId) =>
+    internal static bool KeyShownBefore(string? shownThisRun, string? shownBefore, string streamId, string? obsHost) =>
         streamId.Length > 0
-        && (string.Equals(shownThisRun, streamId, StringComparison.Ordinal) || string.Equals(shownBefore, streamId, StringComparison.Ordinal));
+        && KeyShownFor(streamId, obsHost) is var shown
+        && (string.Equals(shownThisRun, shown, StringComparison.Ordinal) || string.Equals(shownBefore, shown, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Pure: what is remembered when the key is shown - the club's stream id
+    /// and the OBS PC's address it was shown for ("stream-1@192.168.1.30").
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): the stream id alone was
+    /// remembered, so an OBS on a new second PC (Video's OBS address
+    /// changed) was taken as already holding the key and never shown it:
+    /// Go live went on, OBS sent nothing, and nothing said why. The OBS PC's
+    /// address is part of it now, so a new OBS PC is shown the key once.
+    /// (OBS installed again on the same PC keeps its address, so it is not
+    /// told apart.)
+    /// </summary>
+    internal static string KeyShownFor(string streamId, string? obsHost) =>
+        streamId + "@" + (obsHost ?? string.Empty).Trim().ToLowerInvariant();
 
     /// <summary>What Stop says when it ended tonight's stream without OBS (bug hunt 25 #17).</summary>
     internal const string EndedHereWords = "HeatCaller can't reach OBS, so it has ended tonight's stream here. If OBS is still streaming, press Stop Streaming in OBS.";

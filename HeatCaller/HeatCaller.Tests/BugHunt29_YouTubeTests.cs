@@ -329,14 +329,15 @@ public sealed class BugHunt29_YouTubeTests : IDisposable
     }
 
     [Fact]
-    public void Y2_An_update_always_sends_a_start_ahead_of_now()
+    public void Y2_An_update_sends_the_start_asked_for_or_the_broadcasts_own()
     {
         var now = new DateTime(2026, 11, 28, 1, 0, 0, DateTimeKind.Utc);
         var b = new YouTubeBroadcast("b1", Title, "ready", "unlisted", now.AddHours(2), null, null, "stream-1");
 
         Assert.Equal(now.AddHours(3), YouTubeNight.UpdateStartFor(b, now.AddHours(3), now));
         Assert.Equal(now.AddHours(2), YouTubeNight.UpdateStartFor(b, null, now));
-        Assert.Equal(now.AddMinutes(2), YouTubeNight.UpdateStartFor(b with { ScheduledStartUtc = now.AddHours(-1) }, null, now));
+        // Bug hunt 29 lookback: a start already passed goes back unchanged (Lookback_Y5).
+        Assert.Equal(now.AddHours(-1), YouTubeNight.UpdateStartFor(b with { ScheduledStartUtc = now.AddHours(-1) }, null, now));
     }
 
     // ================================================================ Y3
@@ -507,6 +508,8 @@ public sealed class BugHunt29_YouTubeTests : IDisposable
         public void ShowBeRightBack(bool on) { }
         public void SetChapters(string block, bool showCopyButton) => Chapters.Add((block, showCopyButton));
         public void ShowTesting(bool on) { }
+        public Action<StreamRun.Report>? Step { get; set; }
+        public void RunStep(StreamRun.Report report) => Step?.Invoke(report);
         public bool YouTubeStudioShowsPicture => false;
         public void ShowTestLines(string lines, string? phoneLink) { }
         public void LookAtObsSoon() { }
@@ -657,10 +660,11 @@ public sealed class BugHunt29_YouTubeTests : IDisposable
     [Fact]
     public void Y7_A_key_shown_before_for_this_stream_counts_and_a_new_streams_does_not()
     {
-        Assert.True(StreamNightRules.KeyShownBefore(string.Empty, "stream-1", "stream-1"));
-        Assert.True(StreamNightRules.KeyShownBefore("stream-1", string.Empty, "stream-1"));
-        Assert.False(StreamNightRules.KeyShownBefore("stream-1", "stream-1", "stream-2"));
-        Assert.False(StreamNightRules.KeyShownBefore(string.Empty, string.Empty, string.Empty));
+        var one = StreamNightRules.KeyShownFor("stream-1", "192.168.1.30");
+        Assert.True(StreamNightRules.KeyShownBefore(string.Empty, one, "stream-1", "192.168.1.30"));
+        Assert.True(StreamNightRules.KeyShownBefore(one, string.Empty, "stream-1", " 192.168.1.30 "));
+        Assert.False(StreamNightRules.KeyShownBefore(one, one, "stream-2", "192.168.1.30"));
+        Assert.False(StreamNightRules.KeyShownBefore(string.Empty, string.Empty, string.Empty, string.Empty));
     }
 
     [Fact]
@@ -681,7 +685,7 @@ public sealed class BugHunt29_YouTubeTests : IDisposable
 
         await first.Flow.GoLiveAsync(CancellationToken.None);
         Assert.Equal(YouTubeNightState.WaitingForLive, first.Flow.Night!.State);
-        Assert.Equal("stream-1", settings.YouTubeKeyShownForStreamId);
+        Assert.Equal(StreamNightRules.KeyShownFor("stream-1", settings.VideoObsHost), settings.YouTubeKeyShownForStreamId);
 
         // HeatCaller closed and opened again (the same settings): straight on.
         var next = new Rig(settings);
@@ -727,6 +731,365 @@ public sealed class BugHunt29_YouTubeTests : IDisposable
 
         // Nothing left to end: a Stop with no test running carries on as before.
         await flow.EndTheTestAsync();
+    }
+
+    // ================================================================ Lookback (1 Dec 2026)
+
+    private static void UpdatesAnswer(FakeGoogle google, string lifeCycle = "ready") =>
+        google.On(IsUpdate, s =>
+        {
+            var sent = JsonNode.Parse(s.Body)!.AsObject();
+            return FakeGoogle.Json(new JsonObject
+            {
+                ["id"] = sent["id"]!.GetValue<string>(),
+                ["snippet"] = sent["snippet"]!.AsObject().DeepClone(),
+                ["status"] = new JsonObject { ["lifeCycleStatus"] = lifeCycle, ["privacyStatus"] = sent["status"]!["privacyStatus"]!.GetValue<string>() },
+            }.ToJsonString());
+        });
+
+    private async Task TickForAsync(YouTubeNight night, TimeSpan howLong)
+    {
+        var end = _clock.Mono + howLong;
+
+        while (_clock.Mono < end)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            await night.TickAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public void Lookback_Y1_A_kept_night_counts_who_can_watch_and_says_kids_and_latency_once()
+    {
+        var made = Plan(privacy: "public");
+
+        Assert.False(StreamNightRules.KeptNightChangeFor(made, made, Plan(privacy: "public")).Any);
+        Assert.Equal(new StreamNightRules.KeptNightChange(true, false, false), StreamNightRules.KeptNightChangeFor(made, made, Plan(privacy: "unlisted")));
+
+        // Kids and latency: said once a change, and not when put back as tonight's was made.
+        Assert.Equal(new StreamNightRules.KeptNightChange(false, true, true), StreamNightRules.KeptNightChangeFor(made, made, Plan(privacy: "public", kids: true, latency: "low")));
+        Assert.False(StreamNightRules.KeptNightChangeFor(made, Plan(privacy: "public", kids: true, latency: "low"), Plan(privacy: "public", kids: true, latency: "low")).Any);
+        Assert.False(StreamNightRules.KeptNightChangeFor(made, Plan(privacy: "public", kids: true, latency: "low"), made).Any);
+
+        // The race night or the title moving on is not a change for the kept night.
+        var later = new YouTubeNightPlan { Title = "Another night", NightId = "2026-11-13", StreamId = "stream-1", Privacy = "public", Latency = "ultraLow" };
+        Assert.False(StreamNightRules.KeptNightChangeFor(made, made, later).Any);
+    }
+
+    [Fact]
+    public async Task Lookback_Y1_Who_can_watch_changed_while_live_goes_to_tonights_broadcast_and_is_said()
+    {
+        var rig = new Rig();
+        await LiveAsync(rig);
+        UpdatesAnswer(rig.Google, "live");
+
+        // Juniors seen on the grid: Who can watch changed while live.
+        rig.Settings.YouTubePrivacy = "public";
+        rig.Flow.NewNightStartsAgain(rig.When);
+
+        // Before: the kept night held its old plan; nothing went to YouTube, nothing was said.
+        Assert.True(await TestLinks.Within(TimeSpan.FromSeconds(10), () => rig.Screen.YouTube.Any(w => w.Contains("so HeatCaller made it Public", StringComparison.Ordinal))));
+        var update = Assert.Single(rig.Google.Calls, IsUpdate);
+        Assert.Equal("public", JsonNode.Parse(update.Body)!["status"]!["privacyStatus"]!.GetValue<string>());
+
+        // #Y5 lookback: the live broadcast's own start goes back unchanged, not "two minutes from now".
+        Assert.Equal("2026-11-28T00:00:00.000Z", JsonNode.Parse(update.Body)!["snippet"]!["scheduledStartTime"]!.GetValue<string>());
+        Assert.Equal("public", rig.Flow.Night!.Broadcast!.PrivacyStatus);
+        Assert.Equal(YouTubeNightState.Live, rig.Flow.Night.State);
+
+        // Ticks after it, and the same choice again: no more calls (quota).
+        rig.Flow.NewNightStartsAgain(rig.When);
+        rig.Flow.NewNightStartsAgain(rig.When);
+        await Task.Delay(50);
+        Assert.Single(rig.Google.Calls, IsUpdate);
+    }
+
+    [Fact]
+    public async Task Lookback_Y1_Made_for_kids_or_latency_changed_while_live_is_said_as_for_the_next_stream()
+    {
+        var rig = new Rig();
+        await LiveAsync(rig);
+
+        rig.Settings.YouTubeMadeForKids = true;
+        StreamWiring.SetLatency(rig.Settings, ultraLow: false);
+        rig.Flow.NewNightStartsAgain(rig.When);
+
+        Assert.True(await TestLinks.Within(TimeSpan.FromSeconds(10), () => rig.Screen.YouTube.Any(w => w.Contains("The next stream will be made for kids.", StringComparison.Ordinal))));
+        var said = rig.Screen.YouTube.Last();
+        Assert.Contains("The next stream uses Low latency.", said);
+        Assert.DoesNotContain(rig.Google.Calls, IsUpdate);
+
+        // Said once a change, not every second.
+        var count = rig.Screen.YouTube.Count;
+        rig.Flow.NewNightStartsAgain(rig.When);
+        await Task.Delay(50);
+        Assert.Equal(count, rig.Screen.YouTube.Count);
+    }
+
+    [Fact]
+    public async Task Lookback_Y1_A_go_live_pressed_after_the_change_doesnt_put_the_old_choice_back()
+    {
+        // Gone live as Public; Who can watch changed to Unlisted while it waits for live.
+        SavedTonight();
+        _google.On(IsGet, _ => FakeGoogle.Json(Items(Broadcast(privacy: "public"))));
+        UpdatesAnswer();
+
+        var night = Night(Plan(privacy: "public"));
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+        Assert.Equal(0, Updates);
+
+        Assert.Contains("was Public, so HeatCaller made it Unlisted", await night.FollowPrivacyAsync("unlisted", CancellationToken.None));
+        Assert.Equal(1, Updates);
+        Assert.Equal("unlisted", night.Broadcast!.PrivacyStatus);
+
+        // Before: the night's plan still said Public, and Go live "brought it into line" back to Public.
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+        Assert.Equal(1, Updates);
+        Assert.Null(night.PlanNote);
+
+        // The same choice again: nothing sent.
+        Assert.Null(await night.FollowPrivacyAsync("unlisted", CancellationToken.None));
+        Assert.Equal(1, Updates);
+    }
+
+    [Fact]
+    public async Task Lookback_Y1_A_privacy_change_youtube_refuses_is_said_and_the_night_goes_on()
+    {
+        SavedTonight();
+        _google.On(IsGet, _ => FakeGoogle.Json(Items(Broadcast(privacy: "unlisted"))));
+        _google.On(IsUpdate, _ => FakeGoogle.Json(FakeGoogle.Error(403, "forbidden"), HttpStatusCode.Forbidden));
+
+        var night = Night();
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+
+        var said = await night.FollowPrivacyAsync("public", CancellationToken.None);
+        Assert.Contains("is Unlisted, not Public", said);
+        Assert.Contains("YouTube Studio", said);
+        Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
+        Assert.Equal("unlisted", night.Broadcast!.PrivacyStatus);
+    }
+
+    [Fact]
+    public void Lookback_Y2_A_broadcast_normal_because_youtube_refused_the_latency_is_not_said_to_differ()
+    {
+        var normal = new YouTubeBroadcast("b1", Title, "ready", "unlisted", null, null, null, "stream-1") { Latency = "normal" };
+
+        Assert.False(YouTubeNight.MatchAgainstPlan(normal, Plan(), null, latencyNotTaken: true).LatencyDiffers);
+        Assert.True(YouTubeNight.MatchAgainstPlan(normal, Plan(), null).LatencyDiffers);
+
+        // YouTube took another latency HeatCaller asked for: still said, and still not hidden by a refusal.
+        Assert.True(YouTubeNight.MatchAgainstPlan(normal with { Latency = "low" }, Plan(), null, latencyNotTaken: true).LatencyDiffers);
+
+        // "normal" is said plainly, with no "delete it" advice that would only make another "normal" one.
+        var words = YouTubeWords.LatencyDiffers("normal", "ultraLow", onAir: false);
+        Assert.Contains("Normal latency, not Ultra-low", words);
+        Assert.DoesNotContain("delete", words, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("delete", YouTubeWords.LatencyDiffers("normal", "ultraLow", onAir: true), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("delete the Upcoming broadcast", YouTubeWords.LatencyDiffers("low", "ultraLow", onAir: false));
+    }
+
+    [Fact]
+    public async Task Lookback_Y2_After_youtube_refused_the_latency_a_broadcast_found_again_says_nothing_of_it()
+    {
+        var api = new YouTubeLive(_http, new FakeAccess());
+
+        _google.On(IsListMine, _ => FakeGoogle.Json(Items()));
+        _google.On(IsInsert, _ => FakeGoogle.Json(FakeGoogle.Error(400, "invalidLatencyPreferenceOptions"), HttpStatusCode.BadRequest), once: true);
+        _google.On(IsInsert, _ => FakeGoogle.Json(Broadcast(status: "created", bound: string.Empty, latency: "normal")));
+        _google.On(IsBind, _ => FakeGoogle.Json(Broadcast(latency: "normal")));
+        _google.On(IsGet, _ => FakeGoogle.Json(Items(Broadcast(latency: "normal"))));
+
+        var first = new YouTubeNight(api, _store, Plan());
+        Assert.True(await first.GoLiveAsync(CancellationToken.None));
+        Assert.Contains("latencyPreference", first.DroppedOptions);
+        Assert.True(api.LatencyRefused);
+
+        // A night object made again (a setting changed): it finds the same broadcast.
+        var again = new YouTubeNight(api, _store, Plan());
+        Assert.True(await again.GoLiveAsync(CancellationToken.None));
+
+        // Before: "delete the Upcoming broadcast ... then press Go live", which made another "normal" one.
+        Assert.Null(again.PlanNote);
+        Assert.Single(_google.Calls, s => IsInsert(s) && s.Body.Contains("ultraLow", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Lookback_Y2_A_broadcast_deleted_while_waiting_for_live_is_let_go_and_made_again()
+    {
+        SavedTonight(goLivePressed: true);
+        var gone = false;
+        _google.On(IsGet, _ => FakeGoogle.Json(gone ? Items() : Items(Broadcast())));
+        _google.On(IsListMine, _ => FakeGoogle.Json(Items()));
+        _google.On(IsInsert, _ => FakeGoogle.Json(Broadcast(id: "b2", status: "created", bound: string.Empty)));
+        _google.On(IsBind, _ => FakeGoogle.Json(Broadcast(id: "b2")));
+
+        var night = Night();
+        Assert.Equal(YouTubeResume.Attached, await night.TryResumeAsync(CancellationToken.None));
+        Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
+
+        // Deleted in YouTube Studio; Go live pressed before the night's own look sees it.
+        gone = true;
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+
+        // Before: "already on its way" for b1, for every press.
+        Assert.Equal("b2", night.Broadcast!.Id);
+        Assert.Single(_google.Calls, IsInsert);
+        Assert.Equal("b2", _store.Record!.BroadcastId);
+        Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
+    }
+
+    [Fact]
+    public async Task Lookback_Y3_Stop_during_test_the_stream_closes_its_step_stopped_and_learns_nothing()
+    {
+        // A connected OBS not yet sending, so the test runs on (waiting on Start Streaming) until Stop.
+        using var obs = new FakeObs();
+        var settings = TestLinks.Settings(obs.Port);
+        settings.RelayEnabled = true;
+        settings.RelayBaseUrl = "https://relay.example.test";
+        settings.RelayClub = "thunder-valley";
+        settings.ObsStartStopWithGoLive = false;
+        var tonight = new StreamTonight();
+        using var link = TestLinks.Make(settings, tonight);
+        link.Start();
+        Assert.True(await TestLinks.Within(TimeSpan.FromSeconds(10), () => link.Status.Connected), link.State);
+
+        var screen = new Screen();
+        var clock = new FakeClock();
+        var run = new StreamRunTracker();
+        var learned = new List<StreamRun.Id>();
+        run.Learned += (id, _) => { lock (learned) { learned.Add(id); } };
+        run.Start(StreamPageLayout.LongRun.TestTheStream, clock.Utc);
+        screen.Step = r => { lock (run) { run.Report(r, clock.Utc); } };
+
+        var flow = new StreamNightFlow(new StreamNightParts
+        {
+            Settings = settings,
+            Obs = () => link,
+            Tonight = () => tonight,
+            Plan = () => YouTubeNightPlan.For(settings, Club, DateTime.Now),
+            ObsOnThisPc = () => true,
+            ServerRunning = () => true,
+            PageAnswers = (_, _) => Task.FromResult(true),
+            UtcNow = () => clock.Utc,
+            Delay = (wait, token) => Task.Delay(TimeSpan.FromMilliseconds(5), token),
+        }, screen);
+
+        var test = flow.TestTheStreamAsync(CancellationToken.None);
+        Assert.True(await TestLinks.Within(TimeSpan.FromSeconds(10), () => flow.Testing));
+        await Task.Delay(300);
+        Assert.False(test.IsCompleted, string.Join(" | ", screen.Live));
+        lock (run) { Assert.NotEqual(StreamRun.State.Stopped, run.Current!.State); }
+        int before;
+        lock (learned) { before = learned.Count; }
+
+        clock.Advance(TimeSpan.FromSeconds(20));
+        Assert.True(await flow.StopStreamAsync(CancellationToken.None));
+        await test;
+        lock (run) { run.End(clock.Utc); }
+
+        // Before: the run's end took the step still running as done (green), and learned its cut-short time.
+        Assert.Equal(StreamRun.State.Stopped, run.Outcome);
+        Assert.Equal(StreamRun.State.Stopped, run.Current!.State);
+        Assert.Equal(StreamRun.TestStoppedWords, run.Current.Words);
+        lock (learned) { Assert.Equal(before, learned.Count); }
+    }
+
+    [Fact]
+    public void Lookback_Y3_The_stop_closes_a_persons_turn_and_the_press_step_too()
+    {
+        var now = new DateTime(2026, 11, 28, 1, 0, 0, DateTimeKind.Utc);
+        var learned = 0;
+
+        var run = new StreamRunTracker();
+        run.Learned += (_, _) => learned++;
+        run.Start(StreamPageLayout.LongRun.TestTheStream, now);
+        run.Report(StreamRun.StoppedByStop(), now.AddSeconds(5));
+        run.End(now.AddSeconds(5));
+        Assert.Equal(StreamRun.State.Stopped, run.Outcome);
+
+        var person = new StreamRunTracker();
+        person.Learned += (_, _) => learned++;
+        person.Start(StreamPageLayout.LongRun.TestTheStream, now);
+        person.Report(new StreamRun.Report(StreamRun.Id.TestStudio, StreamRun.State.Person), now.AddSeconds(1));
+        person.Report(StreamRun.StoppedByStop(), now.AddSeconds(9));
+        person.End(now.AddSeconds(9));
+        Assert.Equal(StreamRun.State.Stopped, person.Outcome);
+        Assert.Equal(0, learned);
+    }
+
+    [Fact]
+    public async Task Lookback_Y4_Go_live_pressed_again_on_a_live_night_says_no_old_note()
+    {
+        SavedTonight(goLivePressed: true);
+        var status = "ready";
+        var privacy = "public";
+        _google.On(IsGet, _ => FakeGoogle.Json(Items(Broadcast(status: status, privacy: privacy))));
+        UpdatesAnswer();
+
+        var night = Night();
+        Assert.Equal(YouTubeResume.Attached, await night.TryResumeAsync(CancellationToken.None));
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+        Assert.Contains("made it Unlisted", night.PlanNote);
+
+        status = "live";
+        privacy = "unlisted";
+        await TickForAsync(night, TimeSpan.FromSeconds(30));
+        Assert.Equal(YouTubeNightState.Live, night.State);
+
+        // Before: "HeatCaller made it Unlisted" was said again for a broadcast changed long before.
+        Assert.True(await night.GoLiveAsync(CancellationToken.None));
+        Assert.Null(night.PlanNote);
+    }
+
+    [Fact]
+    public void Lookback_Y5_An_update_on_a_broadcast_on_air_or_past_its_start_sends_its_own_start()
+    {
+        var now = new DateTime(2026, 11, 28, 1, 0, 0, DateTimeKind.Utc);
+        var had = now.AddMinutes(-40);
+        var b = new YouTubeBroadcast("b1", Title, "live", "unlisted", had, now.AddMinutes(-38), null, "stream-1");
+
+        // Before: now + 2 minutes, which YouTube may refuse - failing the privacy change with it.
+        Assert.Equal(had, YouTubeNight.UpdateStartFor(b, null, now));
+        Assert.Equal(had, YouTubeNight.UpdateStartFor(b, now.AddHours(1), now));
+        Assert.Equal(had, YouTubeNight.UpdateStartFor(b with { LifeCycleStatus = "testing" }, now.AddHours(1), now));
+        Assert.Equal(had, YouTubeNight.UpdateStartFor(b with { LifeCycleStatus = "ready" }, null, now));
+
+        // Not on air: Schedule's new start still goes; none at all is two minutes ahead.
+        Assert.Equal(now.AddHours(1), YouTubeNight.UpdateStartFor(b with { LifeCycleStatus = "ready" }, now.AddHours(1), now));
+        Assert.Equal(now.AddMinutes(2), YouTubeNight.UpdateStartFor(b with { LifeCycleStatus = "ready", ScheduledStartUtc = null }, null, now));
+    }
+
+    [Fact]
+    public async Task Lookback_Y6_A_new_obs_pc_with_the_same_stream_is_shown_the_key()
+    {
+        var settings = new AppSettings
+        {
+            VideoEnabled = true,
+            YouTubeReusableStreamId = "stream-1",
+            VideoObsHost = "192.168.1.40",
+            YouTubeKeyShownForStreamId = StreamNightRules.KeyShownFor("stream-1", "192.168.1.30"),
+        };
+        var rig = new Rig(settings);
+        rig.Google.On(IsListMine, _ => FakeGoogle.Json(Items(BroadcastJson(Video, "ready", rig.Title, "stream-1"))));
+
+        // Before: the stream id alone was remembered, so the new OBS PC never got the key.
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+        Assert.Equal(1, rig.Screen.KeysShown);
+
+        // The OBS PC it was shown for: straight on.
+        settings.VideoObsHost = "192.168.1.30";
+        var back = new Rig(settings);
+        back.Google.On(IsListMine, _ => FakeGoogle.Json(Items(BroadcastJson(Video, "ready", back.Title, "stream-1"))));
+        await back.Flow.GoLiveAsync(CancellationToken.None);
+        Assert.Equal(0, back.Screen.KeysShown);
+    }
+
+    [Fact]
+    public void Lookback_Doc_comments_are_on_their_own_members()
+    {
+        var flow = Source("StreamNightFlow.cs");
+        Assert.Matches(@"stream later ended by itself\.\s*/// </summary>\s*public async Task<bool> StopStreamAsync\(", flow);
+        Assert.Matches(@"didn't take, gets Copy chapters\.\s*/// </summary>\s*private async Task WriteChaptersAsync\(", flow);
     }
 
     // ================================================================ helpers

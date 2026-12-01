@@ -3508,7 +3508,7 @@ public sealed class AppSettings
     /// <summary>The club's one reusable YouTube stream (S5.2), so OBS keeps the same key from night to night.</summary>
     public string YouTubeReusableStreamId { get; set; } = string.Empty;
 
-    /// <summary>The club's stream whose key Go live showed for OBS on another PC, and went on past (bug hunt 29 #Y7): not shown again for it.</summary>
+    /// <summary>The club's stream whose key Go live showed for OBS on another PC, and went on past (bug hunt 29 #Y7): not shown again for it. With that OBS PC's address, "stream-id@address" (lookback, StreamNightRules.KeyShownFor), so a new OBS PC is shown it.</summary>
     public string YouTubeKeyShownForStreamId { get; set; } = string.Empty;
 
     // Stream setup plan - the Stream page's own choices (28 Nov 2026)

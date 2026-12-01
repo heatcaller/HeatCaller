@@ -190,10 +190,27 @@ internal static class YouTubeWords
             ? "Tonight's broadcast on YouTube isn't marked made for kids, but HeatCaller is set to made for kids. YouTube won't let HeatCaller change that on a broadcast already made: change Audience in the stream's settings in YouTube Studio."
             : "Tonight's broadcast on YouTube is marked made for kids, but HeatCaller isn't set to made for kids. YouTube won't let HeatCaller change that on a broadcast already made: change Audience in the stream's settings in YouTube Studio.";
 
+    // WHY (1 Dec 2026, bug hunt 29 lookback): a broadcast reading "normal"
+    // (YouTube's own, never one HeatCaller asks for) was told to be deleted
+    // and made again - and YouTube makes it "normal" again when it won't take
+    // the latency, so the advice went round and round. Said plainly now,
+    // with no advice; deleting is only advised when YouTube took another
+    // latency HeatCaller asked for.
     internal static string LatencyDiffers(string has, string wanted, bool onAir) =>
-        onAir
+        YouTubeNight.IsNormalLatency(has)
+            ? $"Tonight's broadcast on YouTube has Normal latency, not {LatencyName(wanted)}: YouTube didn't take {LatencyName(wanted)} for it."
+        : onAir
             ? $"Tonight's broadcast on YouTube has {LatencyName(has)} latency, not {LatencyName(wanted)}. YouTube can't change that while it's live; the next broadcast uses {LatencyName(wanted)}."
             : $"Tonight's broadcast on YouTube was made with {LatencyName(has)} latency, not {LatencyName(wanted)}. YouTube won't change that on a broadcast already made. To use {LatencyName(wanted)}, delete the Upcoming broadcast in YouTube Studio, then press Go live.";
+
+    // ---- Made for kids or the latency changed while tonight's broadcast is on its way or live (bug hunt 29 lookback) ----
+
+    internal static string MadeForKidsForNextStream(bool wanted) =>
+        (wanted ? "The next stream will be made for kids." : "The next stream won't be made for kids.")
+        + " YouTube won't let HeatCaller change that on tonight's broadcast, already made: to change it tonight, change Audience in the stream's settings in YouTube Studio.";
+
+    internal static string LatencyForNextStream(string wanted) =>
+        $"The next stream uses {LatencyName(wanted)} latency. YouTube won't change it on tonight's broadcast, already made.";
 
     /// <summary>The sentence for a reason Google or HeatCaller gave.</summary>
     internal static string For(string? reason) => reason switch

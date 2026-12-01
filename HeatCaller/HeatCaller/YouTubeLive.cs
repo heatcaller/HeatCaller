@@ -229,6 +229,13 @@ internal sealed class YouTubeLive
     // ---- Broadcasts (S5.3, S5.4, S5.7, S5.16) ----
 
     /// <summary>
+    /// YouTube refused the latency on an insert this run, so the broadcast was
+    /// made without it and reads "normal" (bug hunt 29 lookback: kept here, on
+    /// the sign-in's one YouTubeLive, so a night object made again knows it).
+    /// </summary>
+    public bool LatencyRefused { get; private set; }
+
+    /// <summary>
     /// Makes a broadcast. If YouTube refuses one of the options it isn't
     /// documented to take on insert (the latency, S0.2), it is tried once more
     /// without it, and the result says which was dropped. A refusal made
@@ -251,6 +258,7 @@ internal sealed class YouTubeLive
             catch (YouTubeException ex) when (attempt == 0 && ex.Failure == YouTubeFailure.Refused && RefusedOption(ex) is { } option)
             {
                 dropped.Add(option);
+                LatencyRefused |= option == "latencyPreference";
             }
         }
     }
