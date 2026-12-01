@@ -154,7 +154,9 @@ describe("the small video follows you from tab to tab (Part 2)", () => {
   });
 
   it("never covers the tab bar, and is never hidden (an iPhone pauses a video it can't see)", () => {
-    const rule = /\.hcstage iframe\.hckept\.hcmini \{([^}]*)\}/.exec(shell)?.[1] ?? "";
+    // The small window's own rule, at the start of a line: the one that opens
+    // it out on a phone held sideways (html.hcwide) comes first in the sheet.
+    const rule = /\n\.hcstage iframe\.hckept\.hcmini \{([^}]*)\}/.exec(shell)?.[1] ?? "";
     assert.match(rule, /visibility: visible/);
     assert.match(rule, /bottom: calc\(70px \+ var\(--sa-b\)\)/, "sits above the tab bar");
     assert.match(rule, /z-index: 16/, "over the tab's page");

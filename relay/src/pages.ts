@@ -320,9 +320,13 @@ const STYLE = `
    phone-sized SCREEN (html.hc-phone), which no window size can fake. */
 /* THE VIDEO GOES WIDE (30 Nov 2026, Asher: "automatically go into landscape
    when you turn the phone sideways on the live tab... only when the video is
-   docked"). html.hcwide is set by Live while its docked video plays there
+   docked"). html.hcwide is set by Live while its docked video plays
    (videoGoesWide), on Live's page and on the home-screen app's page holding
-   it: no notice, no tab bar, and the player fills the screen. */
+   it: no notice, no tab bar, and the player fills the screen - the small
+   window over another tab too (30 Nov 2026, Asher: "when minimized and the
+   phone rotates to landscape the video should follow"). "body" in these
+   rules puts them above the small window's own (html.hcheld, html.hcmini),
+   which come later in this sheet. */
 @media (orientation: landscape) and (max-height: 500px) and (hover: none) and (pointer: coarse) {
   html.hc-phone body::after { content: "Turn your phone upright"; position: fixed; inset: 0; z-index: 9999;
                 display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center;
@@ -330,11 +334,15 @@ const STYLE = `
   html.hc-phone.hcwide body::after { display: none; }
   html.hcwide body { overflow: hidden; }
   html.hcwide nav.tabs { display: none; }
-  html.hcwide .hcdock:not([hidden]) { position: fixed; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: auto; max-width: none;
+  html.hcwide body .hcdock:not([hidden]) { position: fixed; inset: 0; top: 0; right: 0; bottom: 0; left: 0; width: auto; max-width: none;
                 padding: 0 var(--sa-r) 0 var(--sa-l); border-radius: 0; box-shadow: none; z-index: 9998; background: #000;
                 display: flex; align-items: center; justify-content: center; }
-  html.hcwide .hcdock .hcvplayer { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
-  html.hcwide .hcdock .hcdnote, html.hcwide .hcdock .hcdcorner, html.hcwide .hcdock .hcdsize { display: none; }
+  html.hcwide body .hcdock .hcvplayer { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+  html.hcwide body .hcdock .hcdnote, html.hcwide body .hcdock .hcdcorner, html.hcwide body .hcdock .hcdsize { display: none; }
+  html.hcwide body .hcdock .hcdbar { top: 10px; right: calc(10px + var(--sa-r)); }
+  /* The home-screen app's small window, the frame holding Live, opened out. */
+  html.hcwide .hcstage iframe.hckept.hcmini { left: 0; top: 0; right: 0; bottom: 0; width: 100%; height: 100%; max-width: none;
+                border-radius: 0; box-shadow: none; z-index: 20; }
 }
 /* CLEAR OF THE CLOCK (30 Oct 2026, Asher: "all the pages on the relay load
    scrolled down a bit... hides the title of page"). viewport-fit=cover lets
@@ -500,8 +508,12 @@ html.hcshell body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
    since an iPhone pauses a video it can't see. */
 .hcstage iframe.hckept.hcmini { visibility: visible; pointer-events: auto; z-index: 16; position: fixed; left: auto; top: auto;
                                 right: 10px; bottom: calc(70px + var(--sa-b)); width: 46vw; max-width: 280px;
-                                height: calc(min(46vw, 280px) * 0.5625 + 46px); border-radius: 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
+                                height: calc(min(46vw, 280px) * 0.5625); border-radius: 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
 .hcstage iframe.hckept.hcmini.left { right: auto; left: 10px; }
+/* WHY (30 Nov 2026, Asher: "get rid of the chin"): the small window was 46px
+   taller than its video, room for the Sound switch row that has since gone,
+   so an empty strip hung under the video on every tab. It is the video's
+   own height now. */
 html.hcmini body { overflow: hidden; background: #000; }
 html.hcmini body * { visibility: hidden; }
 html.hcmini #hcdock, html.hcmini #hcdock * { visibility: visible; }
@@ -1628,12 +1640,15 @@ a.hcvopen { display: flex; align-items: center; justify-content: center; min-hei
 .hcvmiss { color: var(--muted); font-size: 0.85rem; margin: 8px 0 0; }
 /* Live's docked player (race video V4): sticky at the top, the board
    scrolling under it; small, a corner player over the page. */
-.hcdock { position: sticky; top: calc(var(--stick-t) + var(--owe-h, 0px)); z-index: 20; background: var(--bg); padding: 6px 0 4px; }
+/* WHY (30 Nov 2026, Asher: "reduce the spacing above and below the time
+   warning above the video by 75%"): 6px above the note and 3px under it are
+   now 1.5px and 0.75px. */
+.hcdock { position: sticky; top: calc(var(--stick-t) + var(--owe-h, 0px)); z-index: 20; background: var(--bg); padding: 1.5px 0 4px; }
 .hcdock[hidden] { display: none; }
 .hcdock .hcdbar { position: absolute; z-index: 3; top: 6px; right: 6px; display: flex; gap: 6px; }
 .hcdock .hcdbar .page { min-width: 44px; min-height: 44px; padding: 0; background: rgba(0, 0, 0, 0.6); color: #FFFFFF; border-color: transparent; }
 /* Above the player, close to it (30 Nov 2026, Asher). */
-.hcdock .hcdnote { font-size: 0.8rem; line-height: 1.3; margin: 0 0 3px; }
+.hcdock .hcdnote { font-size: 0.8rem; line-height: 1.3; margin: 0 0 0.75px; }
 .hcdock.small { position: fixed; top: auto; right: 10px; bottom: calc(70px + var(--sa-b)); width: 46vw; max-width: 280px; padding: 0;
                 border-radius: 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
 .hcdock.small .hcdnote { display: none; }
@@ -2018,12 +2033,15 @@ export function isPhoneScreen(width: number, height: number, touchPoints: number
  * Whether Live's docked video fills a phone turned on its side (30 Nov 2026,
  * Asher: "I want the video to automatically go into landscape when you turn
  * the phone sideways on the live tab... only on the live tab when the video
- * is docked"). Playing (not stopped), on Live itself (not the small window
- * over another tab), on a phone. Plain JavaScript inside: it is put into the
- * Live page as it is.
+ * is docked"). Playing (not stopped), on a phone. Plain JavaScript inside:
+ * it is put into the Live page as it is.
+ * WHY (30 Nov 2026, Asher: "changed my mind, when minimized and the phone
+ * rotates to landscape the video should follow"): the small window over
+ * another tab was left out, so turning the phone there showed "Turn your
+ * phone upright" instead of the video. It goes wide too now.
  */
-export function videoGoesWide(watching: boolean, stopped: boolean, away: boolean, phone: boolean): boolean {
-  return watching && !stopped && !away && phone;
+export function videoGoesWide(watching: boolean, stopped: boolean, phone: boolean): boolean {
+  return watching && !stopped && phone;
 }
 
 // Portrait only (7 Nov 2026, Asher: "disable landscape mode web app wide"):
@@ -10294,7 +10312,7 @@ const LIVE_VIDEO_JS = `
     try { return (${isPhoneScreen.toString()})(screen.width, screen.height, navigator.maxTouchPoints || 0); } catch (e) { return false; }
   })();
   function drawWide(leaving) {
-    const wide = !leaving && (${videoGoesWide.toString()})(shown !== null, gone, away(), PHONE);
+    const wide = !leaving && (${videoGoesWide.toString()})(shown !== null, gone, PHONE);
     try { document.documentElement.classList.toggle('hcwide', wide); } catch (e) { /* no class list here */ }
     let top = window;
     try { if (FRAMED) { parent.document.documentElement.classList.toggle('hcwide', wide); top = parent; } } catch (e) { /* no bar's page */ }
