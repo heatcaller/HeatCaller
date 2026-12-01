@@ -745,7 +745,35 @@ internal sealed class StreamNightFlow
     /// for the director's own choice once the club's camera was listed again,
     /// and saved over the club's.
     /// </summary>
-    public void NoteStandInCamera(string? deviceId) => _standInCamera = string.IsNullOrEmpty(deviceId) ? null : deviceId;
+    public void NoteStandInCamera(string? deviceId)
+    {
+        _standInCamera = string.IsNullOrEmpty(deviceId) ? null : deviceId;
+        _standInAwaitingPicture = false;
+    }
+
+    // WHY (30 Nov 2026, bug hunt 27 M2): the swap back forgot the stand-in
+    // the moment the club's camera was put back, before it had given a
+    // picture. A club camera listed but held by another app, or still
+    // waking, gave black, and nothing knew which camera had been working.
+    // The stand-in is now kept until the club's camera gives a moving
+    // picture (SavedCameraGavePicture).
+    private bool _standInAwaitingPicture;
+
+    /// <summary>The club's camera was put back in place of the stand-in and hasn't yet given a moving picture.</summary>
+    internal bool StandInAwaitingPicture => _standInAwaitingPicture;
+
+    /// <summary>Whether the last FillCameraAsync put the club's saved camera back in place of a stand-in (bug hunt 27 M2).</summary>
+    internal bool SavedCameraPutBack { get; private set; }
+
+    /// <summary>The club's camera, put back, has given a moving picture: the stand-in is forgotten now (bug hunt 27 M2).</summary>
+    public void SavedCameraGavePicture()
+    {
+        if (_standInAwaitingPicture)
+        {
+            _standInAwaitingPicture = false;
+            _standInCamera = null;
+        }
+    }
 
     /// <summary>
     /// One-click plan C1, C2, C4: HeatCaller's camera source gets a camera
@@ -768,8 +796,10 @@ internal sealed class StreamNightFlow
     /// camera away nothing is written to OBS and nothing is remembered, and
     /// the words say the camera isn't plugged in.
     /// </param>
-    public async Task<string?> FillCameraAsync(IStreamObs obs, CancellationToken token, bool pickIfMissing = true)
+    /// <param name="laptopCameraGivesWay">See StreamNightRules.GoesBackToSavedCamera (bug hunt 27 L3): false from the camera watch's swap back.</param>
+    public async Task<string?> FillCameraAsync(IStreamObs obs, CancellationToken token, bool pickIfMissing = true, bool laptopCameraGivesWay = true)
     {
+        SavedCameraPutBack = false;
         var device = await Task.Run(() => ObsSetup.CameraSourceDeviceAsync(obs, token), token);
 
         // Not known (no answer, or no camera source yet): nothing to fill.
@@ -820,14 +850,16 @@ internal sealed class StreamNightFlow
             var current = ObsSetup.ListedCamera(device, cameras);
 
             // The club's camera is back: it goes into OBS again in place of the stand-in.
-            if (StreamNightRules.GoesBackToSavedCamera(device, _standInCamera, saved, cameras)
+            if (StreamNightRules.GoesBackToSavedCamera(device, _standInCamera, saved, cameras, laptopCameraGivesWay)
                 && ObsSetup.ListedCamera(saved, cameras) is { } back)
             {
                 var put = await Task.Run(() => ObsSetup.SetCameraAsync(obs, back.DeviceId, token), token);
 
                 if (put.Done)
                 {
-                    _standInCamera = null;
+                    // Bug hunt 27 M2: the stand-in is kept until the club's camera gives a picture.
+                    _standInAwaitingPicture = _standInCamera is not null;
+                    SavedCameraPutBack = true;
                     Remember(back);
                     _screen.ShowCameras(cameras, back);
                     _screen.SayObs($"The camera is {back.Name} again.");
@@ -843,7 +875,11 @@ internal sealed class StreamNightFlow
             // one picked in OBS itself): never remembered in its place.
             if (!savedAway)
             {
-                _standInCamera = null;
+                if (!_standInAwaitingPicture)
+                {
+                    _standInCamera = null;
+                }
+
                 Remember(current);
             }
 
@@ -883,11 +919,16 @@ internal sealed class StreamNightFlow
         {
             // A stand-in, so the stream has a picture: said, and not remembered.
             _standInCamera = picked.DeviceId;
+            _standInAwaitingPicture = false;
             _screen.SayObs(StreamNightRules.CameraAwayWords(S.StreamCameraName, picked.Name));
             return null;
         }
 
-        _standInCamera = null;
+        if (!_standInAwaitingPicture)
+        {
+            _standInCamera = null;
+        }
+
         Remember(picked);
         _screen.SayObs($"The camera is {picked.Name}.");
         return null;
@@ -2029,7 +2070,16 @@ internal static class StreamNightRules
     /// </summary>
     /// <param name="inObs">The camera the source names.</param>
     /// <param name="standIn">The stand-in HeatCaller put in this run, or null.</param>
-    internal static bool GoesBackToSavedCamera(string? inObs, string? standIn, string? saved, IReadOnlyList<ObsCamera> cameras)
+    /// <param name="laptopCameraGivesWay">
+    /// Whether the laptop's own camera gives way when it isn't known to be
+    /// HeatCaller's stand-in. WHY (30 Nov 2026, bug hunt 27 L3): since the
+    /// 5-second camera watch (#399) asked this, a laptop camera the director
+    /// picked in OBS itself, because the Facecam was playing up, was undone
+    /// within seconds, mid-stream too, every time. True only where it was
+    /// asked before (connecting to OBS, Go live, Set up OBS); the watch
+    /// passes false and swaps back only a stand-in HeatCaller put in.
+    /// </param>
+    internal static bool GoesBackToSavedCamera(string? inObs, string? standIn, string? saved, IReadOnlyList<ObsCamera> cameras, bool laptopCameraGivesWay = true)
     {
         // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): the
         // saved camera was looked for by its exact id. Back in another USB
@@ -2050,7 +2100,7 @@ internal static class StreamNightRules
             return true;
         }
 
-        return cameras.FirstOrDefault(c => c.DeviceId == inObs) is { } now
+        return laptopCameraGivesWay && cameras.FirstOrDefault(c => c.DeviceId == inObs) is { } now
             && CameraPick.IsBuiltIn(now.Name) && !CameraPick.IsBuiltIn(club.Name);
     }
 

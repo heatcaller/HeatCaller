@@ -37,7 +37,12 @@ public class CameraTrustTests
     [Fact]
     public void Two_missed_pictures_in_a_row_blank_the_card()
     {
-        Assert.True(StreamWiring.CameraCardShowsPicture(false, 1, 0, false) == false, "a miss shows nothing new");
+        // CHANGED (30 Nov 2026, bug hunt 27 L1): this pinned one miss as
+        // blanking the card ("a miss shows nothing new" was asserted as
+        // false, i.e. blank), so CardShotsFailedBeforeBlank did nothing and
+        // one slow screenshot flashed "No picture from OBS". One miss keeps
+        // what the card shows; two in a row blank it.
+        Assert.True(StreamWiring.CameraCardShowsPicture(false, 1, 0, false), "one miss keeps the card as it is");
         Assert.False(StreamWiring.CameraCardShowsPicture(false, StreamWiring.CardShotsFailedBeforeBlank, 0, false));
     }
 
@@ -63,11 +68,14 @@ public class CameraTrustTests
     // --- 2. An app holding the camera is named on the light.
 
     [Fact]
-    public void Elgato_Studio_open_is_found_by_its_process_name()
+    public void Elgato_Studio_using_the_camera_is_found_by_its_program_name()
     {
-        Assert.Equal("Elgato Studio", StreamWiring.CameraAppOpen(["explorer", "obs64", "Elgato.Studio", "HeatCaller"]));
-        Assert.Equal("the Windows Camera app", StreamWiring.CameraAppOpen(["windowscamera"]));
-        Assert.Null(StreamWiring.CameraAppOpen(["explorer", "obs64", "HeatCaller"]));
+        // CHANGED (30 Nov 2026, bug hunt 27 M7): this went by the running
+        // programs, so an app merely open in the tray counted. It goes by
+        // Windows's record of camera use now: started, and not stopped.
+        Assert.Equal("Elgato Studio", StreamWiring.CameraAppInUse([new(@"C:#Program Files#Elgato#Studio#Elgato.Studio.exe", 1, 0), new(@"C:#Program Files#obs-studio#bin#64bit#obs64.exe", 1, 0)]));
+        Assert.Equal("the Windows Camera app", StreamWiring.CameraAppInUse([new("Microsoft.WindowsCamera_8wekyb3d8bbwe", 5, 0)]));
+        Assert.Null(StreamWiring.CameraAppInUse([new(@"C:#Program Files#obs-studio#bin#64bit#obs64.exe", 1, 0)]));
     }
 
     [Fact]
@@ -75,7 +83,7 @@ public class CameraTrustTests
     {
         var light = StreamChain.CameraAndObs(SettingUp with { CameraShotsFailing = true, CameraHeldBy = "Elgato Studio" });
         Assert.Equal(StreamChain.Light.Amber, light.Light);
-        Assert.Equal("OBS isn't giving HeatCaller a picture from the camera. Elgato Studio is open and may be using the camera: close it, then press Restart camera.", light.Words);
+        Assert.Equal("OBS isn't giving HeatCaller a picture from the camera. Elgato Studio is using the camera: close it, then press Restart camera.", light.Words);
         Assert.Equal(StreamChain.Fix.RestartCamera, light.Fix);
     }
 
@@ -83,7 +91,7 @@ public class CameraTrustTests
     public void A_black_picture_with_an_app_open_names_it_with_a_capital()
     {
         var light = StreamChain.CameraAndObs(SettingUp with { Picture = StreamChain.Picture.Black, CameraHeldBy = "the Windows Camera app" });
-        Assert.Equal("The camera picture is black. The Windows Camera app is open and may be using the camera: close it, then press Restart camera.", light.Words);
+        Assert.Equal("The camera picture is black. The Windows Camera app is using the camera: close it, then press Restart camera.", light.Words);
     }
 
     [Fact]
@@ -131,8 +139,12 @@ public class CameraTrustTests
         // flag from the swap-back rule, and the tick runs the fill once.
         var source = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "MainForm.StreamSetup.cs"));
         Assert.Contains("_cameraBackDue = pluggedIn && plug.Cameras is { } cameras", source);
-        Assert.Contains("StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras)", source);
-        Assert.Contains("if (obs is not null && status.Connected && _cameraBackDue && !_cameraBackAsked)", source);
+        // CHANGED (30 Nov 2026, bug hunt 27 L3, M2, L2): the watch asks only
+        // for a stand-in HeatCaller put in (a laptop camera picked by hand in
+        // OBS is left alone), and the tick goes by StreamWiring.CameraBackStepFor:
+        // never on air, and again 30 s later when it didn't happen, not once per return.
+        Assert.Contains("StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: false)", source);
+        Assert.Contains("StreamWiring.CameraBackStepFor(_cameraBackDue, StreamChain.CameraOnAir(cameraInput), _cameraBackRunning, _cameraBackSaidOnAir, _cameraBackNextUtc, now)", source);
     }
 
     private static string RepoRoot()

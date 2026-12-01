@@ -842,6 +842,13 @@ public sealed partial class MainForm
         ClearPicture(_streamPage?.OnAirPicture);
         ClearPicture(_cameraPreview);
         _cameraStill = null;
+
+        // WHY (30 Nov 2026, bug hunt 27 L6): the card's "No picture from
+        // OBS" flag stayed up after the picture was cleared, so it was never
+        // drawn again: after OBS restarted with the camera still held the
+        // card was a plain black box, which looks like a black camera.
+        _cameraCardBlank = false;
+        _cameraCardFails = 0;
     }
 
     /// <summary>Whether a picture from OBS that has just come back is still wanted on the page (bug hunt 26 #27).</summary>

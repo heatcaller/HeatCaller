@@ -214,11 +214,18 @@ public sealed partial class MainForm
 
     // 30 Nov 2026 (Asher: "I had to click find cameras for the elgato to show"): the club's camera is back in OBS's list while a stand-in is in the source, and whether the swap back was asked for.
     private volatile bool _cameraBackDue;
-    private bool _cameraBackAsked;
 
-    // 30 Nov 2026 (Asher): restarts HeatCaller made by itself for the camera's current problem (StreamWiring.AutoRestartCameraDue).
-    private int _autoRestartTries;
-    private DateTime? _autoRestartLastUtc;
+    // Bug hunt 27 M2, L2 (30 Nov 2026): a swap back running, when one may next be tried, and whether the on-air words were said for this return (StreamWiring.CameraBackStepFor).
+    private bool _cameraBackRunning;
+    private DateTime _cameraBackNextUtc = DateTime.MinValue;
+    private bool _cameraBackSaidOnAir;
+
+    // The camera the camera watch last saw named in HeatCaller's camera source (bug hunt 27 M2: whose picture is moving).
+    private volatile string _cameraInObs = string.Empty;
+
+    // 30 Nov 2026 (Asher): restarts HeatCaller made by itself for the camera's current problem
+    // (StreamWiring.AutoRestartCameraDue; bug hunt 27 M1: counted by StreamWiring.AutoRestartCountAfter).
+    private StreamWiring.AutoRestartCount _autoRestart = StreamWiring.AutoRestartCount.Fresh;
     private (StreamChain.Picture Picture, bool Unplugged, bool Failing) _cameraLogged = (StreamChain.Picture.Unknown, false, false);
 
     // Between OBS's snapshots (StreamWiring.KbpsBetween, SkippedPercentBetween).
@@ -848,7 +855,9 @@ public sealed partial class MainForm
                 _cameraShotsFailed = 0;
                 _cameraHeldBy = string.Empty;
                 _cameraBackDue = false;
-                _cameraBackAsked = false;
+                _cameraBackNextUtc = DateTime.MinValue;
+                _cameraBackSaidOnAir = false;
+                _cameraInObs = string.Empty;
             }
 
             // WHY (30 Nov 2026, Asher: "I had to click find cameras for the
@@ -856,53 +865,118 @@ public sealed partial class MainForm
             // back into OBS on a press or the next connection to OBS, so the
             // laptop's webcam (the stand-in) stayed on the stream. The camera
             // watch now sees the club's camera back in OBS's list within 5 s,
-            // and the same fill a connection runs puts it back, once per
-            // return. It only ever puts the club's own saved camera back
+            // and the same fill a connection runs puts it back. It only ever
+            // puts the club's own saved camera back
             // (StreamNightRules.GoesBackToSavedCamera); a camera a person
-            // picked in OBS is left alone.
+            // picked in OBS is left alone. Bug hunt 27 (M2, L2, L3): never
+            // on air, again every 30 s when it didn't happen, and only for a
+            // stand-in HeatCaller put in (StreamWiring.CameraBackStepFor).
             // 30 Nov 2026 (Asher: "can we auto click restart camera for the
             // user when it's amber?"): HeatCaller presses Restart camera
             // itself for an amber camera light, a few times at most
             // (StreamWiring.AutoRestartCameraDue).
-            if (obs is not null && status.Connected && !_cameraUnplugged)
-            {
-                var cameraLight = StreamChain.CameraAndObs(StreamInput());
+            var cameraInput = obs is not null && status.Connected ? StreamInput() : null;
 
-                if (StreamWiring.AutoRestartCameraDue(cameraLight, _cameraHeldBy.Length > 0, _autoRestartTries, _autoRestartLastUtc, now))
+            if (cameraInput is not null && !_cameraUnplugged)
+            {
+                var cameraLight = StreamChain.CameraAndObs(cameraInput);
+
+                // WHY (30 Nov 2026, bug hunt 27 M1): the count was reset on
+                // any tick the light stopped asking for a restart, and the
+                // restart itself makes the picture "not known yet", so it was
+                // always try 1 of 3, every few seconds. Counted by the pure
+                // rule now, which resets only on a moving picture or a new problem.
+                _autoRestart = StreamWiring.AutoRestartCountAfter(_autoRestart, cameraLight, cameraInput.Picture, cameraInput.CameraShotsFailing);
+
+                // Bug hunt 27 L4: an app here only holds the camera with OBS on this laptop.
+                // Bug hunt 27 L5: never under Go live, Set up OBS or Fix all.
+                if (StreamWiring.AutoRestartMayRun(_streamMainRunning)
+                    && StreamWiring.AutoRestartCameraDue(cameraLight, StreamWiring.AppHoldsCamera(cameraInput.ObsOnThisPc, _cameraHeldBy), _autoRestart.Tries, _autoRestart.LastUtc, now))
                 {
-                    _autoRestartTries++;
-                    _autoRestartLastUtc = now;
-                    var tryNumber = _autoRestartTries;
-                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {StreamWiring.AutoRestartWords(tryNumber)} The light said: {cameraLight.Words}");
+                    _autoRestart = _autoRestart with { Tries = _autoRestart.Tries + 1, LastUtc = now };
+                    var tryNumber = _autoRestart.Tries;
+                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] HeatCaller is restarting the camera by itself (try {tryNumber} of {StreamWiring.AutoRestartTries}). The light said: {cameraLight.Words}");
                     StreamRun(null, async ct =>
                     {
-                        await RestartCameraAsync(ct);
-                        _obsSays.Text = StreamWiring.AutoRestartWords(tryNumber);
+                        // WHY (30 Nov 2026, bug hunt 27 L5): "restarted the
+                        // camera by itself" was said whatever OBS answered.
+                        // The words come from what happened now, and a long
+                        // run started meanwhile keeps its own progress line.
+                        var result = await RestartCameraQuietAsync(ct);
+
+                        if (StreamWiring.AutoRestartWords(tryNumber, result) is { } words)
+                        {
+                            OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {words}");
+
+                            if (StreamWiring.AutoRestartMayRun(_streamMainRunning))
+                            {
+                                _obsSays.Text = words;
+                            }
+                        }
                     });
                 }
-                else if (!StreamWiring.AutoRestartWanted(cameraLight))
-                {
-                    _autoRestartTries = 0;
-                    _autoRestartLastUtc = null;
-                }
             }
 
-            if (obs is not null && status.Connected && _cameraBackDue && !_cameraBackAsked)
+            // Bug hunt 27 M2: the club's camera put back has given a moving picture, so the stand-in is forgotten.
+            if (_streamFlow is { StandInAwaitingPicture: true } flow && (StreamChain.Picture)_cameraPicture == StreamChain.Picture.Moving
+                && _cameraInObs.Length > 0 && _cameraInObs != flow.StandInCamera)
             {
-                _cameraBackAsked = true;
+                flow.SavedCameraGavePicture();
+            }
+
+            var backStep = cameraInput is null
+                ? StreamWiring.CameraBackStep.None
+                : StreamWiring.CameraBackStepFor(_cameraBackDue, StreamChain.CameraOnAir(cameraInput), _cameraBackRunning, _cameraBackSaidOnAir, _cameraBackNextUtc, now);
+
+            if (!_cameraBackDue)
+            {
+                _cameraBackNextUtc = DateTime.MinValue;
+                _cameraBackSaidOnAir = false;
+            }
+
+            if (backStep == StreamWiring.CameraBackStep.SayFindCameras)
+            {
+                // Bug hunt 27 M2: on air the working stand-in stays; the director is told once.
+                _cameraBackSaidOnAir = true;
+                var words = StreamWiring.CameraBackOnAirWords(_settings.StreamCameraName ?? string.Empty);
+                _obsSays.Text = words;
+                OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {words}");
+            }
+            else if (backStep == StreamWiring.CameraBackStep.SwapBack && obs is not null)
+            {
+                // Bug hunt 27 L2: one that doesn't happen is tried again later, not given up on.
+                _cameraBackRunning = true;
+                _cameraBackNextUtc = now + StreamWiring.CameraBackRetry;
                 StreamRun(null, async ct =>
                 {
-                    if (await Flow.FillCameraAsync(obs, ct, pickIfMissing: false) is { } doubt)
+                    try
                     {
-                        _obsSays.Text = doubt;
-                    }
+                        // Bug hunt 27 L3: the watch only swaps back a stand-in HeatCaller put in.
+                        var doubt = await Flow.FillCameraAsync(obs, ct, pickIfMissing: false, laptopCameraGivesWay: false);
 
-                    _obsLookNextUtc = DateTime.MinValue;
+                        if (Flow.SavedCameraPutBack)
+                        {
+                            // WHY (30 Nov 2026, bug hunt 27 M2): the camera
+                            // watch kept judging the club's camera against
+                            // the stand-in's old pictures. Cleared, as a
+                            // camera put in from the Camera box clears it.
+                            _cameraWatchClear = true;
+                            _cameraPicture = (int)StreamChain.Picture.Unknown;
+                            _cameraBackDue = false;
+                        }
+
+                        if (doubt is not null)
+                        {
+                            _obsSays.Text = doubt;
+                        }
+
+                        _obsLookNextUtc = DateTime.MinValue;
+                    }
+                    finally
+                    {
+                        _cameraBackRunning = false;
+                    }
                 });
-            }
-            else if (!_cameraBackDue)
-            {
-                _cameraBackAsked = false;
             }
 
             var picture = (StreamChain.Picture)_cameraPicture;
@@ -1638,9 +1712,12 @@ public sealed partial class MainForm
             // calls listed, so that flag comes down here too.
             _cameraSourceEmpty = CameraMissingAfterWatch(pluggedIn, _cameraSourceEmpty);
 
+            _cameraInObs = plug.Device ?? string.Empty;
+
             // The club's camera back in the list with a stand-in in OBS: the tick puts it back (_cameraBackDue).
+            // Bug hunt 27 L3: only a stand-in HeatCaller put in; a laptop camera picked in OBS by hand is left alone.
             _cameraBackDue = pluggedIn && plug.Cameras is { } cameras
-                && StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras);
+                && StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: false);
         }
 
         // WHY (30 Nov 2026, the cord pulled): a camera source OBS isn't
@@ -1661,7 +1738,7 @@ public sealed partial class MainForm
         if (frame is null)
         {
             _cameraShotsFailed = Math.Min(_cameraShotsFailed + 1, 1000);
-            _cameraHeldBy = CameraAppOpenNow();
+            _cameraHeldBy = CameraHeldByNow();
             return;
         }
 
@@ -1669,31 +1746,75 @@ public sealed partial class MainForm
         _cameraPicture = (int)StreamWiring.PictureFor(_cameraWatch.Add(DateTime.UtcNow, frame));
 
         // Looked for only while the picture is wrong: a moving picture names nothing.
-        _cameraHeldBy = (StreamChain.Picture)_cameraPicture == StreamChain.Picture.Black ? CameraAppOpenNow() : string.Empty;
+        _cameraHeldBy = (StreamChain.Picture)_cameraPicture == StreamChain.Picture.Black ? CameraHeldByNow() : string.Empty;
     }
 
-    /// <summary>An app open on this laptop that may be holding the camera (StreamWiring.CameraAppOpen), or empty. Never throws.</summary>
-    private static string CameraAppOpenNow()
+    /// <summary>
+    /// The app using the camera on this laptop now, or empty; always empty
+    /// with OBS on another PC (bug hunt 27 L4: an app here can't hold that
+    /// PC's camera, and it blocked the auto restart there).
+    /// </summary>
+    private string CameraHeldByNow() =>
+        ObsHost.IsThisPc((_settings.VideoObsHost ?? string.Empty).Trim()) ? CameraAppInUseNow() : string.Empty;
+
+    /// <summary>Windows's record of which apps use the webcam (read only).</summary>
+    private const string WebcamConsentKey = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam";
+
+    /// <summary>
+    /// The app other than OBS using the camera on this laptop right now
+    /// (StreamWiring.CameraAppInUse), or empty. Never throws.
+    /// WHY (30 Nov 2026, bug hunt 27 M7): this went by the programs that
+    /// were running, so Teams or Camera Hub sitting in the tray counted as
+    /// holding the camera all evening. Windows's own record of camera use
+    /// says which app has it now. Read only; when it can't be read, nothing
+    /// is named (never a guess from what is running).
+    /// </summary>
+    private static string CameraAppInUseNow()
     {
         try
         {
-            var processes = System.Diagnostics.Process.GetProcesses();
+            using var webcam = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(WebcamConsentKey, writable: false);
 
-            try
+            if (webcam is null)
             {
-                return StreamWiring.CameraAppOpen(processes.Select(p => p.ProcessName)) ?? string.Empty;
+                return string.Empty;
             }
-            finally
+
+            var uses = new List<StreamWiring.CameraUse>();
+            AddCameraUses(webcam, uses);
+
+            using (var nonPackaged = webcam.OpenSubKey("NonPackaged", writable: false))
             {
-                foreach (var p in processes)
+                if (nonPackaged is not null)
                 {
-                    p.Dispose();
+                    AddCameraUses(nonPackaged, uses);
                 }
             }
+
+            return StreamWiring.CameraAppInUse(uses) ?? string.Empty;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException or ObjectDisposedException)
         {
             return string.Empty;
+        }
+    }
+
+    /// <summary>Each app under one key of the record, with its last start and stop (0 when not there).</summary>
+    private static void AddCameraUses(Microsoft.Win32.RegistryKey parent, List<StreamWiring.CameraUse> uses)
+    {
+        foreach (var name in parent.GetSubKeyNames())
+        {
+            if (string.Equals(name, "NonPackaged", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            using var app = parent.OpenSubKey(name, writable: false);
+
+            if (app is not null)
+            {
+                uses.Add(new StreamWiring.CameraUse(name, app.GetValue("LastUsedTimeStart") is long start ? start : 0, app.GetValue("LastUsedTimeStop") is long stop ? stop : 0));
+            }
         }
     }
 
@@ -1907,6 +2028,12 @@ public sealed partial class MainForm
                 _settings.StreamCameraDeviceId = picked.Camera.DeviceId;
                 _settings.StreamCameraName = picked.Camera.Name;
                 _settings.Save();
+
+                // WHY (30 Nov 2026, bug hunt 27 L3): a stand-in from earlier
+                // stayed remembered after the director saved a camera here,
+                // so that camera picked again later, by hand in OBS, was
+                // taken for HeatCaller's stand-in and swapped out.
+                Flow.NoteStandInCamera(null);
             }
             else
             {
@@ -2546,17 +2673,30 @@ public sealed partial class MainForm
         return _obsLink?.Status.Connected == true ? null : OneClick.ObsDidNotAnswer;
     }
 
+    /// <summary>Restart camera, pressed: what OBS answered is said.</summary>
     private async Task RestartCameraAsync(CancellationToken token)
+    {
+        if (await RestartCameraQuietAsync(token) is { } result)
+        {
+            _obsSays.Text = result.Words;
+        }
+    }
+
+    /// <summary>
+    /// The camera source off and on again; what OBS answered, or null with
+    /// no OBS to ask. Says nothing itself (bug hunt 27 L5: the auto restart
+    /// says what happened in its own words).
+    /// </summary>
+    private async Task<ObsResult?> RestartCameraQuietAsync(CancellationToken token)
     {
         if (ConnectedObs() is not { } obs)
         {
-            return;
+            return null;
         }
 
         _cameraWatchClear = true;
         _cameraPicture = (int)StreamChain.Picture.Unknown;
-        var result = await Task.Run(() => ObsSetup.RestartCameraAsync(obs, token), token);
-        _obsSays.Text = result.Words;
+        return await Task.Run(() => ObsSetup.RestartCameraAsync(obs, token), token);
     }
 
     /// <summary>

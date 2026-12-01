@@ -12,7 +12,14 @@ namespace HeatCaller;
 internal static class CameraPick
 {
     private static readonly string[] VirtualWords = ["virtual", "ndi", "snap camera", "obs-camera", "droidcam obs", "screen capture"];
-    private static readonly string[] BuiltInWords = ["integrated", "built-in", "builtin", "hd webcam", "hp ", "hp wide", "facetime", " ir ", "ir camera", "front", "rear", "user facing", "world facing", "chicony", "realtek"];
+    // WHY (30 Nov 2026, bug hunt 27 L18): "hd webcam" and "hp " took common
+    // USB club cameras ("Logitech HD Webcam C270", "HP 320 FHD Webcam", "HP
+    // Webcam HD 2300") for the laptop's own. With the laptop camera and a
+    // C270 and nothing saved, Go live stopped at "pick the camera"; with the
+    // C270 saved, it was never swapped back in for the laptop's. Only words
+    // that name a laptop's own camera now: HP's built-in names in full, and
+    // a bare "HD Webcam" only with nothing else in the name (no brand, no model).
+    private static readonly string[] BuiltInWords = ["integrated", "built-in", "builtin", "hp truevision", "hp true vision", "hp wide vision", "hp hd camera", "facetime", " ir ", "ir camera", "front", "rear", "user facing", "world facing", "chicony", "realtek"];
 
     /// <summary>A camera that only pretends (OBS Virtual Camera, NDI, Snap, ...), which is never the one to stream.</summary>
     public static bool IsVirtual(string name)
@@ -25,7 +32,14 @@ internal static class CameraPick
     public static bool IsBuiltIn(string name)
     {
         var n = " " + name.ToLowerInvariant() + " ";
-        return BuiltInWords.Any(n.Contains);
+        return BuiltInWords.Any(n.Contains) || IsBareHdWebcam(n);
+    }
+
+    /// <summary>"HD Webcam" with no letters left over once those words are taken out: no brand or model beside it.</summary>
+    private static bool IsBareHdWebcam(string lowered)
+    {
+        var at = lowered.IndexOf("hd webcam", StringComparison.Ordinal);
+        return at >= 0 && !(lowered[..at] + lowered[(at + "hd webcam".Length)..]).Any(char.IsLetter);
     }
 
     /// <summary>

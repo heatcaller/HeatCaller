@@ -287,9 +287,18 @@ internal static class StreamWiring
     /// not after two misses in a row, not while the camera watch has seen
     /// several misses of its own, and never for a camera that isn't plugged
     /// in (OBS can hand back an old frame for a camera it isn't drawing).
+    /// WHY (30 Nov 2026, bug hunt 27 L1): a miss always answered false, so
+    /// the card blanked after one missed picture, not two, and
+    /// <see cref="CardShotsFailedBeforeBlank"/> did nothing: one slow OBS
+    /// screenshot on a busy laptop flashed "No picture from OBS" over a
+    /// camera that was fine, beside a green light. A single miss now keeps
+    /// what the card shows (true, with nothing new to draw); the card blanks
+    /// only after that many misses in a row, an unplugged camera, or the
+    /// watch failing.
     /// </remarks>
+    /// <returns>False: blank the card. True: show the new picture, or keep what is there when there is none.</returns>
     internal static bool CameraCardShowsPicture(bool gotShot, int cardFailsInARow, int watchFailsInARow, bool unplugged) =>
-        gotShot && !unplugged && cardFailsInARow < CardShotsFailedBeforeBlank && !CameraShotsFailing(watchFailsInARow);
+        !unplugged && !CameraShotsFailing(watchFailsInARow) && (gotShot || cardFailsInARow < CardShotsFailedBeforeBlank);
 
     /// <summary>How many times HeatCaller restarts the camera by itself for one problem before leaving it to the director.</summary>
     internal const int AutoRestartTries = 3;
@@ -314,8 +323,8 @@ internal static class StreamWiring
     /// laptop may be holding the camera (a restart can't take it back): once
     /// that app is closed, the restart runs by itself. At most
     /// <see cref="AutoRestartTries"/> tries, <see cref="AutoRestartEvery"/>
-    /// apart, for one problem, then the button is left to the director; a
-    /// light that stops wanting a restart starts the count again.
+    /// apart, for one problem, then the button is left to the director; the
+    /// count starts again only as <see cref="AutoRestartCountAfter"/> says.
     /// </remarks>
     /// <param name="tries">Restarts already made for this problem.</param>
     /// <param name="lastUtc">When the last one was made, or null.</param>
@@ -323,31 +332,191 @@ internal static class StreamWiring
         AutoRestartWanted(cameraLight) && !appHoldingCamera && tries < AutoRestartTries
         && (lastUtc is not { } last || nowUtc - last >= AutoRestartEvery);
 
+    /// <summary>What the camera's problem is, for counting the restarts made for it (bug hunt 27 M1).</summary>
+    [Flags]
+    internal enum CameraProblem { None = 0, Frozen = 1, Black = 2, NoPicture = 4 }
+
+    /// <summary>The problem the Camera and OBS light is asking a restart for, in the light's own order; None when it asks for none.</summary>
+    internal static CameraProblem CameraProblemOf(StreamChain.Status cameraLight, StreamChain.Picture picture, bool shotsFailing) =>
+        !AutoRestartWanted(cameraLight) ? CameraProblem.None
+        : picture == StreamChain.Picture.Frozen ? CameraProblem.Frozen
+        : picture == StreamChain.Picture.Black ? CameraProblem.Black
+        : shotsFailing ? CameraProblem.NoPicture
+        : CameraProblem.None;
+
+    /// <summary>
+    /// The auto restart's count for the camera's current spell of trouble:
+    /// tries made for the latest problem, when the last was, the latest
+    /// problem, and every problem counted since the camera was last fine.
+    /// </summary>
+    internal readonly record struct AutoRestartCount(int Tries, DateTime? LastUtc, CameraProblem For, CameraProblem Seen = CameraProblem.None)
+    {
+        public static AutoRestartCount Fresh => new(0, null, CameraProblem.None);
+    }
+
+    /// <summary>
+    /// The auto restart's count after one tick of the camera watch.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 27 M1): the count and the spacing were
+    /// reset on every tick the light stopped asking for a restart. A restart
+    /// itself makes the picture "not known yet", and the light asks for
+    /// nothing then, so the count was back to 0 five seconds after every
+    /// try; one dark frame read black again at once, and with the lens cap
+    /// on or the track lights off the camera was switched off and on about
+    /// every 5 s all evening, always "try 1 of 3", never left to the
+    /// director. Now the count only starts again when the camera is really
+    /// fine (a moving picture, and the light asking for nothing), or when
+    /// the problem changes to one not yet tried for since the camera was
+    /// last fine (black to frozen, say): a problem come round again in the
+    /// same spell gets no more tries, so a camera that goes black, then gives no picture,
+    /// then black again can't be restarted for ever. Not known yet, or red
+    /// on air, keeps the count.
+    /// </remarks>
+    internal static AutoRestartCount AutoRestartCountAfter(AutoRestartCount count, StreamChain.Status cameraLight, StreamChain.Picture picture, bool shotsFailing)
+    {
+        if (picture == StreamChain.Picture.Moving && !AutoRestartWanted(cameraLight))
+        {
+            return AutoRestartCount.Fresh;
+        }
+
+        var problem = CameraProblemOf(cameraLight, picture, shotsFailing);
+
+        if (problem == CameraProblem.None || problem == count.For)
+        {
+            return count;
+        }
+
+        // The first problem of a spell is only named; a new one gets its own
+        // tries; one tried for already this spell has none left.
+        if (count.For == CameraProblem.None)
+        {
+            return count with { For = problem, Seen = count.Seen | problem };
+        }
+
+        return (count.Seen & problem) != 0
+            ? count with { Tries = AutoRestartTries, For = problem }
+            : new AutoRestartCount(0, count.LastUtc, problem, count.Seen | problem);
+    }
+
+    /// <summary>
+    /// Whether an app holding the camera counts, for the light's words and
+    /// for holding back the auto restart.
+    /// WHY (30 Nov 2026, bug hunt 27 L4): it was looked for, and blocked
+    /// the auto restart, with OBS on another PC too, where an app open on
+    /// this laptop can't hold OBS's camera: with Teams open on the timing
+    /// laptop the streaming PC's black camera was never restarted, and
+    /// nothing said why. Only with OBS on this laptop now.
+    /// </summary>
+    internal static bool AppHoldsCamera(bool obsOnThisPc, string heldBy) => obsOnThisPc && heldBy.Length > 0;
+
+    /// <summary>
+    /// Whether the auto restart may run now that it is due: not while Go
+    /// live, Set up OBS or Fix all is running.
+    /// WHY (30 Nov 2026, bug hunt 27 L5): it ran in the middle of those and
+    /// wrote over their progress line, and restarted the camera under a
+    /// Set up OBS that was putting it in.
+    /// </summary>
+    internal static bool AutoRestartMayRun(bool longRunGoing) => !longRunGoing;
+
+    /// <summary>
+    /// What HeatCaller says when it restarts the camera itself, from what
+    /// OBS answered; null to say nothing (no OBS to ask).
+    /// WHY (30 Nov 2026, bug hunt 27 L5): "HeatCaller restarted the camera
+    /// by itself" was said whatever happened, after OBS said no too.
+    /// </summary>
+    internal static string? AutoRestartWords(int tryNumber, ObsResult? result) => result switch
+    {
+        null => null,
+        { Done: true } => AutoRestartWords(tryNumber),
+        _ => $"HeatCaller tried to restart the camera by itself (try {tryNumber} of {AutoRestartTries}). {result.Words}",
+    };
+
     /// <summary>What HeatCaller says when it restarts the camera itself.</summary>
     internal static string AutoRestartWords(int tryNumber) =>
         $"HeatCaller restarted the camera by itself (try {tryNumber} of {AutoRestartTries}).";
 
+    // ---- The club's camera back while a stand-in is on the stream (bug hunt 27 M2, L2) ----
+
+    /// <summary>What the tick does about the club's camera being back in OBS's list with a stand-in in its place.</summary>
+    internal enum CameraBackStep { None, SwapBack, SayFindCameras }
+
+    /// <summary>How long after a swap back that didn't happen HeatCaller tries again.</summary>
+    internal static readonly TimeSpan CameraBackRetry = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// What the tick does with the club's camera back in OBS's list.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 27 M2): the swap back ran while live. It
+    /// only needs OBS to list the camera, not to give a picture, so a
+    /// Facecam plugged back in with Elgato Studio holding it took a working
+    /// stand-in off the stream for black, mid-race, behind a red light the
+    /// auto restart won't touch. On air (live, an open piece, or a race
+    /// running: the red light's test) nothing is swapped: the director is
+    /// told once that the club's camera is back and Find cameras puts it on
+    /// between races. Off air it is swapped.
+    /// WHY (30 Nov 2026, bug hunt 27 L2): one try per return was spent even
+    /// when nothing was swapped (OBS didn't answer, or refused the put), and
+    /// was never made again, so the laptop webcam stayed on the stream all
+    /// night beside a green light. A swap back still due is tried again
+    /// every <see cref="CameraBackRetry"/>.
+    /// </remarks>
+    /// <param name="nextTryUtc">When the swap back may next be tried (DateTime.MinValue: now).</param>
+    /// <param name="saidOnAir">The on-air words have been said for this return.</param>
+    internal static CameraBackStep CameraBackStepFor(bool backDue, bool onAir, bool running, bool saidOnAir, DateTime nextTryUtc, DateTime nowUtc) =>
+        !backDue || running ? CameraBackStep.None
+        : onAir ? (saidOnAir ? CameraBackStep.None : CameraBackStep.SayFindCameras)
+        : nowUtc >= nextTryUtc ? CameraBackStep.SwapBack
+        : CameraBackStep.None;
+
+    /// <summary>What the director is told when the club's camera is back while on air (bug hunt 27 M2).</summary>
+    internal static string CameraBackOnAirWords(string clubCameraName) =>
+        $"{(clubCameraName.Length > 0 ? $"Your camera ({clubCameraName})" : "Your camera")} is back. The stream stays on the camera it's on now: press Find cameras between races to put yours back.";
+
     /// <summary>The words on the Camera card when it has no picture to show.</summary>
     internal const string NoPictureWords = "No picture from OBS";
 
-    /// <summary>Apps that take a webcam for themselves, by Windows process name, and what to call them.</summary>
-    private static readonly (string Process, string Name)[] CameraApps =
+    /// <summary>
+    /// Apps that take a webcam for themselves, by the program's file name
+    /// (without .exe) or the start of its Windows package name, and what to
+    /// call them.
+    /// </summary>
+    private static readonly (string Program, string Name)[] CameraApps =
     [
         ("Elgato.Studio", "Elgato Studio"),
+        ("Elgato Studio", "Elgato Studio"),
         ("Camera Hub", "Elgato Camera Hub"),
+        ("Microsoft.WindowsCamera", "the Windows Camera app"),
         ("WindowsCamera", "the Windows Camera app"),
+        ("MSTeams", "Microsoft Teams"),
         ("ms-teams", "Microsoft Teams"),
         ("Teams", "Microsoft Teams"),
         ("Zoom", "Zoom"),
+        ("Microsoft.SkypeApp", "Skype"),
         ("Skype", "Skype"),
         ("NVIDIA Broadcast", "NVIDIA Broadcast"),
         ("LogiTune", "Logi Tune"),
         ("Logi Capture", "Logi Capture"),
     ];
 
+    /// <summary>OBS's own programs: OBS using the camera is what's wanted, never the app to close.</summary>
+    private static readonly string[] ObsPrograms = ["obs64", "obs32", "obs"];
+
     /// <summary>
-    /// The first open app that may be holding the camera, by the names
-    /// Windows gives running programs; null for none.
+    /// One app in Windows's record of camera use: its key name (a package
+    /// name for a Store app, or under NonPackaged the program's path with #
+    /// for \), and the LastUsedTimeStart and LastUsedTimeStop it was given.
+    /// </summary>
+    internal readonly record struct CameraUse(string KeyName, long Start, long Stop)
+    {
+        /// <summary>A Store app's key is its package name; a program's is its path, with # for \.</summary>
+        public bool Packaged => !KeyName.Contains('#');
+    }
+
+    /// <summary>
+    /// The app other than OBS that is using the camera right now, by
+    /// Windows's own record of camera use; null for none.
     /// </summary>
     /// <remarks>
     /// WHY (30 Nov 2026, Asher: closing Elgato Studio brought the picture
@@ -356,11 +525,53 @@ internal static class StreamWiring
     /// "check the camera is plugged in, or press Restart camera", neither of
     /// which could help. Only read when OBS is on this laptop: an app open
     /// here can't hold a camera on another PC.
+    /// WHY (30 Nov 2026, bug hunt 27 M7): any listed app that was merely
+    /// running counted as holding the camera. The new Teams, Zoom, Elgato
+    /// Camera Hub, Logi Tune and NVIDIA Broadcast sit in the tray all day,
+    /// so a lens cap left on said "Microsoft Teams is open and may be using
+    /// the camera" instead of "check its cover is off", and the auto restart
+    /// never ran. Now only an app Windows records as using the camera at
+    /// this moment (started, and not stopped: a stop time of 0) is named,
+    /// by its friendly name, or its file name for one not on the list.
     /// </remarks>
-    internal static string? CameraAppOpen(IEnumerable<string> processNames)
+    internal static string? CameraAppInUse(IEnumerable<CameraUse> uses)
     {
-        var running = new HashSet<string>(processNames, StringComparer.OrdinalIgnoreCase);
-        return CameraApps.FirstOrDefault(a => running.Contains(a.Process)).Name;
+        foreach (var use in uses)
+        {
+            if (use.Start == 0 || use.Stop != 0 || ProgramOf(use) is not { Length: > 0 } program
+                || ObsPrograms.Any(o => string.Equals(o, program, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var known = CameraApps.FirstOrDefault(a => use.Packaged
+                ? program.StartsWith(a.Program, StringComparison.OrdinalIgnoreCase)
+                : string.Equals(a.Program, program, StringComparison.OrdinalIgnoreCase));
+
+            return known.Name ?? program;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The program a record of camera use is for: the file name without
+    /// .exe for a program ("C:#Program Files#Zoom#bin#Zoom.exe" is Zoom), or
+    /// the package name before its publisher id for a Store app
+    /// ("MSTeams_8wekyb3d8bbwe" is MSTeams).
+    /// </summary>
+    internal static string ProgramOf(CameraUse use)
+    {
+        var name = use.KeyName.Trim();
+
+        if (use.Packaged)
+        {
+            var cut = name.IndexOf('_');
+            return cut > 0 ? name[..cut] : name;
+        }
+
+        var file = name[(name.LastIndexOfAny(['#', '\\', '/']) + 1)..];
+        return file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? file[..^4] : file;
     }
 
     /// <summary>

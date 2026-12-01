@@ -233,6 +233,13 @@ public static class StreamChain
     /// <summary>Whether a piece is open, i.e. HeatCaller thinks the stream is on.</summary>
     private static bool Live(Input i) => i.OpenPieceSinceUtc is not null || i.Obs == ObsState.Streaming;
 
+    /// <summary>
+    /// Whether viewers may be watching the camera now: live, a piece open,
+    /// or a race running. The Camera and OBS light's red test, and (bug hunt
+    /// 27 M2, 30 Nov 2026) when the club's camera is not swapped back in.
+    /// </summary>
+    internal static bool CameraOnAir(Input i) => Live(i) || i.Racing;
+
     internal static Status CameraAndObs(Input i)
     {
         const string name = "Camera and OBS";
@@ -300,7 +307,7 @@ public static class StreamChain
         // soon or between races, live on YouTube, the light stayed green - and
         // nothing looked at whether the camera was there at all. Now red
         // whenever the stream is on (or racing), amber before going live.
-        var onAir = Live(i) || i.Racing;
+        var onAir = CameraOnAir(i);
         var bad = onAir ? Light.Red : Light.Amber;
 
         // WHY (30 Nov 2026, asked by Asher after bug hunt 26): an unplugged
@@ -330,8 +337,11 @@ public static class StreamChain
         // check the cable or press Restart camera, and neither helps. The app
         // is named first (only for OBS on this laptop, where it can be the
         // one holding it).
-        var heldBy = i.ObsOnThisPc && i.CameraHeldBy.Length > 0
-            ? $"{Capital(i.CameraHeldBy)} is open and may be using the camera: close it, then press Restart camera."
+        // WHY (30 Nov 2026, bug hunt 27 M7): the app named is now one
+        // Windows says is using the camera at this moment, not one that is
+        // merely open, so the words say so plainly.
+        var heldBy = StreamWiring.AppHoldsCamera(i.ObsOnThisPc, i.CameraHeldBy)
+            ? $"{Capital(i.CameraHeldBy)} is using the camera: close it, then press Restart camera."
             : null;
 
         if (i.Picture == Picture.Black)
