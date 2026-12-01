@@ -298,4 +298,155 @@ public class StreamPageControlTests
             Assert.Equal((true, true), page.LightsLook);
         }, now => Ready(now) with { Obs = StreamChain.ObsState.Streaming, OpenPieceSinceUtc = Since, BitrateKbps = 3000, RelayAskedUtc = now.AddSeconds(-20), RelayLiveVideo = "abc", OpenPieceVideoId = "abc", PublishingOn = true, LinkCheck = StreamChain.VideoCheck.Playable, BroadcastState = "live", StreamHealth = "good" });
     }
+
+    // ---------------------------------------------------------------- motion while it works (30 Nov 2026, plans/stream-wait-motion-plan.md)
+
+    [Fact]
+    public void The_lights_sit_under_the_header_when_not_live_too()
+    {
+        // Asher, 30 Nov 2026: "Under the header always".
+        OnPage((page, tick) =>
+        {
+            tick(TimeSpan.Zero);
+            Assert.True(page.LightsLook.Lights);
+        }, Ready);
+    }
+
+    [Fact]
+    public void Go_live_running_fills_the_button_lights_the_part_and_stops_when_the_work_ends()
+    {
+        OnPage((page, tick) =>
+        {
+            var clock = DateTime.UtcNow;
+            page.UtcNow = () => clock;
+            page.MotionOn = () => true;
+            tick(TimeSpan.Zero);
+
+            page.MainRunning = true;
+            page.RunStarted(StreamPageLayout.LongRun.GoLive);
+            page.RunReport(new StreamRun.Report(StreamRun.Id.StartObs, StreamRun.State.Running));
+            clock = clock.AddSeconds(2);
+            page.Animate();
+
+            // The button that fills stands in for Go live, naming the step (no history yet: no countdown).
+            Assert.Equal((true, "Start OBS..."), (page.GoingLook.Shown, page.GoingLook.Caption));
+            Assert.Equal(StreamWaitLook.Turn.Waiting, page.LineTurn);
+            Assert.Equal((StreamChain.LinkId.CameraAndObs, StreamWaitLook.Turn.Waiting), page.LightsRun);
+            Assert.True(page.MotionTicking);
+            Assert.Equal("Waiting on OBS.", page.LadderWords);
+
+            // Late: the ladder says why, and the limit.
+            clock = clock.AddSeconds(30);
+            page.Animate();
+            Assert.EndsWith("HeatCaller gives it up to 45 s.", page.LadderWords);
+
+            page.RunReport(new StreamRun.Report(StreamRun.Id.FillCamera, StreamRun.State.Running));
+            page.MainRunning = false;
+            page.RunEnded();
+
+            // Over and well: Go live is back, nothing is drawn, the timer stops.
+            Assert.False(page.GoingLook.Shown);
+            Assert.Equal(StreamWaitLook.Turn.None, page.LineTurn);
+            Assert.Equal((null, StreamWaitLook.Turn.None), page.LightsRun);
+            Assert.False(page.MotionTicking);
+            Assert.Equal(string.Empty, page.LadderWords);
+        }, Ready);
+    }
+
+    [Fact]
+    public void A_stop_leaves_a_still_red_line_and_nothing_moving()
+    {
+        OnPage((page, tick) =>
+        {
+            var clock = DateTime.UtcNow;
+            page.UtcNow = () => clock;
+            page.MotionOn = () => true;
+            tick(TimeSpan.Zero);
+
+            page.RunStarted(StreamPageLayout.LongRun.GoLive);
+            page.RunReport(new StreamRun.Report(StreamRun.Id.Internet, StreamRun.State.Running));
+            page.RunReport(new StreamRun.Report(null, StreamRun.State.Stopped, NetCheck.Words(NetCheck.Result.Offline)));
+            page.RunEnded();
+
+            Assert.Equal(StreamWaitLook.Turn.Stopped, page.LineTurn);
+            Assert.False(page.MotionShown.Moving);
+            Assert.False(page.GoingLook.Shown);
+        }, Ready);
+    }
+
+    [Fact]
+    public void Youtube_showing_the_stream_ends_the_run_once_the_broadcast_is_live()
+    {
+        var state = "ready";
+
+        OnPage((page, tick) =>
+        {
+            var clock = DateTime.UtcNow;
+            page.UtcNow = () => clock;
+            page.MotionOn = () => true;
+            tick(TimeSpan.Zero);
+
+            page.RunStarted(StreamPageLayout.LongRun.GoLive);
+            page.RunReport(new StreamRun.Report(StreamRun.Id.ObsSends, StreamRun.State.Running));
+            page.RunReport(new StreamRun.Report(StreamRun.Id.YouTubeShows, StreamRun.State.Running));
+            page.RunEnded();
+
+            // The work is over, so Go live (or Stop) is back; the line and the lights keep going.
+            Assert.True(page.Run.Tail);
+            Assert.False(page.GoingLook.Shown);
+            Assert.Equal((StreamChain.LinkId.YouTube, StreamWaitLook.Turn.Waiting), page.LightsRun);
+
+            state = "live";
+            tick(TimeSpan.FromSeconds(1));
+
+            Assert.False(page.Run.Tail);
+            Assert.Equal(StreamRun.State.Done, page.Run.Outcome);
+            Assert.Equal(StreamWaitLook.Turn.None, page.LineTurn);
+        }, now => Ready(now) with { BroadcastState = state });
+    }
+
+    [Fact]
+    public void With_windows_animations_off_nothing_moves_but_the_words_and_colours_still_change()
+    {
+        OnPage((page, tick) =>
+        {
+            page.MotionOn = () => false;
+            tick(TimeSpan.Zero);
+
+            page.RunStarted(StreamPageLayout.LongRun.SetUpObs);
+            page.Animate();
+
+            Assert.False(page.MotionShown.Moving);
+            Assert.Equal(StreamWaitLook.Turn.Waiting, page.LineTurn);
+            Assert.Equal("Set up OBS...", page.GoingLook.Caption);
+        }, Ready);
+    }
+
+    [Fact]
+    public void Learned_times_are_kept_and_the_next_run_counts_down_from_them()
+    {
+        var history = new Dictionary<string, List<long>>();
+        var saves = 0;
+
+        OnPage((page, tick) =>
+        {
+            var clock = DateTime.UtcNow;
+            page.UtcNow = () => clock;
+            page.MotionOn = () => true;
+            page.RunHistory = () => history;
+            page.RunHistoryChanged += () => saves++;
+            tick(TimeSpan.Zero);
+
+            page.RunStarted(StreamPageLayout.LongRun.SetUpObs);
+            clock = clock.AddSeconds(8);
+            page.RunEnded();
+            Assert.Equal(new List<long> { 8000 }, history["SetUpObs"]);
+            Assert.Equal(1, saves);
+
+            page.RunStarted(StreamPageLayout.LongRun.SetUpObs);
+            clock = clock.AddSeconds(3);
+            page.Animate();
+            Assert.Equal("About 5 s · Set up OBS", page.GoingLook.Caption);
+        }, Ready);
+    }
 }
