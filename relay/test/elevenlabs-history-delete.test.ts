@@ -45,8 +45,23 @@ function fakeElevenLabs(options: { historyId?: string | null; deleteStatuses?: n
 
     if (method === "DELETE") {
       if (options.deleteHangs === true) {
+        // WHY (30 Nov 2026, flaky CI since PR 397): the delete gives up on
+        // AbortSignal.timeout, whose timer doesn't keep Node running. A real
+        // request that hangs holds its socket open, which does; this one held
+        // nothing. So while settled() waited, Node could find nothing left to
+        // run and cancel the test ("Promise resolution is still pending but
+        // the event loop has already resolved"), on CI and not on this PC.
+        // Now it holds the loop open, as a real request does, until it's stopped.
         return new Promise<Response>((_, reject) => {
-          init?.signal?.addEventListener("abort", () => reject(new Error("timed out")), { once: true });
+          const open = setInterval(() => {}, 1000);
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              clearInterval(open);
+              reject(new Error("timed out"));
+            },
+            { once: true },
+          );
         });
       }
 
