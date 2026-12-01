@@ -55,6 +55,16 @@ internal static class YouTubeWords
     internal const string SignInLost =
         "YouTube signed HeatCaller out on this laptop. Press Sign in with YouTube, or paste tonight's link by hand.";
 
+    /// <summary>
+    /// Google dropped the sign-in while tonight's stream was going out (bug
+    /// hunt 28): pasting the link isn't the way back, signing in again is.
+    /// </summary>
+    internal const string SignInLostWhileLive =
+        "YouTube signed HeatCaller out on this laptop. The stream still plays, but the viewer count, the chapters and Stop ending it on YouTube wait until you press Sign in with YouTube.";
+
+    /// <summary>Which of the two, by whether tonight's stream is going out (bug hunt 28).</summary>
+    internal static string SignInLostFor(bool streamGoingOut) => streamGoingOut ? SignInLostWhileLive : SignInLost;
+
     /// <summary>The video's description has no room for the chapters (bug hunt 27 L17).</summary>
     internal const string DescriptionFull =
         "There's no room left in the video's description on YouTube for the chapters. Shorten the description in YouTube Studio, then press Copy chapters and paste them in.";

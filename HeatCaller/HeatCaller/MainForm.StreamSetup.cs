@@ -271,6 +271,12 @@ public sealed partial class MainForm
     // or out since. The YouTube row says so, with Sign in with YouTube.
     private volatile bool _ytSignInLost;
 
+    // WHY (30 Nov 2026, bug hunt 28 M6 lookback): the channel whose sign-in
+    // Google dropped. Without it, signing back in mid-stream knew no channel
+    // to match, so it was either refused or told the director the stream
+    // carried on with a pasted link. Cleared wherever _ytSignInLost is.
+    private volatile string? _ytLostChannelId;
+
     // Bug hunt 26 #14: how many tries in a row YouTube didn't answer, and
     // when the next is due. Only touched on the window's thread.
     private int _ytResumeTries;
@@ -1326,13 +1332,14 @@ public sealed partial class MainForm
         // YouTube.
         var signedIn = _ytSignedIn;
         // Bug hunt 27 M6: say why it is signed out when Google dropped it.
+        // Bug hunt 28: while the stream goes out, pasting the link isn't the way back.
         SetText(_ytWho, signedIn is null && _ytSignInLost
-            ? YouTubeWords.SignInLost
+            ? YouTubeWords.SignInLostFor(YouTubeBusy())
             : StreamWiring.SignInWords(signedIn, _ytAuth is null ? _ytProblem : null, Environment.MachineName));
         _btnSignIn.Visible = signedIn is null;
         _btnSwitchChannel.Visible = signedIn is not null;
         _btnSignOut.Visible = signedIn is not null;
-        _btnSchedule.Visible = signedIn is not null;
+        _btnSchedule.Visible = ScheduleShows(signedIn is not null, YouTubeBusy());
 
         // The Race video card's Ultra-low tick is the same choice (StreamWiring.SetLatency).
         var latency = YouTubeLive.LatencyFor(_settings.YouTubeLatency) == YouTubeLive.LatencyLow ? 1 : 0;
@@ -2254,6 +2261,7 @@ public sealed partial class MainForm
             _ytApi = new YouTubeLive(_ytHttp, auth);
             _ytSignedIn = auth.SignedIn;
             _ytSignInLost = false;
+            _ytLostChannelId = null;
 
             // Re-attached on the UI thread's next tick (NightFor is UI-only),
             // once Race video is on.
@@ -2280,6 +2288,8 @@ public sealed partial class MainForm
             return;
         }
 
+        // Bug hunt 28: kept, so the same channel signing in again goes back onto tonight's night.
+        _ytLostChannelId = _ytSignedIn?.ChannelId ?? _ytLostChannelId;
         _ytSignedIn = null;
         _ytSignInLost = true;
         _ytResumeDue = false;
@@ -2385,6 +2395,32 @@ public sealed partial class MainForm
                 ? SignInFinish.KeepTonightsNight
                 : SignInFinish.Refuse;
 
+    /// <summary>
+    /// Pure (bug hunt 28): whether a Sign in with YouTube press is refused
+    /// because tonight's broadcast is on its way or live. Not when Google
+    /// dropped the sign-in and nobody is signed in: there is no channel to
+    /// change, and the card asked for that press.
+    /// </summary>
+    internal static bool SignInPressRefusedFor(bool youTubeBusy, bool signedIn, bool signInLost) =>
+        youTubeBusy && (signedIn || !signInLost);
+
+    /// <summary>Pure (bug hunt 28): what the card says when a sign-in keeps tonight's night.</summary>
+    internal static string SignInKeptWords(bool hadChannel, string channelTitle) =>
+        hadChannel
+            ? $"Signed in again. Tonight's stream carries on to {channelTitle}."
+            : $"Signed in as {channelTitle}. Tonight's stream carries on with the link you paste; the next Go live uses YouTube.";
+
+    /// <summary>Said when Schedule tonight's stream is pressed while tonight's stream is on its way or live (bug hunt 28).</summary>
+    internal const string ScheduleWhileStreaming = "Tonight's stream is already going out, so there's nothing to schedule.";
+
+    /// <summary>Pure (bug hunt 28): why Schedule tonight's stream does nothing, or null when it may go ahead.</summary>
+    internal static string? ScheduleRefusalFor(bool videoOn, bool youTubeBusy) =>
+        !videoOn ? "Turn on Race video first."
+        : youTubeBusy ? ScheduleWhileStreaming
+        : null;
+
+    /// <summary>Pure (bug hunt 28): Schedule tonight's stream shows while signed in, and not while tonight's stream goes out.</summary>
+    internal static bool ScheduleShows(bool signedIn, bool youTubeBusy) => signedIn && !youTubeBusy;
     /// <summary>Go live is running, or tonight's broadcast is on its way or live.</summary>
     private bool StreamGoingOut() =>
         YouTubeBusy() || (_streamMainRunning && _streamLongRun == StreamPageLayout.LongRun.GoLive);
@@ -2466,11 +2502,19 @@ public sealed partial class MainForm
         var who = _ytSignedIn;
         var note = StreamWiring.SignInNote(who, Environment.MachineName);
 
-        if (YouTubeBusy())
+        // WHY (30 Nov 2026, bug hunt 28): with Google's sign-in dropped
+        // mid-stream, the card said "Press Sign in with YouTube" and this
+        // press answered "Stop tonight's stream before changing the channel"
+        // for up to ten minutes, until tonight's night failed by itself.
+        // Nobody is signed in then, so there is no channel to change: the
+        // press goes through, and the lost channel is matched below.
+        if (SignInPressRefusedFor(YouTubeBusy(), who is not null, _ytSignInLost))
         {
             _ytSays.Text = "Stop tonight's stream before changing the channel.";
             return;
         }
+
+        var channelBefore = who?.ChannelId ?? _ytLostChannelId;
 
         if (AppDialog.Show(this, note + "Your browser opens at Google's sign-in; come back here when it says so.", "Sign in with YouTube", MessageBoxButtons.OKCancel) != DialogResult.OK)
         {
@@ -2501,17 +2545,17 @@ public sealed partial class MainForm
                 var finish = SignInFinish.TakeIt;
                 var channel = await auth.SignInAsync(chooseAccount, wait.Token, mayTake: picked =>
                 {
-                    finish = SignInFinishNow(who?.ChannelId, picked.Id);
+                    finish = SignInFinishNow(channelBefore, picked.Id);
                     return finish != SignInFinish.Refuse;
                 });
                 _ytSignedIn = await Task.Run(() => auth.SignedIn, token);
                 _ytSignInLost = false;
+                _ytLostChannelId = null;
 
                 if (finish == SignInFinish.KeepTonightsNight)
                 {
-                    _ytSays.Text = who is null
-                        ? $"Signed in as {channel.Title}. Tonight's stream carries on with the link you paste; the next Go live uses YouTube."
-                        : $"Signed in again. Tonight's stream carries on to {channel.Title}.";
+                    // Bug hunt 28: the lost channel back counts as signed in again, not as a pasted link.
+                    _ytSays.Text = SignInKeptWords(channelBefore is not null, channel.Title);
                     return;
                 }
 
@@ -2570,6 +2614,7 @@ public sealed partial class MainForm
         await auth.SignOutAsync(token);
         _ytSignedIn = null;
         _ytSignInLost = false;
+        _ytLostChannelId = null;
         Flow.ForgetNight();
 
         // Bug hunt 26 #1, #14: nobody is signed in, so nothing goes back onto a broadcast until the next sign-in asks.
@@ -2582,9 +2627,16 @@ public sealed partial class MainForm
     /// <summary>S5.16: tonight's broadcast made ahead, at the first race or an hour from now.</summary>
     private async Task ScheduleTonightAsync(CancellationToken token)
     {
-        if (!_settings.VideoEnabled || Flow.NightFor() is not { } night)
+        // WHY (30 Nov 2026, bug hunt 28): pressed while waiting for live or
+        // live, it said tonight's stream was "on the channel as Upcoming"
+        // with the stream on air, and if YouTube had ended the broadcast
+        // unnoticed it made a second, empty Upcoming one and put it in place
+        // of the live one, so Stop then said the stream "never went live".
+        var refused = ScheduleRefusalFor(_settings.VideoEnabled, YouTubeBusy());
+
+        if (refused is not null || Flow.NightFor() is not { } night)
         {
-            _ytSays.Text = !_settings.VideoEnabled ? "Turn on Race video first." : _ytProblem ?? YouTubeWords.NoClientConfig;
+            _ytSays.Text = refused ?? _ytProblem ?? YouTubeWords.NoClientConfig;
             return;
         }
 

@@ -821,9 +821,16 @@ public static class StreamChain
         // above the row that asks for tonight's link, so a stream gone out
         // through the paste-the-link path kept only a Sign in button all
         // night and never offered Paste the link. Before going live only.
-        if (i.YouTubeSignInLost && !i.SignedInToYouTube && i.OpenPieceVideoId.Length == 0 && !Live(i))
+        // WHY (30 Nov 2026, bug hunt 28): but live WITH a video (a broadcast
+        // HeatCaller made), the row fell through to the green "Live, plays
+        // on other sites" line, so a sign-in Google dropped mid-stream showed
+        // nothing: the viewer count stopped, Stop no longer ended it on
+        // YouTube and no chapters were written. Now it says so, with Sign
+        // in. Live with no video yet still asks for tonight's link.
+        if (SignInLostRowShows(i))
         {
-            return new(LinkId.YouTube, name, Light.Amber, YouTubeWords.SignInLost, Fix.SignInToYouTube);
+            return new(LinkId.YouTube, name, Light.Amber,
+                Live(i) ? YouTubeWords.SignInLostWhileLive : YouTubeWords.SignInLost, Fix.SignInToYouTube);
         }
 
         if (!Live(i) && i.OpenPieceVideoId.Length == 0)
@@ -850,6 +857,14 @@ public static class StreamChain
         return new(LinkId.YouTube, name, i.LinkCheck == VideoCheck.Playable ? Light.Green : Light.Amber,
             i.LinkCheck == VideoCheck.Playable ? $"{state}, plays on other sites · video {shortId}" : $"{state} · video {shortId} · checking it plays...");
     }
+
+    /// <summary>
+    /// Pure: whether the YouTube row says Google dropped the sign-in (bug
+    /// hunts 27 and 28): before going live with no video, or live with one.
+    /// </summary>
+    internal static bool SignInLostRowShows(Input i) =>
+        i.YouTubeSignInLost && !i.SignedInToYouTube
+        && (i.OpenPieceVideoId.Length == 0 ? !Live(i) : Live(i));
 
     internal static Status HeatCallerLink(Input i)
     {
