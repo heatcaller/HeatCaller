@@ -187,6 +187,13 @@ public static class StreamChain
         public string TierTwoWords { get; init; } = string.Empty;
 
         /// <summary>
+        /// Google dropped this laptop's YouTube sign-in and nobody has signed
+        /// in again since (bug hunt 27 M6): the YouTube row says so, with
+        /// Sign in with YouTube.
+        /// </summary>
+        public bool YouTubeSignInLost { get; init; }
+
+        /// <summary>
         /// Signed in, and YouTube is still live with a broadcast left on
         /// since yesterday that Go live would not take as tonight's
         /// (StreamNightFlow.YesterdaysStillLive). The YouTube light then
@@ -803,6 +810,16 @@ public static class StreamChain
         if (i.BroadcastState is "created" or "ready" or "testStarting" or "liveStarting" && Live(i))
         {
             return new(LinkId.YouTube, name, Light.Amber, "Waiting for YouTube to go live...");
+        }
+
+        // WHY (30 Nov 2026, bug hunt 27 M6): with the sign-in dropped by
+        // Google the row said "Not live." with no button (the Tier 2 words
+        // above are only read while signed in), so nothing on the page led
+        // back to Sign in with YouTube. Only while there is no video yet: a
+        // pasted link is still what phones play.
+        if (i.YouTubeSignInLost && !i.SignedInToYouTube && i.OpenPieceVideoId.Length == 0)
+        {
+            return new(LinkId.YouTube, name, Light.Amber, YouTubeWords.SignInLost, Fix.SignInToYouTube);
         }
 
         if (!Live(i) && i.OpenPieceVideoId.Length == 0)

@@ -251,6 +251,10 @@ public sealed partial class MainForm
     private int _ytTickBusy;
     private volatile bool _ytResumeDue;
 
+    // Bug hunt 27 M6: Google dropped the sign-in, and nobody has signed in
+    // or out since. The YouTube row says so, with Sign in with YouTube.
+    private volatile bool _ytSignInLost;
+
     // Bug hunt 26 #14: how many tries in a row YouTube didn't answer, and
     // when the next is due. Only touched on the window's thread.
     private int _ytResumeTries;
@@ -1259,7 +1263,10 @@ public sealed partial class MainForm
 
         // YouTube.
         var signedIn = _ytSignedIn;
-        SetText(_ytWho, StreamWiring.SignInWords(signedIn, _ytAuth is null ? _ytProblem : null, Environment.MachineName));
+        // Bug hunt 27 M6: say why it is signed out when Google dropped it.
+        SetText(_ytWho, signedIn is null && _ytSignInLost
+            ? YouTubeWords.SignInLost
+            : StreamWiring.SignInWords(signedIn, _ytAuth is null ? _ytProblem : null, Environment.MachineName));
         _btnSignIn.Visible = signedIn is null;
         _btnSwitchChannel.Visible = signedIn is not null;
         _btnSignOut.Visible = signedIn is not null;
@@ -2128,9 +2135,18 @@ public sealed partial class MainForm
             }
 
             var auth = new YouTubeAuth(client, _ytHttp, YouTubeAuth.DefaultTokenPath);
+
+            // WHY (30 Nov 2026, bug hunt 27 M6): Google dropping the sign-in
+            // deleted it from this laptop, but the page's own "signed in" was
+            // never cleared: it kept saying "Signed in as ...", hid Sign in
+            // with YouTube, and every Go live refused with "Sign in to YouTube
+            // again" instead of falling back to pasting the link. Now the
+            // page is signed out the moment it happens.
+            auth.SignInLost += () => YouTubeSignInLost(auth);
             _ytAuth = auth;
             _ytApi = new YouTubeLive(_ytHttp, auth);
             _ytSignedIn = auth.SignedIn;
+            _ytSignInLost = false;
 
             // Re-attached on the UI thread's next tick (NightFor is UI-only),
             // once Race video is on.
@@ -2140,6 +2156,26 @@ public sealed partial class MainForm
         {
             _ytProblem ??= YouTubeWords.NoAnswer;
         }
+    }
+
+    /// <summary>
+    /// Google refused this laptop's sign-in and it was deleted (bug hunt 27
+    /// M6). Any thread. Signed out as far as the page knows, so the card shows
+    /// Sign in with YouTube, the YouTube row gets its Sign in fix, and Go live
+    /// goes the way it does when nobody signed in (start OBS, paste the link).
+    /// Tonight's night object is left alone: what it holds is still what
+    /// YouTube has, and the same channel signing in again goes back onto it.
+    /// </summary>
+    private void YouTubeSignInLost(YouTubeAuth from)
+    {
+        if (!ReferenceEquals(_ytAuth, from))
+        {
+            return;
+        }
+
+        _ytSignedIn = null;
+        _ytSignInLost = true;
+        _ytResumeDue = false;
     }
 
     /// <summary>About once a second while waiting for live or live; YouTubeNight.Due decides what's asked.</summary>
@@ -2208,6 +2244,50 @@ public sealed partial class MainForm
     internal static SignInWaitAnswer SignInWaitAnswerFor(bool saidYes, bool stillWaiting) =>
         !stillWaiting ? SignInWaitAnswer.Nothing : saidYes ? SignInWaitAnswer.StopItAndStartAgain : SignInWaitAnswer.KeepWaiting;
 
+    /// <summary>What becomes of a sign-in that has just come back from the browser (bug hunt 27 L15).</summary>
+    internal enum SignInFinish
+    {
+        /// <summary>Nothing is going out: take it, make tonight's night again and go back onto a saved broadcast.</summary>
+        TakeIt,
+
+        /// <summary>Tonight's stream is going out and it is the same channel: take it and keep tonight's night as it is.</summary>
+        KeepTonightsNight,
+
+        /// <summary>Tonight's stream is going out and it is another channel (or the old one isn't known): don't take it.</summary>
+        Refuse,
+    }
+
+    /// <summary>
+    /// Pure: whether a sign-in that finished now is taken. <paramref name="streamGoingOut"/>
+    /// is Go live running, or tonight's broadcast on its way or live.
+    /// </summary>
+    internal static SignInFinish SignInFinishFor(bool streamGoingOut, string? channelBefore, string? channelNow) =>
+        !streamGoingOut
+            ? SignInFinish.TakeIt
+            : !string.IsNullOrWhiteSpace(channelBefore) && string.Equals(channelBefore.Trim(), channelNow?.Trim(), StringComparison.Ordinal)
+                ? SignInFinish.KeepTonightsNight
+                : SignInFinish.Refuse;
+
+    /// <summary>Go live is running, or tonight's broadcast is on its way or live.</summary>
+    private bool StreamGoingOut() =>
+        YouTubeBusy() || (_streamMainRunning && _streamLongRun == StreamPageLayout.LongRun.GoLive);
+
+    // Asked from the sign-in's own thread, so read on the window's (bug hunt 27 L15).
+    private SignInFinish SignInFinishNow(string? channelBefore, string channelNow)
+    {
+        try
+        {
+            return InvokeRequired
+                ? Invoke(() => SignInFinishFor(StreamGoingOut(), channelBefore, channelNow))
+                : SignInFinishFor(StreamGoingOut(), channelBefore, channelNow);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            // Closing: nothing is changed.
+            return SignInFinish.Refuse;
+        }
+    }
+
     private async Task SignInToYouTubeAsync(bool chooseAccount, CancellationToken token)
     {
         // WHY (30 Nov 2026, bug hunt 26 #28): a sign-in whose browser tab
@@ -2274,8 +2354,30 @@ public sealed partial class MainForm
             try
             {
                 _ytSays.Text = "Waiting for the browser...";
-                var channel = await auth.SignInAsync(chooseAccount, wait.Token);
+
+                // WHY (30 Nov 2026, bug hunt 27 L15): the "stop the stream
+                // first" check above is made at the press, but the browser can
+                // take minutes. A sign-in that finished after Go live had
+                // started dropped tonight's night: Stop no longer ended the
+                // broadcast, the viewer count stopped and no chapters were
+                // written. Now, while the stream is on its way or live, the
+                // same channel is taken and tonight's night kept, and another
+                // channel is not taken at all (the old sign-in stays).
+                var finish = SignInFinish.TakeIt;
+                var channel = await auth.SignInAsync(chooseAccount, wait.Token, mayTake: picked =>
+                {
+                    finish = SignInFinishNow(who?.ChannelId, picked.Id);
+                    return finish != SignInFinish.Refuse;
+                });
                 _ytSignedIn = await Task.Run(() => auth.SignedIn, token);
+                _ytSignInLost = false;
+
+                if (finish == SignInFinish.KeepTonightsNight)
+                {
+                    _ytSays.Text = $"Signed in again. Tonight's stream carries on to {channel.Title}.";
+                    return;
+                }
+
                 Flow.ForgetNight();
 
                 // WHY (30 Nov 2026, bug hunt 26 #1): the broadcast object
@@ -2369,6 +2471,7 @@ public sealed partial class MainForm
 
         await auth.SignOutAsync(token);
         _ytSignedIn = null;
+        _ytSignInLost = false;
         Flow.ForgetNight();
 
         // Bug hunt 26 #1, #14: nobody is signed in, so nothing goes back onto a broadcast until the next sign-in asks.

@@ -1591,10 +1591,30 @@ internal sealed class StreamNightFlow
         {
             try
             {
-                if (await Task.Run(() => api.UpdateDescriptionAsync(video, existing => YouTubeChapters.MergeInto(existing, block), token), token))
+                // WHY (30 Nov 2026, bug hunt 27 L17): the whole block was
+                // merged in whatever its length, and a long meeting's was
+                // refused by YouTube with the wrong advice. Kept within the
+                // limit now, and said when the list had to be cut.
+                var fitted = default(YouTubeChapters.Fitted);
+
+                if (await Task.Run(() => api.UpdateDescriptionAsync(video, existing =>
                 {
-                    _screen.SetChapters(block, showCopyButton: false);
-                    SayLive(Then(LiveWords, "The chapters are in the video's description on YouTube."));
+                    fitted = YouTubeChapters.MergeWithin(existing, block);
+                    return fitted.Description;
+                }, token), token))
+                {
+                    if (fitted.ChaptersAll > 0 && fitted.ChaptersKept == 0)
+                    {
+                        _screen.SetChapters(block, showCopyButton: true);
+                        SayLive(Then(LiveWords, YouTubeWords.DescriptionFull));
+                        return;
+                    }
+
+                    // Cut short, the whole list stays on Copy chapters.
+                    _screen.SetChapters(block, showCopyButton: fitted.Trimmed);
+                    SayLive(Then(LiveWords, fitted.Trimmed
+                        ? YouTubeWords.ChaptersTrimmed(fitted.ChaptersKept, fitted.ChaptersAll)
+                        : "The chapters are in the video's description on YouTube."));
                     return;
                 }
             }

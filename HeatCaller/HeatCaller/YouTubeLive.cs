@@ -397,10 +397,22 @@ internal sealed class YouTubeLive
             return false;
         }
 
+        var description = newDescription(GoogleHttp.Str(snippet["description"]));
+
+        // WHY (30 Nov 2026, bug hunt 27 L17): a description over YouTube's
+        // limit was sent anyway, refused, and said as "YouTube said no.
+        // Paste tonight's link by hand", the wrong advice. Not sent, and
+        // said plainly. (The chapters writer trims its list to fit first:
+        // YouTubeChapters.MergeWithin.)
+        if (!YouTubeChapters.FitsDescription(description))
+        {
+            throw new YouTubeException(YouTubeFailure.Refused, "descriptionTooLong");
+        }
+
         var body = new JsonObject
         {
             ["id"] = videoId,
-            ["snippet"] = SnippetForUpdate(snippet, newDescription(GoogleHttp.Str(snippet["description"]))),
+            ["snippet"] = SnippetForUpdate(snippet, description),
         };
 
         await SendJsonAsync("videos.update", HttpMethod.Put, "videos?part=snippet", body, mayRetry: true, ct).ConfigureAwait(false);

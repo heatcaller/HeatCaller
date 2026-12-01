@@ -179,6 +179,66 @@ internal static class YouTubeChapters
         return kept.Length == 0 ? block : kept + "\n\n" + block;
     }
 
+    /// <summary>The most a video's description may hold: 5,000 bytes of UTF-8, by YouTube's own rule.</summary>
+    internal const int DescriptionLimit = 5000;
+
+    /// <summary>The description to send, and how many of the night's chapter lines are in it.</summary>
+    internal readonly record struct Fitted(string Description, int ChaptersKept, int ChaptersAll)
+    {
+        public bool Trimmed => ChaptersKept < ChaptersAll;
+    }
+
+    /// <summary>True when YouTube would take this as a description (DescriptionLimit).</summary>
+    internal static bool FitsDescription(string description, int limit = DescriptionLimit) =>
+        Encoding.UTF8.GetByteCount(description) <= limit;
+
+    /// <summary>
+    /// MergeInto, kept within YouTube's description limit. When the whole
+    /// block doesn't fit, chapters are taken off the end until it does: the
+    /// list still starts at 0:00 and stays in order. Fewer than three is no
+    /// list (YouTube shows none), so then only the results line goes in, or
+    /// nothing of HeatCaller's. Pure.
+    /// WHY (30 Nov 2026, bug hunt 27 L17): nothing kept the description
+    /// within 5,000. A 150-race meeting's chapters were refused by YouTube
+    /// and the page said "YouTube said no. Paste tonight's link by hand...",
+    /// which was the wrong advice: the link was fine, the list was too long.
+    /// </summary>
+    internal static Fitted MergeWithin(string? existing, string block, int limit = DescriptionLimit)
+    {
+        var lines = block.Split('\n');
+        var chapters = lines.Where(l => l.Length > 0 && !l.StartsWith(ResultsLead, StringComparison.Ordinal)).ToList();
+        var results = lines.FirstOrDefault(l => l.StartsWith(ResultsLead, StringComparison.Ordinal));
+
+        var whole = MergeInto(existing, block);
+
+        if (FitsDescription(whole, limit))
+        {
+            return new(whole, chapters.Count, chapters.Count);
+        }
+
+        for (var keep = chapters.Count - 1; keep >= FewestChapters; keep--)
+        {
+            var merged = MergeInto(existing, BlockOf(chapters.Take(keep), results));
+
+            if (FitsDescription(merged, limit))
+            {
+                return new(merged, keep, chapters.Count);
+            }
+        }
+
+        var resultsOnly = MergeInto(existing, results ?? string.Empty);
+        return FitsDescription(resultsOnly, limit) || results is null
+            ? new(resultsOnly, 0, chapters.Count)
+            : new(MergeInto(existing, string.Empty), 0, chapters.Count);
+    }
+
+    // The same shape as Block: the chapter lines, a blank line, the results line.
+    private static string BlockOf(IEnumerable<string> chapters, string? results)
+    {
+        var text = string.Join("\n", chapters);
+        return results is null ? text : text.Length == 0 ? results : text + "\n\n" + results;
+    }
+
     /// <summary>m:ss, or h:mm:ss when the list runs past an hour (every line the same, as YouTube likes).</summary>
     internal static string Stamp(TimeSpan at, bool hours) => hours
         ? string.Format(CultureInfo.InvariantCulture, "{0}:{1:00}:{2:00}", (int)at.TotalHours, at.Minutes, at.Seconds)
