@@ -329,7 +329,9 @@ internal sealed class YouTubeLive
     /// made. Per Google's update page: snippet.scheduledStartTime is always
     /// required, a mutable field left out is wiped (so the title, description
     /// and end time are sent back as they were), status.privacyStatus is the
-    /// only status field an update takes, and the start must be in the future.
+    /// only status field an update takes, and a new start must be in the
+    /// future (a broadcast on air or past its start gets its own start back
+    /// unchanged: YouTubeNight.UpdateStartFor, bug hunt 29 lookback).
     /// Not retried: like an insert it changes the broadcast, and the caller
     /// says plainly when it didn't take.
     /// </summary>
