@@ -215,6 +215,10 @@ public sealed partial class MainForm
     // 30 Nov 2026 (Asher: "I had to click find cameras for the elgato to show"): the club's camera is back in OBS's list while a stand-in is in the source, and whether the swap back was asked for.
     private volatile bool _cameraBackDue;
     private bool _cameraBackAsked;
+
+    // 30 Nov 2026 (Asher): restarts HeatCaller made by itself for the camera's current problem (StreamWiring.AutoRestartCameraDue).
+    private int _autoRestartTries;
+    private DateTime? _autoRestartLastUtc;
     private (StreamChain.Picture Picture, bool Unplugged, bool Failing) _cameraLogged = (StreamChain.Picture.Unknown, false, false);
 
     // Between OBS's snapshots (StreamWiring.KbpsBetween, SkippedPercentBetween).
@@ -856,6 +860,33 @@ public sealed partial class MainForm
             // return. It only ever puts the club's own saved camera back
             // (StreamNightRules.GoesBackToSavedCamera); a camera a person
             // picked in OBS is left alone.
+            // 30 Nov 2026 (Asher: "can we auto click restart camera for the
+            // user when it's amber?"): HeatCaller presses Restart camera
+            // itself for an amber camera light, a few times at most
+            // (StreamWiring.AutoRestartCameraDue).
+            if (obs is not null && status.Connected && !_cameraUnplugged)
+            {
+                var cameraLight = StreamChain.CameraAndObs(StreamInput());
+
+                if (StreamWiring.AutoRestartCameraDue(cameraLight, _cameraHeldBy.Length > 0, _autoRestartTries, _autoRestartLastUtc, now))
+                {
+                    _autoRestartTries++;
+                    _autoRestartLastUtc = now;
+                    var tryNumber = _autoRestartTries;
+                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {StreamWiring.AutoRestartWords(tryNumber)} The light said: {cameraLight.Words}");
+                    StreamRun(null, async ct =>
+                    {
+                        await RestartCameraAsync(ct);
+                        _obsSays.Text = StreamWiring.AutoRestartWords(tryNumber);
+                    });
+                }
+                else if (!StreamWiring.AutoRestartWanted(cameraLight))
+                {
+                    _autoRestartTries = 0;
+                    _autoRestartLastUtc = null;
+                }
+            }
+
             if (obs is not null && status.Connected && _cameraBackDue && !_cameraBackAsked)
             {
                 _cameraBackAsked = true;

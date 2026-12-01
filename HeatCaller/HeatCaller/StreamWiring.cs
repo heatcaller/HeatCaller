@@ -291,6 +291,42 @@ internal static class StreamWiring
     internal static bool CameraCardShowsPicture(bool gotShot, int cardFailsInARow, int watchFailsInARow, bool unplugged) =>
         gotShot && !unplugged && cardFailsInARow < CardShotsFailedBeforeBlank && !CameraShotsFailing(watchFailsInARow);
 
+    /// <summary>How many times HeatCaller restarts the camera by itself for one problem before leaving it to the director.</summary>
+    internal const int AutoRestartTries = 3;
+
+    /// <summary>How long after one restart HeatCaller waits for the picture before trying again.</summary>
+    internal static readonly TimeSpan AutoRestartEvery = TimeSpan.FromSeconds(30);
+
+    /// <summary>Whether the Camera and OBS light is one HeatCaller may fix by restarting the camera itself: amber, with Restart camera.</summary>
+    internal static bool AutoRestartWanted(StreamChain.Status cameraLight) =>
+        cameraLight.Light == StreamChain.Light.Amber && cameraLight.Fix == StreamChain.Fix.RestartCamera;
+
+    /// <summary>
+    /// Whether HeatCaller presses Restart camera itself now.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, Asher: "can we auto click restart camera for the
+    /// user when it's amber?"): a camera with no picture, a black one or a
+    /// frozen one waited for the director to press Restart camera, which
+    /// usually wakes it. Only on amber - before going live and with no race
+    /// running - so a restart's second of black never reaches viewers; red
+    /// (on air) keeps the button for the director. Not while an app on this
+    /// laptop may be holding the camera (a restart can't take it back): once
+    /// that app is closed, the restart runs by itself. At most
+    /// <see cref="AutoRestartTries"/> tries, <see cref="AutoRestartEvery"/>
+    /// apart, for one problem, then the button is left to the director; a
+    /// light that stops wanting a restart starts the count again.
+    /// </remarks>
+    /// <param name="tries">Restarts already made for this problem.</param>
+    /// <param name="lastUtc">When the last one was made, or null.</param>
+    internal static bool AutoRestartCameraDue(StreamChain.Status cameraLight, bool appHoldingCamera, int tries, DateTime? lastUtc, DateTime nowUtc) =>
+        AutoRestartWanted(cameraLight) && !appHoldingCamera && tries < AutoRestartTries
+        && (lastUtc is not { } last || nowUtc - last >= AutoRestartEvery);
+
+    /// <summary>What HeatCaller says when it restarts the camera itself.</summary>
+    internal static string AutoRestartWords(int tryNumber) =>
+        $"HeatCaller restarted the camera by itself (try {tryNumber} of {AutoRestartTries}).";
+
     /// <summary>The words on the Camera card when it has no picture to show.</summary>
     internal const string NoPictureWords = "No picture from OBS";
 
