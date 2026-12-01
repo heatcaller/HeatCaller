@@ -139,5 +139,8 @@ describe("bug hunt 29 R4: the stopped card keeps its corner and is not drawn aga
     for (const h of online.filter((o) => o.k === "offline")) h.f();
     const b = page.get("hcwatch").find((n) => n.tagName === "BUTTON")[0]!;
     assert.match(b.textContent, /Needs signal/);
+    page.eval("navigator.onLine = true;");
+    for (const h of online.filter((o) => o.k === "online")) h.f();
+    assert.match(b.textContent, /Watch live/, "and says Watch live again when the signal is back");
   });
 });

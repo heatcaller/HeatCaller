@@ -2843,21 +2843,25 @@ function hcVideoButton(label, spoken, onTap, primary) {
   // a new Watch live (every 20 s) and a new Watch the last race (every look
   // while the stream has stopped) all night - so they piled up, each one
   // keeping a button that was long gone. One pair is shared now, and a
-  // button no longer on the page is let go.
-  const mine = { b, show, fresh: true };
-  try { Promise.resolve().then(() => { mine.fresh = false; }); } catch (e) { mine.fresh = false; }
-  hcVideoButtons = hcVideoButtons.filter((o) => o.fresh || o.b.isConnected !== false);
-  hcVideoButtons.push(mine);
-  if (!hcVideoButtonsHeard) {
-    hcVideoButtonsHeard = true;
-    try { addEventListener('online', hcVideoButtonsRedraw); addEventListener('offline', hcVideoButtonsRedraw); } catch (e) { /* stays as drawn */ }
+  // button the page has let go of is let go here too (held weakly, so a
+  // button that is only off the page for a moment keeps hearing).
+  if (typeof WeakRef === 'function') {
+    b.hcShow = show;
+    hcVideoButtons = hcVideoButtons.filter((r) => r.deref() !== undefined);
+    hcVideoButtons.push(new WeakRef(b));
+    if (!hcVideoButtonsHeard) {
+      hcVideoButtonsHeard = true;
+      try { addEventListener('online', hcVideoButtonsRedraw); addEventListener('offline', hcVideoButtonsRedraw); } catch (e) { /* stays as drawn */ }
+    }
+  } else {
+    try { addEventListener('online', show); addEventListener('offline', show); } catch (e) { /* stays as drawn */ }
   }
   b.addEventListener('click', () => { show(); if (!b.disabled) onTap(b); });
   return b;
 }
 function hcVideoButtonsRedraw() {
-  hcVideoButtons = hcVideoButtons.filter((o) => o.fresh || o.b.isConnected !== false);
-  for (const o of hcVideoButtons) o.show();
+  hcVideoButtons = hcVideoButtons.filter((r) => r.deref() !== undefined);
+  for (const r of hcVideoButtons) { const b = r.deref(); if (b && typeof b.hcShow === 'function') b.hcShow(); }
 }
 let hcVideoShut = null;
 // The sheet. o: title (the race), when, finish ("You finished P3"), from
