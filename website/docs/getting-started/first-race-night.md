@@ -167,6 +167,18 @@ If phones still can't connect, see [If the server won't start](../screens/phone-
 
 For results, standings and check-in that anyone can open from anywhere, set up the online relay. See [Online](../online/index.md) and [Online setup](../online/setup.md).
 
+## Optional: stream the night
+
+To put the night on your club's YouTube channel, with each race on the drivers' phones, you need OBS Studio on the laptop or a second PC, and a YouTube channel the club owns with live streaming turned on. YouTube can take a day to turn that on for a new channel, so do it the week before.
+
+1. Open the **Stream** page, after **Local Screens** in the sidebar, and press **Turn it on**.
+2. Follow **Set up streaming**, the guide in the middle of the page. Each of its six steps ticks itself once it works.
+3. Before doors open, press **Test the stream**. It checks the whole chain in up to two minutes and says what to fix if a check fails.
+4. When you're ready, press **Go live**. OBS shows **Starting soon** until the first heat is staged.
+5. At the end of the night, press **Stop**.
+
+If something stops working mid-race, the six lights on the **Stream** page say what's wrong and how to fix it. For a camera that stops, **Be right back** covers it for viewers while you fix it. Full detail: [Stream your race night](../online/race-video.md).
+
 ## Your fallback plan
 
 For your first nights on HeatCaller, keep your club's current timing system ready to take over. Set it up and test it that evening, before the first heat, so switching back takes a minute rather than a scramble.
