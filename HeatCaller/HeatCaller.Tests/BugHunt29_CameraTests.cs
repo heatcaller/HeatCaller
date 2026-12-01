@@ -558,6 +558,21 @@ public sealed class BugHunt29_CameraTests
         Assert.Contains(obs.Requests, r => r.Type == "SetCurrentProgramScene");
         Assert.StartsWith("OBS is set up for HeatCaller.", report.Words, StringComparison.Ordinal);
         Assert.Contains("Set OBS's picture size to 1920×1080 didn't work. " + ObsSetupPlan.SomethingStillRunning, report.Words, StringComparison.Ordinal);
+
+        // The canvas is still 2560×1440, so nothing is sized for 1920×1080 on it.
+        Assert.DoesNotContain(obs.Requests, r => r.Type == "SetSceneItemTransform");
+    }
+
+    [Fact]
+    public void Lookback_C2_The_picture_is_only_filled_on_a_canvas_that_is_1920x1080_now()
+    {
+        var setVideo = new ObsStep("SetVideoSettings", null, "Set OBS's picture size to 1920×1080", Optional: true);
+
+        Assert.True(ObsSetupPlan.FillsThePictureAfter((1920, 1080), []));
+        Assert.True(ObsSetupPlan.FillsThePictureAfter(null, []));
+        Assert.True(ObsSetupPlan.FillsThePictureAfter((2560, 1440), [new ObsStepResult(setVideo, true, "done")]));
+        Assert.False(ObsSetupPlan.FillsThePictureAfter((2560, 1440), [new ObsStepResult(setVideo, false, "didn't work")]));
+        Assert.False(ObsSetupPlan.FillsThePictureAfter((1280, 720), []));
     }
 
     [Fact]

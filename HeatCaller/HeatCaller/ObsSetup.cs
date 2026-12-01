@@ -132,6 +132,18 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     public static bool CanvasNeedsSetting((int Width, int Height)? canvas) =>
         canvas is { } c && (c.Width != CanvasWidth || c.Height != CanvasHeight);
 
+    /// <summary>
+    /// Whether Set up OBS sizes its sources to fill a 1920×1080 picture
+    /// after its steps: the canvas was 1920×1080, OBS didn't say, or a
+    /// picture size step set it. Pure.
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): with the picture size step
+    /// optional, Set up OBS carries on when OBS refuses it, and the fill,
+    /// which sizes to 1920×1080, would blow the camera past the edges of a
+    /// 1280×720 canvas or leave it in a corner of a 2560×1440 one.
+    /// </summary>
+    public static bool FillsThePictureAfter((int Width, int Height)? canvas, IReadOnlyList<ObsStepResult> results) =>
+        !CanvasNeedsSetting(canvas) || results.Any(r => r.Step.RequestType == "SetVideoSettings" && r.Done);
+
     /// <summary>HeatCaller's sources that fill the picture, and the scenes each is in (bug hunt 29 #C3).</summary>
     public static readonly IReadOnlyList<(string Source, IReadOnlyList<string> Scenes)> FillsThePicture =
     [
@@ -784,7 +796,8 @@ public static class ObsSetup
         }
 
         // Bug hunt 29 #C3: the camera, the overlay and the card fill the picture, not sit small in a corner.
-        foreach (var scene in ObsSetupPlan.AllScenes)
+        // Bug hunt 29 lookback: only on a canvas that is 1920×1080 now (ObsSetupPlan.FillsThePictureAfter).
+        foreach (var scene in ObsSetupPlan.FillsThePictureAfter(planned.Canvas, results) ? ObsSetupPlan.AllScenes : Array.Empty<string>())
         {
             foreach (var filled in await FillThePictureAsync(obs, scene, token))
             {
