@@ -467,7 +467,8 @@ public sealed class BugHunt26_StreamSetupTests
 
         // The press is checked against the waiting sign-in before anything else, and returns without starting one.
         var asked = SignIn.IndexOf("if (SignInPressFor(_signInWait is not null) == SignInPress.AskToStartAgain)", StringComparison.Ordinal);
-        var started = SignIn.IndexOf("await auth.SignInAsync(chooseAccount, wait.Token);", StringComparison.Ordinal);
+        // Bug hunt 27 L15: the call now also asks whether to take the channel (mayTake).
+        var started = SignIn.IndexOf("await auth.SignInAsync(chooseAccount, wait.Token, mayTake:", StringComparison.Ordinal);
         Assert.True(asked >= 0 && started > asked);
         Assert.True(SignIn.IndexOf("return;", asked, StringComparison.Ordinal) < started);
 
