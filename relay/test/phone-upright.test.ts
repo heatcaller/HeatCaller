@@ -30,7 +30,8 @@ describe("Turn your phone upright: a phone's screen, not a small window", () => 
     const html = SHARED_ASSETS["app.css"]!.body;
     const rule = html.match(/@media \(orientation: landscape\)[^{]*\{\s*([^{]+)\{\s*content: "Turn your phone upright"/);
     assert.ok(rule, "the notice's rule");
-    assert.equal(rule[1]!.trim(), "html.hc-phone body::after");
+    // Never inside the small video's frame (bug hunt 27 M3).
+    assert.equal(rule[1]!.trim(), "html.hc-phone:not(.hcmini) body::after");
   });
 
   function markPhone(w: number, h: number, touch: number, framed: boolean): string[] {
@@ -83,7 +84,7 @@ describe("Live's docked video fills a phone turned sideways", () => {
 
   it("sideways, the wide mark hides the notice and the tab bar and fills the screen with the player", () => {
     const css = SHARED_ASSETS["app.css"]!.body;
-    const at = css.indexOf("html.hc-phone body::after { content: \"Turn your phone upright\"");
+    const at = css.indexOf("html.hc-phone:not(.hcmini) body::after { content: \"Turn your phone upright\"");
     const block = css.slice(css.lastIndexOf("@media (orientation: landscape)", at), css.indexOf("\n}", at));
     assert.match(block, /html\.hc-phone\.hcwide body::after \{ display: none; \}/);
     assert.match(block, /html\.hcwide nav\.tabs \{ display: none; \}/);
