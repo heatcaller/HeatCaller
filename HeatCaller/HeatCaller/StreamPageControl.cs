@@ -722,6 +722,10 @@ internal sealed class StreamPageControl : UserControl
     }
 
     private bool _guideVisible = true;
+
+    // Bug hunt 29 #P1: the step the fix guide leads with, and its live first line (set every tick while it shows).
+    private StreamPageLayout.FixStep? _lead;
+    private string? _liveTitle;
     private bool _rowsVisible = true;
 
     /// <summary>What a fix button reads.</summary>
@@ -1236,7 +1240,17 @@ internal sealed class StreamPageControl : UserControl
         SetText(_headerLine, StreamPageLayout.HeaderLine(input.VideoOn, live, liveFor, facts.Watching ?? input.Viewers, facts.UploadMbps, facts.Quality));
 
         // Only the fix guide's live line ("went black 20 seconds ago") counts the seconds itself.
-        var counting = live && steps.Count > 0 && viewersSeeIt ? (int)(now - (Problems.BadSince(steps[0].Row) ?? now)).TotalSeconds : 0;
+        // WHY (1 Dec 2026, bug hunt 29 #P1): it led with steps[0] - the first
+        // wrong row in page order - not the problem viewers see, and its
+        // count of seconds was in the key below, so the whole page was drawn
+        // again every second for as long as it showed (still each second at
+        // "12 min ago"). It leads with the viewers' problem now
+        // (StreamPageLayout.LeadStep), and its words are set on every tick
+        // like the header line: only which step leads is in the key.
+        _lead = StreamPageLayout.LeadStep(steps, live && viewersSeeIt, StreamPageLayout.PictureCounts(picture, input.Racing, input.CameraUnplugged, input.CameraShotsFailing));
+        _liveTitle = setUp && live && viewersSeeIt && _lead is { } lead
+            ? StreamPageLayout.LiveProblemWords(StreamPageLayout.PictureViewersSee(picture, input.Racing, input.CameraUnplugged), now - (Problems.BadSince(lead.Row) ?? now), StreamChain.SteadyWords(lead.Words))
+            : null;
         // A row's own words can count too ("checked 20 s ago"): they're the
         // row's alone, set every tick; only lights, fixes and the guide's state
         // draw the page again.
@@ -1259,12 +1273,17 @@ internal sealed class StreamPageControl : UserControl
                   + $"|{scenesOn}"
                   // Bug hunt 26 #12, lookback: Stop is shown only on a full draw, and with race video off nothing else here changes.
                   + $"|{input.YesterdaysStillLive}"
-                  + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{counting}"
+                  + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{_lead?.Row}|{_liveTitle is not null}"
                   + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}"
                   + $"|{Run.Working}|{Run.Kind}";
 
         if (key == _drawn && !force)
         {
+            if (_liveTitle is { } title)
+            {
+                SetText(_guideTitle, title);
+            }
+
             return;
         }
 
@@ -1285,7 +1304,8 @@ internal sealed class StreamPageControl : UserControl
 
         // D1: only for Go live and Fix all, which run step after step.
         Show(_stopTrying, going && Run.Kind is StreamPageLayout.LongRun.GoLive or StreamPageLayout.LongRun.FixAll);
-        Show(GoLiveButton, input.VideoOn && !live && main.Action is StreamPageLayout.MainAction.Fix or StreamPageLayout.MainAction.FixAll);
+        // Bug hunt 29 #P7: not beside a main button that is Go live itself (StreamPageLayout.SmallGoLiveShown).
+        Show(GoLiveButton, StreamPageLayout.SmallGoLiveShown(input.VideoOn, live, main));
         Show(TestButton, input.VideoOn && !live);
         Show(BeRightBackButton, live && main.Action != StreamPageLayout.MainAction.BeRightBack);
         // Bug hunt 26 #12, lookback: and while yesterday's broadcast is still on YouTube, live or not (StopShown).
@@ -1455,7 +1475,8 @@ internal sealed class StreamPageControl : UserControl
 
         if (fixMode)
         {
-            var lead = steps[0];
+            // Bug hunt 29 #P1: the step viewers see, not the first in page order (StreamPageLayout.LeadStep).
+            var lead = _lead ?? steps[0];
             // Bug hunt 26 #8: "went black" and "froze" are said only while the
             // picture is what counted (racing); an Upload problem between
             // races is said in its own words.
@@ -1468,14 +1489,11 @@ internal sealed class StreamPageControl : UserControl
             // frozen only while racing, neither with the camera unplugged.
             var pictureSeen = StreamPageLayout.PictureViewersSee(picture, racing, cameraUnplugged);
             SetText(_guideTitle, live && viewersSeeIt
-                ? StreamPageLayout.LiveProblemWords(pictureSeen, now - (Problems.BadSince(lead.Row) ?? now), StreamChain.SteadyWords(lead.Words))
+                ? _liveTitle ?? StreamPageLayout.LiveProblemWords(pictureSeen, now - (Problems.BadSince(lead.Row) ?? now), StreamChain.SteadyWords(lead.Words))
                 : StreamPageLayout.FixTitle(steps.Count, live));
             _guideTitle.ForeColor = steps.Any(s => rows.Single(x => x.Row == s.Row).Light == StreamChain.Light.Red) ? AppTheme.Danger : AppTheme.Warning;
-            SetText(_guideSub, live && viewersSeeIt && !facts.BeRightBackOn
-                ? "Viewers see it now. Put Be right back on while you fix it."
-                : steps.All(s => s.ByItself) && steps.Count > 1
-                    ? $"{_mainShown.Text} does them in order and stops only if one needs you."
-                    : "Each step ticks off as it turns green.");
+            // Bug hunt 29 #P2: "does them in order" only under Fix both / Fix all, never under Stop or Be right back.
+            SetText(_guideSub, StreamPageLayout.FixGuideSub(live && viewersSeeIt && !facts.BeRightBackOn, _mainShown));
 
             for (var i = 0; i < 6; i++)
             {

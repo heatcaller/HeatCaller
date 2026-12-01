@@ -669,7 +669,25 @@ public sealed partial class MainForm
                 Flow.ToggleBeRightBack();
                 break;
             case StreamPageLayout.MainAction.Stop:
-                StreamRun(null, async ct =>
+                StreamStop(null);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Stop, from the main button or the small Stop beside it: one way, held
+    /// against a second press while it runs.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #P4): the small Stop went straight to the
+    /// flow's Stop and skipped what this does after a Stop that went ahead,
+    /// so it left no Stream ended line, Go live's wait on YouTube running on,
+    /// and "YouTube ended tonight's broadcast" to be said of the next stream.
+    /// Both Stops come here now. Held by StreamPageLayout.StopHold (#P5).
+    /// </remarks>
+    private void StreamStop(Button? button)
+    {
+        StreamRun(button, async ct => await _streamStopHold.RunAsync(async () =>
                 {
                     var since = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null)?.StartedUtc;
 
@@ -696,11 +714,14 @@ public sealed partial class MainForm
                         // had ended; "YouTube ended tonight's broadcast" is
                         // not said of whatever streams next.
                         _ytEnded = null;
+
+                        // Bug hunt 29 #P8: the stream strip's red stays only for a stream that dropped by itself.
+                        _streamStoppedOnPurpose = true;
                     }
-                });
-                break;
-        }
+                }));
     }
+
+    private readonly StreamPageLayout.StopHold _streamStopHold = new();
 
     /// <summary>The row a fix belongs to, for the night's list.</summary>
     private static StreamPageLayout.Row RowOf(StreamChain.Fix fix) => fix switch

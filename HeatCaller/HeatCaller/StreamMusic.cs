@@ -69,6 +69,24 @@ internal static class StreamMusic
         }
     }
 
+    /// <summary>
+    /// The tracks the music player plays from this library: the soundscape's
+    /// own when theme music is on and it has some here, else the ones ticked
+    /// in My music. One rule for the player (MusicPlayer.PlayableIdsLocked)
+    /// and for the Stream page's count of songs left off.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #P9): the Stream page counted songs not
+    /// safe to stream across the whole library, unticked songs and songs
+    /// theme music never plays among them, so "12 songs won't go on the
+    /// stream" could be said of a night whose every playing song was safe.
+    /// </remarks>
+    public static IEnumerable<MusicTrack> TracksThePlayerPlays(IReadOnlyList<MusicTrack> library, bool playThemeMusic, ThemeMusicSource? theme)
+    {
+        var themeTracks = playThemeMusic && theme is not null ? theme.TracksIn(library) : new List<MusicTrack>();
+        return themeTracks.Count > 0 ? themeTracks : library.Where(t => t.Enabled);
+    }
+
     /// <summary>How many of these tracks won't go on the stream. Only the tracks that can play count - pass the enabled ones.</summary>
     public static int LeftOffCount(IEnumerable<MusicTrack?>? tracks) =>
         tracks?.Count(t => t is not null && !IsSafe(t)) ?? 0;

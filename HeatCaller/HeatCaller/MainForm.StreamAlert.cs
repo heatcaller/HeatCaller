@@ -17,6 +17,10 @@ public sealed partial class MainForm
     private readonly ToolTip _streamAlertTip = new();
     private bool _streamWentLiveThisRun;
 
+    // Bug hunt 29 #P8: the director's Stop went ahead (set by StreamStop), and the race night the stream was last seen live in.
+    private bool _streamStoppedOnPurpose;
+    private DateTime? _streamLiveNight;
+
     // 30 Nov 2026 (asked by Asher after bug hunt 26): since when the page has counted as live, and the amber lights seen at going live (StreamAlert.SeenAtGoingLive).
     private DateTime? _streamAlertLiveSinceUtc;
     private IReadOnlyDictionary<StreamChain.LinkId, string>? _streamAlertSeen;
@@ -74,7 +78,11 @@ public sealed partial class MainForm
             return;
         }
 
-        _streamWentLiveThisRun |= streaming;
+        // Bug hunt 29 #P8: cleared by the director's own Stop and at 6am, kept for a stream that dropped (StreamAlert.WentLiveThisRun).
+        var night = StreamTonight.NightOf(DateTime.UtcNow);
+        (_streamWentLiveThisRun, _streamStoppedOnPurpose) = StreamAlert.WentLiveThisRun(
+            _streamWentLiveThisRun, streaming, _streamStoppedOnPurpose, _streamLiveNight is { } liveNight && liveNight < night);
+        _streamLiveNight = streaming ? night : _streamWentLiveThisRun ? _streamLiveNight : null;
 
         StreamAlert.Alert? alert = null;
 

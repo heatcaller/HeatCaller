@@ -487,9 +487,10 @@ public sealed class BugHunt25_StreamPageTests
         Assert.DoesNotContain("StreamRun(measure", setup);
 
         // Stop is never held: both ways to it stay on the plain run.
-        Assert.Contains("StreamRun(page.StopButton, Flow.StopStreamAsync)", setup);
+        // Bug hunt 29 #P4: the small Stop goes through StreamStop, the main button's Stop (this pinned it skipping that).
+        Assert.Contains("page.StopButton.Click += (_, _) => StreamStop(page.StopButton);", setup);
         var stop = Between(Source("MainForm.StreamPage.cs"), "case StreamPageLayout.MainAction.Stop:", "private static StreamPageLayout.Row RowOf(");
-        Assert.Contains("StreamRun(null, async ct =>", stop);
+        Assert.Contains("StreamRun(button, async ct => await _streamStopHold.RunAsync(", stop);
         Assert.DoesNotContain("StreamRunMain(", stop);
         Assert.DoesNotContain("StreamRunMain(", Between(Source("MainForm.StreamPage.cs"), "private void OnSceneRequested(", "obs.SwitchTo("));
     }

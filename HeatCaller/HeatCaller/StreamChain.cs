@@ -752,6 +752,20 @@ public static class StreamChain
     /// <summary>The same moment, give or take what saving a time to the second could round off.</summary>
     private static bool SameMoment(DateTime a, DateTime b) => (a - b).Duration() < TimeSpan.FromSeconds(1);
 
+    /// <summary>The first words of the YouTube light once YouTube's daily allowance is used up.</summary>
+    internal const string QuotaGoneWords = "YouTube says HeatCaller has made too many requests today.";
+
+    /// <summary>
+    /// The YouTube light with the day's allowance used up (bug hunt 29 #P6):
+    /// Paste the link only while a piece is open without its link.
+    /// </summary>
+    internal static Status QuotaGoneLight(bool pieceOpen, bool pieceHasLink) =>
+        pieceOpen && !pieceHasLink
+            ? new(LinkId.YouTube, "YouTube", Light.Amber, QuotaGoneWords + " Paste tonight's link by hand.", Fix.PasteLink)
+            : pieceOpen
+                ? new(LinkId.YouTube, "YouTube", Light.Amber, QuotaGoneWords + " Tonight's link is in already.")
+                : new(LinkId.YouTube, "YouTube", Light.Amber, QuotaGoneWords + " Once the stream starts, paste tonight's link by hand.");
+
     internal static Status YouTube(Input i)
     {
         const string name = "YouTube";
@@ -761,10 +775,15 @@ public static class StreamChain
             return new(LinkId.YouTube, name, Light.Off, "Race video is off.");
         }
 
+        // WHY (1 Dec 2026, bug hunt 29 #P6): this carried Paste the link at
+        // any time, so before going live it was the main button, and
+        // pressing it said "No piece of tonight's stream yet...". Paste the
+        // link is offered only while a piece is open without its link (the
+        // only time there is a box to paste into); otherwise the light says
+        // what is true without it.
         if (i.QuotaGone)
         {
-            return new(LinkId.YouTube, name, Light.Amber,
-                "YouTube says HeatCaller has made too many requests today. Paste tonight's link by hand.", Fix.PasteLink);
+            return QuotaGoneLight(i.OpenPieceSinceUtc is not null, i.OpenPieceVideoId.Length > 0);
         }
 
         // WHY (29 Nov 2026, Asher: "it still says starting soon on the app and

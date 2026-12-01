@@ -758,8 +758,8 @@ public sealed class BugHunt26_StreamPageTests
         var input = Between(Source("MainForm.Stream.cs"), "private StreamChain.Input StreamInput()", "PiecesWithoutLink =");
         Assert.Contains("YesterdaysStillLive = signedIn && _streamFlow?.YesterdaysStillLive == true,", input);
 
-        // And the Stop beside the main button goes to the flow's Stop.
-        Assert.Contains("page.StopButton.Click += (_, _) => StreamRun(page.StopButton, Flow.StopStreamAsync);", Source("MainForm.StreamSetup.cs"));
+        // And the Stop beside the main button goes to the main button's own Stop (bug hunt 29 #P4: it went to the flow's alone, skipping what that does).
+        Assert.Contains("page.StopButton.Click += (_, _) => StreamStop(page.StopButton);", Source("MainForm.StreamSetup.cs"));
     }
 
     private static string RepoRoot

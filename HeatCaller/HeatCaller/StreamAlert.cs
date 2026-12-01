@@ -254,6 +254,40 @@ public static class StreamAlert
         return new Tick(shows, kept, JustWentRed(shown, shows));
     }
 
+    /// <summary>
+    /// Whether the stream has been live this run, for the strip's reds
+    /// (<see cref="For"/>'s wentLiveThisRun), one tick on. And whether a
+    /// Stop that went ahead is still waiting for OBS to stop sending.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #P8): the window only ever set this, so
+    /// after the director pressed Stop and then closed OBS, the red "Stream ·
+    /// Camera and OBS: OBS isn't open..." covered Race Control on every page
+    /// through the prizes until Dismiss. Now the director's own Stop clears
+    /// it once OBS has stopped sending (OBS still sends through the Stop's
+    /// own pause, so it can't be cleared at the press), and so does the 6am
+    /// turn of the race night. A stream that dropped by itself keeps it:
+    /// its reds are what the director has to see.
+    /// </remarks>
+    /// <param name="wentLive">Last tick's answer.</param>
+    /// <param name="streaming">OBS is sending now.</param>
+    /// <param name="stoppedOnPurpose">The director's Stop went ahead and OBS hasn't been seen to stop since.</param>
+    /// <param name="newRaceNight">The race night (6am to 6am) has turned since the stream was last seen live.</param>
+    public static (bool WentLive, bool StoppedOnPurpose) WentLiveThisRun(bool wentLive, bool streaming, bool stoppedOnPurpose, bool newRaceNight)
+    {
+        if (streaming)
+        {
+            return (true, stoppedOnPurpose);
+        }
+
+        if (stoppedOnPurpose || newRaceNight)
+        {
+            return (false, false);
+        }
+
+        return (wentLive, false);
+    }
+
     /// <summary>Whether the strip has just gone red (it flashes the taskbar once then).</summary>
     public static bool JustWentRed(Alert? before, Alert? now) =>
         now?.Light == StreamChain.Light.Red && before?.Light != StreamChain.Light.Red;

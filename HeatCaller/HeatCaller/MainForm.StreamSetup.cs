@@ -384,7 +384,8 @@ public sealed partial class MainForm
         // live) still running. One at a time with the main button now; it
         // still goes off while its own Go live runs.
         page.GoLiveButton.Click += (_, _) => StreamRunMain(Flow.GoLiveAsync, page.GoLiveButton);
-        page.StopButton.Click += (_, _) => StreamRun(page.StopButton, Flow.StopStreamAsync);
+        // Bug hunt 29 #P4: the same Stop as the main button's (StreamStop), not the flow's alone.
+        page.StopButton.Click += (_, _) => StreamStop(page.StopButton);
         page.BeRightBackButton.Click += (_, _) =>
         {
             Flow.ToggleBeRightBack();
@@ -1393,7 +1394,7 @@ public sealed partial class MainForm
                 : reading.Silent
                     ? $"No sound for {reading.SilentSeconds:0} s."
                     : $"Level {reading.LoudnessLufs:0} LUFS · peak {reading.PeakDb:0} dB" + (reading.Listeners > 0 ? $" · OBS is listening" : " · OBS isn't listening yet"));
-        SetText(_soundLeftOff, StreamMusic.LeftOffWords(_musicStore.Current.Tracks) ?? "Every song is marked safe to stream.");
+        SetText(_soundLeftOff, StreamMusic.LeftOffWords(SongsThePlayerPlays()) ?? "Every song is marked safe to stream.");
         SetText(_soundAddress, _settings.StreamMixEnabled && _webServer.IsRunning
             ? "OBS takes it from " + ObsSetupPlan.StreamAudioUrlFor($"http://localhost:{_webServer.Port}") + " (Set up OBS adds it)."
             : string.Empty);

@@ -421,7 +421,7 @@ What each light says when it isn't green, and what to do.
 | "Paste tonight's YouTube link so drivers can watch live." | Press **Paste the link** and paste it. |
 | "YouTube isn't getting anything from OBS." | OBS is sending to another stream key or broadcast. Check OBS's **Settings → Stream**, or look under **Content → Live** in YouTube Studio. |
 | "YouTube is getting a poor picture." | Press **Lower the quality**. |
-| "YouTube says HeatCaller has made too many requests today." | Paste tonight's link by hand. |
+| "YouTube says HeatCaller has made too many requests today." | Once the stream has started, press **Paste the link** and paste tonight's link. If the light says the link is in already, there is nothing to do. |
 | "YouTube ended tonight's broadcast at ..., though OBS is still sending ..." | YouTube stopped the broadcast by itself (it does when it gets nothing for a while). Viewers and phones get the ended video, from its start. Press **Go live**: it makes a new broadcast while OBS keeps sending, and phones get the new one. HeatCaller asks YouTube about this once a minute while you're signed in. |
 | "Live streaming isn't turned on for this channel yet." | Turn it on in YouTube Studio; it can take a day. |
 | "Sign in to YouTube again." | Press **Sign in with YouTube**. |

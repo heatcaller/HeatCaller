@@ -402,11 +402,77 @@ internal static class StreamPageLayout
     /// <param name="cameraUnplugged">StreamChain.Input.CameraUnplugged, as the light reads it.</param>
     /// <param name="cameraShotsFailing">StreamChain.Input.CameraShotsFailing, as the light reads it.</param>
     public static bool ViewersSeeIt(IReadOnlyList<FixStep> steps, StreamChain.Picture picture, bool racing, bool cameraUnplugged = false, bool cameraShotsFailing = false) =>
+        PictureCounts(picture, racing, cameraUnplugged, cameraShotsFailing)
+        || steps.Any(s => s.Row is Row.Upload);
+
+    /// <summary>
+    /// Whether the camera's picture is itself something viewers see wrong
+    /// (ViewersSeeIt's picture half): a camera that isn't plugged in,
+    /// failing pictures, a black picture, or a frozen one while racing.
+    /// </summary>
+    public static bool PictureCounts(StreamChain.Picture picture, bool racing, bool cameraUnplugged, bool cameraShotsFailing) =>
         cameraUnplugged
         || cameraShotsFailing
         || picture is StreamChain.Picture.Black
-        || (racing && picture is StreamChain.Picture.Frozen)
-        || steps.Any(s => s.Row is Row.Upload);
+        || (racing && picture is StreamChain.Picture.Frozen);
+
+    /// <summary>
+    /// The step the fix guide leads with: while live with a problem viewers
+    /// see, that problem - the Camera and OBS step when the picture is why,
+    /// else the Upload step; otherwise the first step in page order.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #P1): the guide's title while live was
+    /// always the first wrong row in page order, so an amber Sound row
+    /// ("OBS takes this laptop's whole sound...") or "OBS skipped N% of
+    /// frames" became the title above "Viewers see it now. Put Be right back
+    /// on while you fix it.", while the upload trouble viewers were really
+    /// looking at sat second in the list.
+    /// </remarks>
+    public static FixStep? LeadStep(IReadOnlyList<FixStep> steps, bool liveAndViewersSeeIt, bool pictureCounts)
+    {
+        if (steps.Count == 0)
+        {
+            return null;
+        }
+
+        if (!liveAndViewersSeeIt)
+        {
+            return steps[0];
+        }
+
+        return (pictureCounts ? steps.FirstOrDefault(s => s.Row == Row.CameraAndObs) : null)
+               ?? steps.FirstOrDefault(s => s.Row == Row.Upload)
+               ?? steps[0];
+    }
+
+    /// <summary>
+    /// The fix guide's second line: viewers see it, else that the main
+    /// button does the steps in order, else that each ticks off.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #P2): "{main} does them in order and
+    /// stops only if one needs you." showed whenever every step was one
+    /// HeatCaller could do - also while live, with the main button reading
+    /// Stop or Be right back. Following it ended the stream. It shows only
+    /// when the main button is Fix both / Fix all now.
+    /// </remarks>
+    public static string FixGuideSub(bool viewersSeeItNow, MainButton main) =>
+        viewersSeeItNow ? "Viewers see it now. Put Be right back on while you fix it."
+        : main.Action == MainAction.FixAll ? $"{main.Text} does them in order and stops only if one needs you."
+        : "Each step ticks off as it turns green.";
+
+    /// <summary>
+    /// Whether the small Go live beside the main button shows: race video on,
+    /// not live, and the main button a fix - unless that fix is Go live itself.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #P7): after OBS gave up on YouTube the
+    /// main button's fix is Go live (Fix.GoLiveAgain), and the small Go live
+    /// showed beside it as well: two identical "Go live" buttons.
+    /// </remarks>
+    public static bool SmallGoLiveShown(bool videoOn, bool live, MainButton main) =>
+        videoOn && !live && (main.Action is MainAction.Fix or MainAction.FixAll) && main.Fix != StreamChain.Fix.GoLiveAgain;
 
     /// <summary>
     /// The picture the fix guide's first line may name ("went black", "froze")
@@ -471,6 +537,46 @@ internal static class StreamPageLayout
     /// <summary>The same for the button as drawn: its Go live after YouTube ended the broadcast is a fix by name, and Go live all the same.</summary>
     public static bool MainHeld(bool running, MainButton main) =>
         MainHeld(running, main.Action) || (main.Action == MainAction.Fix && FixHeld(running, main.Fix));
+
+    /// <summary>
+    /// One Stop at a time, from either Stop (the main button's or the small
+    /// one beside it). Not the long-work hold: Stop still goes ahead while
+    /// Go live or Fix all runs.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #P5): nothing held the main button's
+    /// Stop. Through the five seconds of That's it for tonight and the call
+    /// ending YouTube's broadcast, a second press asked again and ran a
+    /// second Stop, which ended with "Stopping the stream didn't work. OBS
+    /// said: ..." after a stop that had worked. A press while a Stop runs
+    /// is let go now, doing nothing.
+    /// </remarks>
+    public sealed class StopHold
+    {
+        /// <summary>Whether a Stop is running now.</summary>
+        public bool Running { get; private set; }
+
+        /// <summary>Runs <paramref name="stop"/> unless a Stop is already running; false when it was let go.</summary>
+        public async Task<bool> RunAsync(Func<Task> stop)
+        {
+            if (Running)
+            {
+                return false;
+            }
+
+            Running = true;
+
+            try
+            {
+                await stop();
+                return true;
+            }
+            finally
+            {
+                Running = false;
+            }
+        }
+    }
 
     /// <summary>
     /// The Stream page's long work that drives OBS, YouTube or the upload
