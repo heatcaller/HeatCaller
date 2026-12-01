@@ -123,6 +123,15 @@ export class FakeNode {
     return child;
   }
 
+  insertBefore(child: FakeNode, before: FakeNode | null): FakeNode {
+    child.remove();
+    child.parent = this;
+    const at = before === null ? -1 : this.children.indexOf(before);
+    if (at >= 0) this.children.splice(at, 0, child); else this.children.push(child);
+    if (child.ident !== "") this.page.byId.set(child.ident, child);
+    return child;
+  }
+
   remove(): void {
     if (this.parent !== undefined) {
       const at = this.parent.children.indexOf(this);
