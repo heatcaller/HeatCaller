@@ -634,6 +634,9 @@ internal static class SettingsTable
             nameof(AppSettings.OnAirReadyHistoryMs),
             nameof(AppSettings.StreamStepHistoryMs),
 
+            // Bug hunt 29 lookback (1 Dec 2026): the saved camera has a twin of the same name, as OBS once listed it.
+            nameof(AppSettings.StreamCameraTwinOf),
+
             // Which of the EasyLap and I-Lap was last the line - kept by the
             // app for the Line Up offset, not chosen by anyone (5 Nov 2026).
             nameof(AppSettings.SplitLoopOffsetLine),

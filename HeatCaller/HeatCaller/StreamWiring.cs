@@ -983,6 +983,82 @@ internal static class StreamWiring
         return seenRecording || firstAnswerThisRun ? (false, false) : (true, false);
     }
 
+    /// <summary>How far apart the note's time and the start of OBS's recording can be and still be the same recording (bug hunt 29 lookback).</summary>
+    internal static readonly TimeSpan RecordingNoteMatchesWithin = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Whether a note read back from disk after a restart is taken: it still
+    /// holds (RecordingNoteHolds), OBS is recording, and that recording
+    /// started (now less GetRecordStatus' outputDuration, ObsStatus.RecordingSinceUtc)
+    /// within about a minute of the note's time. Not known when it started: not taken. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): #C2 held only the note's time,
+    /// believed for 20 hours. HeatCaller's recording stopped from OBS while
+    /// HeatCaller was closed, and the club's own recording started the next
+    /// afternoon, was taken for HeatCaller's when HeatCaller opened, and
+    /// stopped with the stream. Only the recording the note was written for
+    /// is taken now; any other lets the note go. When OBS doesn't say how
+    /// long it has been recording, the recording is left as the club's: a
+    /// recording of HeatCaller's left running is the smaller harm than
+    /// stopping one the club started.
+    /// </remarks>
+    internal static bool RecordingNoteTaken(DateTime? noteUtc, DateTime nowUtc, bool obsRecording, DateTime? recordingSinceUtc) =>
+        RecordingNoteHolds(noteUtc, nowUtc) && obsRecording && recordingSinceUtc is { } since
+        && (since - noteUtc!.Value).Duration() <= RecordingNoteMatchesWithin;
+
+    /// <summary>
+    /// The club's saved camera, when OBS's list shows it usable beside
+    /// another usable camera of the same name; else what was known, while it
+    /// is still about the saved camera. Null: no twin known. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): #C5 found the saved camera by
+    /// name when only one usable camera had it, so with the club's camera
+    /// unplugged its twin was taken for it. Learnt only while both are
+    /// plugged in: a list with the saved camera greyed out and one of its
+    /// name usable is also what the same camera moved to another USB socket
+    /// looks like, so it can't say there's a twin. Forgotten when another
+    /// camera is saved.
+    /// </remarks>
+    /// <param name="known">What was known (AppSettings.StreamCameraTwinOf).</param>
+    /// <param name="saved">The club's saved camera (AppSettings.StreamCameraDeviceId).</param>
+    /// <param name="cameras">OBS's list, or null when it wasn't read.</param>
+    internal static string? CameraTwinAfter(string? known, string? saved, IReadOnlyList<ObsCamera>? cameras)
+    {
+        if (saved is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var stillKnown = known == saved ? saved : null;
+        var name = ObsSetup.CameraNameOf(saved);
+
+        if (cameras is null || name.Length == 0)
+        {
+            return stillKnown;
+        }
+
+        var twinListed = cameras.Any(c => c.Enabled && c.DeviceId == saved)
+            && cameras.Any(c => c.Enabled && c.DeviceId != saved && ObsSetup.CameraNameOf(c.DeviceId) == name);
+        return twinListed ? saved : stillKnown;
+    }
+
+    /// <summary>
+    /// Whether Starting soon before going live has been decided for the race
+    /// night <paramref name="nowNight"/>: decided in it (6am to 6am). Pure.
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): the decision was a yes or no
+    /// let go only when OBS went away, so with HeatCaller and OBS both left
+    /// running overnight the next night's first look never happened.
+    /// </summary>
+    /// <param name="decidedNight">The race night it was decided in (StreamTonight.NightOf), or null.</param>
+    internal static bool PreLiveDecidedTonight(DateTime? decidedNight, DateTime nowNight) =>
+        decidedNight == nowNight;
+
+    /// <summary>What is kept after a decision: the race night it was made in, or null for not decided.</summary>
+    internal static DateTime? PreLiveNightAfter(bool decided, DateTime nowNight) =>
+        decided ? nowNight : null;
+
     /// <summary>
     /// What the Camera box shows for each camera in OBS's list: its name,
     /// and for a second (third...) camera with the same name, the name with

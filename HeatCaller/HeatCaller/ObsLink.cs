@@ -103,6 +103,16 @@ public sealed record ObsStatus
     /// <summary>The last GetStats, or null before one answered.</summary>
     public ObsStats? Stats { get; init; }
     public bool Recording { get; init; }
+
+    /// <summary>
+    /// When OBS's recording started, on this laptop's clock (now less
+    /// GetRecordStatus' outputDuration, or when RecordStateChanged said it
+    /// started); null when not recording or not known. Bug hunt 29 lookback:
+    /// so a note that HeatCaller started a recording is only taken for the
+    /// recording it was written for (StreamWiring.RecordingNoteTaken).
+    /// </summary>
+    public DateTime? RecordingSinceUtc { get; init; }
+
     /// <summary>The file OBS's last recording went to, from RecordStateChanged or StopRecord.</summary>
     public string? LastRecordPath { get; init; }
     /// <summary>When OBS last answered anything, on this laptop's clock.</summary>
@@ -163,7 +173,30 @@ public sealed record ObsStatus
     /// </summary>
     public ObsStatus LinkGone() =>
         // Bug hunt 26 #22: and neither answer has been heard on the next connection yet.
-        this with { Connected = false, Streaming = false, Reconnecting = false, Recording = false, Congestion = 0, StreamKnown = false, RecordKnown = false };
+        this with { Connected = false, Streaming = false, Reconnecting = false, Recording = false, RecordingSinceUtc = null, Congestion = 0, StreamKnown = false, RecordKnown = false };
+
+    /// <summary>
+    /// This snapshot with GetRecordStatus' responseData folded in: whether OBS
+    /// records, and since when (bug hunt 29 lookback); null when the answer
+    /// doesn't say whether it records. Pure.
+    /// </summary>
+    public ObsStatus? WithRecordStatus(JsonElement responseData, DateTime nowUtc)
+    {
+        if (responseData.ValueKind != JsonValueKind.Object
+            || !responseData.TryGetProperty("outputActive", out var active)
+            || active.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return null;
+        }
+
+        var recording = active.GetBoolean();
+        DateTime? since = !recording ? null
+            : responseData.TryGetProperty("outputDuration", out var duration) && duration.TryGetDouble(out var ms) && ms >= 0
+                ? nowUtc - TimeSpan.FromMilliseconds(ms)
+                : Recording ? RecordingSinceUtc : null;
+
+        return this with { Recording = recording, RecordingSinceUtc = since, RecordKnown = true };
+    }
 
     /// <summary>This snapshot with GetStreamStatus' responseData folded in.</summary>
     public ObsStatus WithStreamStatus(JsonElement responseData, DateTime nowUtc)
@@ -1130,10 +1163,11 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         }
 
         if (await RequestOnAsync(live, "GetRecordStatus", null, wait, token) is { } record
-            && ObsJson.Data(record) is { ValueKind: JsonValueKind.Object } data
-            && data.TryGetProperty("outputActive", out var active) && active.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            && ObsJson.Data(record) is { ValueKind: JsonValueKind.Object } data)
         {
-            SetStatus(s => s with { Recording = active.GetBoolean(), RecordKnown = true });
+            // Bug hunt 29 lookback: since when, too (ObsStatus.RecordingSinceUtc).
+            var heard = DateTime.UtcNow;
+            SetStatus(s => s.WithRecordStatus(data, heard) ?? s);
         }
     }
 
@@ -1630,6 +1664,8 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                     SetStatus(s => s with
                     {
                         Recording = state == "OBS_WEBSOCKET_OUTPUT_STARTED",
+                        // Bug hunt 29 lookback: a recording starting now started now; a stopped one has no start.
+                        RecordingSinceUtc = state == "OBS_WEBSOCKET_OUTPUT_STARTED" ? DateTime.UtcNow : null,
                         RecordKnown = true,
                         LastRecordPath = path.Length > 0 ? path : s.LastRecordPath,
                     });
@@ -1667,7 +1703,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     {
         if (path.Length > 0)
         {
-            SetStatus(s => s with { LastRecordPath = path, Recording = false });
+            SetStatus(s => s with { LastRecordPath = path, Recording = false, RecordingSinceUtc = null });
         }
     }
 

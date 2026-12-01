@@ -99,8 +99,8 @@ public sealed class BugHunt29_CameraTests
     public void C1b_The_tick_no_longer_marks_it_decided_on_every_look()
     {
         var setup = Source("MainForm.StreamSetup.cs");
-        Assert.Contains("_preLiveSceneDone = StreamWiring.PreLiveDecidedAfterLook(dueWithoutLongRun, _streamMainRunning);", setup, StringComparison.Ordinal);
-        Assert.DoesNotContain("_preLiveSceneDone = true;", setup, StringComparison.Ordinal);
+        Assert.Contains("PreLiveDecidedNight = StreamWiring.PreLiveNightAfter(StreamWiring.PreLiveDecidedAfterLook(dueWithoutLongRun, _streamMainRunning), nightNow);", setup, StringComparison.Ordinal);
+        Assert.DoesNotContain("PreLiveDecidedNight = nightNow;", setup, StringComparison.Ordinal);
     }
 
     // ================================================================ C2: the recording note
@@ -173,9 +173,9 @@ public sealed class BugHunt29_CameraTests
     public void C2_The_tick_writes_the_note_with_the_start_and_removes_it_with_the_stop()
     {
         var setup = Source("MainForm.StreamSetup.cs");
-        Assert.Contains("ObsRecordingNote.Write(RecordingNotePath, DateTime.UtcNow);", setup, StringComparison.Ordinal);
+        Assert.Contains("NoteRecordingOurs(true, DateTime.UtcNow);", setup, StringComparison.Ordinal);
         Assert.Contains("StreamWiring.RecordingOursAfter(wasOurs, _recordSeenSinceStart, !_recordAnsweredThisRun, status.Recording);", setup, StringComparison.Ordinal);
-        Assert.Contains("ReadRecordingNoteOnce();", setup, StringComparison.Ordinal);
+        Assert.Contains("ReadRecordingNoteOnce(status);", setup, StringComparison.Ordinal);
     }
 
     // ================================================================ C3: the canvas and the camera's size
@@ -215,9 +215,13 @@ public sealed class BugHunt29_CameraTests
     }
 
     [Fact]
-    public void C3_The_virtual_camera_is_refused_only_when_the_canvas_is_going_to_be_set()
+    public void C3_The_virtual_camera_never_refuses_Set_up_OBS_for_the_canvas_alone()
     {
-        Assert.Equal(ObsSetupPlan.VirtualCameraOn, ObsSetupPlan.Build(Inputs() with { ObsVirtualCamera = true, Canvas = (2560, 1440) }).Refusal);
+        // Bug hunt 29 lookback: the canvas alone refused Set up OBS (where it used to finish); now it is left, and said so.
+        var plan = ObsSetupPlan.Build(Inputs() with { ObsVirtualCamera = true, Canvas = (2560, 1440) });
+        Assert.Null(plan.Refusal);
+        Assert.DoesNotContain(plan.Steps, s => s.RequestType == "SetVideoSettings");
+        Assert.Contains(plan.Steps, s => s.RequestType == ObsStep.Manual && s.Words == ObsSetupPlan.CanvasLeftForVirtualCamera((2560, 1440)));
         Assert.Null(ObsSetupPlan.Build(Inputs() with { ObsVirtualCamera = true, Canvas = (1920, 1080) }).Refusal);
     }
 
@@ -453,7 +457,201 @@ public sealed class BugHunt29_CameraTests
         Assert.Equal((StreamWiring.AutoRestartCount.Fresh, false), StreamWiring.AutoRestartAfterObsGone(StreamWiring.AutoRestartCount.Fresh, false));
     }
 
+    // ================================================================ Lookback (1 Dec 2026)
+
+    // Unique ids, so the shared CameraWithATwin can't touch another test's cameras.
+    private static readonly ObsCamera TwinA = new("Lookback Twin Cam", @"Lookback Twin Cam:\\?\usb#lookback#a", true);
+    private static readonly ObsCamera TwinB = new("Lookback Twin Cam", @"Lookback Twin Cam:\\?\usb#lookback#b", true);
+    private static readonly ObsCamera TwinAMoved = new("Lookback Twin Cam", @"Lookback Twin Cam:\\?\usb#lookback#a-other-socket", true);
+
+    [Fact]
+    public void Lookback_C1_A_twin_is_learnt_only_while_both_are_plugged_in_and_forgotten_with_another_camera()
+    {
+        // Both plugged in, usable: the saved one has a twin.
+        Assert.Equal(TwinA.DeviceId, StreamWiring.CameraTwinAfter(null, TwinA.DeviceId, [TwinA, TwinB, Laptop]));
+
+        // The saved one greyed out beside one of its name: that is also a move to another socket, so it says nothing new.
+        Assert.Null(StreamWiring.CameraTwinAfter(null, TwinA.DeviceId, [TwinA with { Enabled = false }, TwinB]));
+        Assert.Equal(TwinA.DeviceId, StreamWiring.CameraTwinAfter(TwinA.DeviceId, TwinA.DeviceId, [TwinA with { Enabled = false }, TwinB]));
+
+        // Kept with no list, and with the twin unplugged.
+        Assert.Equal(TwinA.DeviceId, StreamWiring.CameraTwinAfter(TwinA.DeviceId, TwinA.DeviceId, null));
+        Assert.Equal(TwinA.DeviceId, StreamWiring.CameraTwinAfter(TwinA.DeviceId, TwinA.DeviceId, [TwinA]));
+
+        // Another camera saved: what was known was about the old one.
+        Assert.Null(StreamWiring.CameraTwinAfter(TwinA.DeviceId, Laptop.DeviceId, [Laptop]));
+        Assert.Null(StreamWiring.CameraTwinAfter(TwinA.DeviceId, string.Empty, [TwinA, TwinB]));
+    }
+
+    [Fact]
+    public void Lookback_C1_The_saved_camera_with_a_known_twin_unplugged_is_away_not_its_twin()
+    {
+        var listed = new List<ObsCamera> { TwinA with { Enabled = false }, TwinB, Laptop };
+
+        try
+        {
+            // Before: with no twin known, the twin is found by name (this is also a move to another socket).
+            ObsSetup.CameraWithATwin = null;
+            Assert.Equal(TwinB, ObsSetup.ListedCamera(TwinA.DeviceId, listed));
+            Assert.True(ObsSetup.CameraPluggedIn(TwinA.DeviceId, listed));
+
+            // Known to have a twin: away. The light says unplugged, and Set up OBS doesn't write the twin in.
+            ObsSetup.CameraWithATwin = StreamWiring.CameraTwinAfter(null, TwinA.DeviceId, [TwinA, TwinB, Laptop]);
+            Assert.Null(ObsSetup.ListedCamera(TwinA.DeviceId, listed));
+            Assert.False(ObsSetup.CameraPluggedIn(TwinA.DeviceId, listed));
+            Assert.True(StreamNightRules.SavedCameraIsAway(TwinA.DeviceId, listed));
+            Assert.Null(StreamNightRules.CameraToWriteBack(null, TwinA.DeviceId, listed));
+
+            // Plugged back in, it is its own again; and the twin is found by its own id.
+            Assert.Equal(TwinA, ObsSetup.ListedCamera(TwinA.DeviceId, [TwinA, TwinB]));
+            Assert.Equal(TwinA.DeviceId, StreamNightRules.CameraToWriteBack(null, TwinA.DeviceId, [TwinA, TwinB]));
+            Assert.Equal(TwinB, ObsSetup.ListedCamera(TwinB.DeviceId, listed));
+
+            // A camera without a known twin keeps the socket rule.
+            Assert.Equal(TwinAMoved, ObsSetup.ListedCamera(@"Lookback Twin Cam:\\?\usb#lookback#c", [TwinAMoved]));
+        }
+        finally
+        {
+            ObsSetup.CameraWithATwin = null;
+        }
+    }
+
+    [Fact]
+    public void Lookback_C1_The_twin_is_kept_in_settings_and_learnt_wherever_the_Stream_page_reads_OBS_cameras()
+    {
+        Assert.Contains(nameof(AppSettings.StreamCameraTwinOf), Source("SettingsTable.cs"), StringComparison.Ordinal);
+
+        var setup = Source("MainForm.StreamSetup.cs");
+        Assert.Contains("var twin = StreamWiring.CameraTwinAfter(known, _settings.StreamCameraDeviceId, cameras);", setup, StringComparison.Ordinal);
+        Assert.Contains("ObsSetup.CameraWithATwin = twin;", setup, StringComparison.Ordinal);
+        Assert.Contains("NoteCameraTwin(null);\n\n        _streamFlow = new StreamNightFlow(", setup, StringComparison.Ordinal);
+        Assert.Contains("NoteCameraTwin(seen);", Between(setup, "private async Task WatchCameraAsync(", "private string CameraHeldByNow()"), StringComparison.Ordinal);
+        Assert.Contains("NoteCameraTwin(cameras);", Between(setup, "private async Task FindCamerasAsync(", "internal static bool CameraPickIsSaved("), StringComparison.Ordinal);
+        Assert.Contains("NoteCameraTwin(ownPickFrom);", setup, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Lookback_C2_The_canvas_alone_is_an_optional_step()
+    {
+        var step = Assert.Single(ObsSetupPlan.Build(Inputs() with { Canvas = (2560, 1440) }).Steps, s => s.RequestType == "SetVideoSettings");
+        Assert.True(step.Optional);
+
+        // A quality asked for is still a step Set up OBS can't do without.
+        var quality = Inputs() with { Quality = StreamQuality.For(20, true) };
+        Assert.False(Assert.Single(ObsSetupPlan.Build(quality).Steps, s => s.RequestType == "SetVideoSettings").Optional);
+    }
+
+    [Fact]
+    public async Task Lookback_C2_OBS_refusing_the_canvas_lets_Set_up_OBS_finish_and_says_the_size_wasnt_changed()
+    {
+        using var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.Answers["GetVideoSettings"] = (true, 100, "", new { baseWidth = 2560, baseHeight = 1440, outputWidth = 1280, outputHeight = 720, fpsNumerator = 60, fpsDenominator = 1 });
+        obs.Answers["SetVideoSettings"] = (false, ObsSetupPlan.OutputRunning, "An output is currently active, so this cannot be done.", null);
+        using var link = TestLinks.Make(TestLinks.Settings(obs.Port));
+        link.Start();
+        Assert.True(await TestLinks.Within(Wait, () => link.Status.Connected), link.State);
+
+        var report = await ObsSetup.RunAsync(link, new ObsSetup.Choices(true, "http://localhost:8080/overlay/auto", "cam-1", false, null, null), null, CancellationToken.None);
+
+        // Before: Set up OBS stopped here, so Starting soon and Automatically reconnect were never reached.
+        Assert.True(report.Done, report.Words);
+        Assert.Contains(obs.Requests, r => r.Type == "SetCurrentProgramScene");
+        Assert.StartsWith("OBS is set up for HeatCaller.", report.Words, StringComparison.Ordinal);
+        Assert.Contains("Set OBS's picture size to 1920×1080 didn't work. " + ObsSetupPlan.SomethingStillRunning, report.Words, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Lookback_C3_A_note_is_only_taken_for_the_recording_it_was_written_for()
+    {
+        var note = SaturdayEvening;
+
+        // HeatCaller restarted mid-stream: OBS's recording started when the note was written.
+        Assert.True(StreamWiring.RecordingNoteTaken(note, note.AddHours(2), obsRecording: true, recordingSinceUtc: note.AddSeconds(-2)));
+
+        // The club's own recording, started the next afternoon before HeatCaller opened: not HeatCaller's (before: taken, and stopped with the stream).
+        Assert.False(StreamWiring.RecordingNoteTaken(note, note.AddHours(19), obsRecording: true, recordingSinceUtc: note.AddHours(18)));
+
+        // OBS not saying since when, not recording, or the note too old: not taken.
+        Assert.False(StreamWiring.RecordingNoteTaken(note, note.AddHours(2), true, null));
+        Assert.False(StreamWiring.RecordingNoteTaken(note, note.AddHours(2), false, null));
+        Assert.False(StreamWiring.RecordingNoteTaken(note, note.AddHours(21), true, note));
+        Assert.False(StreamWiring.RecordingNoteTaken(null, note, true, note));
+    }
+
+    [Fact]
+    public void Lookback_C3_OBS_record_status_says_since_when()
+    {
+        var now = SaturdayEvening;
+        using var recording = JsonDocument.Parse("""{"outputActive":true,"outputDuration":7200000}""");
+        var status = Assert.IsType<ObsStatus>(ObsStatus.Off.WithRecordStatus(recording.RootElement, now));
+        Assert.True(status.Recording);
+        Assert.True(status.RecordKnown);
+        Assert.Equal(now.AddHours(-2), status.RecordingSinceUtc);
+
+        using var stopped = JsonDocument.Parse("""{"outputActive":false,"outputDuration":0}""");
+        Assert.Null(status.WithRecordStatus(stopped.RootElement, now)!.RecordingSinceUtc);
+
+        // No duration: what was known is kept while it records; nothing known otherwise.
+        using var bare = JsonDocument.Parse("""{"outputActive":true}""");
+        Assert.Equal(now.AddHours(-2), status.WithRecordStatus(bare.RootElement, now)!.RecordingSinceUtc);
+        Assert.Null(ObsStatus.Off.WithRecordStatus(bare.RootElement, now)!.RecordingSinceUtc);
+
+        using var other = JsonDocument.Parse("""{"something":1}""");
+        Assert.Null(ObsStatus.Off.WithRecordStatus(other.RootElement, now));
+        Assert.Null(status.LinkGone().RecordingSinceUtc);
+    }
+
+    [Fact]
+    public void Lookback_C3_The_flag_and_the_note_change_together_and_the_read_back_checks_the_recording()
+    {
+        var setup = Source("MainForm.StreamSetup.cs");
+        Assert.Contains("StreamWiring.RecordingNoteTaken(ObsRecordingNote.Read(RecordingNotePath), DateTime.UtcNow, status.Recording, status.RecordingSinceUtc);", setup, StringComparison.Ordinal);
+        Assert.Contains("lock (_recordNoteLock)", setup, StringComparison.Ordinal);
+
+        // Only NoteRecordingOurs sets the flag or writes the note.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(setup, @"_weStartedRecording = "));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(setup, @"ObsRecordingNote\.Write\("));
+        Assert.Contains("SetStatus(s => s.WithRecordStatus(data, heard) ?? s);", Source("ObsLink.cs"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Lookback_C4_The_pre_live_decision_is_for_the_race_night_it_was_made_in()
+    {
+        var saturday = StreamTonight.NightOf(SaturdayEvening);
+        var sunday = StreamTonight.NightOf(SundayMorning);
+
+        // Decided on Saturday night, still Saturday's night at 1am.
+        var decided = StreamWiring.PreLiveNightAfter(true, saturday);
+        Assert.True(StreamWiring.PreLiveDecidedTonight(decided, StreamTonight.NightOf(SaturdayLate)));
+
+        // Sunday after 6am, HeatCaller and OBS left running: undecided, so the first look happens again.
+        Assert.False(StreamWiring.PreLiveDecidedTonight(decided, sunday));
+        Assert.Equal((false, true), StreamWiring.PreLiveAfterWatch(StreamWiring.PreLiveDecidedTonight(decided, sunday), cameraShown: false));
+
+        // Left undecided (a long run going) is nothing on any night.
+        Assert.Null(StreamWiring.PreLiveNightAfter(false, saturday));
+        Assert.False(StreamWiring.PreLiveDecidedTonight(null, saturday));
+    }
+
+    [Fact]
+    public void Lookback_C4_The_tick_and_the_watch_ask_for_the_night_it_is_now()
+    {
+        var setup = Source("MainForm.StreamSetup.cs");
+        Assert.DoesNotContain("_preLiveSceneDone", setup, StringComparison.Ordinal);
+        Assert.Contains("var preLiveDecided = PreLiveDecidedNow(nightNow);", setup, StringComparison.Ordinal);
+        Assert.Contains("PreLiveDecidedNight = StreamWiring.PreLiveNightAfter(preLiveDone, watchNight);", setup, StringComparison.Ordinal);
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private static string Between(string text, string from, string to)
+    {
+        var start = text.IndexOf(from, StringComparison.Ordinal);
+        Assert.True(start >= 0, $"Couldn't find {from}");
+        var end = text.IndexOf(to, start + from.Length, StringComparison.Ordinal);
+        Assert.True(end > start, $"Couldn't find {to}");
+        return text[start..end];
+    }
 
     private static string Source(string file) =>
         File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", file));

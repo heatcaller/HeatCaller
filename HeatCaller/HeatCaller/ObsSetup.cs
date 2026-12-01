@@ -183,6 +183,10 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     public const string VirtualCameraOn =
         "OBS's Virtual Camera is on, and OBS won't change the picture size while it is. In OBS, press Stop Virtual Camera, then press Set up OBS again.";
 
+    /// <summary>What Set up OBS says when the Virtual Camera is on and OBS's picture size isn't 1920×1080 (bug hunt 29 lookback).</summary>
+    public static string CanvasLeftForVirtualCamera((int Width, int Height) canvas) =>
+        $"OBS's picture size was left at {canvas.Width}×{canvas.Height}, because OBS won't change it while its Virtual Camera is on. To make it {CanvasWidth}×{CanvasHeight}, press Stop Virtual Camera in OBS, then press Set up OBS again.";
+
     /// <summary>
     /// What "Set the picture to ..." says when OBS refuses it because
     /// something is still running that the look before didn't see (bug hunt
@@ -313,7 +317,10 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
         // status 500, while any output is active, and the Virtual Camera is
         // an output); it has not been tried against a real OBS.
         // Bug hunt 29 #C3: the picture size is also set when OBS's canvas isn't 1920×1080.
-        if (inputs.ObsVirtualCamera && (inputs.Quality is not null || CanvasNeedsSetting(inputs.Canvas)))
+        // WHY (1 Dec 2026, bug hunt 29 lookback): that refused Set up OBS
+        // for the canvas alone, where it used to finish. Only a quality asked
+        // for refuses now; the canvas is left, and said so (CanvasLeftForVirtualCamera).
+        if (inputs.ObsVirtualCamera && inputs.Quality is not null)
         {
             return Refused(VirtualCameraOn);
         }
@@ -468,7 +475,22 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
                 video["outputHeight"] = CanvasHeight;
             }
 
-            steps.Add(new ObsStep("SetVideoSettings", video, $"Set OBS's picture size to {CanvasWidth}×{CanvasHeight}"));
+            // WHY (1 Dec 2026, bug hunt 29 lookback): this step wasn't
+            // optional, so OBS refusing it (an output running: the Replay
+            // Buffer, an NDI output) stopped Set up OBS where it used to
+            // finish, and Go live kept running a Set up OBS that couldn't.
+            // The canvas is a nicety with no quality asked for: Set up OBS
+            // carries on, and says the picture size wasn't changed
+            // (ObsSetupReport.Words). With the Virtual Camera on, it isn't
+            // asked for at all, and the words say why.
+            if (inputs.ObsVirtualCamera)
+            {
+                steps.Add(new ObsStep(ObsStep.Manual, null, CanvasLeftForVirtualCamera(inputs.Canvas!.Value)));
+            }
+            else
+            {
+                steps.Add(new ObsStep("SetVideoSettings", video, $"Set OBS's picture size to {CanvasWidth}×{CanvasHeight}", Optional: true));
+            }
         }
 
         // WHY (28 Nov 2026, stream setup plan S3.5): OBS gives up on a dropped
@@ -575,7 +597,10 @@ public sealed record ObsSetupReport(bool Done, string? Refusal, IReadOnlyList<Ob
     /// <summary>One line for the Stream page.</summary>
     public string Words => Refusal
         ?? (Done
-            ? string.Join(" ", new[] { "OBS is set up for HeatCaller." }.Concat(Steps.Where(s => s.Step.RequestType == ObsStep.Manual).Select(s => s.Words)))
+            // Bug hunt 29 lookback: a picture size OBS refused is said too, not left out of "set up".
+            ? string.Join(" ", new[] { "OBS is set up for HeatCaller." }.Concat(Steps
+                .Where(s => s.Step.RequestType == ObsStep.Manual || (s.Step.RequestType == "SetVideoSettings" && !s.Done))
+                .Select(s => s.Words)))
             : Steps.LastOrDefault(s => !s.Done && !s.Step.Optional)?.Words ?? "OBS isn't set up yet.");
 }
 
@@ -1333,7 +1358,9 @@ public static class ObsSetup
     /// and can use (not greyed out) for <paramref name="deviceId"/> - the one
     /// with that exact id, else one of the same name (CameraNameOf), since
     /// the same camera in another USB socket has another id and OBS finds it
-    /// by name. Null when there is none, or no id was given. Pure.
+    /// by name; never by name for the camera known to have a twin
+    /// (CameraWithATwin). Null when there is none, or no id was given. Reads
+    /// nothing but its arguments and CameraWithATwin.
     ///
     /// WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): the
     /// match was made three times by two rules. The watch (CameraPluggedIn)
@@ -1368,8 +1395,36 @@ public static class ObsSetup
             return null;
         }
 
+        // WHY (1 Dec 2026, bug hunt 29 lookback): #C5 still found the camera
+        // by name when only one usable camera had it. With the club's camera
+        // unplugged (greyed out) and its twin plugged in, that one was the
+        // twin: the light said plugged in, and Set up OBS wrote the twin into
+        // the source as the club's. A camera OBS has once listed beside a
+        // usable twin (CameraWithATwin) is never found by name now: its own
+        // id greyed out means it's away. Without a known twin it is found by
+        // name as before, the same camera in another USB socket.
+        if (deviceId == CameraWithATwin)
+        {
+            return null;
+        }
+
         var sameName = cameras.Where(c => c.Enabled && CameraNameOf(c.DeviceId) == name).ToList();
         return sameName.Count == 1 ? sameName[0] : null;
+    }
+
+    private static string? _cameraWithATwin;
+
+    /// <summary>
+    /// The club's saved camera when OBS has once listed it beside a usable
+    /// camera of the same name (AppSettings.StreamCameraTwinOf, learnt by
+    /// StreamWiring.CameraTwinAfter), or null. Set by the Stream page from
+    /// settings and from each camera list it reads; read by ListedCamera,
+    /// which every caller asks, from any thread (bug hunt 29 lookback).
+    /// </summary>
+    public static string? CameraWithATwin
+    {
+        get => Volatile.Read(ref _cameraWithATwin);
+        set => Volatile.Write(ref _cameraWithATwin, value is { Length: > 0 } ? value : null);
     }
 
     /// <summary>The camera's name from a video_device_id ("Elgato Facecam 4K:\\?\usb..." is "Elgato Facecam 4K").</summary>

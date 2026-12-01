@@ -2712,6 +2712,18 @@ public sealed class AppSettings
     public string StreamCameraName { get; set; } = string.Empty;
 
     /// <summary>
+    /// The saved camera (StreamCameraDeviceId) when OBS has once listed it
+    /// beside another camera of the same name, both usable; empty when not
+    /// known. Kept by the app, not chosen by anyone.
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): with the club's camera
+    /// unplugged and its twin (another "USB Video Device") plugged in, the
+    /// twin was found by name and taken for the club's own: the light said
+    /// plugged in and Set up OBS wrote the twin into the camera source. A
+    /// camera known to have a twin is never found by name (ObsSetup.ListedCamera).
+    /// </summary>
+    public string StreamCameraTwinOf { get; set; } = string.Empty;
+
+    /// <summary>
     /// Show race video on the club's public results too (Asher, 14 Nov 2026:
     /// "public"), not only on each driver's own night. Juniors' races stay on
     /// their own night whatever this says.

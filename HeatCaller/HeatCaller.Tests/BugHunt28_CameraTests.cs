@@ -109,7 +109,7 @@ public sealed class BugHunt28_CameraTests
         // Bug hunt 29 #C1: "started" is keyed to the race night now (StreamWiring.NightStartedTonight).
         Assert.Contains("seenScene, Flow.BeRightBack, _autoBrbOn, nightStarted, _streamMainRunning);", setup, StringComparison.Ordinal);
         Assert.Contains("obs.SwitchTo(ObsSetupPlan.StartingSoon);", setup, StringComparison.Ordinal);
-        Assert.Contains("_preLiveSceneDone = false;", setup, StringComparison.Ordinal);
+        Assert.Contains("PreLiveDecidedNight = null;", setup, StringComparison.Ordinal);
     }
 
     // ================================================================ #3 the camera-in-use check
@@ -384,7 +384,7 @@ public sealed class BugHunt28_CameraTests
         Assert.Equal((false, false), StreamWiring.PreLiveAfterWatch(done: false, cameraShown: null));
 
         var watch = Between(Source("MainForm.StreamSetup.cs"), "private async Task WatchCameraAsync(", "private string CameraHeldByNow()");
-        Assert.Contains("StreamWiring.PreLiveAfterWatch(_preLiveSceneDone, cameraShown);", watch, StringComparison.Ordinal);
+        Assert.Contains("StreamWiring.PreLiveAfterWatch(PreLiveDecidedNow(watchNight), cameraShown);", watch, StringComparison.Ordinal);
         Assert.Contains("if (readScene)", watch, StringComparison.Ordinal);
     }
 
