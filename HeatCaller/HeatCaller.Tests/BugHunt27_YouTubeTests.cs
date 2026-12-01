@@ -124,6 +124,9 @@ public sealed class BugHunt27_YouTubeTests : IDisposable
         Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
         Assert.Equal(string.Empty, night.Broadcast!.BoundStreamId);
 
+        // Bug hunt 29 lookback: a press while waiting first asks whether the broadcast is still there.
+        _google.On(s => IsGet(s, "b1"), _ => FakeGoogle.Json(Items(BroadcastJson("b1", "ready", Title, bound: ""))));
+
         // Before: "already on its way", and nothing bound however often it was pressed.
         _google.On(IsBind, _ => FakeGoogle.Json(BroadcastJson("b1", "ready", Title, "stream-1")));
         Assert.True(await night.GoLiveAsync(CancellationToken.None));

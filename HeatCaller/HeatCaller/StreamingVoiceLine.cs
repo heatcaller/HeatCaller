@@ -102,9 +102,25 @@ internal sealed class StreamingVoiceLine : ISampleProvider
         }
     }
 
+    /// <summary>
+    /// One 16-bit sample brought to the line's level.
+    /// WHY (1 Dec 2026, bug hunt 29 #R5): it was clipped flat at full scale
+    /// after a gain of up to +9 dB, so a streamed call's loud words
+    /// crackled, where the same line said as a whole clip has its top rounded
+    /// off (KokoroLoudness.Raise). Made louder, it is rounded off the same
+    /// way now; made quieter it cannot pass full scale and is scaled as the
+    /// whole clip is.
+    /// </summary>
+    internal static float Sample(short sample, float gain)
+    {
+        var level = sample / 32768.0 * gain;
+
+        return (float)Math.Clamp(gain > 1f ? KokoroLoudness.Limit(level) : level, -1.0, 1.0);
+    }
+
     private void Push(short sample)
     {
-        _samples.Enqueue(Math.Clamp(sample / 32768f * _gain, -1f, 1f));
+        _samples.Enqueue(Sample(sample, _gain));
         _samplesAdded++;
     }
 

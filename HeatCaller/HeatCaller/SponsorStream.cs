@@ -77,6 +77,118 @@ internal static class SponsorStream
         return spread[(int)(slot % spread.Count)];
     }
 
+    /// <summary>
+    /// Whether OBS is sending the stream out right now, set by the window
+    /// that holds the OBS link. Null (not wired) counts as before.
+    /// </summary>
+    internal static Func<bool>? OnTheStream { get; set; }
+
+    /// <summary>
+    /// Whether HeatCaller has put one of its own cards (Starting soon, Be
+    /// right back, That's it for tonight) on OBS's program, set by the
+    /// window. Null (not wired) is taken as no card.
+    /// </summary>
+    /// <remarks>
+    /// This is what HeatCaller asked OBS for, not OBS's own word: the link
+    /// does not hear OBS change scene, so a scene picked in OBS itself is
+    /// not seen. An overlay page that has heard OBS put it on the program
+    /// says so (heardOnProgram) and is counted whatever this says.
+    /// </remarks>
+    internal static Func<bool>? OnACard { get; set; }
+
+    /// <summary>
+    /// WHY (1 Dec 2026, bug hunt 29 #R1): every poll that said "sponsor
+    /// graphic up" was counted, and the between card in OBS asks about once
+    /// a second from Set up OBS onward, all night, streaming or not - so the
+    /// report sent to the sponsor said their logo was on the stream for
+    /// about as long as OBS was open. A logo is only counted, and a
+    /// "presented by" graphic only counted, while OBS says it is streaming.
+    /// A question that throws is taken as not streaming.
+    /// </summary>
+    internal static bool Counts(bool heardOnProgram = false) => Counts(OnTheStream, OnACard, heardOnProgram);
+
+    /// <summary>
+    /// The rule behind Counts, with its answers given rather than read from
+    /// the window, so it can be tried on its own.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): an overlay page loaded while
+    /// OBS showed Starting soon had heard nothing from OBS yet (OBS only
+    /// says when a source goes on or off the program), so it said its logo
+    /// was up, and with the stream already going out for the opening card
+    /// the sponsor was given that time as well. While HeatCaller has one of
+    /// its cards on the program, a page that has not heard it is on the
+    /// program is not counted; one that has heard is.
+    /// </remarks>
+    internal static bool Counts(Func<bool>? onTheStream, Func<bool>? onACard, bool heardOnProgram)
+    {
+        if (!Ask(onTheStream, whenNotWired: true, whenItThrows: false))
+        {
+            return false;
+        }
+
+        return heardOnProgram || !Ask(onACard, whenNotWired: false, whenItThrows: true);
+    }
+
+    /// <summary>
+    /// Whether OBS could be sending the stream, from the link's snapshot:
+    /// false only when the link is up and OBS has said it is not streaming.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): the rule first asked for a
+    /// live link that says it streams, so with no link to OBS at all (race
+    /// video off, OBS on another PC dropped, its password refused) nothing
+    /// was counted, and a club with an overlay added to OBS by hand got a
+    /// report of 0 minutes. With no link HeatCaller cannot tell, so it counts.
+    /// </remarks>
+    internal static bool MaybeStreaming(ObsStatus? status) =>
+        status is not { Connected: true, StreamKnown: true, Streaming: false };
+
+    /// <summary>
+    /// Whether one of HeatCaller's cards is on OBS's program, as far as
+    /// HeatCaller can tell: the link is up, OBS has said yes to the last
+    /// scene asked for, HeatCaller's own scenes are in OBS, and the night
+    /// wants a card (StreamNightFlow.TopTailWanted). Anything less is "can't
+    /// tell", which is not a card.
+    /// </summary>
+    internal static bool CardOnProgram(bool connected, string? unconfirmedScene, bool collectionCurrent, string? cardWanted) =>
+        connected && string.IsNullOrEmpty(unconfirmedScene) && collectionCurrent && !string.IsNullOrEmpty(cardWanted);
+
+    private static bool Ask(Func<bool>? question, bool whenNotWired, bool whenItThrows)
+    {
+        if (question is null)
+        {
+            return whenNotWired;
+        }
+
+        try
+        {
+            return question();
+        }
+        catch
+        {
+            return whenItThrows;
+        }
+    }
+
+    /// <summary>
+    /// The window that wired these is closing: they are let go, unless
+    /// another window has wired its own since.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): a window that was closed
+    /// (every test that builds one) left its questions here, still reading
+    /// a link that was gone.
+    /// </remarks>
+    internal static void LetGo(Func<bool> onTheStream, Func<bool> onACard)
+    {
+        OnTheStream = LetGoOf(OnTheStream, onTheStream);
+        OnACard = LetGoOf(OnACard, onACard);
+    }
+
+    /// <summary>What a question wired here becomes when the window that wired <paramref name="mine"/> closes.</summary>
+    internal static Func<bool>? LetGoOf(Func<bool>? wired, Func<bool> mine) => ReferenceEquals(wired, mine) ? null : wired;
+
     private static readonly object Gate = new();
     private static DateTime _night;
     private static readonly Dictionary<string, double> Seconds = new(StringComparer.Ordinal);
@@ -338,5 +450,7 @@ internal static class SponsorStream
         }
 
         Changed = null;
+        OnTheStream = null;
+        OnACard = null;
     }
 }

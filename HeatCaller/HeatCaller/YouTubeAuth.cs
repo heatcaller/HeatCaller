@@ -213,6 +213,41 @@ internal sealed class YouTubeAuth : IYouTubeAccess
     /// <summary>A current access token: the cached one, or a fresh one from the refresh token.</summary>
     public async Task<string> GetAccessTokenAsync(CancellationToken ct, DirectorsPress? press = null)
     {
+        // WHY (1 Dec 2026, bug hunt 29 #Y5): a refresh that was out while a
+        // Switch channel finished kept the old channel's token (and, if
+        // Google sent a new refresh token, saved the old channel back over
+        // the new sign-in). Go live then made tonight's broadcast on the old
+        // channel while the card named the new one. Only the invalid_grant
+        // path asked whether the sign-in was still the saved one. Now the
+        // answer is only kept while it is; otherwise it is thrown away and
+        // the token asked for again, from what is saved now.
+        for (var round = 1; ; round++)
+        {
+            if (await TryRefreshAsync(ct, press).ConfigureAwait(false) is { } access)
+            {
+                return access;
+            }
+
+            if (round >= MostRefreshRounds)
+            {
+                throw new YouTubeException(YouTubeFailure.TryLater, "signInChanged");
+            }
+        }
+    }
+
+    /// <summary>How many times a refresh is asked when the sign-in keeps changing under it (bug hunt 29 #Y5).</summary>
+    internal const int MostRefreshRounds = 3;
+
+    /// <summary>
+    /// Pure: a refresh's answer belongs to this laptop's sign-in only when the
+    /// refresh token it was asked with is still the saved one (bug hunt 29 #Y5).
+    /// </summary>
+    internal static bool StillTheSavedSignIn(string? savedNow, string askedWith) =>
+        savedNow is { Length: > 0 } && string.Equals(savedNow, askedWith, StringComparison.Ordinal);
+
+    // A current access token, or null when the sign-in changed while Google was asked.
+    private async Task<string?> TryRefreshAsync(CancellationToken ct, DirectorsPress? press)
+    {
         lock (_gate)
         {
             if (_accessToken is not null && _http.UtcNow < _accessTokenExpiresUtc)
@@ -255,6 +290,13 @@ internal sealed class YouTubeAuth : IYouTubeAccess
             }
 
             throw;
+        }
+
+        // Bug hunt 29 #Y5: a Sign in with YouTube finished while this was
+        // out. Its token is the one to use; this answer is the old channel's.
+        if (!StillTheSavedSignIn(ReadSaved()?.RefreshToken, saved.RefreshToken))
+        {
+            return null;
         }
 
         // A refresh answer carries no new refresh token (usually): the saved

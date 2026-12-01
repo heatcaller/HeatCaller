@@ -621,7 +621,14 @@ public sealed partial class WebServerService
           el.className = 'glass anim ' + esc(m.kind || '') + (placed('moment') ? ' inslot' : '');
           document.getElementById('mtitle').textContent = m.title || '';
           document.getElementById('mline').textContent = snText(m.line || '');
-          document.getElementById('mby').textContent = m.sponsor ? 'Presented by ' + m.sponsor : '';
+          // WHY (1 Dec 2026, bug hunt 29 #R2): the lead-change and milestone
+          // banners wrote the sponsor's name as spelt for the voice ("Smith
+          // and co") where every other graphic writes it as on the web
+          // ("Smith & Co."), and were never counted on the sponsor report.
+          // The name is the written one now (m.by, from d.presented when the
+          // banner was queued), and the banner counts as it goes up.
+          document.getElementById('mby').textContent = m.by ? 'Presented by ' + m.by : '';
+          if (m.key && !DEMO) graphicsShown.add(m.key);
           requestAnimationFrame(() => el.classList.add('show'));
           clearTimeout(momentTimer);
           momentTimer = setTimeout(() => {
@@ -735,6 +742,18 @@ public sealed partial class WebServerService
         // Whether the sponsor graphic is up: said on the next poll, so the
         // laptop counts the time its logo is really on screen (section 5).
         let sponsorShowing = false;
+        // WHY (1 Dec 2026, bug hunt 29 #R1): a source in a scene that is not
+        // on the program still said its sponsor graphic was up. OBS tells a
+        // browser source when it goes on and off the program; one it has
+        // said is off says nothing was shown.
+        // WHY (1 Dec 2026, bug hunt 29 lookback): it started as "on the
+        // program", and OBS only says when a source goes on or off, so a page
+        // loaded while OBS showed Starting soon said its logo was up until
+        // its scene came and went. Now null until OBS has said (the laptop
+        // decides then, from the card it put on the program), and a page OBS
+        // has said is on the program says so with prog=1.
+        let offProgram = null;
+        try { window.addEventListener('obsSourceActiveChanged', (e) => { offProgram = !(e && e.detail && e.detail.active); }); } catch (e) { /* not in OBS */ }
         // "Presented by" graphics put up since the last poll, by moment name.
         const graphicsShown = new Set();
         function shownBy(d, moment){ if (!DEMO && presentedBy(d, moment)) graphicsShown.add(moment); }
@@ -798,8 +817,9 @@ public sealed partial class WebServerService
             const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 3000);
             // What it showed since the last poll goes with this one (section 5).
             const said = [];
-            if (sponsorShowing) said.push('sponsor=1');
-            if (graphicsShown.size) said.push('shown=' + encodeURIComponent([...graphicsShown].join(',')));
+            if (sponsorShowing && !offProgram) said.push('sponsor=1');
+            if (graphicsShown.size && !offProgram) said.push('shown=' + encodeURIComponent([...graphicsShown].join(',')));
+            if (said.length && offProgram === false) said.push('prog=1');
             graphicsShown.clear();
             try { d = await (await fetch('/api/state' + (said.length ? '?' + said.join('&') : ''), { cache: 'no-store', signal: stop.signal })).json(); }
             catch(e) { return; }
@@ -952,7 +972,12 @@ public sealed partial class WebServerService
           for (const m of list){
             if (!m || !(Number(m.seq) > momentSeq)) continue;
             momentSeq = Number(m.seq);
-            if (!first && want('moment')) momentQueue.push(m);
+            if (!first && want('moment')) {
+              // The moment's name on the Sponsors page, as d.presented has it.
+              const key = { lead: 'LeadChange', milestone: 'Milestones' }[m.kind] || '';
+              const named = key && (d.presented || {})[key] ? key : '';
+              momentQueue.push(Object.assign({}, m, { key: named, by: named ? d.presented[named] : (m.sponsor || '') }));
+            }
           }
           if (momentQueue.length > 6) momentQueue.splice(0, momentQueue.length - 6);
           showNextMoment();

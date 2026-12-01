@@ -262,7 +262,7 @@ public sealed class OverlayRacingTests
         var page = Server().BuildBroadcastPage(OverlayLayouts.BuiltIn("corner"));
 
         Assert.Contains("const busy = racing && (d.finishing || lastMinute(d.countdown) || battleUp);", page);
-        Assert.Contains("if (sponsorShowing) said.push('sponsor=1');", page);
+        Assert.Contains("if (sponsorShowing && !offProgram) said.push('sponsor=1');", page);
         // Only an address the laptop makes is ever put in an img.
         Assert.Contains("const LOGO_URL = /^\\/sponsor-logo\\/sponsor-logo-[0-9a-f]{12}\\.png$/;", page);
         Assert.Contains("const m = /(\\d+):(\\d{2})/.exec(t);", page);

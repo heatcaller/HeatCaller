@@ -1195,11 +1195,8 @@ public sealed class MusicPlayer : IDisposable
             library = Array.Empty<MusicTrack>();
         }
 
-        var themeTracks = Settings.PlayThemeMusic == true && Theme is { } theme
-            ? theme.TracksIn(library)
-            : new List<MusicTrack>();
-
-        return (themeTracks.Count > 0 ? themeTracks : library.Where(t => t.Enabled))
+        // Bug hunt 29 #P9: the one rule, shared with the Stream page's count of songs left off.
+        return StreamMusic.TracksThePlayerPlays(library, Settings.PlayThemeMusic == true, Theme)
             .Select(t => t.Id)
             .ToHashSet();
     }

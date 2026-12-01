@@ -103,7 +103,7 @@ describe("Live's docked video fills a phone turned sideways", () => {
     assert.match(fn, /parent\.document\.documentElement\.classList\.toggle\('hcwide', wide\)/);
     assert.match(fn, /top\.hcTurnFree\(wide\)/);
     // Every change of the player draws it again.
-    for (const where of ["window.hcMini = ", "window.hcVideoAway = ", "function open(id, byTap)", "function close(byUser)", "function stopped()"]) {
+    for (const where of ["window.hcMini = ", "window.hcVideoAway = ", "function open(id, byTap, asked)", "function close(byUser)", "function stopped()"]) {
       const s = js.indexOf(where);
       assert.ok(s >= 0, where);
       const body = js.slice(s, js.indexOf("\n  }", s) + 4);

@@ -80,6 +80,20 @@ internal static class StreamRun
     /// <summary>What the flow says about a step. A null Id means the step under way (a stop says why, not where).</summary>
     public sealed record Report(Id? Id, State State, string Words = "");
 
+    /// <summary>What the line says when Stop ended Test the stream part way.</summary>
+    public const string TestStoppedWords = "Test the stream was stopped.";
+
+    /// <summary>
+    /// Test the stream ended by Stop: the step under way (running, or the
+    /// person's turn) closes as stopped, so nothing is learned from it.
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): the test returned without a
+    /// word, and the run's end took the step still running as done: the
+    /// lights closed green on a test that never finished, and the time it
+    /// had run when Stop was pressed went into the history the countdown
+    /// learns from, so the next test promised to be over sooner.
+    /// </summary>
+    public static Report StoppedByStop() => new(null, State.Stopped, TestStoppedWords);
+
     /// <summary>YouTube showing the stream after OBS starts sending: HeatCaller waits this long, then says to look in YouTube Studio.</summary>
     public static readonly TimeSpan YouTubeShowsLimit = TimeSpan.FromSeconds(60);
 

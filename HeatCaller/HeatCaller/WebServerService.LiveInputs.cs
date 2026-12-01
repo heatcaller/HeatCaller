@@ -192,4 +192,42 @@ public sealed partial class WebServerService
             _publishedState = BuildStateJsonCore(false, false);
         }
     }
+
+    /// <summary>
+    /// What a stream page said it showed since its last poll (overlay plan
+    /// section 5): ?sponsor=1, the sponsor graphic is up - the logo up now is
+    /// counted as on screen; ?shown=, the "presented by" graphics it put up,
+    /// by moment name - each counted for that moment's sponsor.
+    /// WHY (1 Dec 2026, bug hunt 29 #R1): counted only while OBS is
+    /// streaming (SponsorStream.Counts). Before, the between card in an OBS
+    /// that was open but not streaming put the whole evening on the
+    /// sponsor's report as logo time.
+    /// ?prog=1: OBS has told the page it is on the program (bug hunt 29
+    /// lookback, see SponsorStream.Counts).
+    /// </summary>
+    /// <param name="counts">Whether to count, for a test; null asks SponsorStream.Counts.</param>
+    internal static void CountWhatTheStreamShowed(string? sponsor, string? shown, string? sponsorUpId,
+        IReadOnlyDictionary<string, string> presentedIds, DateTime nowUtc, bool heardOnProgram = false, bool? counts = null)
+    {
+        if (!(counts ?? SponsorStream.Counts(heardOnProgram)))
+        {
+            return;
+        }
+
+        if (sponsor == "1")
+        {
+            SponsorStream.Shown(sponsorUpId, nowUtc);
+        }
+
+        if (shown is { Length: > 0 and <= 200 })
+        {
+            foreach (var moment in shown.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(8))
+            {
+                if (presentedIds.TryGetValue(moment, out var sponsorId))
+                {
+                    SponsorStream.GraphicShown(sponsorId, moment, nowUtc);
+                }
+            }
+        }
+    }
 }

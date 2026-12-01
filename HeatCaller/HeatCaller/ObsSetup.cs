@@ -43,6 +43,12 @@ public sealed record ObsSetupInputs
     /// <summary>The quality from StreamQuality.For, or null to leave OBS's video settings alone.</summary>
     public StreamQualityChoice? Quality { get; init; }
 
+    /// <summary>OBS's canvas (base) size and its output size (GetVideoSettings); null when OBS didn't say (bug hunt 29 #C3).</summary>
+    public (int Width, int Height)? Canvas { get; init; }
+
+    /// <inheritdoc cref="Canvas"/>
+    public (int Width, int Height)? Output { get; init; }
+
     public ObsOutputMode OutputMode { get; init; }
 
     /// <summary>OBS's current scene collection.</summary>
@@ -116,6 +122,69 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     /// <summary>The stream mix's path on the laptop's web server (S9.2).</summary>
     public const string StreamAudioPath = "/stream-audio";
 
+    /// <summary>The canvas HeatCaller's overlay and cards are made for (bug hunt 29 #C3).</summary>
+    public const int CanvasWidth = 1920;
+
+    /// <inheritdoc cref="CanvasWidth"/>
+    public const int CanvasHeight = 1080;
+
+    /// <summary>Whether OBS's canvas, as GetVideoSettings gave it, needs setting to 1920×1080; never when OBS didn't say.</summary>
+    public static bool CanvasNeedsSetting((int Width, int Height)? canvas) =>
+        canvas is { } c && (c.Width != CanvasWidth || c.Height != CanvasHeight);
+
+    /// <summary>
+    /// Whether Set up OBS sizes its sources to fill a 1920×1080 picture
+    /// after its steps: the canvas was 1920×1080, OBS didn't say, or a
+    /// picture size step set it. Pure.
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): with the picture size step
+    /// optional, Set up OBS carries on when OBS refuses it, and the fill,
+    /// which sizes to 1920×1080, would blow the camera past the edges of a
+    /// 1280×720 canvas or leave it in a corner of a 2560×1440 one.
+    /// </summary>
+    public static bool FillsThePictureAfter((int Width, int Height)? canvas, IReadOnlyList<ObsStepResult> results) =>
+        !CanvasNeedsSetting(canvas) || results.Any(r => r.Step.RequestType == "SetVideoSettings" && r.Done);
+
+    /// <summary>HeatCaller's sources that fill the picture, and the scenes each is in (bug hunt 29 #C3).</summary>
+    public static readonly IReadOnlyList<(string Source, IReadOnlyList<string> Scenes)> FillsThePicture =
+    [
+        (CameraInput, CameraScenes),
+        (OverlayInput, RaceScenes),
+        (CardInput, TopTailScenes),
+    ];
+
+    /// <summary>Where a source sits in a scene, from GetSceneItemTransform.</summary>
+    public sealed record Placement(double X, double Y, double ScaleX, double ScaleY, double Rotation, string BoundsType, double SourceWidth, double SourceHeight);
+
+    /// <summary>
+    /// Whether HeatCaller sizes a source to fill the picture: only one sitting
+    /// where OBS put it (top left, its own size, no bounds, not turned) that
+    /// isn't already the canvas's size. A camera OBS hasn't opened yet says
+    /// its size is 0, so it is sized too.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #C3): Set up OBS added the camera and the
+    /// overlay but never said where they go, so OBS left each at its own
+    /// size in the top-left corner: a 720p or 640×480 camera sat small in a
+    /// corner of a 1920×1080 stream. One a person has moved or sized in OBS
+    /// is left as they made it.
+    /// </remarks>
+    public static bool NeedsSizing(Placement p) =>
+        p.X == 0 && p.Y == 0 && p.ScaleX == 1 && p.ScaleY == 1 && p.Rotation == 0
+        && p.BoundsType == "OBS_BOUNDS_NONE"
+        && (p.SourceWidth != CanvasWidth || p.SourceHeight != CanvasHeight);
+
+    /// <summary>The scene item transform that fills the canvas, keeping the source's shape (alignment 5 is top left).</summary>
+    public static object FillTransform => new
+    {
+        positionX = 0.0,
+        positionY = 0.0,
+        alignment = 5,
+        boundsType = "OBS_BOUNDS_SCALE_INNER",
+        boundsAlignment = 0,
+        boundsWidth = (double)CanvasWidth,
+        boundsHeight = (double)CanvasHeight,
+    };
+
     /// <summary>OBS's request status for "that already exists".</summary>
     public const int AlreadyExists = 601;
 
@@ -125,6 +194,10 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     /// <summary>Set up OBS refused because OBS's Virtual Camera is on (bug hunt 26 #24).</summary>
     public const string VirtualCameraOn =
         "OBS's Virtual Camera is on, and OBS won't change the picture size while it is. In OBS, press Stop Virtual Camera, then press Set up OBS again.";
+
+    /// <summary>What Set up OBS says when the Virtual Camera is on and OBS's picture size isn't 1920×1080 (bug hunt 29 lookback).</summary>
+    public static string CanvasLeftForVirtualCamera((int Width, int Height) canvas) =>
+        $"OBS's picture size was left at {canvas.Width}×{canvas.Height}, because OBS won't change it while its Virtual Camera is on. To make it {CanvasWidth}×{CanvasHeight}, press Stop Virtual Camera in OBS, then press Set up OBS again.";
 
     /// <summary>
     /// What "Set the picture to ..." says when OBS refuses it because
@@ -255,6 +328,10 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
         // (obs-websocket's SetVideoSettings answers "an output is running",
         // status 500, while any output is active, and the Virtual Camera is
         // an output); it has not been tried against a real OBS.
+        // Bug hunt 29 #C3: the picture size is also set when OBS's canvas isn't 1920×1080.
+        // WHY (1 Dec 2026, bug hunt 29 lookback): that refused Set up OBS
+        // for the canvas alone, where it used to finish. Only a quality asked
+        // for refuses now; the canvas is left, and said so (CanvasLeftForVirtualCamera).
         if (inputs.ObsVirtualCamera && inputs.Quality is not null)
         {
             return Refused(VirtualCameraOn);
@@ -393,6 +470,40 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
                     $"OBS is in Advanced output mode, so set these yourself in Settings → Output → Streaming: Bitrate {quality.VideoKbps} Kbps, Keyframe Interval {quality.KeyframeSeconds} s."));
             }
         }
+        else if (CanvasNeedsSetting(inputs.Canvas))
+        {
+            // WHY (1 Dec 2026, bug hunt 29 #C3): the canvas was only set to
+            // 1920×1080 with a quality known, so with the upload check failed
+            // a canvas of, say, 2560×1440 was left: the overlay and the cards
+            // (made 1920×1080) stopped short of the edges. The canvas is set
+            // now whenever it isn't 1920×1080; the output size is left as it
+            // is unless it is bigger than the canvas (OBS would blow the
+            // picture up to send it).
+            var video = new Dictionary<string, object?> { ["baseWidth"] = CanvasWidth, ["baseHeight"] = CanvasHeight };
+
+            if (inputs.Output is not { } output || output.Width > CanvasWidth || output.Height > CanvasHeight)
+            {
+                video["outputWidth"] = CanvasWidth;
+                video["outputHeight"] = CanvasHeight;
+            }
+
+            // WHY (1 Dec 2026, bug hunt 29 lookback): this step wasn't
+            // optional, so OBS refusing it (an output running: the Replay
+            // Buffer, an NDI output) stopped Set up OBS where it used to
+            // finish, and Go live kept running a Set up OBS that couldn't.
+            // The canvas is a nicety with no quality asked for: Set up OBS
+            // carries on, and says the picture size wasn't changed
+            // (ObsSetupReport.Words). With the Virtual Camera on, it isn't
+            // asked for at all, and the words say why.
+            if (inputs.ObsVirtualCamera)
+            {
+                steps.Add(new ObsStep(ObsStep.Manual, null, CanvasLeftForVirtualCamera(inputs.Canvas!.Value)));
+            }
+            else
+            {
+                steps.Add(new ObsStep("SetVideoSettings", video, $"Set OBS's picture size to {CanvasWidth}×{CanvasHeight}", Optional: true));
+            }
+        }
 
         // WHY (28 Nov 2026, stream setup plan S3.5): OBS gives up on a dropped
         // connection unless Automatically reconnect is on.
@@ -498,7 +609,10 @@ public sealed record ObsSetupReport(bool Done, string? Refusal, IReadOnlyList<Ob
     /// <summary>One line for the Stream page.</summary>
     public string Words => Refusal
         ?? (Done
-            ? string.Join(" ", new[] { "OBS is set up for HeatCaller." }.Concat(Steps.Where(s => s.Step.RequestType == ObsStep.Manual).Select(s => s.Words)))
+            // Bug hunt 29 lookback: a picture size OBS refused is said too, not left out of "set up".
+            ? string.Join(" ", new[] { "OBS is set up for HeatCaller." }.Concat(Steps
+                .Where(s => s.Step.RequestType == ObsStep.Manual || (s.Step.RequestType == "SetVideoSettings" && !s.Done))
+                .Select(s => s.Words)))
             : Steps.LastOrDefault(s => !s.Done && !s.Step.Optional)?.Words ?? "OBS isn't set up yet.");
 }
 
@@ -548,6 +662,9 @@ public static class ObsSetup
         var mode =await obs.RequestAsync("GetProfileParameter", new { parameterCategory = "Output", parameterName = "Mode" }, StepWait, token);
         var current = ObsJson.Text(ObsJson.Data(collections), "currentSceneCollectionName");
 
+        // Bug hunt 29 #C3: a Get. An OBS that doesn't answer it leaves the canvas alone, as before.
+        var video = ObsJson.Data(await obs.RequestAsync("GetVideoSettings", null, StepWait, token));
+
         var inputs = new ObsSetupInputs
         {
             SamePc = choices.SamePc,
@@ -560,6 +677,8 @@ public static class ObsSetup
             ObsStreaming = Active(stream),
             ObsRecording = Active(record),
             ObsVirtualCamera = Active(virtualCamera),
+            Canvas = SizeOf(video, "baseWidth", "baseHeight"),
+            Output = SizeOf(video, "outputWidth", "outputHeight"),
             OutputMode = string.Equals(ObsJson.Text(ObsJson.Data(mode), "parameterValue"), "Advanced", StringComparison.OrdinalIgnoreCase)
                 ? ObsOutputMode.Advanced
                 : ObsOutputMode.Simple,
@@ -676,7 +795,87 @@ public static class ObsSetup
             }
         }
 
+        // Bug hunt 29 #C3: the camera, the overlay and the card fill the picture, not sit small in a corner.
+        // Bug hunt 29 lookback: only on a canvas that is 1920×1080 now (ObsSetupPlan.FillsThePictureAfter).
+        foreach (var scene in ObsSetupPlan.FillsThePictureAfter(planned.Canvas, results) ? ObsSetupPlan.AllScenes : Array.Empty<string>())
+        {
+            foreach (var filled in await FillThePictureAsync(obs, scene, token))
+            {
+                results.Add(filled);
+                progress?.Report(filled);
+            }
+        }
+
         return new ObsSetupReport(true, null, results);
+    }
+
+    /// <summary>
+    /// Sizes HeatCaller's camera, overlay and card in <paramref name="scene"/>
+    /// to fill the picture where each sits as OBS put it
+    /// (ObsSetupPlan.NeedsSizing), from one GetSceneItemList (which gives
+    /// each item's id and where it sits). Nothing when OBS didn't say, or
+    /// nothing needs it; never stops Set up OBS (bug hunt 29 #C3).
+    /// </summary>
+    public static async Task<IReadOnlyList<ObsStepResult>> FillThePictureAsync(IObsRequests obs, string scene, CancellationToken token)
+    {
+        var fills = ObsSetupPlan.FillsThePicture.Where(f => f.Scenes.Contains(scene)).Select(f => f.Source).ToList();
+
+        if (fills.Count == 0)
+        {
+            return [];
+        }
+
+        var list = await obs.RequestAsync("GetSceneItemList", new { sceneName = scene }, StepWait, token);
+
+        if (!ObsJson.Succeeded(list)
+            || ObsJson.Data(list) is not { ValueKind: JsonValueKind.Object } data
+            || !data.TryGetProperty("sceneItems", out var items)
+            || items.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var done = new List<ObsStepResult>();
+
+        foreach (var item in items.EnumerateArray())
+        {
+            var source = ObsJson.Text(item, "sourceName");
+
+            if (!fills.Contains(source) || !item.TryGetProperty("sceneItemId", out var id) || id.ValueKind != JsonValueKind.Number)
+            {
+                continue;
+            }
+
+            // obs-websocket's protocol doc doesn't list a scene item's fields, so
+            // an item without its transform is asked for it (GetSceneItemTransform).
+            // Not tried against a real OBS (1 Dec 2026).
+            if (!item.TryGetProperty("sceneItemTransform", out var t) || t.ValueKind != JsonValueKind.Object)
+            {
+                var asked = await obs.RequestAsync("GetSceneItemTransform", new { sceneName = scene, sceneItemId = id.GetInt32() }, StepWait, token);
+
+                if (!ObsJson.Succeeded(asked)
+                    || ObsJson.Data(asked) is not { ValueKind: JsonValueKind.Object } answered
+                    || !answered.TryGetProperty("sceneItemTransform", out t) || t.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+            }
+
+            var placed = new ObsSetupPlan.Placement(Number(t, "positionX"), Number(t, "positionY"), Number(t, "scaleX"), Number(t, "scaleY"),
+                Number(t, "rotation"), ObsJson.Text(t, "boundsType"), Number(t, "sourceWidth"), Number(t, "sourceHeight"));
+
+            if (!ObsSetupPlan.NeedsSizing(placed))
+            {
+                continue;
+            }
+
+            var what = source == ObsSetupPlan.CameraInput ? "the camera" : source == ObsSetupPlan.OverlayInput ? "the graphics" : "the card";
+            var step = new ObsStep("SetSceneItemTransform", new { sceneName = scene, sceneItemId = id.GetInt32(), sceneItemTransform = ObsSetupPlan.FillTransform },
+                $"Make {what} fill the picture in {scene}", Optional: true);
+            done.Add(await RunStepAsync(obs, step, StepWait, token));
+        }
+
+        return done;
     }
 
     /// <summary>
@@ -1172,7 +1371,9 @@ public static class ObsSetup
     /// and can use (not greyed out) for <paramref name="deviceId"/> - the one
     /// with that exact id, else one of the same name (CameraNameOf), since
     /// the same camera in another USB socket has another id and OBS finds it
-    /// by name. Null when there is none, or no id was given. Pure.
+    /// by name; never by name for the camera known to have a twin
+    /// (CameraWithATwin). Null when there is none, or no id was given. Reads
+    /// nothing but its arguments and CameraWithATwin.
     ///
     /// WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): the
     /// match was made three times by two rules. The watch (CameraPluggedIn)
@@ -1194,8 +1395,49 @@ public static class ObsSetup
             return exact;
         }
 
+        // WHY (1 Dec 2026, bug hunt 29 #C5): the first camera of the same name
+        // was taken. With two cameras of one name (two "USB Video Device"),
+        // that was a guess between them, and the other camera could be taken
+        // for the club's own. Found by name now only when exactly one camera
+        // OBS can use has that name (a greyed-out entry is OBS remembering
+        // the camera that went, so it doesn't count).
         var name = CameraNameOf(deviceId);
-        return name.Length > 0 ? cameras.FirstOrDefault(c => c.Enabled && CameraNameOf(c.DeviceId) == name) : null;
+
+        if (name.Length == 0)
+        {
+            return null;
+        }
+
+        // WHY (1 Dec 2026, bug hunt 29 lookback): #C5 still found the camera
+        // by name when only one usable camera had it. With the club's camera
+        // unplugged (greyed out) and its twin plugged in, that one was the
+        // twin: the light said plugged in, and Set up OBS wrote the twin into
+        // the source as the club's. A camera OBS has once listed beside a
+        // usable twin (CameraWithATwin) is never found by name now: its own
+        // id greyed out means it's away. Without a known twin it is found by
+        // name as before, the same camera in another USB socket.
+        if (deviceId == CameraWithATwin)
+        {
+            return null;
+        }
+
+        var sameName = cameras.Where(c => c.Enabled && CameraNameOf(c.DeviceId) == name).ToList();
+        return sameName.Count == 1 ? sameName[0] : null;
+    }
+
+    private static string? _cameraWithATwin;
+
+    /// <summary>
+    /// The club's saved camera when OBS has once listed it beside a usable
+    /// camera of the same name (AppSettings.StreamCameraTwinOf, learnt by
+    /// StreamWiring.CameraTwinAfter), or null. Set by the Stream page from
+    /// settings and from each camera list it reads; read by ListedCamera,
+    /// which every caller asks, from any thread (bug hunt 29 lookback).
+    /// </summary>
+    public static string? CameraWithATwin
+    {
+        get => Volatile.Read(ref _cameraWithATwin);
+        set => Volatile.Write(ref _cameraWithATwin, value is { Length: > 0 } ? value : null);
     }
 
     /// <summary>The camera's name from a video_device_id ("Elgato Facecam 4K:\\?\usb..." is "Elgato Facecam 4K").</summary>
@@ -1249,6 +1491,17 @@ public static class ObsSetup
 
         return ObsJson.Succeeded(answer) ? ObsJson.Text(ObsJson.Data(answer), "imageData") : null;
     }
+
+    /// <summary>A width and height from an answer's data (GetVideoSettings), or null when either isn't a whole number above 0.</summary>
+    private static (int Width, int Height)? SizeOf(JsonElement data, string width, string height) =>
+        data.ValueKind == JsonValueKind.Object
+        && data.TryGetProperty(width, out var w) && w.ValueKind == JsonValueKind.Number && w.TryGetInt32(out var wn) && wn > 0
+        && data.TryGetProperty(height, out var h) && h.ValueKind == JsonValueKind.Number && h.TryGetInt32(out var hn) && hn > 0
+            ? (wn, hn)
+            : null;
+
+    private static double Number(JsonElement data, string name) =>
+        data.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
 
     private static bool Active(JsonElement? answer) =>
         ObsJson.Data(answer) is { ValueKind: JsonValueKind.Object } data && data.TryGetProperty("outputActive", out var a) && a.ValueKind == JsonValueKind.True;

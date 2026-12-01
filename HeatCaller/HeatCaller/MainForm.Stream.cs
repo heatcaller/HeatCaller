@@ -446,6 +446,9 @@ public sealed partial class MainForm
             // no YouTube link" up all night. StreamTonight's rule leaves
             // the test out.
             PiecesWithoutLink = pieces.Count(StreamTonight.StillNeedsLink),
+
+            // Bug hunt 29 lookback: tonight's only (not an earlier night's still held), and never the test's.
+            PiecesEnded = (_streamTonight?.PiecesTonight(now) ?? []).Count(p => p.EndedUtc is not null && !p.Test),
             LinkCheck = LinkCheckFor(open?.VideoId ?? string.Empty),
             OpenPieceWatchOnYouTube = open?.WatchOnYouTube == true,
             RelayLiveOpenOnly = _relayLiveOpenOnly,
@@ -474,9 +477,14 @@ public sealed partial class MainForm
             // that has been made.
             NoSoundOnStream = _obsNoSoundOnStream && obs.Connected && !_settings.StreamMixEnabled,
             SilentSeconds = StreamMix.Current?.Running == true ? StreamMix.Current.Reading().SilentSeconds : 0,
-            UnsafeSongs = StreamMusic.LeftOffCount(_musicStore.Current.Tracks),
+            // Bug hunt 29 #P9: only the songs the player would play (it never plays the rest).
+            UnsafeSongs = StreamMusic.LeftOffCount(SongsThePlayerPlays()),
         };
     }
+
+    /// <summary>The songs the music player would play tonight (StreamMusic.TracksThePlayerPlays has the rule).</summary>
+    private IEnumerable<MusicTrack> SongsThePlayerPlays() =>
+        StreamMusic.TracksThePlayerPlays(_musicStore.Current.Tracks, _musicStore.Current.PlayThemeMusic == true, _music.Theme);
 
     /// <summary>The Next Up bar's STREAM block (S7.1): "All good" when nothing is wrong, else the worst link's name and words.</summary>
     internal static (string Words, StreamChain.Light Light) StreamBarWords(StreamChain.Status worst) =>
@@ -500,6 +508,62 @@ public sealed partial class MainForm
 
         var worst = StreamChain.Worst(StreamChain.For(StreamInput()));
         return worst.Light is StreamChain.Light.Red or StreamChain.Light.Amber ? $"{worst.Name}: {worst.Words}" : string.Empty;
+    }
+
+    /// <summary>
+    /// Paste the password (bug hunt 29 #P3): the Camera and OBS row opened,
+    /// Advanced shown, and the keyboard in "Server Password:" with what is
+    /// there selected. The row is borrowed the way Paste the link borrows
+    /// Drivers' phones (StreamPageControl.BorrowedRowHold), and handed back
+    /// once OBS takes the password or the director has moved on.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): this put the keyboard in
+    /// "Paste OBS's connect info:". OBS's Show Connect Info copies each field
+    /// on its own, so the director pasted just the password there, which
+    /// reads a single line as the server's address: the password went into
+    /// "Server IP:", Use this OBS saved it as the address, and the light then
+    /// showed it on screen ("Nothing is answering at ...:4455"). The keyboard
+    /// goes into "Server Password:" now, as the help page says.
+    /// </remarks>
+    private void FocusObsPasswordBox()
+    {
+        if (_streamPage is not { IsDisposed: false } page)
+        {
+            return;
+        }
+
+        // In this order: a box in a hidden row, or a hidden Advanced, takes no keyboard.
+        page.OpenRowFromOutside(StreamPageLayout.Row.CameraAndObs);
+        _obsAdvanced.Visible = true;
+
+        for (var parent = _txtObsPass.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent is ScrollableControl { AutoScroll: true } scroller)
+            {
+                scroller.ScrollControlIntoView(_txtObsPass);
+                break;
+            }
+        }
+
+        var tookKeyboard = _txtObsPass.Focus();
+        _txtObsPass.SelectAll();
+        var hold = new StreamPageControl.BorrowedRowHold(tookKeyboard, DateTime.UtcNow);
+        page.HoldOutsideRowWhile(() =>
+        {
+            if (page.IsDisposed || _obsAdvanced.IsDisposed)
+            {
+                return false;
+            }
+
+            var inIt = _obsAdvanced.ContainsFocus;
+            var refused = StreamWiring.ObsStateFor(_obsLink?.State, _obsLink?.Problem ?? ObsProblem.None) == StreamChain.ObsState.PasswordRefused;
+            return hold.StillNeeded(
+                keyboardInIt: inIt,
+                keyboardElsewhereOnPage: !inIt && page.ContainsFocus,
+                gotWhatItCameFor: !refused,
+                nowUtc: DateTime.UtcNow);
+        });
     }
 
     /// <summary>A fix button beside one of the Stream page's lights.</summary>
@@ -527,8 +591,17 @@ public sealed partial class MainForm
                 CheckStreamLinkNow();
                 break;
             case StreamChain.Fix.OpenObsHelp:
-            case StreamChain.Fix.CopyObsPasswordAgain:
                 AppSupport.OpenGuide(GuidePages.For("Stream"));
+                break;
+            case StreamChain.Fix.CopyObsPasswordAgain:
+                // WHY (1 Dec 2026, bug hunt 29 #P3): "Paste the password"
+                // opened the help page in the browser, the same as How?, so
+                // the director copied OBS's connect info and had nowhere in
+                // sight to paste it. It opens Advanced in the Camera and OBS
+                // row now, with the keyboard in "Server Password:" (bug hunt
+                // 29 lookback: not the connect info box, which takes a lone
+                // pasted password for the server's address).
+                FocusObsPasswordBox();
                 break;
             default:
                 // Set up OBS, Restart camera, the club's stream key, Paste the

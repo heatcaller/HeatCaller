@@ -170,7 +170,9 @@ public class StreamSetupChainTests
         Assert.Equal(StreamChain.Light.Red, Link(Healthy with { SignedInToYouTube = true, StreamHealth = "noData" }, StreamChain.LinkId.YouTube).Light);
         var quota = Link(Healthy with { SignedInToYouTube = true, QuotaGone = true }, StreamChain.LinkId.YouTube);
         Assert.Equal(StreamChain.Light.Amber, quota.Light);
-        Assert.Equal(StreamChain.Fix.PasteLink, quota.Fix);
+        // Bug hunt 29 #P6: Healthy has tonight's link in, so there is nothing to paste - this pinned Paste the link, which was wrong.
+        Assert.Equal(StreamChain.Fix.None, quota.Fix);
+        Assert.Equal(StreamChain.Fix.PasteLink, Link(Healthy with { SignedInToYouTube = true, QuotaGone = true, OpenPieceVideoId = string.Empty }, StreamChain.LinkId.YouTube).Fix);
         Assert.Contains("YouTube's own start",
             Link(Healthy with { SignedInToYouTube = true, BroadcastState = "live" }, StreamChain.LinkId.HeatCaller).Words);
     }

@@ -2408,6 +2408,30 @@ public partial class MainForm
         _announcer.StreamingToListeners = () => _listenStream.Streaming;
         _announcer.CaptionToListeners = _listenStream.Caption;
 
+        // WHY (1 Dec 2026, bug hunt 29 R1): the sponsors' logo time counted
+        // whenever an overlay page asked, live or not, so a Set up OBS at 5pm
+        // and a stream at 7:30 told the sponsor their logo was on the stream
+        // for the 2.5 hours before as well. Only while OBS says it streams.
+        // WHY (1 Dec 2026, bug hunt 29 lookback): that asked for a live link
+        // that says it streams, so with no link to OBS at all (race video
+        // off, OBS on another PC dropped, its password refused) nothing was
+        // counted, and a club with an overlay added to OBS by hand got a
+        // report of 0 minutes. Refused now only when the link is up and OBS
+        // has said it is not streaming (SponsorStream.MaybeStreaming).
+        // And not while HeatCaller has one of its cards on the program
+        // (Starting soon, Be right back, That's it for tonight), unless the
+        // page has heard OBS put it on: an overlay loaded behind Starting
+        // soon counted the card's time. This is what HeatCaller asked OBS
+        // for, not OBS's own word (the link does not hear scene changes),
+        // see SponsorStream.CardOnProgram. Both are read on the web server's
+        // thread, and let go when this window closes.
+        Func<bool> onTheStream = () => SponsorStream.MaybeStreaming(_obsLink?.Status);
+        Func<bool> onACard = () => _obsLink is { } link
+            && SponsorStream.CardOnProgram(link.Status.Connected, link.UnconfirmedScene, _obsCollectionCurrent, _streamFlow?.TopTailWanted);
+        SponsorStream.OnTheStream = onTheStream;
+        SponsorStream.OnACard = onACard;
+        Disposed += (_, _) => SponsorStream.LetGo(onTheStream, onACard);
+
         // WHY (28 Nov 2026, stream setup plan S9.2): the stream's own sound
         // for OBS - a copy of the room's on-air mix with only the music
         // that's safe to stream, levelled to about -14 LUFS. Its thread asks

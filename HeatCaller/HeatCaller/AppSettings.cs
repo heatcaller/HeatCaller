@@ -2712,6 +2712,18 @@ public sealed class AppSettings
     public string StreamCameraName { get; set; } = string.Empty;
 
     /// <summary>
+    /// The saved camera (StreamCameraDeviceId) when OBS has once listed it
+    /// beside another camera of the same name, both usable; empty when not
+    /// known. Kept by the app, not chosen by anyone.
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): with the club's camera
+    /// unplugged and its twin (another "USB Video Device") plugged in, the
+    /// twin was found by name and taken for the club's own: the light said
+    /// plugged in and Set up OBS wrote the twin into the camera source. A
+    /// camera known to have a twin is never found by name (ObsSetup.ListedCamera).
+    /// </summary>
+    public string StreamCameraTwinOf { get; set; } = string.Empty;
+
+    /// <summary>
     /// Show race video on the club's public results too (Asher, 14 Nov 2026:
     /// "public"), not only on each driver's own night. Juniors' races stay on
     /// their own night whatever this says.
@@ -3495,6 +3507,9 @@ public sealed class AppSettings
 
     /// <summary>The club's one reusable YouTube stream (S5.2), so OBS keeps the same key from night to night.</summary>
     public string YouTubeReusableStreamId { get; set; } = string.Empty;
+
+    /// <summary>The club's stream whose key Go live showed for OBS on another PC, and went on past (bug hunt 29 #Y7): not shown again for it. With that OBS PC's address, "stream-id@address" (lookback, StreamNightRules.KeyShownFor), so a new OBS PC is shown it.</summary>
+    public string YouTubeKeyShownForStreamId { get; set; } = string.Empty;
 
     // Stream setup plan - the Stream page's own choices (28 Nov 2026)
 

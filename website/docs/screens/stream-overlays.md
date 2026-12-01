@@ -61,7 +61,7 @@ Each junior's profile also has **On stream:**: **Shortened (Mia K)** or **Not at
 
 Sponsors with a **Logo:** on the **Sponsors** page take turns on the **Sponsor logo** graphic, fifteen seconds at a time. A sponsor with twice the share of the reads gets twice the turns. While a sponsor's read is going out, it's their logo. The logo holds back in the last minute of a race, on the final lap and while the battle box is up. A sponsor who presents a moment has their logo beside "Presented by" on that graphic.
 
-The sponsor report counts how long each logo was on the stream, and how many "presented by" graphics named them. A logo is only counted while an overlay page really has it on screen.
+The sponsor report counts how long each logo was on the stream, and how many "presented by" graphics named them. A logo is only counted while an overlay page really has it on screen, and only while the stream is going out, when HeatCaller can tell. With HeatCaller connected to OBS, nothing is counted while OBS isn't streaming, or while HeatCaller has put **Starting soon**, **Be right back** or **That's it for tonight** on the stream. With no connection to OBS (an overlay you added by hand, say), HeatCaller can't tell whether you're streaming, so the time an overlay has a logo up is counted.
 
 ## Make your own layout
 

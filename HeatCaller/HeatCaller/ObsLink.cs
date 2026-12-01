@@ -103,6 +103,16 @@ public sealed record ObsStatus
     /// <summary>The last GetStats, or null before one answered.</summary>
     public ObsStats? Stats { get; init; }
     public bool Recording { get; init; }
+
+    /// <summary>
+    /// When OBS's recording started, on this laptop's clock (now less
+    /// GetRecordStatus' outputDuration, or when RecordStateChanged said it
+    /// started); null when not recording or not known. Bug hunt 29 lookback:
+    /// so a note that HeatCaller started a recording is only taken for the
+    /// recording it was written for (StreamWiring.RecordingNoteTaken).
+    /// </summary>
+    public DateTime? RecordingSinceUtc { get; init; }
+
     /// <summary>The file OBS's last recording went to, from RecordStateChanged or StopRecord.</summary>
     public string? LastRecordPath { get; init; }
     /// <summary>When OBS last answered anything, on this laptop's clock.</summary>
@@ -163,7 +173,30 @@ public sealed record ObsStatus
     /// </summary>
     public ObsStatus LinkGone() =>
         // Bug hunt 26 #22: and neither answer has been heard on the next connection yet.
-        this with { Connected = false, Streaming = false, Reconnecting = false, Recording = false, Congestion = 0, StreamKnown = false, RecordKnown = false };
+        this with { Connected = false, Streaming = false, Reconnecting = false, Recording = false, RecordingSinceUtc = null, Congestion = 0, StreamKnown = false, RecordKnown = false };
+
+    /// <summary>
+    /// This snapshot with GetRecordStatus' responseData folded in: whether OBS
+    /// records, and since when (bug hunt 29 lookback); null when the answer
+    /// doesn't say whether it records. Pure.
+    /// </summary>
+    public ObsStatus? WithRecordStatus(JsonElement responseData, DateTime nowUtc)
+    {
+        if (responseData.ValueKind != JsonValueKind.Object
+            || !responseData.TryGetProperty("outputActive", out var active)
+            || active.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return null;
+        }
+
+        var recording = active.GetBoolean();
+        DateTime? since = !recording ? null
+            : responseData.TryGetProperty("outputDuration", out var duration) && duration.TryGetDouble(out var ms) && ms >= 0
+                ? nowUtc - TimeSpan.FromMilliseconds(ms)
+                : Recording ? RecordingSinceUtc : null;
+
+        return this with { Recording = recording, RecordingSinceUtc = since, RecordKnown = true };
+    }
 
     /// <summary>This snapshot with GetStreamStatus' responseData folded in.</summary>
     public ObsStatus WithStreamStatus(JsonElement responseData, DateTime nowUtc)
@@ -1073,9 +1106,11 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         }
 
         // A stream already live when HeatCaller started counts from when OBS went live.
+        var firstAsked = StreamEventsSoFar;
+
         if (await RequestOnAsync(live, "GetStreamStatus", null, shortWait, token) is { } first)
         {
-            Heard(first, always: true);
+            Heard(first, always: true, firstAsked);
         }
 
         var misses = 0;
@@ -1087,6 +1122,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             // WHY (28 Nov 2026, stream setup plan S2.10 / N14): after a Wi-Fi
             // drop a WebSocket can look open long after it's dead, until
             // something is sent on it. Two heartbeats with no answer is gone.
+            var asked = StreamEventsSoFar;
             var beat = await RequestOnAsync(live, "GetStreamStatus", null, _options.HeartbeatEvery, token);
 
             if (beat is null)
@@ -1102,7 +1138,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             }
 
             misses = 0;
-            Heard(beat.Value, always: false);
+            Heard(beat.Value, always: false, asked);
         }
     }
 
@@ -1127,10 +1163,11 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         }
 
         if (await RequestOnAsync(live, "GetRecordStatus", null, wait, token) is { } record
-            && ObsJson.Data(record) is { ValueKind: JsonValueKind.Object } data
-            && data.TryGetProperty("outputActive", out var active) && active.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            && ObsJson.Data(record) is { ValueKind: JsonValueKind.Object } data)
         {
-            SetStatus(s => s with { Recording = active.GetBoolean(), RecordKnown = true });
+            // Bug hunt 29 lookback: since when, too (ObsStatus.RecordingSinceUtc).
+            var heard = DateTime.UtcNow;
+            SetStatus(s => s.WithRecordStatus(data, heard) ?? s);
         }
     }
 
@@ -1142,7 +1179,8 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     /// event). After that only a change is handed on, so the heartbeat never
     /// nudges a piece every 15 s - it catches an event OBS didn't send.
     /// </summary>
-    private void Heard(JsonElement answer, bool always)
+    /// <param name="askedAt">StreamEventsSoFar when the request was sent.</param>
+    private void Heard(JsonElement answer, bool always, long askedAt)
     {
         var now = DateTime.UtcNow;
         var data = ObsJson.Data(answer);
@@ -1152,16 +1190,43 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             return;
         }
 
-        SetStatus(s => s.WithStreamStatus(data, now));
-
-        if (always || _lastStreaming != status.Streaming)
+        // WHY (1 Dec 2026, bug hunt 29 #C4): this answer is finished off the
+        // link's own thread, so it could be applied after a newer
+        // StreamStateChanged the listen thread had already taken. An answer
+        // from before the stream stopped then said "streaming" again: the
+        // page read live for up to 15 s, and the night got a phantom piece of
+        // stream with no YouTube link (and "Paste the link" for it). An
+        // answer asked for before the latest stream event is dropped now -
+        // the event is newer - and both are applied under one lock, so the
+        // check and the writes can't be split. The next heartbeat still
+        // catches an event OBS didn't send.
+        lock (_streamOrder)
         {
-            _stream.ObsSays(status.Streaming, status.LiveSinceUtc, now);
-        }
+            if (!StreamAnswerStillCurrent(askedAt, _streamEvents))
+            {
+                return;
+            }
 
-        _lastStreaming = status.Streaming;
-        State = status.Streaming ? "streaming" : "connected";
+            SetStatus(s => s.WithStreamStatus(data, now));
+
+            if (always || _lastStreaming != status.Streaming)
+            {
+                _stream.ObsSays(status.Streaming, status.LiveSinceUtc, now);
+            }
+
+            _lastStreaming = status.Streaming;
+            State = status.Streaming ? "streaming" : "connected";
+        }
     }
+
+    // Bug hunt 29 #C4: stream events taken so far, and the lock that puts them and GetStreamStatus answers in order.
+    private readonly object _streamOrder = new();
+    private long _streamEvents;
+
+    private long StreamEventsSoFar => Interlocked.Read(ref _streamEvents);
+
+    /// <summary>Whether a GetStreamStatus answer asked for at <paramref name="askedAt"/> stream events may still be applied: none came since (bug hunt 29 #C4). Pure.</summary>
+    internal static bool StreamAnswerStillCurrent(long askedAt, long eventsNow) => askedAt == eventsNow;
 
     /// <summary>
     /// The scenes asked for, the newest kept when several queue up while OBS
@@ -1562,11 +1627,19 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
 
             if (StreamEvent(root) is { } started)
             {
-                if (started) { _stream.Started(DateTime.UtcNow); State = "streaming"; }
-                else { _stream.Stopped(DateTime.UtcNow); State = "connected"; }
-                _lastStreaming = started;
-                var gaveUp = !started && Status.Reconnecting;
-                SetStatus(s => s.WithStreamEvent(started, DateTime.UtcNow) with { StreamKnown = true });
+                bool gaveUp;
+
+                // Bug hunt 29 #C4: in order with the heartbeat's answers, and any answer asked for before this is dropped.
+                lock (_streamOrder)
+                {
+                    Interlocked.Increment(ref _streamEvents);
+                    if (started) { _stream.Started(DateTime.UtcNow); State = "streaming"; }
+                    else { _stream.Stopped(DateTime.UtcNow); State = "connected"; }
+                    _lastStreaming = started;
+                    gaveUp = !started && Status.Reconnecting;
+                    SetStatus(s => s.WithStreamEvent(started, DateTime.UtcNow) with { StreamKnown = true });
+                }
+
                 _log?.Invoke(started ? "[video] The stream went live." : gaveUp ? "[video] OBS lost YouTube, tried again and gave up: the stream stopped." : "[video] The stream stopped.");
             }
 
@@ -1591,6 +1664,8 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                     SetStatus(s => s with
                     {
                         Recording = state == "OBS_WEBSOCKET_OUTPUT_STARTED",
+                        // Bug hunt 29 lookback: a recording starting now started now; a stopped one has no start.
+                        RecordingSinceUtc = state == "OBS_WEBSOCKET_OUTPUT_STARTED" ? DateTime.UtcNow : null,
                         RecordKnown = true,
                         LastRecordPath = path.Length > 0 ? path : s.LastRecordPath,
                     });
@@ -1628,7 +1703,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     {
         if (path.Length > 0)
         {
-            SetStatus(s => s with { LastRecordPath = path, Recording = false });
+            SetStatus(s => s with { LastRecordPath = path, Recording = false, RecordingSinceUtc = null });
         }
     }
 

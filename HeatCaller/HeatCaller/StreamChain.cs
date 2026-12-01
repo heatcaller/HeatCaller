@@ -167,6 +167,8 @@ public static class StreamChain
         /// <summary>The open piece is ticked Hide on the Drivers' phones row, so the relay leaves it out of live (bug hunt 26 #31).</summary>
         public bool OpenPieceHidden { get; init; }
         public int PiecesWithoutLink { get; init; }
+        /// <summary>Tonight's pieces that have ended, the director's test left out (bug hunt 29 lookback: the YouTube light with the allowance gone).</summary>
+        public int PiecesEnded { get; init; }
         public bool Racing { get; init; }
         /// <summary>How long the laptop's last post to the relay took; null when not known.</summary>
         public double? RelayPostSeconds { get; init; }
@@ -752,6 +754,40 @@ public static class StreamChain
     /// <summary>The same moment, give or take what saving a time to the second could round off.</summary>
     private static bool SameMoment(DateTime a, DateTime b) => (a - b).Duration() < TimeSpan.FromSeconds(1);
 
+    /// <summary>The first words of the YouTube light once YouTube's daily allowance is used up.</summary>
+    internal const string QuotaGoneWords = "YouTube says HeatCaller has made too many requests today.";
+
+    /// <summary>
+    /// The YouTube light with the day's allowance used up (bug hunt 29 #P6):
+    /// Paste the link only while a piece is open without its link.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): with no piece open this always
+    /// said "Once the stream starts, paste tonight's link by hand.", after
+    /// tonight's stream had ended too. Once tonight has an ended piece it says
+    /// the stream has ended, and where a missing link goes: the Drivers'
+    /// phones row offers Paste the link for an ended piece without one, so
+    /// this light carries no button of its own.
+    /// </remarks>
+    /// <param name="pieceOpen">A piece of tonight's stream is open.</param>
+    /// <param name="pieceHasLink">The open piece has its YouTube link.</param>
+    /// <param name="piecesEnded">Tonight's pieces that have ended, the director's test left out.</param>
+    /// <param name="piecesWithoutLink">Ended pieces still needing a link (StreamTonight.StillNeedsLink).</param>
+    internal static Status QuotaGoneLight(bool pieceOpen, bool pieceHasLink, int piecesEnded = 0, int piecesWithoutLink = 0) =>
+        pieceOpen && !pieceHasLink
+            ? new(LinkId.YouTube, "YouTube", Light.Amber, QuotaGoneWords + " Paste tonight's link by hand.", Fix.PasteLink)
+            : pieceOpen
+                ? new(LinkId.YouTube, "YouTube", Light.Amber, QuotaGoneWords + " Tonight's link is in already.")
+                : piecesEnded > 0
+                    ? new(LinkId.YouTube, "YouTube", Light.Amber, QuotaGoneWords + (piecesWithoutLink > 0 ? QuotaGoneEndedNoLinkWords : QuotaGoneEndedWords))
+                    : new(LinkId.YouTube, "YouTube", Light.Amber, QuotaGoneWords + " Once the stream starts, paste tonight's link by hand.");
+
+    /// <summary>After <see cref="QuotaGoneWords"/>, once tonight's stream has ended with a piece still needing its link.</summary>
+    internal const string QuotaGoneEndedNoLinkWords = " Tonight's stream has ended. Press Paste the link in the Drivers' phones row for its link.";
+
+    /// <summary>After <see cref="QuotaGoneWords"/>, once tonight's stream has ended with every link in.</summary>
+    internal const string QuotaGoneEndedWords = " Tonight's stream has ended, and its link is in.";
+
     internal static Status YouTube(Input i)
     {
         const string name = "YouTube";
@@ -761,10 +797,15 @@ public static class StreamChain
             return new(LinkId.YouTube, name, Light.Off, "Race video is off.");
         }
 
+        // WHY (1 Dec 2026, bug hunt 29 #P6): this carried Paste the link at
+        // any time, so before going live it was the main button, and
+        // pressing it said "No piece of tonight's stream yet...". Paste the
+        // link is offered only while a piece is open without its link (the
+        // only time there is a box to paste into); otherwise the light says
+        // what is true without it.
         if (i.QuotaGone)
         {
-            return new(LinkId.YouTube, name, Light.Amber,
-                "YouTube says HeatCaller has made too many requests today. Paste tonight's link by hand.", Fix.PasteLink);
+            return QuotaGoneLight(i.OpenPieceSinceUtc is not null, i.OpenPieceVideoId.Length > 0, i.PiecesEnded, i.PiecesWithoutLink);
         }
 
         // WHY (29 Nov 2026, Asher: "it still says starting soon on the app and

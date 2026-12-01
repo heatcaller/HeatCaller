@@ -70,6 +70,18 @@ internal sealed record YouTubeBroadcast(
 
     /// <summary>Finished or taken down: never re-used.</summary>
     public bool IsOver => LifeCycleStatus is "complete" or "revoked" or "completeStarting";
+
+    /// <summary>snippet.description, sent back unchanged by UpdateBroadcastAsync (an update wipes what it leaves out).</summary>
+    public string? Description { get; init; }
+
+    /// <summary>snippet.scheduledEndTime, sent back unchanged by UpdateBroadcastAsync.</summary>
+    public DateTime? ScheduledEndUtc { get; init; }
+
+    /// <summary>status.selfDeclaredMadeForKids (only given to the channel's owner), else status.madeForKids; null when YouTube didn't say.</summary>
+    public bool? MadeForKids { get; init; }
+
+    /// <summary>contentDetails.latencyPreference ("ultraLow", "low", "normal"), or empty when YouTube didn't say.</summary>
+    public string Latency { get; init; } = string.Empty;
 }
 
 /// <summary>A video's status and live details (videos.list part=status,liveStreamingDetails).</summary>
@@ -217,6 +229,13 @@ internal sealed class YouTubeLive
     // ---- Broadcasts (S5.3, S5.4, S5.7, S5.16) ----
 
     /// <summary>
+    /// YouTube refused the latency on an insert this run, so the broadcast was
+    /// made without it and reads "normal" (bug hunt 29 lookback: kept here, on
+    /// the sign-in's one YouTubeLive, so a night object made again knows it).
+    /// </summary>
+    public bool LatencyRefused { get; private set; }
+
+    /// <summary>
     /// Makes a broadcast. If YouTube refuses one of the options it isn't
     /// documented to take on insert (the latency, S0.2), it is tried once more
     /// without it, and the result says which was dropped. A refusal made
@@ -239,6 +258,7 @@ internal sealed class YouTubeLive
             catch (YouTubeException ex) when (attempt == 0 && ex.Failure == YouTubeFailure.Refused && RefusedOption(ex) is { } option)
             {
                 dropped.Add(option);
+                LatencyRefused |= option == "latencyPreference";
             }
         }
     }
@@ -297,6 +317,77 @@ internal sealed class YouTubeLive
         var path = $"liveBroadcasts/bind?id={Uri.EscapeDataString(broadcastId)}&streamId={Uri.EscapeDataString(streamId)}&part=id,snippet,status,contentDetails";
         var json = await SendJsonAsync("liveBroadcasts.bind", HttpMethod.Post, path, null, mayRetry: true, ct, press).ConfigureAwait(false);
         return ReadBroadcast(json as JsonObject) ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
+    }
+
+    /// <summary>
+    /// Changes a broadcast already made: who can watch and/or its start
+    /// (liveBroadcasts.update, part=snippet,status). Gives back the broadcast
+    /// as it was with the new privacy and start, so the parts not asked for
+    /// (the bound stream, the latency) are not lost from it.
+    /// WHY (1 Dec 2026, bug hunt 29 #Y1, #Y2): the club's "Who can watch"
+    /// and the scheduled start only ever went to YouTube when a broadcast was
+    /// made. Per Google's update page: snippet.scheduledStartTime is always
+    /// required, a mutable field left out is wiped (so the title, description
+    /// and end time are sent back as they were), status.privacyStatus is the
+    /// only status field an update takes, and a new start must be in the
+    /// future (a broadcast on air or past its start gets its own start back
+    /// unchanged: YouTubeNight.UpdateStartFor, bug hunt 29 lookback).
+    /// Not retried: like an insert it changes the broadcast, and the caller
+    /// says plainly when it didn't take.
+    /// </summary>
+    public async Task<YouTubeBroadcast> UpdateBroadcastAsync(YouTubeBroadcast broadcast, string privacy, DateTime startUtc, CancellationToken ct, DirectorsPress? press = null)
+    {
+        var json = await SendJsonAsync("liveBroadcasts.update", HttpMethod.Put, "liveBroadcasts?part=id,snippet,status", UpdateBody(broadcast, privacy, startUtc), mayRetry: false, ct, press).ConfigureAwait(false);
+        var answered = ReadBroadcast(json as JsonObject) ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
+
+        return broadcast with
+        {
+            PrivacyStatus = answered.PrivacyStatus.Length > 0 ? answered.PrivacyStatus : PrivacyFor(privacy),
+            ScheduledStartUtc = answered.ScheduledStartUtc ?? startUtc,
+        };
+    }
+
+    /// <summary>The body of UpdateBroadcastAsync: everything the two parts hold that must be kept, and the two changes.</summary>
+    internal static JsonObject UpdateBody(YouTubeBroadcast broadcast, string privacy, DateTime startUtc)
+    {
+        var snippet = new JsonObject
+        {
+            ["title"] = broadcast.Title,
+            ["scheduledStartTime"] = GoogleHttp.IsoUtc(startUtc),
+        };
+
+        if (broadcast.Description is { } description)
+        {
+            snippet["description"] = description;
+        }
+
+        if (broadcast.ScheduledEndUtc is { } end && end > startUtc)
+        {
+            snippet["scheduledEndTime"] = GoogleHttp.IsoUtc(end);
+        }
+
+        return new JsonObject
+        {
+            ["id"] = broadcast.Id,
+            ["snippet"] = snippet,
+            ["status"] = StatusForUpdate(broadcast, privacy),
+        };
+    }
+
+    // Google's update page lists privacyStatus as the only status field an
+    // update takes; the brief for bug hunt 29 read it as taking made for kids
+    // too. Sent back as it is when known, so under either reading an update
+    // never clears it.
+    private static JsonObject StatusForUpdate(YouTubeBroadcast broadcast, string privacy)
+    {
+        var status = new JsonObject { ["privacyStatus"] = PrivacyFor(privacy) };
+
+        if (broadcast.MadeForKids is { } kids)
+        {
+            status["selfDeclaredMadeForKids"] = kids;
+        }
+
+        return status;
     }
 
     /// <summary>The broadcast by id, or null when it isn't there any more.</summary>
@@ -495,8 +586,21 @@ internal sealed class YouTubeLive
             GoogleHttp.Utc(snippet?["scheduledStartTime"]),
             GoogleHttp.Utc(snippet?["actualStartTime"]),
             GoogleHttp.Utc(snippet?["actualEndTime"]),
-            GoogleHttp.Str(item["contentDetails"]?["boundStreamId"]) ?? string.Empty);
+            GoogleHttp.Str(item["contentDetails"]?["boundStreamId"]) ?? string.Empty)
+        {
+            // Bug hunt 29 #Y1: read so a broadcast found again can be checked against the club's settings.
+            Description = GoogleHttp.Str(snippet?["description"]),
+            ScheduledEndUtc = GoogleHttp.Utc(snippet?["scheduledEndTime"]),
+            MadeForKids = Flag(status?["selfDeclaredMadeForKids"]) ?? Flag(status?["madeForKids"]),
+            Latency = GoogleHttp.Str(item["contentDetails"]?["latencyPreference"]) ?? string.Empty,
+        };
     }
+
+    // Google's pages show these as true/false in one place and "true"/"false" in another: either is read.
+    private static bool? Flag(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<bool>(out var yes) ? yes
+        : bool.TryParse(GoogleHttp.Str(node), out var said) ? said
+        : null;
 
     internal static YouTubeStream? ReadStream(JsonObject? item)
     {

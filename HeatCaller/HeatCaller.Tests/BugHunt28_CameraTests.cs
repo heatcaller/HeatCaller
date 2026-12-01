@@ -106,9 +106,10 @@ public sealed class BugHunt28_CameraTests
             StreamWiring.PreLiveStartingSoonWords(ObsSetupPlan.ThatsIt));
 
         var setup = Source("MainForm.StreamSetup.cs");
-        Assert.Contains("seenScene, Flow.BeRightBack, _autoBrbOn, _streamSeenThisRun || Flow.TopTailWanted.Length > 0, _streamMainRunning);", setup, StringComparison.Ordinal);
+        // Bug hunt 29 #C1: "started" is keyed to the race night now (StreamWiring.NightStartedTonight).
+        Assert.Contains("seenScene, Flow.BeRightBack, _autoBrbOn, nightStarted, _streamMainRunning);", setup, StringComparison.Ordinal);
         Assert.Contains("obs.SwitchTo(ObsSetupPlan.StartingSoon);", setup, StringComparison.Ordinal);
-        Assert.Contains("_preLiveSceneDone = false;", setup, StringComparison.Ordinal);
+        Assert.Contains("PreLiveDecidedNight = null;", setup, StringComparison.Ordinal);
     }
 
     // ================================================================ #3 the camera-in-use check
@@ -383,14 +384,15 @@ public sealed class BugHunt28_CameraTests
         Assert.Equal((false, false), StreamWiring.PreLiveAfterWatch(done: false, cameraShown: null));
 
         var watch = Between(Source("MainForm.StreamSetup.cs"), "private async Task WatchCameraAsync(", "private string CameraHeldByNow()");
-        Assert.Contains("StreamWiring.PreLiveAfterWatch(_preLiveSceneDone, cameraShown);", watch, StringComparison.Ordinal);
+        Assert.Contains("StreamWiring.PreLiveAfterWatch(PreLiveDecidedNow(watchNight), cameraShown);", watch, StringComparison.Ordinal);
         Assert.Contains("if (readScene)", watch, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Lookback_A_recording_seen_this_run_counts_as_the_night_started()
     {
-        Assert.Contains("if (status.Streaming || status.Recording)", Source("MainForm.StreamSetup.cs"), StringComparison.Ordinal);
+        // Bug hunt 29 #C1: kept as the race night it was seen in.
+        Assert.Contains("StreamWiring.NightStartedAfterTick(_streamStartedNight, nightNow, status.Streaming || status.Recording,", Source("MainForm.StreamSetup.cs"), StringComparison.Ordinal);
     }
 
     // ================================================================ helpers

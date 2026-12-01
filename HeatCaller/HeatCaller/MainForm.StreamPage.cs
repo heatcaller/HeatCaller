@@ -503,6 +503,16 @@ public sealed partial class MainForm
         _streamLongRun = what;
         Flow.ForgetStopTrying();
 
+        // WHY (1 Dec 2026, bug hunt 29 lookback): an earlier Stop was never
+        // forgotten, so after Stop, Go live, and the new stream dropping by
+        // itself, the strip took the drop for that Stop and showed no red.
+        // Every Go live (the main button, the small one, the YouTube light's)
+        // comes through here and forgets it.
+        if (what == StreamPageLayout.LongRun.GoLive)
+        {
+            _streamStopWentAheadUtc = null;
+        }
+
         // Nothing may come after StreamRun here: the work can finish before it returns.
         StreamRun(button, async ct =>
         {
@@ -543,6 +553,12 @@ public sealed partial class MainForm
             }
             finally
             {
+                // Bug hunt 29 lookback: the test's own stream is still ending; the strip waits it out (StreamAlert.StreamingForTheStrip).
+                if (what == StreamPageLayout.LongRun.TestTheStream)
+                {
+                    _streamTestEndedUtc = DateTime.UtcNow;
+                }
+
                 _streamMainRunning = false;
                 _streamLongRun = StreamPageLayout.LongRun.None;
 
@@ -669,38 +685,81 @@ public sealed partial class MainForm
                 Flow.ToggleBeRightBack();
                 break;
             case StreamPageLayout.MainAction.Stop:
-                StreamRun(null, async ct =>
-                {
-                    var since = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null)?.StartedUtc;
-
-                    // WHY (29 Nov 2026, bug hunt 25 #39): StopStreamAsync
-                    // came back the same way for No as for Yes, and the
-                    // Stream ended line was written here either way. It says
-                    // which now: a Stop answered No notes nothing, so nothing
-                    // shows even when the stream later ends by itself. A Stop
-                    // that went ahead is only noted; StreamPageFacts writes
-                    // the line when the stream has really ended.
-                    if (await Flow.StopStreamAsync(ct))
-                    {
-                        _stopAskedSince = since;
-                        _stopAsked = true;
-
-                        // WHY (30 Nov 2026, bug hunt 28 page-1): a Stop
-                        // inside Go live's first minute left the page
-                        // waiting on YouTube, then saying to check YouTube
-                        // Studio, with the sidebar's working dot on. The
-                        // wait ends quietly now: the stream was stopped.
-                        _streamPage?.RunTailDropped();
-
-                        // Bug hunt 26 #17: a Stop here ends the stream YouTube
-                        // had ended; "YouTube ended tonight's broadcast" is
-                        // not said of whatever streams next.
-                        _ytEnded = null;
-                    }
-                });
+                StreamStop(null);
                 break;
         }
     }
+
+    /// <summary>
+    /// Stop, from the main button or the small Stop beside it: one way, held
+    /// against a second press while it runs.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #P4): the small Stop went straight to the
+    /// flow's Stop and skipped what this does after a Stop that went ahead,
+    /// so it left no Stream ended line, Go live's wait on YouTube running on,
+    /// and "YouTube ended tonight's broadcast" to be said of the next stream.
+    /// Both Stops come here now. Held by StreamPageLayout.StopHold (#P5).
+    /// </remarks>
+    private void StreamStop(Button? button)
+    {
+        StreamRun(button, async ct => await _streamStopHold.RunAsync(async () =>
+                {
+                    var since = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null)?.StartedUtc;
+
+                    // Bug hunt 29 lookback: read before Stop, which ends the piece and OBS's stream.
+                    var tonightsOn = StreamPageLayout.StopNotesTheEnd(since is not null, _obsLink?.Status.Streaming == true);
+
+                    // WHY (1 Dec 2026, bug hunt 29 lookback): the strip's
+                    // Stop was noted only once Stop's whole run came back
+                    // true, so a network failure writing the chapters (after
+                    // OBS had stopped) left the red strip up. Nothing in
+                    // StopStreamAsync throws before its question, so a throw
+                    // means Yes was answered and the stop went ahead.
+                    try
+                    {
+                        // WHY (29 Nov 2026, bug hunt 25 #39): StopStreamAsync
+                        // came back the same way for No as for Yes, and the
+                        // Stream ended line was written here either way. It says
+                        // which now: a Stop answered No notes nothing, so nothing
+                        // shows even when the stream later ends by itself. A Stop
+                        // that went ahead is only noted; StreamPageFacts writes
+                        // the line when the stream has really ended.
+                        if (await Flow.StopStreamAsync(ct))
+                        {
+                            // Bug hunt 29 lookback: not for a Stop of yesterday's broadcast alone (StopNotesTheEnd).
+                            if (tonightsOn)
+                            {
+                                _stopAskedSince = since;
+                                _stopAsked = true;
+                            }
+
+                            // WHY (30 Nov 2026, bug hunt 28 page-1): a Stop
+                            // inside Go live's first minute left the page
+                            // waiting on YouTube, then saying to check YouTube
+                            // Studio, with the sidebar's working dot on. The
+                            // wait ends quietly now: the stream was stopped.
+                            _streamPage?.RunTailDropped();
+
+                            // Bug hunt 26 #17: a Stop here ends the stream YouTube
+                            // had ended; "YouTube ended tonight's broadcast" is
+                            // not said of whatever streams next.
+                            _ytEnded = null;
+
+                            // Bug hunt 29 #P8: the stream strip's red stays only for a stream that dropped by itself.
+                            // Lookback: kept as when, so it lets go only if OBS stops soon after (StreamAlert.WentLiveThisRun).
+                            _streamStopWentAheadUtc = DateTime.UtcNow;
+                        }
+                    }
+                    catch
+                    {
+                        _streamStopWentAheadUtc = DateTime.UtcNow;
+                        throw;
+                    }
+                }));
+    }
+
+    private readonly StreamPageLayout.StopHold _streamStopHold = new();
 
     /// <summary>The row a fix belongs to, for the night's list.</summary>
     private static StreamPageLayout.Row RowOf(StreamChain.Fix fix) => fix switch
