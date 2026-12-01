@@ -240,7 +240,7 @@ On **Sounds → Mixer**, click a fader to give it the focus, then:
 | <kbd>Home</kbd> | 100% |
 | <kbd>End</kbd> | 0% |
 
-The mouse wheel moves a fader by 1% too.
+With the pointer over the fader, the mouse wheel moves it by 1% too.
 
 ## Time boxes
 
@@ -252,3 +252,15 @@ In a time box, such as the **Time:** box when you add or edit a line in the **Ti
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Changes the selected part |
 | Digits | Types the value directly |
 | <kbd>A</kbd> / <kbd>P</kbd> | Sets AM or PM (12-hour time only) |
+
+## The mouse wheel
+
+On a page that scrolls, the mouse wheel scrolls the page, whatever the pointer is over. Turning it never changes a setting you haven't clicked:
+
+| The pointer is over | What the wheel does |
+|---|---|
+| A drop-down | Scrolls the page. Click the drop-down to open its list, and the wheel scrolls the list. |
+| A number box, a slider, a fader or a time box | Scrolls the page. Click it first, and the wheel changes it while the pointer is over it. |
+| A list, a table or a text box of several lines | Scrolls the page. Click into it, and the wheel scrolls it to its top or bottom, then the page carries on. |
+
+A list or table also scrolls by itself when the page has reached its top or bottom. In the Track Designer the wheel zooms, as before.

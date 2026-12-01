@@ -623,30 +623,13 @@ internal sealed class NightFields
     /// </summary>
     private static void RefuseWheel(ComboBox box)
     {
-        box.MouseWheel += (_, e) =>
-        {
-            if (e is not HandledMouseEventArgs { Handled: false } handled || box.DroppedDown)
-            {
-                return;
-            }
-
-            handled.Handled = true;
-
-            if (e.Delta != 0 && WheelPassThrough.ScrollingPage(box) is { } page)
-            {
-                var screen = box.PointToScreen(e.Location);
-                var wParam = (IntPtr)(e.Delta << 16);
-                var lParam = (IntPtr)((screen.Y << 16) | (screen.X & 0xFFFF));
-
-                SendWheel(page.Handle, WM_MOUSEWHEEL, wParam, lParam);
-            }
-        };
+        // WHY (30 Nov 2026, Asher): the rule is every drop-down's now, kept
+        // in one place (WheelRule: a closed list, box.DroppedDown false,
+        // takes no turn). It is still asked for here by name, so these
+        // boxes refuse the wheel whether or not the theme pass has reached
+        // them.
+        WheelPassThrough.Attach(box);
     }
-
-    private const int WM_MOUSEWHEEL = 0x020A;
-
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static extern IntPtr SendWheel(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
     private void Wire()
     {

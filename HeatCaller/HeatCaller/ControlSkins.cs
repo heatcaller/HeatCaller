@@ -699,20 +699,22 @@ internal static class ScrollRepaint
 }
 
 /// <summary>
-/// A text box that scrolls inside a page that scrolls hands the wheel back
-/// to the page when it has no use for it.
+/// The wheel over a control on a page that scrolls: the windows side of
+/// WheelRule, which says who gets each turn and why.
 ///
-/// A multiline box keeps every wheel turn over it, even with nothing left
-/// to scroll and even when nobody is typing in it. On the Website page the
+/// It began (11 Nov 2026) with multiline text boxes: on the Website page the
 /// first-night guide and Club updates boxes are half a window tall between
 /// them, so turning the wheel down the page stopped dead as soon as the
-/// pointer reached either one (11 Nov 2026).
+/// pointer reached either one. Backup and Restore's list followed (21 Nov),
+/// and five drop-downs on Setup that saved a change nobody had made (bug
+/// hunt 24), each with its own copy of the fix.
 ///
-/// Now the page scrolls unless the box is being worked in (focused, or a
-/// read-only box such as a log, which is there to be scrolled) AND it still
-/// has somewhere to go that way. Click into the box and the wheel scrolls
-/// it, up to its top or bottom, and then the page carries on. With no
-/// scrolling page round it, the box keeps the wheel as it always did.
+/// WHY (30 Nov 2026, Asher): every other drop-down, number box, slider,
+/// list and table still took the wheel, so the page stopped under the
+/// pointer all over the app and the setting under it changed - the Stream
+/// page's Camera: box switched OBS to another camera. Now the theme pass
+/// (AppTheme.ApplyRecursively) attaches this to every one of them, and the
+/// app's own sliders, faders and time boxes attach themselves.
 /// </summary>
 internal static class WheelPassThrough
 {
@@ -720,10 +722,40 @@ internal static class WheelPassThrough
     private const int SB_VERT = 1;
     private const int SIF_ALL = 0x17;
 
-    private static readonly ConditionalWeakTable<Control, object> Hooked = new();
+    /// <summary>What is asked of one control each time the wheel turns over it.</summary>
+    private sealed record Hook(WheelRule.Kind Kind, Func<bool> WorkedIn, Func<bool, bool> CanScroll, Func<bool> ListOpen);
 
+    private static readonly ConditionalWeakTable<Control, Hook> Hooked = new();
+    private static readonly ConditionalWeakTable<ScrollableControl, StrongBox<int>> Pages = new();
+
+    /// <summary>When and where a page was last scrolled by the wheel - see WheelRule.SameScroll.</summary>
+    [ThreadStatic]
+    private static long _pageTurnAt;
+
+    [ThreadStatic]
+    private static Point _pageTurnWhere;
+
+    [ThreadStatic]
+    private static bool _pageTurned;
+
+    /// <summary>
+    /// For the tests: stands in for "has the keyboard", which a hidden test
+    /// window cannot be given. Null everywhere else.
+    /// </summary>
+    [ThreadStatic]
+    internal static Func<Control, bool>? FocusedForTests;
+
+    /// <summary>For the tests: forgets the page's last scroll, so one check does not run into the next.</summary>
+    internal static void ForgetLastScroll() => _pageTurned = false;
+
+    /// <summary>Whether the theme pass or the control itself has attached the rule - for the tests.</summary>
+    internal static bool IsAttached(Control box) => Hooked.TryGetValue(box, out _);
+
+    private static bool Focused(Control control) => FocusedForTests?.Invoke(control) ?? control.ContainsFocus;
+
+    /// <summary>A text box of many lines: scrolls itself once clicked into, or when read-only (a log is there to be scrolled).</summary>
     public static void Attach(TextBoxBase box) =>
-        Hook(box, () => box.Focused || box.ReadOnly, up => CanScroll(box, up));
+        Attach(box, new Hook(WheelRule.Kind.Scroller, () => Focused(box) || box.ReadOnly, up => CanScroll(box, up), () => false));
 
     /// <summary>
     /// The same for a list inside a scrolling page (Backup and Restore's
@@ -732,16 +764,36 @@ internal static class WheelPassThrough
     /// or bottom, and the page carries on from there.
     /// </summary>
     public static void Attach(ListBox list) =>
-        Hook(list, () => list.Focused, up => CanScroll(list, up));
+        Attach(list, new Hook(WheelRule.Kind.Scroller, () => Focused(list), up => CanScroll(list, up), () => false));
 
-    private static void Hook(Control box, Func<bool> working, Func<bool, bool> canScroll)
+    /// <summary>And for a table.</summary>
+    public static void Attach(DataGridView grid) =>
+        Attach(grid, new Hook(WheelRule.Kind.Scroller, () => Focused(grid), up => CanScroll(grid, up), () => false));
+
+    /// <summary>
+    /// A drop-down takes no turn of the wheel while it is closed; the turn
+    /// goes to the scrolling page round it. An open list still scrolls
+    /// itself. (A drop-down whose list is always showing counts as open.)
+    /// </summary>
+    public static void Attach(ComboBox box) =>
+        Attach(box, new Hook(WheelRule.Kind.DropDown, () => Focused(box), _ => false, () => box.DroppedDown || box.DropDownStyle == ComboBoxStyle.Simple));
+
+    /// <summary>A number box, slider, fader or time: changes on the wheel only once clicked into, with the pointer over it.</summary>
+    public static void AttachValue(Control box) =>
+        Attach(box, new Hook(WheelRule.Kind.Value, () => Focused(box), _ => false, () => false));
+
+    private static void Attach(Control box, Hook hook)
     {
         if (Hooked.TryGetValue(box, out _))
         {
             return;
         }
 
-        Hooked.Add(box, new object());
+        Hooked.Add(box, hook);
+
+        // Clicking into a box ends any scroll under way: the very next turn
+        // is meant for the box.
+        box.Enter += (_, _) => ForgetLastScroll();
 
         box.MouseWheel += (_, e) =>
         {
@@ -750,27 +802,114 @@ internal static class WheelPassThrough
                 return;
             }
 
-            var page = ScrollingPage(box);
+            if (Route(box, e.Delta, box.PointToScreen(e.Location)))
+            {
+                handled.Handled = true;
+            }
+        };
+    }
 
-            if (page is null)
+    /// <summary>
+    /// Sends a turn over <paramref name="box"/> where the rule says. True
+    /// when the control is to do nothing with it - the page got the turn, or
+    /// nobody did. False when the turn is the control's, and for a control
+    /// this was never attached to.
+    /// </summary>
+    internal static bool Route(Control box, int delta, Point screen)
+    {
+        if (delta == 0 || box.IsDisposed || !Hooked.TryGetValue(box, out var hook))
+        {
+            return false;
+        }
+
+        var up = delta > 0;
+        var page = ScrollingPage(box);
+
+        var facts = new WheelRule.Facts(
+            hook.Kind,
+            ListOpen: hook.ListOpen(),
+            WorkedIn: hook.WorkedIn(),
+            PointerOver: box.IsHandleCreated && box.RectangleToScreen(box.ClientRectangle).Contains(screen),
+            CanScroll: hook.CanScroll(up),
+            HasPage: page is not null,
+            PageCanScroll: page is not null && CanScroll(page, up),
+            PageScrolling: _pageTurned && WheelRule.SameScroll(Environment.TickCount64, screen, _pageTurnAt, _pageTurnWhere));
+
+        switch (WheelRule.Decide(facts))
+        {
+            case WheelRule.Goes.Control:
+                return false;
+
+            case WheelRule.Goes.Page:
+                // The page gets the same turn, at the same place, as if the
+                // pointer had been over the page.
+                Remember(screen);
+                SendMessage(page!.Handle, WM_MOUSEWHEEL, (IntPtr)(delta << 16), (IntPtr)((screen.Y << 16) | (screen.X & 0xFFFF)));
+                return true;
+
+            default:
+                return true;
+        }
+    }
+
+    private static void Remember(Point screen)
+    {
+        _pageTurned = true;
+        _pageTurnAt = Environment.TickCount64;
+        _pageTurnWhere = screen;
+    }
+
+    /// <summary>
+    /// A panel that scrolls. Two things are heard on it.
+    ///
+    /// Every turn it takes is remembered, so a box that slides under the
+    /// pointer while the page is being scrolled does not take the wheel
+    /// (WheelRule.SameScroll).
+    ///
+    /// And a scrolling panel inside a scrolling page hands the turn on when
+    /// it has reached its own top or bottom. Windows gives a panel with a
+    /// bar every turn made over it, moved or not, so the page stopped there
+    /// as it did at a list (30 Nov 2026).
+    /// </summary>
+    public static void AttachPage(ScrollableControl page)
+    {
+        if (Pages.TryGetValue(page, out _))
+        {
+            return;
+        }
+
+        var last = new StrongBox<int>(page.AutoScrollPosition.Y);
+        Pages.Add(page, last);
+
+        // The bar and the keyboard move it without the wheel.
+        page.Scroll += (_, _) => last.Value = page.AutoScrollPosition.Y;
+
+        // Raised after the panel has moved, if it was going to.
+        page.MouseWheel += (_, e) =>
+        {
+            if (e.Delta == 0 || page.IsDisposed || !page.IsHandleCreated)
             {
                 return;
             }
 
-            if (working() && canScroll(e.Delta > 0))
+            var screen = page.PointToScreen(e.Location);
+            var now = page.AutoScrollPosition.Y;
+            var moved = now != last.Value;
+
+            last.Value = now;
+
+            if (moved)
             {
+                Remember(screen);
                 return;
             }
 
-            // The box does nothing with it; the page gets the same turn, at
-            // the same place, as if the pointer had been over the page.
-            handled.Handled = true;
-
-            var screen = box.PointToScreen(e.Location);
-            var wParam = (IntPtr)(e.Delta << 16);
-            var lParam = (IntPtr)((screen.Y << 16) | (screen.X & 0xFFFF));
-
-            SendMessage(page.Handle, WM_MOUSEWHEEL, wParam, lParam);
+            // Not moved, and marked as taken: it has a bar and is at its end
+            // that way. (Not marked, Windows passes the turn up by itself.)
+            if (e is HandledMouseEventArgs { Handled: true } && ScrollingPage(page) is { } outer)
+            {
+                SendMessage(outer.Handle, WM_MOUSEWHEEL, (IntPtr)(e.Delta << 16), (IntPtr)((screen.Y << 16) | (screen.X & 0xFFFF)));
+            }
         };
     }
 
@@ -786,6 +925,61 @@ internal static class WheelPassThrough
         }
 
         return null;
+    }
+
+    /// <summary>Whether the page still has somewhere to go, up or down.</summary>
+    internal static bool CanScroll(ScrollableControl page, bool up)
+    {
+        var bar = page.VerticalScroll;
+
+        if (!bar.Visible)
+        {
+            return false;
+        }
+
+        return up ? bar.Value > bar.Minimum : bar.Value < bar.Maximum - bar.LargeChange + 1;
+    }
+
+    /// <summary>Whether the table still has rows to scroll to, up or down.</summary>
+    internal static bool CanScroll(DataGridView grid, bool up)
+    {
+        if (!grid.IsHandleCreated)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (up)
+            {
+                var first = grid.Rows.GetFirstRow(DataGridViewElementStates.Visible, DataGridViewElementStates.Frozen);
+
+                return first >= 0 && grid.FirstDisplayedScrollingRowIndex > first;
+            }
+
+            var last = grid.Rows.GetLastRow(DataGridViewElementStates.Visible);
+
+            if (last < 0)
+            {
+                return false;
+            }
+
+            if ((grid.Rows.GetRowState(last) & DataGridViewElementStates.Displayed) == 0)
+            {
+                return true;
+            }
+
+            // Showing, but perhaps only its top edge.
+            var whole = grid.GetRowDisplayRectangle(last, cutOverflow: false);
+            var seen = grid.GetRowDisplayRectangle(last, cutOverflow: true);
+
+            return seen.Height < whole.Height;
+        }
+        catch (InvalidOperationException)
+        {
+            // Asked in the middle of the table being refilled.
+            return false;
+        }
     }
 
     /// <summary>Whether the list still has rows to scroll to, up or down.</summary>

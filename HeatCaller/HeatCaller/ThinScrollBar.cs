@@ -804,6 +804,20 @@ internal sealed class ThinScrollBar : Control
     {
         base.OnMouseWheel(e);
 
+        // WHY (30 Nov 2026, Asher): the bar of a list on a scrolling page
+        // follows the list's rule. Over the list the wheel went past it down
+        // the page until the list was clicked into; a few pixels right, over
+        // its bar, the list took every turn and the page stopped.
+        if (!_horizontal && WheelPassThrough.Route(_target, e.Delta, PointToScreen(e.Location)))
+        {
+            if (e is HandledMouseEventArgs passed)
+            {
+                passed.Handled = true;
+            }
+
+            return;
+        }
+
         // The pointer is over the bar, not the control, so the wheel would
         // otherwise do nothing at all.
         var lines = Math.Max(1, SystemInformation.MouseWheelScrollLines);

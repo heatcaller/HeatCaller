@@ -135,7 +135,12 @@ public sealed class BugHunt24_Requests_A_programTests
 
         Assert.Contains("foreach (var combo in new[] { Shape, Championship, FirstRound, GapPreset })", source);
         Assert.Contains("RefuseWheel(combo);", source);
-        Assert.Contains("box.DroppedDown", source);
+
+        // 30 Nov 2026: the rule itself - a closed list takes no turn, an
+        // open one scrolls - is every drop-down's now (WheelRule, tested in
+        // WheelRuleTests and WheelScrollsThePageTests). It was a copy here.
+        Assert.Contains("WheelPassThrough.Attach(box);", source);
+        Assert.Contains("() => box.DroppedDown", Source("ControlSkins.cs"));
     }
 
     [Fact]

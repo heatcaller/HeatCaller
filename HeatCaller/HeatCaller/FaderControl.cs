@@ -71,6 +71,11 @@ public sealed class FaderControl : Control
 
         TabStop = true;
         Size = new Size(48, 200);
+
+        // The wheel moves it only once it has been clicked, with the
+        // pointer over it; otherwise the page scrolls (30 Nov 2026,
+        // WheelRule).
+        WheelPassThrough.AttachValue(this);
     }
 
     public int Percent
@@ -251,6 +256,21 @@ public sealed class FaderControl : Control
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
+
+        // WHY (30 Nov 2026, Asher): any turn over the fader moved it,
+        // clicked or not, and the page under it scrolled as well. The rule
+        // (WheelRule, heard in base above) has by now sent the turn to the
+        // page unless the fader was clicked; and a turn taken here is
+        // marked taken, so the page does not also move.
+        if (e is HandledMouseEventArgs taken)
+        {
+            if (taken.Handled)
+            {
+                return;
+            }
+
+            taken.Handled = true;
+        }
 
         if (Enabled)
         {
