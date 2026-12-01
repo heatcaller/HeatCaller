@@ -745,6 +745,9 @@ public sealed partial class MainForm
         }
 
         obs.SwitchTo(scene);
+
+        // Bug hunt 28 flow-2 (30 Nov 2026): the night knows what was picked, for a reconnect.
+        Flow.SceneAskedByHand(scene);
         _programNextUtc = DateTime.MinValue;
     }
 

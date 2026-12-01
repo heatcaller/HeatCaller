@@ -137,9 +137,12 @@ public class BugHunt27_LookbackTests
         // Stop takes Be right back off after asking for the close: the close stays.
         Assert.Equal(ObsSetupPlan.ThatsIt, flow.TopTailWanted);
 
-        // A race scene after the night is over doesn't end That's it for tonight.
+        // Bug hunt 28 flow-2: a race scene sent to OBS after the night is over
+        // has moved OBS off That's it for tonight, so the night lets it go too
+        // (this used to pin that it stayed, which put the closing card back
+        // over a later stream's racing on reconnect).
         flow.RaceSceneAsked();
-        Assert.Equal(ObsSetupPlan.ThatsIt, flow.TopTailWanted);
+        Assert.Equal(string.Empty, flow.TopTailWanted);
     }
 
     [Fact]

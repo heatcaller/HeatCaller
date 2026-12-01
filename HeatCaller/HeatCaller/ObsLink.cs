@@ -1309,7 +1309,17 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
 
             // The night is on the race's scenes: an opening or closing scene
             // missed since has been let go (Back to the race, the first heat).
-            return string.IsNullOrWhiteSpace(sceneNow) ? string.Empty : sceneNow.Trim();
+            if (!string.IsNullOrWhiteSpace(sceneNow))
+            {
+                return sceneNow.Trim();
+            }
+
+            // WHY (30 Nov 2026, bug hunt 28 flow-2): with no race scene to
+            // send (automatic switching off), a race scene the director
+            // picked with the scene buttons and lost in the drop was let go
+            // too, so OBS stayed on the card it was leaving. It is the
+            // director's own pick: it is asked for again.
+            return ObsSetupPlan.TopTailScenes.Contains(missed, StringComparer.Ordinal) ? string.Empty : missed;
         }
 
         if (ObsSetupPlan.TopTailScenes.Contains(missed, StringComparer.Ordinal))
