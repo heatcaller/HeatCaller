@@ -202,11 +202,14 @@ public sealed partial class WebServerService
     /// streaming (SponsorStream.Counts). Before, the between card in an OBS
     /// that was open but not streaming put the whole evening on the
     /// sponsor's report as logo time.
+    /// ?prog=1: OBS has told the page it is on the program (bug hunt 29
+    /// lookback, see SponsorStream.Counts).
     /// </summary>
+    /// <param name="counts">Whether to count, for a test; null asks SponsorStream.Counts.</param>
     internal static void CountWhatTheStreamShowed(string? sponsor, string? shown, string? sponsorUpId,
-        IReadOnlyDictionary<string, string> presentedIds, DateTime nowUtc)
+        IReadOnlyDictionary<string, string> presentedIds, DateTime nowUtc, bool heardOnProgram = false, bool? counts = null)
     {
-        if (!SponsorStream.Counts())
+        if (!(counts ?? SponsorStream.Counts(heardOnProgram)))
         {
             return;
         }

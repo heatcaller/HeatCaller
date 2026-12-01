@@ -1982,8 +1982,10 @@ public sealed partial class WebServerService
                 // moment name - counted for that moment's sponsor. Both only
                 // while OBS is streaming (bug hunt 29 #R1, see
                 // SponsorStream.Counts). A ?demo=1 page never asks at all.
+                // ?prog=1: OBS has told the page it is on the program (bug
+                // hunt 29 lookback).
                 CountWhatTheStreamShowed(context.Request.QueryString["sponsor"], context.Request.QueryString["shown"],
-                    _sponsorUpId, _presentedIds, DateTime.UtcNow);
+                    _sponsorUpId, _presentedIds, DateTime.UtcNow, context.Request.QueryString["prog"] == "1");
 
                 WriteJson(context, _publishedState);
                 break;

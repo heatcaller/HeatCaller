@@ -746,7 +746,13 @@ public sealed partial class WebServerService
         // on the program still said its sponsor graphic was up. OBS tells a
         // browser source when it goes on and off the program; one it has
         // said is off says nothing was shown.
-        let offProgram = false;
+        // WHY (1 Dec 2026, bug hunt 29 lookback): it started as "on the
+        // program", and OBS only says when a source goes on or off, so a page
+        // loaded while OBS showed Starting soon said its logo was up until
+        // its scene came and went. Now null until OBS has said (the laptop
+        // decides then, from the card it put on the program), and a page OBS
+        // has said is on the program says so with prog=1.
+        let offProgram = null;
         try { window.addEventListener('obsSourceActiveChanged', (e) => { offProgram = !(e && e.detail && e.detail.active); }); } catch (e) { /* not in OBS */ }
         // "Presented by" graphics put up since the last poll, by moment name.
         const graphicsShown = new Set();
@@ -813,6 +819,7 @@ public sealed partial class WebServerService
             const said = [];
             if (sponsorShowing && !offProgram) said.push('sponsor=1');
             if (graphicsShown.size && !offProgram) said.push('shown=' + encodeURIComponent([...graphicsShown].join(',')));
+            if (said.length && offProgram === false) said.push('prog=1');
             graphicsShown.clear();
             try { d = await (await fetch('/api/state' + (said.length ? '?' + said.join('&') : ''), { cache: 'no-store', signal: stop.signal })).json(); }
             catch(e) { return; }

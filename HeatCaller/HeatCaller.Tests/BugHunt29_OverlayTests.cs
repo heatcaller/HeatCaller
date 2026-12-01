@@ -25,12 +25,22 @@ public sealed class BugHunt29_OverlayTests : IDisposable
 
     public void Dispose() => SponsorStream.ResetForTests();
 
-    /// <summary>Ten seconds of a page polling once a second with its sponsor graphic up, and one lead-change banner.</summary>
-    private static void TenSecondsOfPolls()
+    /// <summary>
+    /// Ten seconds of a page polling once a second with its sponsor graphic
+    /// up, and one lead-change banner, counted or not as <paramref name="counts"/> says.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): these tests set
+    /// SponsorStream.OnTheStream, which every test that builds a whole main
+    /// window sets too, from other test classes running at the same time.
+    /// The answer is given to the count here instead, so nothing else can
+    /// change it mid-test.
+    /// </remarks>
+    private static void TenSecondsOfPolls(bool counts)
     {
         for (var i = 0; i <= 10; i++)
         {
-            WebServerService.CountWhatTheStreamShowed("1", i == 5 ? "LeadChange" : null, "s1", Presented, At.AddSeconds(i));
+            WebServerService.CountWhatTheStreamShowed("1", i == 5 ? "LeadChange" : null, "s1", Presented, At.AddSeconds(i), counts: counts);
         }
     }
 
@@ -39,9 +49,7 @@ public sealed class BugHunt29_OverlayTests : IDisposable
     [Fact]
     public void BugHunt29_ObsOpenButNotStreaming_CountsNoLogoTimeAndNoGraphics()
     {
-        SponsorStream.OnTheStream = () => false;
-
-        TenSecondsOfPolls();
+        TenSecondsOfPolls(SponsorStream.Counts(() => false, null, heardOnProgram: false));
 
         Assert.Empty(SponsorStream.SecondsOn(Night));
         Assert.Empty(SponsorStream.GraphicsOn(Night));
@@ -50,9 +58,7 @@ public sealed class BugHunt29_OverlayTests : IDisposable
     [Fact]
     public void BugHunt29_WhileStreaming_LogoTimeAndGraphicsAreCounted()
     {
-        SponsorStream.OnTheStream = () => true;
-
-        TenSecondsOfPolls();
+        TenSecondsOfPolls(SponsorStream.Counts(() => true, null, heardOnProgram: false));
 
         Assert.Equal(10, SponsorStream.SecondsOn(Night)["s1"]);
         Assert.Equal(1, SponsorStream.GraphicsOn(Night)["s1"]);
@@ -62,12 +68,13 @@ public sealed class BugHunt29_OverlayTests : IDisposable
     public void BugHunt29_StreamStartsPartWay_OnlyTheStreamingTimeCounts()
     {
         var streaming = false;
-        SponsorStream.OnTheStream = () => streaming;
+        Func<bool> live = () => streaming;
 
         for (var i = 0; i <= 20; i++)
         {
             streaming = i >= 12;
-            WebServerService.CountWhatTheStreamShowed("1", null, "s1", Presented, At.AddSeconds(i));
+            WebServerService.CountWhatTheStreamShowed("1", null, "s1", Presented, At.AddSeconds(i),
+                counts: SponsorStream.Counts(live, null, heardOnProgram: false));
         }
 
         // From 12 s to 20 s: the first poll after the start sets the mark.
@@ -77,9 +84,7 @@ public sealed class BugHunt29_OverlayTests : IDisposable
     [Fact]
     public void BugHunt29_AStreamQuestionThatThrows_CountsNothing()
     {
-        SponsorStream.OnTheStream = () => throw new InvalidOperationException("OBS link gone");
-
-        TenSecondsOfPolls();
+        TenSecondsOfPolls(SponsorStream.Counts(() => throw new InvalidOperationException("OBS link gone"), null, heardOnProgram: false));
 
         Assert.Empty(SponsorStream.SecondsOn(Night));
     }
@@ -87,9 +92,7 @@ public sealed class BugHunt29_OverlayTests : IDisposable
     [Fact]
     public void BugHunt29_NotWired_CountsAsBefore()
     {
-        SponsorStream.OnTheStream = null;
-
-        TenSecondsOfPolls();
+        TenSecondsOfPolls(SponsorStream.Counts(null, null, heardOnProgram: false));
 
         Assert.Equal(10, SponsorStream.SecondsOn(Night)["s1"]);
     }
@@ -97,10 +100,15 @@ public sealed class BugHunt29_OverlayTests : IDisposable
     [Fact]
     public void BugHunt29_ResetForTests_ForgetsTheStreamQuestion()
     {
-        SponsorStream.OnTheStream = () => false;
+        Func<bool> mine = () => false;
+        SponsorStream.OnTheStream = mine;
+        SponsorStream.OnACard = mine;
         SponsorStream.ResetForTests();
 
-        Assert.Null(SponsorStream.OnTheStream);
+        // Not Assert.Null: a main window built by another test may have
+        // wired its own since (bug hunt 29 lookback).
+        Assert.NotSame(mine, SponsorStream.OnTheStream);
+        Assert.NotSame(mine, SponsorStream.OnACard);
     }
 
     private static string Page() =>
@@ -115,6 +123,9 @@ public sealed class BugHunt29_OverlayTests : IDisposable
         Assert.Contains("window.addEventListener('obsSourceActiveChanged'", page);
         Assert.Contains("if (sponsorShowing && !offProgram) said.push('sponsor=1');", page);
         Assert.Contains("if (graphicsShown.size && !offProgram) said.push", page);
+        // Not heard from OBS yet is null, not "on the program" (lookback).
+        Assert.Contains("let offProgram = null;", page);
+        Assert.Contains("if (said.length && offProgram === false) said.push('prog=1');", page);
         // A made-up race still never asks: it does not poll at all.
         Assert.Contains("if (DEMO) d = demoState();", page);
     }
@@ -160,4 +171,108 @@ public sealed class BugHunt29_OverlayTests : IDisposable
         Assert.Equal(0.5 * 1f, StreamingVoiceLine.Sample(16384, 1f), 5);
         Assert.Equal(30000 / 32768.0, StreamingVoiceLine.Sample(30000, 1f), 5);
     }
+
+    // ------------------------------------------------- lookback (1 Dec 2026)
+
+    [Fact]
+    public void Lookback_NoLinkToObs_StillCounts()
+    {
+        // A club with an overlay added to OBS by hand, and race video off.
+        Assert.True(SponsorStream.MaybeStreaming(null));
+        Assert.True(SponsorStream.MaybeStreaming(ObsStatus.Off));
+        // A link to another PC that dropped.
+        Assert.True(SponsorStream.MaybeStreaming(new ObsStatus { Connected = true, Streaming = true, StreamKnown = true }.LinkGone()));
+        // Connected, but OBS hasn't said yet.
+        Assert.True(SponsorStream.MaybeStreaming(new ObsStatus { Connected = true }));
+
+        TenSecondsOfPolls(SponsorStream.Counts(() => SponsorStream.MaybeStreaming(null), null, heardOnProgram: false));
+
+        Assert.Equal(10, SponsorStream.SecondsOn(Night)["s1"]);
+    }
+
+    [Fact]
+    public void Lookback_LinkUpAndObsSaysNotStreaming_CountsNothing()
+    {
+        var notStreaming = new ObsStatus { Connected = true, StreamKnown = true, Streaming = false };
+
+        Assert.False(SponsorStream.MaybeStreaming(notStreaming));
+        Assert.True(SponsorStream.MaybeStreaming(notStreaming with { Streaming = true }));
+
+        TenSecondsOfPolls(SponsorStream.Counts(() => SponsorStream.MaybeStreaming(notStreaming), null, heardOnProgram: false));
+
+        Assert.Empty(SponsorStream.SecondsOn(Night));
+    }
+
+    [Fact]
+    public void Lookback_OverlayLoadedBehindStartingSoon_CountsNothingUntilOnTheProgram()
+    {
+        // Streaming, HeatCaller has Starting soon on the program, and the
+        // page has heard nothing from OBS.
+        TenSecondsOfPolls(SponsorStream.Counts(() => true, () => true, heardOnProgram: false));
+        Assert.Empty(SponsorStream.SecondsOn(Night));
+
+        // OBS puts the page's scene on: it says so, and is counted.
+        Assert.True(SponsorStream.Counts(() => true, () => true, heardOnProgram: true));
+        // The race's scene asked for: no card, counted whatever the page heard.
+        Assert.True(SponsorStream.Counts(() => true, () => false, heardOnProgram: false));
+        // Heard on the program is never counted while OBS says it isn't streaming.
+        Assert.False(SponsorStream.Counts(() => false, () => false, heardOnProgram: true));
+        // A card question that throws is taken as a card.
+        Assert.False(SponsorStream.Counts(() => true, () => throw new InvalidOperationException(), heardOnProgram: false));
+        Assert.True(SponsorStream.Counts(() => true, null, heardOnProgram: false));
+    }
+
+    [Fact]
+    public void Lookback_ACardIsOnTheProgramOnlyWhenHeatCallerCanTell()
+    {
+        Assert.True(SponsorStream.CardOnProgram(true, "", true, ObsSetupPlan.StartingSoon));
+        Assert.True(SponsorStream.CardOnProgram(true, null, true, ObsSetupPlan.BeRightBack));
+        // The race's own scenes.
+        Assert.False(SponsorStream.CardOnProgram(true, "", true, ""));
+        Assert.False(SponsorStream.CardOnProgram(true, "", true, null));
+        // No link: HeatCaller can't tell.
+        Assert.False(SponsorStream.CardOnProgram(false, "", true, ObsSetupPlan.StartingSoon));
+        // A scene change OBS hasn't answered yet: can't tell what it shows.
+        Assert.False(SponsorStream.CardOnProgram(true, ObsSetupPlan.StartingSoon, true, ObsSetupPlan.StartingSoon));
+        // An overlay added by hand to the club's own scenes: HeatCaller's
+        // cards were never put there, so the logo is counted.
+        Assert.False(SponsorStream.CardOnProgram(true, "", false, ObsSetupPlan.StartingSoon));
+    }
+
+    [Fact]
+    public void Lookback_TheLaptopHearsThePageSayItIsOnTheProgram()
+    {
+        // The page's poll with prog=1 reaches the count as heard on the program.
+        var server = Source("WebServerService.cs");
+        Assert.Contains("_sponsorUpId, _presentedIds, DateTime.UtcNow, context.Request.QueryString[\"prog\"] == \"1\");", server, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Lookback_AClosedWindowLetsGoOfItsQuestions_OnlyItsOwn()
+    {
+        Func<bool> mine = () => true;
+        Func<bool> theirs = () => true;
+
+        Assert.Null(SponsorStream.LetGoOf(mine, mine));
+        Assert.Same(theirs, SponsorStream.LetGoOf(theirs, mine));
+        Assert.Null(SponsorStream.LetGoOf(null, mine));
+    }
+
+    private static string RepoRoot
+    {
+        get
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+
+            while (dir is not null && !System.IO.File.Exists(Path.Combine(dir.FullName, "check.cmd")))
+            {
+                dir = dir.Parent;
+            }
+
+            return dir?.FullName ?? throw new InvalidOperationException("Couldn't find the repo root");
+        }
+    }
+
+    private static string Source(string fileName) =>
+        System.IO.File.ReadAllText(Path.Combine(RepoRoot, "HeatCaller", "HeatCaller", fileName));
 }

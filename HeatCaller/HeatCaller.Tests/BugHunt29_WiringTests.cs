@@ -14,7 +14,23 @@ public sealed class BugHunt29_WiringTests
     {
         var pages = Source("MainForm.Pages.cs");
 
-        Assert.Contains("SponsorStream.OnTheStream = () => _obsLink?.Status is { Connected: true, Streaming: true };", pages, StringComparison.Ordinal);
+        // Bug hunt 29 lookback: refused only when the link is up and OBS says
+        // it isn't streaming, and not while HeatCaller has a card on the program.
+        Assert.Contains("Func<bool> onTheStream = () => SponsorStream.MaybeStreaming(_obsLink?.Status);", pages, StringComparison.Ordinal);
+        Assert.Contains("SponsorStream.CardOnProgram(link.Status.Connected, link.UnconfirmedScene, _obsCollectionCurrent, _streamFlow?.TopTailWanted);", pages, StringComparison.Ordinal);
+        Assert.Contains("SponsorStream.OnTheStream = onTheStream;", pages, StringComparison.Ordinal);
+        Assert.Contains("SponsorStream.OnACard = onACard;", pages, StringComparison.Ordinal);
+        Assert.DoesNotContain("_obsLink?.Status is { Connected: true, Streaming: true }", pages, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Lookback_A_closed_window_lets_go_of_the_sponsor_questions()
+    {
+        // Bug hunt 29 lookback: every test that builds a whole main window
+        // left its questions wired after the window was gone.
+        var pages = Source("MainForm.Pages.cs");
+
+        Assert.Contains("Disposed += (_, _) => SponsorStream.LetGo(onTheStream, onACard);", pages, StringComparison.Ordinal);
     }
 
     [Fact]
