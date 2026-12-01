@@ -2726,7 +2726,8 @@ function hcVideoRefused(answered, state, stillMs, waitedMs, blocked) {
 // stops Listen too. box: the player, which the button sits over;
 // o.startMuted: play without sound (a player put back by itself, with no
 // tap to allow sound - bug hunt 19 #39: it never stops Listen);
-// o.onSound: told when Tap for sound is tapped.
+// o.onSound: told when Tap for sound is tapped; o.onGiveUp: told when the
+// phone refused the sound and the video plays muted instead.
 function hcVideoAutoplay(frame, box, o) {
   o = o || {};
   const say = (func, args) => {
@@ -2748,6 +2749,7 @@ function hcVideoAutoplay(frame, box, o) {
     say('playVideo');
     muted = true;
     sound.hidden = false;
+    try { if (typeof o.onGiveUp === 'function') o.onGiveUp(); } catch (e) { /* the page's own business */ }
   };
   const sound = hcVel('button', 'go quiet hcvsound', 'Tap for sound');
   sound.type = 'button';
@@ -10571,6 +10573,16 @@ const LIVE_VIDEO_JS = `
   // other): Listen stops and the video docks with its sound. A Listen tap
   // that gave the video up earlier is overruled, as Watch live overrules it.
   let watchAsked = false;
+  // When it was asked (Date.now()), for the two minutes below.
+  let watchAskedAt = 0;
+  // WHY (1 Dec 2026, bug hunt 29 lookback): a Watch tap waiting for the
+  // stream had no time limit, so a tap at 5:30 with nothing streaming yet
+  // docked the video with its sound when the phone was unlocked at 7:30,
+  // long after the driver had stopped waiting. A tap is honoured with its
+  // sound for two minutes; after that the video docks muted, as a player
+  // put back by itself does. Leaving the page forgets it.
+  const WATCH_ASK_MS = 2 * 60 * 1000;
+  try { window.addEventListener('pagehide', () => { watchAsked = false; }); } catch (e) { /* no page events here */ }
   // The player on show was put back by itself, muted (open, byTap false).
   let shownQuiet = false;
   window.hcWatchAsked = () => {
@@ -10599,6 +10611,7 @@ const LIVE_VIDEO_JS = `
       // docks the video once the stream is on, as Home's Watch link does.
       try { if (typeof window.hcStopListen === 'function') window.hcStopListen(); } catch (e) { /* not listening */ }
       watchAsked = true;
+      watchAskedAt = Date.now();
       return;
     }
     keep(small ? 'small' : 'open');
@@ -10634,7 +10647,16 @@ const LIVE_VIDEO_JS = `
     f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     box.appendChild(f);
     dock.appendChild(box);
-    hcVideoAutoplay(f, box, { startMuted: quiet, onSound: () => { if (shown === id) shownQuiet = false; } });
+    // WHY (1 Dec 2026, bug hunt 29 lookback): a player opened with its
+    // sound that the phone refused plays muted under Tap for sound, but
+    // shownQuiet stayed false, so a second Watch tap on Home only stopped
+    // Listen and left the silent player as it was. A refused one counts as
+    // muted now, and that tap opens it again with its sound.
+    hcVideoAutoplay(f, box, {
+      startMuted: quiet,
+      onSound: () => { if (shown === id) shownQuiet = false; },
+      onGiveUp: () => { if (shown === id && f.isConnected !== false) shownQuiet = true; },
+    });
     // On the video's own corner, so the note above it never sits under them.
     box.appendChild(controls());
     const notes = [lowLatency ? 'The video runs a few seconds behind the timing.' : 'The video runs about 20 s behind the timing.'];
@@ -10773,8 +10795,12 @@ const LIVE_VIDEO_JS = `
         small = was === 'small';
         // The driver's own Watch tap (not ?watch=1 on the address, which
         // docks without playing): remembered, and with its sound (#R3).
-        const tapped = watchAsked && !listenShut;
-        if (tapped) keep(small ? 'small' : 'open');
+        // Only within two minutes of the tap (bug hunt 29 lookback, above).
+        const tapped = watchAsked && !listenShut && Date.now() - watchAskedAt <= WATCH_ASK_MS;
+        // WHY (1 Dec 2026, bug hunt 29 lookback): not for a stream that can
+        // only open in YouTube - no player docks for it, so "open" was
+        // remembered for a player that never showed.
+        if (tapped && !liveOpenOnly) keep(small ? 'small' : 'open');
         open(liveId, false, tapped);
       }
       watchAsked = false;
