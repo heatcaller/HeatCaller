@@ -1978,25 +1978,12 @@ public sealed partial class WebServerService
                 // for the reason AddIdsAndGrid gives.
                 // A stream page with its sponsor graphic up says so (overlay
                 // plan section 5): the logo up now is counted as on screen.
-                if (context.Request.QueryString["sponsor"] == "1")
-                {
-                    SponsorStream.Shown(_sponsorUpId, DateTime.UtcNow);
-                }
-
                 // And the "presented by" graphics it has just put up, by
-                // moment name - counted for that moment's sponsor.
-                if (context.Request.QueryString["shown"] is { Length: > 0 and <= 200 } shown)
-                {
-                    var ids = _presentedIds;
-
-                    foreach (var moment in shown.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(8))
-                    {
-                        if (ids.TryGetValue(moment, out var sponsorId))
-                        {
-                            SponsorStream.GraphicShown(sponsorId, moment, DateTime.UtcNow);
-                        }
-                    }
-                }
+                // moment name - counted for that moment's sponsor. Both only
+                // while OBS is streaming (bug hunt 29 #R1, see
+                // SponsorStream.Counts). A ?demo=1 page never asks at all.
+                CountWhatTheStreamShowed(context.Request.QueryString["sponsor"], context.Request.QueryString["shown"],
+                    _sponsorUpId, _presentedIds, DateTime.UtcNow);
 
                 WriteJson(context, _publishedState);
                 break;

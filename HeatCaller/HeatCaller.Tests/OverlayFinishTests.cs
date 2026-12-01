@@ -159,7 +159,7 @@ public sealed class OverlayFinishTests
 
         Assert.Contains("said.push('shown=' + encodeURIComponent([...graphicsShown].join(',')));", page);
         Assert.Contains("shownBy(d, 'FastestLap');", page);
-        Assert.Contains("momentQueue.push(m)", page);
+        Assert.Contains("momentQueue.push(Object.assign({}, m, { key: named,", page);
         Assert.True(JsonDocument.Parse(server.BuildStateJson()).RootElement.TryGetProperty("bests", out _));
     }
 }

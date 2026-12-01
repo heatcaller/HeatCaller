@@ -77,6 +77,38 @@ internal static class SponsorStream
         return spread[(int)(slot % spread.Count)];
     }
 
+    /// <summary>
+    /// Whether OBS is sending the stream out right now, set by the window
+    /// that holds the OBS link. Null (not wired) counts as before.
+    /// </summary>
+    internal static Func<bool>? OnTheStream { get; set; }
+
+    /// <summary>
+    /// WHY (1 Dec 2026, bug hunt 29 #R1): every poll that said "sponsor
+    /// graphic up" was counted, and the between card in OBS asks about once
+    /// a second from Set up OBS onward, all night, streaming or not - so the
+    /// report sent to the sponsor said their logo was on the stream for
+    /// about as long as OBS was open. A logo is only counted, and a
+    /// "presented by" graphic only counted, while OBS says it is streaming.
+    /// A question that throws is taken as not streaming.
+    /// </summary>
+    internal static bool Counts()
+    {
+        if (OnTheStream is not { } live)
+        {
+            return true;
+        }
+
+        try
+        {
+            return live();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static readonly object Gate = new();
     private static DateTime _night;
     private static readonly Dictionary<string, double> Seconds = new(StringComparer.Ordinal);
@@ -338,5 +370,6 @@ internal static class SponsorStream
         }
 
         Changed = null;
+        OnTheStream = null;
     }
 }
