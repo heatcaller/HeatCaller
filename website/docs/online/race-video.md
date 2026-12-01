@@ -56,7 +56,7 @@ Under the lights, a strip says what **Go live** and **Test the stream** are doin
 
 **The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live and everything works, the rows fold away and the six lights under the buttons stand for them. **Show each part** under the lights shows the rows again, and **Hide each part** folds them; a row you open and close again folds back by itself.
 
-Under the rows, a line reminds you: "This event is streamed: put the notice on the door (Print the notice, under Sound), and keep the camera off the pits."
+At the top of the page, a line reminds you: "This event is streamed: put the notice on the door, and keep the camera off the pits." **Print the notice** is under it.
 
 On **Race Control**, the Next Up bar has a **STREAM** block with the worst light's words in its color, or "All good". Click it to open the **Stream** page. The **Ready to race** checklist has a line for the stream too: "test the stream (Stream page)" until **Test the stream** has passed tonight.
 
@@ -320,7 +320,7 @@ The row shows the level, for example "Level -14 LUFS · peak -3 dB · OBS is lis
 
 ### This event is streamed
 
-The page reminds you, under the rows, to put a notice on the door and to keep the camera off the pits. **Print the notice** opens a page to print, "This event is streamed", saying the club streams tonight's racing and that anyone who'd rather not be on the stream should tell the race director.
+The page reminds you, at its top, to put a notice on the door and to keep the camera off the pits. **Print the notice**, under that line, opens a page to print, "This event is streamed", saying the club streams tonight's racing and that anyone who'd rather not be on the stream should tell the race director.
 
 ## The Drivers' phones row
 
