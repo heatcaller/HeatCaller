@@ -42,7 +42,9 @@ The **Race video (YouTube)** settings used to be on the **Club Website** page. T
 | **Be right back** | You're live and viewers are looking at a problem: the camera has gone black or frozen, or OBS has lost YouTube. |
 | **Stop** | You're live. |
 
-Under the main button, a strip says what **Go live** and **Test the stream** are doing as they go, with the stream key (behind **Show**) when OBS is on a second PC, and **Copy chapters** after the stream.
+Under the buttons are a thin line and the six lights, **Camera**, **Sound**, **Upload**, **YouTube**, **HeatCaller** and **Phones**, in the order the picture travels. They're always there. Each light is its row's light, and clicking one opens its row. While **Go live**, **Test the stream** or another long button is working, the line and the lights show what it's doing (see [While it works](#while-it-works)).
+
+Under the lights, a strip says what **Go live** and **Test the stream** are doing as they go, with the stream key (behind **Show**) when OBS is on a second PC, and **Copy chapters** after the stream.
 
 **What people see** is OBS's own picture, every few seconds: what YouTube gets, drawn on black, as viewers see it. The line under it says which scene OBS is showing, for example "OBS is showing: Starting soon (until the first heat is staged)". The buttons under it put a scene on: **Starting soon**, **Racing** or **Be right back**. While you're live, **Starting soon** asks first, since viewers see it straight away. HeatCaller switches the scenes with the race by itself, so you rarely need them.
 
@@ -52,7 +54,7 @@ Under the main button, a strip says what **Go live** and **Test the stream** are
 
 **The guide** is **Set up streaming** until each step has worked once on this laptop. After that it's one line, unless something stops working: then it's the fix guide (see [When something stops working](#when-something-stops-working)).
 
-**The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live, a line of six lights sits above the rows, and when everything works the rows fold into it. Click a light to open its row. **Show each part** under the lights shows the rows again, and **Hide each part** folds them; a row you open and close again folds back by itself.
+**The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live and everything works, the rows fold away and the six lights under the buttons stand for them. **Show each part** under the lights shows the rows again, and **Hide each part** folds them; a row you open and close again folds back by itself.
 
 Under the rows, a line reminds you: "This event is streamed: put the notice on the door (Print the notice, under Sound), and keep the camera off the pits."
 
@@ -155,6 +157,23 @@ It stops, and says why in a box, when:
 Pressing **Go live** again carries on from where it stopped. Nothing is made twice: there's one broadcast a night and one club stream key.
 
 With OBS on a second PC, start OBS there yourself; **Go live** then shows the stream key to paste, as before.
+
+### While it works
+
+**Go live** can take a minute, mostly waiting on OBS to open and on YouTube. While it works, the page shows what it's doing and whose turn it is, so you can tell a slow step from a stuck one:
+
+- **The button you pressed** fills from the left as the steps get done and names the step, for example "Start OBS...". Once this laptop has timed a step a few times, it also counts down: "About 24 s · Start OBS". If a step runs past its usual time, the countdown goes and the button just names the step again.
+- **The line under the buttons** has a soft glow that travels along it while HeatCaller is working. While HeatCaller is waiting on OBS, YouTube or the internet, the glow sits at the right-hand end and fades in and out.
+- **The light for the part being worked on** shows "…" with a ring around it, and dots move along the line into it: solid dots while HeatCaller works, hollow ones while it waits. The light is in the accent color while HeatCaller works, and grey while it waits.
+- **The words under the lights** say who it's waiting on ("Waiting on OBS."). If a step runs well past its usual time, they say "Taking longer than usual." and why, and for a step with a limit, how long HeatCaller gives it, for example "HeatCaller gives it up to 45 s." for OBS to open.
+
+When it's your turn, nothing moves: the line and the light turn amber. In the middle of **Test the stream**, ticking "YouTube Studio shows the picture" is your turn, and the button says "YouTube Studio: your turn" until you do. When **Go live** stops for you, for example to pick the camera or to press **Start Streaming** in OBS, the line stays amber for a minute and the buttons are back; when something stops it, the line is red for a minute. Either way the strip says why, and a stop says it in a box too.
+
+After OBS starts sending, YouTube takes 10 to 30 seconds to show the stream. **Stop** and **Be right back** are back straight away, but the line and the **YouTube** light keep going until YouTube says the stream is live. If it hasn't after a minute, the words say "YouTube hasn't shown the stream yet. Check YouTube Studio."
+
+**Set up OBS**, **Measure**, **Lower the quality** and **Use the club's stream key instead** show the same while they work.
+
+If **Animation effects** is off in Windows (**Settings → Accessibility → Visual effects**), nothing moves: the line and the light change color, and the words and the button still say each step.
 
 ### Be right back
 

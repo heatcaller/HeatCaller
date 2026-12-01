@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HeatCaller · Stream page: motion while it works (mockups)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#0d0a19;--page:#150f27;--side:#110c20;--card:#1c1534;--card2:#231a40;--line:#33285a;--text:#f2edff;--muted:#a69cc9;--dim:#6f6696;
+--pink:#ff2d95;--pink2:#ff5aac;--cyan:#22d3ee;--green:#34d399;--amber:#fbbf24;--red:#f87171;--note:#fff7d6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Bahnschrift,"Segoe UI",system-ui,sans-serif;font-size:14px}
+h1{font-size:20px;margin:0}
+a{color:var(--cyan)}
+.top-bar{position:sticky;top:0;z-index:5;background:#0b0816ee;border-bottom:1px solid var(--line);padding:10px 18px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+.tabs button,.ctl button,.ctl select{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+.tabs button.on{background:var(--pink);border-color:var(--pink);color:#fff}
+.ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--muted)}
+.ctl label{display:flex;gap:5px;align-items:center}
+.ctl input[type=range]{width:220px}
+.wrap{padding:16px 18px 60px;max-width:1280px}
+.intro{color:var(--muted);max-width:1000px;line-height:1.45;margin:4px 0 14px}
+.intro b{color:var(--text)}
+
+/* The app frame: today's Stream page (option H, as built). */
+.app{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--page);min-height:640px}
+.side{width:150px;background:var(--side);border-right:1px solid var(--line);padding:12px 0;flex:none}
+.side div{padding:7px 16px;color:var(--dim);font-size:13px}
+.side .here{color:var(--text);background:#ff2d9522;border-left:3px solid var(--pink);padding-left:13px}
+.pg{flex:1;padding:14px 18px;min-width:0}
+.hdr{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.hdr .name{font-weight:700;letter-spacing:.08em}
+.hdr .line{color:var(--muted);flex:1;min-width:200px}
+.btn{border-radius:6px;padding:8px 14px;font:inherit;border:1px solid var(--line);background:var(--card2);color:var(--text);white-space:nowrap;position:relative;overflow:hidden}
+.btn.primary{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:600}
+.btn.off{opacity:.45}
+.btn.stop{background:#7f1d1d;border-color:#b91c1c}
+.btn.amber{background:var(--amber);border-color:var(--amber);color:#1a1200;font-weight:600}
+.btn .cap{position:relative;z-index:1}
+.btn .fill{position:absolute;left:0;top:0;bottom:0;background:#ff2d95;z-index:0}
+.zone{margin-top:12px}
+.strip{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-height:54px}
+.strip .sum{color:var(--muted);font-size:12.5px;margin-bottom:6px}
+.strip .now{font-size:15px}
+.strip .why{color:var(--muted);font-size:12.5px;margin-top:4px}
+.toprow{display:flex;gap:12px;margin-top:12px}
+.pic{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px}
+.pic h4{margin:0 0 6px;font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.screen{background:#000;border-radius:4px;display:flex;align-items:flex-end;justify-content:flex-start;color:#fff;font-size:12px;padding:6px}
+.guide{margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px;color:var(--muted);display:flex;justify-content:space-between}
+.rows{margin-top:12px;display:flex;flex-direction:column;gap:6px}
+.row{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px;display:flex;align-items:center;gap:10px;transition:none}
+.row .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.row .nm{width:140px;font-weight:600}
+.row .wd{color:var(--muted);flex:1}
+.row .open{color:var(--dim);font-size:12px}
+.row .body{flex-basis:100%;margin:6px 0 0 22px;color:var(--text)}
+.rowwrap{flex-wrap:wrap}
+
+/* Signal path (option B) */
+.path{display:flex;align-items:center;gap:0;margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px 18px 12px}
+.node{display:flex;flex-direction:column;align-items:center;gap:6px;width:96px;flex:none;position:relative}
+.node .ring{width:30px;height:30px;border-radius:50%;border:3px solid var(--dim);display:flex;align-items:center;justify-content:center;font-size:13px}
+.node .lb{font-size:12.5px;color:var(--muted)}
+.node .tag{position:absolute;top:-14px;font-size:11px;white-space:nowrap}
+.wire{flex:1;height:3px;background:var(--line);position:relative;margin-bottom:22px;min-width:30px}
+.wire .pk{position:absolute;top:-3px;width:9px;height:9px;border-radius:50%}
+
+/* Rail (option A) */
+.rail{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}
+.chip{border:1px solid var(--line);border-radius:14px;padding:4px 10px;font-size:12.5px;color:var(--dim);position:relative;overflow:hidden;white-space:nowrap}
+.chip .t{color:var(--muted);margin-left:5px;font-variant-numeric:tabular-nums}
+.chip.done{color:var(--text);border-color:#34d39966}
+.chip.skip{border-style:dashed;color:var(--dim);font-size:11.5px}
+.chip.run{color:#fff;border-color:var(--cyan)}
+.chip.wait{color:#fff;border-color:var(--muted)}
+.chip.you{color:#1a1200;background:var(--amber);border-color:var(--amber)}
+.chip.stop{color:#fff;background:#7f1d1d;border-color:var(--red)}
+.chip .sh{position:absolute;top:0;bottom:0;width:40%;pointer-events:none}
+
+/* Lanes (option F) */
+.lanes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;position:relative}
+.lane{border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:74px;position:relative;z-index:1}
+.lane h5{margin:0 0 4px;font-size:12px;color:var(--muted);font-weight:600}
+.lane .lw{font-size:13.5px}
+.baton{position:absolute;top:0;bottom:0;border-radius:8px;z-index:0}
+.trail{color:var(--muted);font-size:12px;margin-top:8px}
+
+/* Heartbeat (option E) */
+.beat{height:4px;background:var(--line);border-radius:2px;position:relative;overflow:hidden;margin:6px 0 8px}
+.beat .cm{position:absolute;top:0;bottom:0;width:22%;border-radius:2px}
+.ringsvg{vertical-align:middle;margin-right:6px}
+
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+.nb{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;line-height:1.45}
+.nb h3{margin:0 0 6px;font-size:14px;color:var(--pink2)}
+.nb ul{margin:0;padding-left:18px}
+.nb li{margin:2px 0}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12.5px;margin:10px 0 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.newtag{font-size:10.5px;color:var(--note);border:1px solid #fff7d655;border-radius:4px;padding:0 4px;margin-left:6px;vertical-align:1px}
+.small{font-size:12px;color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="top-bar">
+  <h1>Stream page · motion while it works</h1>
+  <div class="tabs" id="tabs"></div>
+  <div class="ctl">
+    <label>Script <select id="scen"></select></label>
+    <label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+    <label><input type="checkbox" id="reduced"> Windows "Show animations" off</label>
+    <button id="restart">Press it again</button>
+    <button id="pause">Pause</button>
+    <input type="range" id="scrub" min="0" max="1000" value="0">
+    <span id="clock" class="small"></span>
+  </div>
+</div>
+<div class="wrap">
+  <p class="intro" id="intro"></p>
+  <div class="app">
+    <div class="side">
+      <div>Race Control</div><div>Program</div><div>Drivers</div><div>Voice</div><div>Local Screens</div><div>Club Website</div><div class="here">Stream</div><div>Setup</div>
+    </div>
+    <div class="pg">
+      <div class="hdr">
+        <span class="name">STREAM</span>
+        <span class="line" id="hdrLine"></span>
+        <button class="btn" id="testBtn">Test the stream</button>
+        <button class="btn primary" id="mainBtn"><span class="cap">Go live</span></button>
+      </div>
+      <div class="zone" id="beatZone"></div>
+      <div class="zone strip" id="strip"></div>
+      <div class="toprow">
+        <div class="pic"><h4>What people see</h4><div class="screen" style="width:300px;height:169px" id="onair">Starting soon</div></div>
+        <div class="pic" style="flex:1"><h4>Graphics</h4><div class="small">Look: Race night (auto) · follows the race by itself</div><div class="small" style="margin-top:6px">9 of 16 showing</div></div>
+        <div class="pic"><h4>Camera</h4><div class="screen" style="width:160px;height:90px" id="cam">No picture yet</div></div>
+      </div>
+      <div class="guide"><span>Set up · all six done</span><span style="color:var(--cyan)">Change the setup</span></div>
+      <div id="pathZone"></div>
+      <div class="rows" id="rows"></div>
+    </div>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--cyan)"></i>HeatCaller is working (Accent)</span>
+    <span><i style="background:var(--muted)"></i>Waiting on OBS, YouTube or the internet (Muted)</span>
+    <span><i style="background:var(--amber)"></i>Needs you (Warning; motion stops)</span>
+    <span><i style="background:var(--green)"></i>Done</span>
+    <span><i style="background:var(--red)"></i>Stopped (motion stops)</span>
+    <span><span class="newtag">new</span> words not in the app today</span>
+  </div>
+  <div class="notes" id="notes"></div>
+</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- the script every option plays
+// Words are the app's own (OneClick.cs, StreamNightFlow.cs, StreamWiring.cs, UploadCheck.cs) except those marked nw (new).
+const STEP = {
+  video:    {label:"Race video",     w:"Turning on race video...", who:"hc", row:null, node:4},
+  net:      {label:"Internet",       w:"Checking the internet...", nw:true, who:"net", row:"Upload", node:2, why:"Venue Wi-Fi with a sign-in page answers slowly, or not at all."},
+  server:   {label:"Phone pages",    w:"Starting the phone pages server (OBS's graphics and sound come from it)...", who:"hc", row:"Drivers' phones", node:4},
+  obs:      {label:"Start OBS",      w:"Starting OBS...", who:"obs", row:"Camera and OBS", node:0, why:"OBS loads its plugins and browser sources on a first start, and Windows may be asking about OBS and the network."},
+  measure:  {label:"Upload speed",   w:"Measuring the upload speed (about ten seconds)...", who:"net", row:"Upload", node:2},
+  setup:    {label:"Set up OBS",     w:"Setting up OBS for HeatCaller...", who:"hc", row:"Camera and OBS", node:0, why:"OBS is loading HeatCaller's scenes; a slow laptop takes longer the first time."},
+  camera:   {label:"Camera",         w:"Picking the camera...", who:"hc", row:"Camera and OBS", node:0},
+  ytstream: {label:"YouTube stream", w:"Getting the club's YouTube stream ready...", who:"yt", row:"YouTube", node:3, why:"YouTube is slow to answer tonight."},
+  key:      {label:"Key into OBS",   w:"Putting the stream key into OBS...", nw:true, who:"obs", row:"Camera and OBS", node:0},
+  broadcast:{label:"Broadcast",      w:"Making tonight's broadcast on YouTube...", who:"yt", row:"YouTube", node:3, why:"YouTube is slow to answer tonight."},
+  obssend:  {label:"OBS sends",      w:"OBS is starting to stream...", nw:true, who:"obs", row:"Upload", node:2},
+  ytsees:   {label:"YouTube live",   w:"Waiting for YouTube to show the stream...", nw:true, who:"yt", row:"YouTube", node:3, why:"YouTube takes 10 to 30 seconds to show a new stream. Nothing to do."},
+  // Test the stream's checks (StreamWiring.TestLines)
+  tObs:     {label:"OBS connected",  w:"OBS is connected.", who:"hc", row:"Camera and OBS", node:0},
+  tSend:    {label:"OBS sending",    w:"Waiting for OBS to start streaming...", who:"obs", row:"Camera and OBS", node:2},
+  tGfx:     {label:"Graphics page",  w:"Checking the graphics page...", who:"hc", row:"Graphics", node:4},
+  tSound:   {label:"Stream sound",   w:"Checking the stream sound...", nw:true, who:"hc", row:"Sound", node:1},
+  tStudio:  {label:"YouTube Studio", w:"Check YouTube Studio shows the picture, then tick the box below.", who:"you", row:"YouTube", node:3},
+  tLink:    {label:"Plays on phones",w:"Asking YouTube whether the video plays on other sites...", who:"yt", row:"Drivers' phones", node:5},
+};
+const ROWS = ["Camera and OBS","Graphics","Sound","YouTube","Upload","Drivers' phones"];
+const ROWWORDS = {"Camera and OBS":"OBS closed · Facecam picked","Graphics":"Race night (auto)","Sound":"Stream sound on","YouTube":"Signed in · Riverside RC","Upload":"39.4 Mbps up, measured last week","Drivers' phones":"Race video on"};
+const NODES = ["Camera","Sound","Upload","YouTube","HeatCaller","Phones"];
+const WHO = {hc:"HeatCaller", obs:"OBS", yt:"YouTube", net:"the internet", you:"you"};
+const SUMMARY = "Go live will start OBS, set up OBS and pick the camera first.";
+
+// d: how long it really takes this time; e: the learned estimate (last five runs); b: the step's own bound (the code's timeout).
+const SCRIPTS = {
+  normal: {title:"Go live, OBS closed", runs:[{sum:SUMMARY, steps:[
+      ["video",0,"skip"],["net",0.9,1,5],["server",0,"skip"],["obs",9,10,45],["measure",10,10,12],["setup",6,7],["camera",1.2,1.5],
+      ["ytstream",2.5,3],["key",0.5,0.5],["broadcast",4,5],["obssend",1.5,2],["ytsees",12,15,60]],
+    end:{kind:"live", w:"Live on YouTube. Drivers' phones take the video by themselves.", d:5}}]},
+  slow: {title:"OBS slow to start", runs:[{sum:SUMMARY, steps:[
+      ["video",0,"skip"],["net",0.8,1,5],["server",0,"skip"],["obs",38,10,45],["measure",0,"skip"],["setup",9,7],["camera",1.2,1.5],
+      ["ytstream",2.5,3],["key",0.5,0.5],["broadcast",4,5],["obssend",1.5,2],["ytsees",14,15,60]],
+    end:{kind:"live", w:"Live on YouTube. Drivers' phones take the video by themselves.", d:5}}]},
+  you: {title:"Needs you: two cameras", runs:[
+    {sum:"Go live will set up OBS and pick the camera first.", steps:[["video",0,"skip"],["net",0.8,1,5],["server",0,"skip"],["obs",0,"skip"],["measure",0,"skip"],["setup",6,7],["camera",1.0,1.5]],
+     end:{kind:"you", w:"There's more than one camera. Pick the one to stream in Camera: in the Camera and OBS row, then press Go live again.", act:"Find cameras", d:8, then:"You picked Facecam and pressed Go live again."}},
+    {sum:"Go live carries on: OBS is set up already.", steps:[["video",0,"skip"],["net",0.8,1,5],["server",0,"skip"],["obs",0,"skip"],["measure",0,"skip"],["setup",0,"skip"],["camera",0.8,1.5],
+      ["ytstream",2.5,3],["key",0.5,0.5],["broadcast",4,5],["obssend",1.5,2],["ytsees",11,15,60]],
+     end:{kind:"live", w:"Live on YouTube. Drivers' phones take the video by themselves.", d:5}}]},
+  stop: {title:"Stops: no internet", runs:[{sum:SUMMARY, steps:[["video",0,"skip"],["net",5,1,5]],
+    end:{kind:"stop", w:"This laptop isn't reaching the internet. Check the Wi-Fi or cable, then press Go live again.", d:8}}]},
+  test: {title:"Test the stream", runs:[{sum:"Testing the stream, from the camera to drivers' phones. This takes about a minute.", steps:[
+      ["tObs",0.6,0.6],["tSend",6,5,120],["tGfx",1,1],["tSound",1,1],["tStudio",8,8],["tLink",9,10,120]],
+    end:{kind:"tested", w:"Stream tested at 8:14 pm: Everything works, from the camera to drivers' phones.", d:6}}]},
+};
+
+function build(script){
+  let t=0; const runs=[];
+  for(const r of script.runs){
+    const steps=[];
+    const start=t;
+    for(const [id,d,e,b] of r.steps){
+      const s=Object.assign({id},STEP[id]);
+      if(e==="skip"){ s.skip=true; s.start=s.end=t; }
+      else { s.start=t; s.d=d; s.e=e; s.b=b||null; s.end=t+d; t+=d; }
+      steps.push(s);
+    }
+    const stepsEnd=t; t+=r.end.d;
+    runs.push({sum:r.sum, steps, start, stepsEnd, end:t, endInfo:r.end});
+  }
+  return {runs, total:t+0.01, title:script.title};
+}
+
+function stateAt(B,t){
+  let run=B.runs.find(r=>t<r.end)||B.runs[B.runs.length-1];
+  const ri=B.runs.indexOf(run);
+  const steps=run.steps.map(s=>{
+    let status; if(s.skip) status="skip"; else if(t<s.start) status="pending"; else if(t>=s.end) status="done"; else status="run";
+    return Object.assign({},s,{status, el: status==="run"? t-s.start : (status==="done"? s.d:0)});
+  });
+  const cur=steps.find(s=>s.status==="run")||null;
+  let end=null;
+  if(t>=run.stepsEnd){ end=Object.assign({}, run.endInfo, {el:t-run.stepsEnd}); if(end.kind==="stop") steps.filter(s=>s.status==="done").slice(-1).forEach(s=>s.status="stopped"); if(end.kind==="you") steps.filter(s=>s.status==="done").slice(-1).forEach(s=>s.status="youstop"); }
+  // the learned countdown (option C): remaining = estimates of steps not done; fill never passes the running step's own share.
+  const timed=steps.filter(s=>!s.skip); const tot=timed.reduce((a,s)=>a+s.e,0);
+  let doneE=0; for(const s of timed){ if(s.status==="done"||s.status==="stopped") doneE+=s.e; }
+  let fill=doneE/tot, left=null, over=false;
+  if(cur && cur.who==="you"){ fill=doneE/tot; left=null; }
+  else if(cur){ const part=Math.min(cur.el, cur.e*0.9); fill=(doneE+part)/tot; over=cur.el>cur.e; left= over?null: Math.max(1,Math.round(timed.filter(s=>s.status==="pending").reduce((a,s)=>a+s.e,0)+cur.e-cur.el)); }
+  if(end) fill= end.kind==="live"||end.kind==="tested"?1:fill;
+  return {t, ri, run, steps, cur, end, fill, left, over, runEl:t-run.start};
+}
+
+// ---------------------------------------------------------------- helpers
+const $=id=>document.getElementById(id);
+const breathe=(t,p)=>0.5-0.5*Math.cos(2*Math.PI*t/p);
+const fmt=s=>{s=Math.floor(s);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");};
+const secs=s=>(s<1?"under 1":Math.round(s))+" s";
+
+const RAW={hc:"34,211,238",wait:"166,156,201",you:"251,191,36"};
+const kindOf=s=>s.who==="hc"?"hc":(s.who==="you"?"you":"wait");
+const esc=x=>String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;");
+const nw=s=>s.nw?'<span class="newtag">new</span>':'';
+// When "taking longer than usual" shows: half again over the learned time, and never before 3 s.
+const slow=s=>s && s.el>Math.max(3, s.e*1.5);
+function stepWords(S){
+  if(S.end) return esc(S.end.w);
+  if(S.cur) return esc(S.cur.w)+nw(S.cur);
+  return "";
+}
+
+// ---------------------------------------------------------------- the frame's shared parts
+function hdrLine(S){
+  if(S.end && S.end.kind==="live") return "Live · "+fmt(S.end.el)+" · 0 watching · 1080p30";
+  return "Not live · 39.4 Mbps up · 1080p30";
+}
+function onAirText(S){
+  if(scen==="test") return "On air: Starting soon";
+  if(S.end && S.end.kind==="live") return "On air: Starting soon";
+  const camDone=S.steps.some(s=>(s.id==="camera")&&s.status==="done")||S.ri>0;
+  return camDone? "Starting soon" : "No picture from OBS";
+}
+function mainBtn(S, opt){
+  const b=$("mainBtn");
+  if(S.end){
+    if(S.end.kind==="live"){ b.className="btn stop"; b.innerHTML='<span class="cap">Stop</span>'; return; }
+    if(S.end.kind==="you"){ b.className="btn amber"; b.innerHTML='<span class="cap">'+esc(S.end.act)+'</span>'; return; }
+    b.className="btn primary"; b.innerHTML='<span class="cap">Go live</span>'; return;
+  }
+  if(opt==="C"||opt==="H"){
+    b.className="btn"; b.style.minWidth="230px";
+    const f=Math.max(0.02,S.fill);
+    const cap=S.cur? (S.left!=null? "About "+S.left+" s · "+S.cur.label : S.cur.label+(S.cur.who==="you"?": your turn":"...")) : "Go live";
+    b.innerHTML='<span class="fill" style="width:'+(f*100).toFixed(1)+'%;opacity:.85"></span><span class="cap">'+esc(cap)+'</span>';
+    return;
+  }
+  b.style.minWidth=""; b.className="btn primary off"; b.innerHTML='<span class="cap">Go live</span>';
+}
+function rowsPlain(S){
+  return ROWS.map(r=>'<div class="row"><span class="dot" style="background:var(--green)"></span><span class="nm">'+r+'</span><span class="wd">'+ROWWORDS[r]+'</span><span class="open">Open</span></div>').join("");
+}
+function stripWordsOnly(S){
+  return '<div class="sum">'+esc(S.run.sum)+'</div><div class="now">'+stepWords(S)+'</div>';
+}
+
+// ---------------------------------------------------------------- the options
+const OPTS={};
+
+OPTS.T={name:"Today", intro:"<b>Today, as built.</b> The Going live strip's one line changes as each step starts, and the main button is greyed. Nothing on the page moves, so on the 38 seconds OBS can take to open the director can't tell a slow step from a stuck one.",
+ render(S,R){ $("strip").innerHTML=stripWordsOnly(S); $("rows").innerHTML=rowsPlain(S); $("pathZone").innerHTML=""; $("beatZone").innerHTML=""; },
+ notes:[["What the director sees",["One line of words that changes, e.g. \"Starting OBS...\". The words are good; nothing says the work is still going.","The button goes grey, which reads as \"broken\" as much as \"busy\".","Steps that were already done are skipped silently, so the run looks shorter or longer than expected for no visible reason."]],
+        ["What every option adds",["Something that keeps moving while the work goes on, and stops dead when it needs you or stops.","Who it's waiting on: HeatCaller working, waiting on OBS or YouTube, or waiting on you.","A sense of how far along it is, and words when a step runs long (\"Taking longer than usual\") before the director starts to worry."]]]};
+
+OPTS.A={name:"A · Step rail", intro:"<b>A · The step rail.</b> The Going live strip shows this run's steps as a row of chips. Steps that were already true show as small dashed chips (\"already done\"), the running one has a slow light passing across it and counts its own seconds, and finished ones keep their time. Motion lives in the strip; time is shown <i>per step</i>.",
+ render(S,R){
+  let h='<div class="sum">'+esc(S.run.sum)+'</div><div class="rail">';
+  for(const s of S.steps){
+    let cls="chip", inner=esc(s.label), sh="";
+    if(s.status==="skip"){ cls+=" skip"; inner="✓ "+inner+'<span class="t">already</span>'; }
+    else if(s.status==="done"){ cls+=" done"; inner='<span style="color:var(--green)">✓</span> '+inner+'<span class="t">'+secs(s.d)+'</span>'; }
+    else if(s.status==="stopped"){ cls+=" stop"; inner="✗ "+inner; }
+    else if(s.status==="youstop"){ cls+=" you"; inner="! "+inner; }
+    else if(s.status==="run"){
+      const k=kindOf(s); cls+= k==="hc"?" run":(k==="you"?" you":" wait");
+      inner=esc(s.label)+'<span class="t">'+secs(s.el)+'</span>';
+      if(!R && k!=="you"){ const p=((S.t*1.4/(k==="hc"?1.7:2.9))%1.4)-0.4; sh='<span class="sh" style="left:'+(p*100)+'%;background:linear-gradient(90deg,transparent,rgba('+RAW[k]+',.45),transparent)"></span>'; }
+      if(R && k!=="you") inner+=' <span class="t">now</span>';
+    }
+    h+='<span class="'+cls+'">'+sh+'<span style="position:relative">'+inner+'</span></span>';
+  }
+  if(S.end){ const k=S.end.kind; const c=k==="you"?"you":(k==="stop"?"stop":"done"); h+='<span class="chip '+c+'">'+(k==="you"?"You":k==="stop"?"Stopped":k==="tested"?"✓ Tested":"✓ Live")+'</span>'; }
+  h+='</div><div class="now">'+stepWords(S)+'</div>';
+  h+='<!--whom-->';
+  if(slow(S.cur)) h+='<div class="why">Taking longer than usual<span class="newtag">new</span> '+esc(S.cur.why||"")+'</div>';
+  if(S.cur && S.cur.b && S.cur.el>S.cur.e) h+='<div class="why">Up to '+S.cur.b+' s.</div>';
+  if(S.end && S.end.kind==="you" && S.end.el>S.end.d-2.5) h+='<div class="why">'+esc(S.end.then)+'</div>';
+  $("strip").innerHTML=h; $("rows").innerHTML=rowsPlain(S); $("pathZone").innerHTML=""; $("beatZone").innerHTML="";
+ },
+ notes:[["Where the motion lives, and what time it shows",["The Going live strip, which already says each step (L14). Only the running chip moves: a light crossing it every 1.7 s (2.9 s when waiting on someone else).","Per-step seconds, counting up on the running chip and kept on finished ones (\"Start OBS 9 s\"). No total estimate.","Skipped steps stay visible as dashed chips, so a short run isn't mysterious, and a second press after a stop shows the earlier work as already done (NE6)."]],
+        ["Good / bad",["Good: the most honest. It shows what really happened, step by step, and doubles as a record after the run. Uses the words the strip already has.","Good: cheap to draw: one small chip repaints, so it's safe beside OBS encoding.","Bad: eleven chips wrap to two lines at the largest text size. Needs a short label for each step (new words).","Bad: counting seconds up can make a long wait feel longer. That's why the bound (\"Up to 45 s\") only shows once the step is over its usual time."]]]};
+
+OPTS.B={name:"B · Signal path flows", intro:"<b>B · The signal path comes alive.</b> The six lights (Camera, Sound, Upload, YouTube, HeatCaller, Phones), today shown only while live, show for the whole run. Small dots travel along the wire into the part being worked on and its ring breathes; each part turns green as its steps finish. Motion lives in the lights; time isn't shown, only how far along the chain it's got.",
+ render(S,R){
+  $("strip").innerHTML='<div class="now">'+stepWords(S)+'</div>'+(slow(S.cur)?'<div class="why">Taking longer than usual<span class="newtag">new</span> '+esc(S.cur.why||"")+'</div>':'');
+  // a node's state: green when every step on it is done (or skipped), the running one's state, else idle.
+  const st=NODES.map((n,i)=>{ const mine=S.steps.filter(s=>s.node===i); if(S.cur&&S.cur.node===i) return kindOf(S.cur);
+     if(S.end&&S.end.kind==="stop"&&mine.some(s=>s.status==="stopped")) return "stop";
+     if(S.end&&S.end.kind==="you"&&i===0) return "you";
+     if(S.end&&(S.end.kind==="live"||S.end.kind==="tested")) return "green";
+     if(mine.length&&mine.every(s=>s.status==="done"||s.status==="skip")) return "green"; return "idle"; });
+  let h='<div class="path">';
+  NODES.forEach((n,i)=>{
+    const k=st[i]; let ring="var(--dim)", glow="", tag="";
+    if(k==="green") ring="var(--green)";
+    if(k==="hc"||k==="wait"){ const c=RAW[k]; ring="rgb("+c+")"; const g=R?0.5:breathe(S.t,k==="hc"?1.6:2.6); glow="box-shadow:0 0 "+(4+12*g)+"px rgba("+c+","+(0.3+0.5*g)+")"; tag='<span class="tag" style="color:rgb('+c+')">'+(k==="hc"?"working":"waiting on "+WHO[S.cur.who])+'</span>'; }
+    if(k==="you"){ ring="var(--amber)"; tag='<span class="tag" style="color:var(--amber)">needs you</span>'; }
+    if(k==="stop"){ ring="var(--red)"; tag='<span class="tag" style="color:var(--red)">stopped</span>'; }
+    const mark=k==="green"?'<span style="color:var(--green)">✓</span>':k==="stop"?'<span style="color:var(--red)">✗</span>':k==="you"?'<span style="color:var(--amber)">!</span>':"";
+    h+='<div class="node">'+tag+'<div class="ring" style="border-color:'+ring+';'+glow+'">'+mark+'</div><div class="lb">'+n+'</div></div>';
+    if(i<NODES.length-1){
+      // dots travel on the wire leading into the running node (from the left; into Camera they come from its right).
+      let pk="";
+      const target=S.cur? S.cur.node : -1; const into = target===i+1 || (target===0 && i===0);
+      if(into && S.cur && kindOf(S.cur)!=="you"){
+        const k2=kindOf(S.cur), c=RAW[k2], sp=k2==="hc"?2.4:3.6;
+        if(R){ pk='<div style="position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgb('+c+') 0 6px,transparent 6px 12px)"></div>'; }
+        else for(let j=0;j<3;j++){ let p=((S.t/sp)+j/3)%1; if(target===0) p=1-p; pk+='<span class="pk" style="left:calc('+(p*100)+'% - 4px);background:'+(k2==="hc"?'rgb('+c+')':'transparent')+';border:2px solid rgb('+c+');opacity:'+(0.35+0.65*Math.sin(Math.PI*p))+'"></span>'; }
+      }
+      const done = st[i]==="green" && st[i+1]==="green";
+      h+='<div class="wire" style="'+(done?'background:#34d39988':'')+'">'+pk+'</div>';
+    }
+  });
+  h+='</div>';
+  $("pathZone").innerHTML=h; $("rows").innerHTML=rowsPlain(S); $("beatZone").innerHTML="";
+ },
+ notes:[["Where the motion lives, and what time it shows",["The signal path (SignalPathControl), shown for the run as well as while live. Dots move along the wire into the part being worked on, three at a time, solid and quicker (each crosses in 2.4 s, one arriving every 0.8 s) when HeatCaller is working, hollow and slower (3.6 s) when it's waiting on OBS or YouTube.","No clock and no estimate: progress is how far along the chain it's got.","Teaches the chain (camera → OBS → upload → YouTube → phones) every night without a word of explanation, and it's the \"green flow of dots\" Asher already asked to keep."]],
+        ["Good / bad",["Good: the most \"broadcast\" feel, and reuses a control the page has. Ends on the live view the director already knows.","Bad: steps don't map one to one onto parts. Set up OBS, Start OBS and Picking the camera all land on Camera, so the dots sit in one place for 20 s or more. Needs the words line under it.","Bad: Race Control's STREAM block reads the same statuses, and must not change (Asher's rule). The run's state has to be drawn on the page only, never put into StreamChain."]]]};
+
+OPTS.C={name:"C · Learned fill", intro:"<b>C · The button fills, from this club's own times.</b> The On Air strip's rule, used on Go live. The main button fills from the left as the work gets done and counts down \"About 24 s · Start OBS\". The estimate is learned from the last five runs on this laptop. The fill never runs ahead of the step that's under way, and once a step runs over its estimate the countdown goes and the button just names the step. Motion lives on the button; time is shown as <i>time left</i>.",
+ render(S,R){
+  $("strip").innerHTML=stripWordsOnly(S)+(slow(S.cur)?'<div class="why">Taking longer than usual<span class="newtag">new</span> '+esc(S.cur.why||"")+'</div>':'')+(S.cur?'<div class="why small">The time is from this laptop\'s last five Go lives.<span class="newtag">new</span></div>':'');
+  $("rows").innerHTML=rowsPlain(S); $("pathZone").innerHTML=""; $("beatZone").innerHTML="";
+ },
+ notes:[["Where the motion lives, and what time it shows",["The main button: the one place the director is already looking after pressing it. The fill is the button's own pink.","Time left, learned per step (as AppSettings.OnAirReadyHistoryMs is for On Air), summed over the steps this run will really do, skips left out.","Honest: a step can only fill up to 90% of its own share until it's actually done, so the bar never says 90% while YouTube hasn't answered."]],
+        ["Good / bad",["Good: the smallest change, and a pattern the app already has (On Air, since 21 Oct). The countdown is what stops someone getting antsy: \"about 20 s\" is a promise.","Bad: the first run on a laptop has no history, so only step names show until it has one. A night with a slow venue line misleads the estimate (a per-step median of five, not a mean, softens this).","Bad: says nothing about who it's waiting on, and a wait on the person (pick the camera) has to turn the button into the fix, which is a sudden change on the very control that was filling."]]]};
+
+OPTS.D={name:"D · Rows light up", intro:"<b>D · The checklist rows work in place.</b> The row each step belongs to lights up: its light breathes in the accent colour while HeatCaller works and in grey while it waits on OBS or YouTube, and the step's words show inside the row. When a row's steps finish it turns green with one short pop. A wait on you opens the row with the control to use. Motion lives in the rows; time isn't shown.",
+ render(S,R){
+  $("strip").innerHTML=stripWordsOnly(S);
+  let h="";
+  for(const r of ROWS){
+    const mine=S.steps.filter(s=>s.row===r);
+    let col="var(--green)", glow="", words=ROWWORDS[r], body="", border="var(--line)", dim=false;
+    const run=S.cur&&S.cur.row===r;
+    if(run){ const k=kindOf(S.cur), c=RAW[k]; const still=R||k==="you"; const g=still?0.6:breathe(S.t,k==="hc"?1.6:2.6); col="rgb("+c+")"; glow="box-shadow:0 0 0 "+(still?3:2+4*g)+"px rgba("+c+","+(still?0.35:0.15+0.35*g)+")"; border="rgba("+c+",.7)";
+      body='<div class="body">'+esc(S.cur.w)+nw(S.cur)+(slow(S.cur)?'<div class="why">Taking longer than usual<span class="newtag">new</span> '+esc(S.cur.why||"")+'</div>':'')+'</div>'; words=k==="hc"?"Working...":k==="you"?"Needs you":"Waiting on "+WHO[S.cur.who]+"..."; }
+    else if(S.end&&S.end.kind==="you"&&r==="Camera and OBS"){ col="var(--amber)"; border="var(--amber)"; words="Needs you"; body='<div class="body">'+esc(S.end.w)+'<div style="margin-top:6px">Camera: <span class="btn" style="padding:3px 8px">Facecam ▾</span> <span class="btn" style="padding:3px 8px">Logitech C920 ▾</span></div></div>'; }
+    else if(S.end&&S.end.kind==="stop"&&mine.some(s=>s.status==="stopped")){ col="var(--red)"; border="var(--red)"; words="Stopped"; body='<div class="body">'+esc(S.end.w)+'</div>'; }
+    else if(mine.some(s=>s.status==="pending")){ col="var(--dim)"; dim=true; words="Next"; }
+    // the one short pop as a row finishes: 0.35 s after its last step ends.
+    const last=mine.filter(s=>!s.skip).map(s=>s.end).sort((a,b)=>b-a)[0];
+    if(!run && !R && last!=null && S.t>=last && S.t-last<0.35 && mine.every(s=>s.status==="done"||s.status==="skip")){ const p=(S.t-last)/0.35; glow="box-shadow:0 0 0 "+(6*(1-p))+"px rgba(52,211,153,"+(0.5*(1-p))+")"; }
+    h+='<div class="row rowwrap" style="border-color:'+border+';'+(dim?'opacity:.7':'')+'"><span class="dot" style="background:'+col+';'+glow+'"></span><span class="nm">'+r+'</span><span class="wd">'+esc(words)+'</span><span class="open">'+(body?'Close':'Open')+'</span>'+body+'</div>';
+  }
+  $("rows").innerHTML=h; $("pathZone").innerHTML=""; $("beatZone").innerHTML="";
+ },
+ notes:[["Where the motion lives, and what time it shows",["The checklist rows the page already has. The running row's light breathes (1.6 s working, 2.6 s waiting) and the step's words show inside the row, so status and place are one thing, the page's own rule (P2).","No time. \"Next\" on the rows still to come gives the order.","A wait on you is the row opened with its control, with no extra box."]],
+        ["Good / bad",["Good: fits H's design best: the guide's open row and the step being worked on are the same value, as phase 0's rule already wants.","Good: amber is kept for \"needs you\"; working is the accent colour and waiting is grey, so a busy row is never read as a problem.","Bad: the rows sit below the pictures, at the fold on a 1366 × 768 laptop; the director pressed Go live at the top. Needs the strip's line too.","Bad: the page moves rows open and closed during the run, which shifts everything below and can't be read from across the room."]]]};
+
+OPTS.E={name:"E · Patience line", intro:"<b>E · The patience line.</b> One thin line under the header, the full width of the page. A soft glow travels along it while HeatCaller works, then sits and breathes at the right end while it waits on someone else. The words beside it go up a level only when they need to: the step, then (past half again its usual time) \"Taking longer than usual\" with the reason, then for a step with a limit a small ring filling to \"up to 45 s\". Motion lives in one line; time is shown as <i>time against the limit</i>, and only when it's late.",
+ render(S,R){
+  let h='<div class="beat">';
+  if(S.cur && kindOf(S.cur)!=="you"){
+    const k=kindOf(S.cur), c=RAW[k];
+    if(R){ h+='<div class="cm" style="left:0;width:100%;background:rgba('+c+',.55)"></div>'; }
+    else if(k==="hc"){ const p=((S.t/2.4)%1)*1.3-0.25; h+='<div class="cm" style="left:'+(p*100)+'%;background:linear-gradient(90deg,transparent,rgb('+c+'),transparent)"></div>'; }
+    else { const g=breathe(S.t,2.6); h+='<div class="cm" style="left:78%;width:22%;background:linear-gradient(90deg,transparent,rgba('+c+','+(0.35+0.65*g)+'))"></div>'; }
+  } else if(S.end){ const c=S.end.kind==="you"?"var(--amber)":S.end.kind==="stop"?"var(--red)":"var(--green)"; h+='<div class="cm" style="left:0;width:100%;background:'+c+'"></div>'; }
+  h+='</div>';
+  $("beatZone").innerHTML=h;
+  let s='<div class="sum">'+esc(S.run.sum)+(S.cur&&opt!=="H"?' · going for '+fmt(S.runEl):'')+'</div><div class="now">';
+  if(S.cur && S.cur.b && S.cur.el>S.cur.e){ const f=Math.min(1,S.cur.el/S.cur.b), r=8, C=2*Math.PI*r; s+='<svg class="ringsvg" width="20" height="20"><circle cx="10" cy="10" r="'+r+'" fill="none" stroke="#33285a" stroke-width="3"/><circle cx="10" cy="10" r="'+r+'" fill="none" stroke="var(--cyan)" stroke-width="3" stroke-dasharray="'+(C*f)+' '+C+'" transform="rotate(-90 10 10)"/></svg>'; }
+  s+=stepWords(S)+'</div>';
+  if(S.cur && S.cur.who!=="hc" && S.cur.who!=="you") s+='<div class="why">Waiting on '+WHO[S.cur.who]+'.<span class="newtag">new</span></div>';
+  if(slow(S.cur)) s+='<div class="why">Taking longer than usual<span class="newtag">new</span> '+esc(S.cur.why||"")+(S.cur.b?' HeatCaller gives it up to '+S.cur.b+' s.':'')+'</div>';
+  if(S.end && S.end.kind==="you" && S.end.el>S.end.d-2.5) s+='<div class="why">'+esc(S.end.then)+'</div>';
+  $("strip").innerHTML=s; $("rows").innerHTML=rowsPlain(S); $("pathZone").innerHTML="";
+ },
+ notes:[["Where the motion lives, and what time it shows",["One 4 px line across the page under the header: in view whatever the director scrolled to, and visible from across the room as \"still going\".","Elapsed only for the whole run (\"going for 0:23\"), small. A step's own time only appears once it's late, as a ring against its limit, so a normal run never shows a clock at all.","The words go up one level at a time: step → waiting on whom → taking longer than usual and why → the limit. That is the anti-antsy idea: say more as the wait gets longer, and nothing before it's needed."]],
+        ["Good / bad",["Good: the calmest. Normal runs show almost nothing but the glow and the words; only late steps get attention.","Good: the cheapest to draw: one strip 4 px high.","Bad: on its own the line doesn't say how far along the run is. Pairs well with A's chips or C's countdown.","Bad: a full-width moving line is the one option that moves at the edge of sight while the director watches the race. It runs only during the work (never while live) and stops on the first frame of a stop."]]]};
+
+OPTS.F={name:"F · Whose turn", intro:"<b>F · Whose turn it is.</b> The Going live strip is split into three lanes: <i>HeatCaller is working</i>, <i>Waiting on OBS or YouTube</i>, <i>Needs you</i>. A coloured block slides to the lane whose turn it is, and only that lane moves. Finished steps collect in a trail underneath. Motion says <i>who</i> has the job; time is shown as how long it's been with them.",
+ render(S,R){
+  const lanes=["hc","wait","you"], heads=["HeatCaller is working","Waiting on OBS or YouTube","Needs you"];
+  let li=-1, words="", extra="";
+  if(S.cur){ li=lanes.indexOf(kindOf(S.cur)); words=stepWords(S); if(kindOf(S.cur)==="wait") words='<span style="color:var(--muted)">'+WHO[S.cur.who]+':</span> '+words; }
+  else if(S.end && S.end.kind==="you"){ li=2; words=esc(S.end.w); extra='<div style="margin-top:6px"><span class="btn amber" style="padding:4px 10px">'+esc(S.end.act)+'</span></div>'; }
+  // the block's place: eased over 0.4 s from the lane of the step before.
+  let from=li, eased=1; if(!R && S.cur && S.cur.el<0.4){ const prev=S.steps.filter(s=>s.status==="done").slice(-1)[0]; if(prev){ from=lanes.indexOf(kindOf(prev)); const p=S.cur.el/0.4; eased=1-Math.pow(1-p,3);} }
+  const pos=from+(li-from)*eased;
+  let h='<div class="sum">'+esc(S.run.sum)+'</div><div class="lanes">';
+  if(li>=0){ const c=RAW[lanes[li]]; h+='<div class="baton" style="left:calc('+(pos*33.333)+'% + '+(pos*2.7)+'px);width:calc(33.333% - 5.4px);background:rgba('+c+',.16);border:1px solid rgba('+c+',.7)"></div>'; }
+  lanes.forEach((l,i)=>{
+    let inner="";
+    if(i===li){
+      let mov="";
+      if(l==="hc" && !R){ for(let j=0;j<3;j++){ const o=0.25+0.75*breathe(S.t-j*0.18,1.1); mov+='<span style="display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:4px;background:var(--cyan);opacity:'+o.toFixed(2)+'"></span>'; } }
+      if(l==="wait" && !R){ const g=breathe(S.t,2.6); mov='<span style="display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid var(--muted);opacity:'+(0.4+0.6*g).toFixed(2)+';transform:scale('+(0.8+0.3*g).toFixed(2)+')"></span>'; }
+      inner='<div class="lw">'+mov+' '+words+'</div>'+extra+(S.cur&&S.cur.el>=3?'<div class="why">'+secs(S.cur.el)+' so far'+(slow(S.cur)?' · taking longer than usual. '+esc(S.cur.why||""):'')+'</div>':'');
+    }
+    h+='<div class="lane"><h5>'+heads[i]+'</h5>'+inner+'</div>';
+  });
+  h+='</div>';
+  const trail=S.steps.filter(s=>s.status==="done").map(s=>'✓ '+esc(s.label)+' '+secs(s.d)).join(" · ");
+  if(S.end && S.end.kind!=="you") h+='<div class="now" style="margin-top:8px;color:'+(S.end.kind==="stop"?"var(--red)":"var(--green)")+'">'+esc(S.end.w)+'</div>';
+  h+='<div class="trail">'+(trail||"&nbsp;")+'</div>';
+  $("strip").innerHTML=h; $("rows").innerHTML=rowsPlain(S); $("pathZone").innerHTML=""; $("beatZone").innerHTML="";
+ },
+ notes:[["Where the motion lives, and what time it shows",["The Going live strip, as three lanes. One block slides between them (0.4 s, ease out) as the job passes from HeatCaller to OBS or YouTube to the director. Inside the lane: three dots for working, one slow ring for waiting.","Time with whoever has it, only after 3 s (\"9 s so far\"); finished steps keep their times in the trail.","Answers the question people really ask while they wait: \"Is it me?\" When it's not, they relax; when it is, the lane says exactly what to do."]],
+        ["Good / bad",["Good: the clearest split of the three states, which the other options only show by colour.","Bad: the most new drawing (three lanes, a moving block) and the most height; on a 1366 × 768 laptop it pushes the pictures down by about 40 px.","Bad: most of a Go live is HeatCaller working or waiting on YouTube, so the block mostly bounces between two lanes; the third is empty most nights."]]]};
+
+// ---------------------------------------------------------------- the pick: A's rail + C's learned time (in words) + E's line and ladder + D's light only
+function beatHTML(S,R){
+  let h='<div class="beat">';
+  if(S.cur && kindOf(S.cur)!=="you"){
+    const k=kindOf(S.cur), c=RAW[k];
+    if(R) h+='<div class="cm" style="left:0;width:100%;background:rgba('+c+',.55)"></div>';
+    else if(k==="hc"){ const p=((S.t/2.4)%1)*1.3-0.25; h+='<div class="cm" style="left:'+(p*100)+'%;background:linear-gradient(90deg,transparent,rgb('+c+'),transparent)"></div>'; }
+    else { const g=breathe(S.t,2.6); h+='<div class="cm" style="left:78%;width:22%;background:linear-gradient(90deg,transparent,rgba('+c+','+(0.35+0.65*g)+'))"></div>'; }
+  } else if(S.end){ const c=S.end.kind==="you"?"var(--amber)":S.end.kind==="stop"?"var(--red)":"var(--green)"; h+='<div class="cm" style="left:0;width:100%;background:'+c+'"></div>'; }
+  return h+'</div>';
+}
+OPTS.G={name:"G · The pick", intro:"<b>G · The pick: A's rail, with E's line and C's learned time.</b> E's thin line under the header says \"still going\" from anywhere on the page. The Going live strip has A's chips, and its first line says C's learned time in words (\"about 25 s left\") rather than filling the button. E's ladder adds words only when a step is late. The row being worked on gets D's light only (it doesn't open), coloured by whose turn it is (F). The button stays still.",
+ render(S,R){
+  OPTS.A.render(S,R);
+  $("beatZone").innerHTML=beatHTML(S,R);
+  // the summary line gains the learned time left, while there is one
+  if(S.cur){ const lt=S.left!=null? " · about "+S.left+" s left" : ""; $("strip").innerHTML=$("strip").innerHTML.replace('<div class="sum">'+esc(S.run.sum), '<div class="sum">'+esc(S.run.sum)+lt); }
+  if(S.cur && S.cur.who!=="hc" && S.cur.who!=="you") $("strip").innerHTML=$("strip").innerHTML.replace('<!--whom-->','<div class="why">Waiting on '+WHO[S.cur.who]+'.<span class="newtag">new</span></div>');
+  let h="";
+  for(const r of ROWS){
+    let col="var(--green)", glow="", words=ROWWORDS[r];
+    if(S.cur&&S.cur.row===r){ const k=kindOf(S.cur), c=RAW[k], still=R||k==="you"; const g=still?0.6:breathe(S.t,k==="hc"?1.6:2.6); col="rgb("+c+")"; glow="box-shadow:0 0 0 "+(still?3:2+4*g)+"px rgba("+c+","+(still?0.35:0.15+0.35*g)+")"; words=k==="hc"?"Working...":k==="you"?"Needs you":"Waiting on "+WHO[S.cur.who]+"..."; }
+    else if(S.end&&S.end.kind==="you"&&r==="Camera and OBS"){ col="var(--amber)"; words="Pick the camera"; }
+    else if(S.end&&S.end.kind==="stop"&&S.steps.some(s=>s.row===r&&s.status==="stopped")){ col="var(--red)"; words="Stopped"; }
+    h+='<div class="row"><span class="dot" style="background:'+col+';'+glow+'"></span><span class="nm">'+r+'</span><span class="wd">'+esc(words)+'</span><span class="open">Open</span></div>';
+  }
+  $("rows").innerHTML=h;
+ },
+ notes:[["What it takes from each",["A: the chips in the Going live strip, the honest record of what ran, what was already done and how long each step took.","C: the learned time, said as words in the strip's first line (\"about 25 s left\") and dropped as soon as a step runs over. The button doesn't fill: it stays the button.","E: the thin line under the header (seen from anywhere on the page) and the ladder of words for a late step.","D and F: the row's light only, accent for working, grey for waiting, amber for needs you, so the colour says whose turn it is without a third lane."]],
+        ["Why this mix",["Every wait gets an answer to the three questions people actually have: is it still going (the line), what's it doing and how far along (the chips and words), and how long (about N s, or why it's late).","Only two things move at once (the line and the running chip, plus the row's light), all slowly, and all stop on the first frame of a stop or a wait on you.","It changes no button, no row layout and no Race Control code, and it's cheap: three small areas repaint, only while work runs and the page shows."]]]};
+
+// ---------------------------------------------------------------- H: B's lights, C's learned fill, E's line and ladder
+OPTS.H={name:"H · B + C + E", intro:"<b>H · B's lights, with C's learned fill and E's patience line.</b> The six lights move up to sit just under the header for the whole run, with E's thin line on top of them: dots flow into the part being worked on. The Go live button fills from this club's own times and counts down (\"About 24 s · Start OBS\"), and E's ladder of words in the strip says more only as a step runs late. The chain says <i>where</i>, the button says <i>how long</i>, the line and the words say <i>still going, and why so long</i>.",
+ render(S,R){
+  OPTS.B.render(S,R); const path=$("pathZone").innerHTML;
+  OPTS.E.render(S,R);
+  $("beatZone").innerHTML=$("beatZone").innerHTML+path;
+  $("pathZone").innerHTML="";
+ },
+ notes:[["How the three fit",["<b>B, where:</b> the lights move up under the header and show for the whole run, not only while live, so the director sees the chain fill in from Camera to Phones next to the button they pressed. Dots flow solid (working) or hollow (waiting) into the running part.","<b>C, how long:</b> the button fills and counts down from the last five runs on this laptop. It never runs ahead of the step under way, and past an estimate it just names the step. That's the only clock on screen: E's \"going for 0:23\" is dropped so two times don't argue.","<b>E, still going and why:</b> the thin line rides on top of the lights. The strip under them holds the step's words and the ladder: who it's waiting on, then \"Taking longer than usual\" with the reason, then the ring to the limit."]],
+        ["Good / bad",["Good: each of the three questions has exactly one place, the chain, the button and the words, and they're all in the top fifth of the page.","Good: B's weak spot (the dots sitting on Camera for 20 s through Start OBS, Set up OBS and the camera) is covered by C's countdown and E's words, which keep changing while the dots don't move on.","Bad: three moving things at once (the line, the dots, the fill), the most of any option. All are slow, and all stop on the first frame of a stop or a wait on you, but it's busier than G.","Bad: C's fill means drawing the button ourselves while it's held, since WinForms greys a disabled button. And the button changes under the director's hand into the fix (Find cameras) on a wait on you.","Bad: the lights move up from where they sit while live, so the page's layout has two places for them, or they move there for good (which changes the live view Asher asked to keep)."]]]};
+
+const ORDER=["T","A","B","C","D","E","F","G","H"];
+
+// ---------------------------------------------------------------- the player
+let opt="A", scen="normal", B=build(SCRIPTS[scen]), t=0, last=performance.now(), playing=true, scrubbing=false;
+function tabs(){
+  $("tabs").innerHTML=ORDER.map(k=>'<button data-k="'+k+'" class="'+(k===opt?'on':'')+'">'+OPTS[k].name+'</button>').join("");
+  $("tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{opt=b.dataset.k; tabs(); restart(); });
+  $("intro").innerHTML=OPTS[opt].intro;
+  $("notes").innerHTML=OPTS[opt].notes.map(([h,l])=>'<div class="nb"><h3>'+h+'</h3><ul>'+l.map(x=>'<li>'+x+'</li>').join("")+'</ul></div>').join("");
+}
+$("scen").innerHTML=Object.entries(SCRIPTS).map(([k,v])=>'<option value="'+k+'">'+v.title+'</option>').join("");
+$("scen").onchange=e=>{scen=e.target.value; B=build(SCRIPTS[scen]); restart();};
+$("restart").onclick=()=>restart();
+$("pause").onclick=()=>{playing=!playing; $("pause").textContent=playing?"Pause":"Play";};
+$("scrub").oninput=e=>{t=e.target.value/1000*B.total; scrubbing=true; draw();};
+$("scrub").onchange=()=>{scrubbing=false;};
+function restart(){ t=0; playing=true; $("pause").textContent="Pause"; $("mainBtn").style.minWidth=""; }
+function draw(){
+  const R=$("reduced").checked;
+  const S=stateAt(B,Math.min(t,B.total-0.001));
+  $("hdrLine").textContent=hdrLine(S);
+  $("onair").textContent=onAirText(S);
+  $("cam").textContent=(S.steps.some(s=>s.id==="camera"&&s.status==="done")||S.ri>0||scen==="test")?"Facecam":"No picture yet";
+  mainBtn(S,opt);
+  $("testBtn").className="btn"+(S.cur||(S.end&&S.end.kind==="live")?" off":"");
+  OPTS[opt].render(S,R);
+  $("scrub").value=Math.round(t/B.total*1000);
+  $("clock").textContent=fmt(t)+" / "+fmt(B.total);
+}
+function frame(now){
+  const dt=Math.min(0.1,(now-last)/1000); last=now;
+  if(playing && !scrubbing){ t+=dt*parseFloat($("speed").value); if(t>=B.total){ t=B.total; playing=false; $("pause").textContent="Play"; } }
+  draw();
+  requestAnimationFrame(frame);
+}
+tabs(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -77,6 +77,53 @@ internal sealed class SignalPathControl : Control
         }
     }
 
+    // The part a long run is working on (30 Nov 2026, plans/stream-wait-motion-plan.md, option B).
+    private StreamChain.LinkId? _runLink;
+    private StreamWaitLook.Turn _runTurn;
+    private double _dot;
+    private bool _dotsMove;
+
+    /// <summary>
+    /// The part a long run is at, whose turn it is, and where its dots are
+    /// on the wire into it (0 to 1). Null link: no run, the lights as the
+    /// chain says. Only repainted when something changed.
+    /// </summary>
+    public void ShowRun(StreamChain.LinkId? link, StreamWaitLook.Turn turn, double dot, bool moving)
+    {
+        if (link == _runLink && turn == _runTurn && moving == _dotsMove && Math.Abs(dot - _dot) < 0.003)
+        {
+            return;
+        }
+
+        var said = link != _runLink || turn != _runTurn;
+        _runLink = link;
+        _runTurn = turn;
+        _dot = dot;
+        _dotsMove = moving;
+
+        // A screen reader hears which part is being worked on when it changes, never each frame.
+        if (said)
+        {
+            AccessibleName = link is { } l && turn != StreamWaitLook.Turn.None
+                ? $"The stream's signal path: {Captions[(int)l]}, {TurnWords(turn)}"
+                : "The stream's signal path";
+            AccessibilityNotifyClients(AccessibleEvents.NameChange, -1);
+        }
+
+        Invalidate();
+    }
+
+    internal (StreamChain.LinkId? Link, StreamWaitLook.Turn Turn) RunShown => (_runLink, _runTurn);
+
+    private static string TurnWords(StreamWaitLook.Turn turn) => turn switch
+    {
+        StreamWaitLook.Turn.Working => "HeatCaller is working on it",
+        StreamWaitLook.Turn.Waiting => "waiting",
+        StreamWaitLook.Turn.Person => "needs you",
+        StreamWaitLook.Turn.Stopped => "stopped",
+        _ => string.Empty,
+    };
+
     /// <summary>The statuses to draw, in page order.</summary>
     public void Show(IReadOnlyList<StreamChain.Status> chain)
     {
@@ -177,6 +224,13 @@ internal sealed class SignalPathControl : Control
             }
         }
 
+        var runAt = _runLink is { } rl && _runTurn != StreamWaitLook.Turn.None ? (int)rl : -1;
+
+        if (runAt >= 0 && _runTurn is StreamWaitLook.Turn.Working or StreamWaitLook.Turn.Waiting)
+        {
+            DrawDots(g, centres, runAt);
+        }
+
         for (var i = 0; i < 6 && i < _chain.Count; i++)
         {
             var s = _chain[i];
@@ -190,7 +244,17 @@ internal sealed class SignalPathControl : Control
             };
             var box = new RectangleF(c.X - Node / 2f, c.Y - Node / 2f, Node, Node);
 
-            if (s.Light == StreamChain.Light.Off)
+            // WHY (30 Nov 2026, the build's first picture): the part a run is
+            // working on kept the chain's amber "!", which reads "needs you"
+            // while HeatCaller is fixing it. It takes the run's colour then.
+            var running = i == runAt;
+
+            if (running)
+            {
+                colour = StreamWaitColours.For(_runTurn);
+            }
+
+            if (s.Light == StreamChain.Light.Off && !running)
             {
                 using var ring = new Pen(colour, 2f);
                 g.DrawEllipse(ring, box);
@@ -207,7 +271,25 @@ internal sealed class SignalPathControl : Control
                 g.FillEllipse(fill, box);
             }
 
-            var mark = s.Light switch
+            if (i == runAt)
+            {
+                var turnColour = StreamWaitColours.For(_runTurn);
+                var breath = _dotsMove ? 0.5 - 0.5 * Math.Cos(2 * Math.PI * _dot) : 0.6;
+                using (var glow = new SolidBrush(Color.FromArgb((int)(40 + 70 * breath), turnColour)))
+                {
+                    g.FillEllipse(glow, RectangleF.Inflate(box, 6 + 3 * (float)breath, 6 + 3 * (float)breath));
+                }
+
+                using var ring = new Pen(turnColour, 3f);
+                g.DrawEllipse(ring, RectangleF.Inflate(box, 2, 2));
+            }
+
+            var mark = running ? _runTurn switch
+            {
+                StreamWaitLook.Turn.Person => "!",
+                StreamWaitLook.Turn.Stopped => "✕",
+                _ => "…",
+            } : s.Light switch
             {
                 StreamChain.Light.Green => "✓",
                 StreamChain.Light.Amber => "!",
@@ -215,13 +297,62 @@ internal sealed class SignalPathControl : Control
                 _ => (i + 1).ToString(),
             };
             TextRenderer.DrawText(g, mark, AppTheme.BoldFont, Rectangle.Round(box),
-                s.Light == StreamChain.Light.Off ? AppTheme.TextMuted : AppTheme.Background,
+                s.Light == StreamChain.Light.Off && !running ? AppTheme.TextMuted : AppTheme.Background,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
             var caption = new Rectangle((int)(c.X - cell / 2f), (int)(box.Bottom + 6), (int)cell, AppTheme.SmallFont.Height + 4);
             TextRenderer.DrawText(g, Captions[i], AppTheme.SmallFont, caption,
                 s.Light == StreamChain.Light.Off ? AppTheme.TextMuted : AppTheme.TextDark,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    /// <summary>
+    /// Three dots on the wire into the part being worked on: solid while
+    /// HeatCaller works, hollow while it waits. Into Camera, the first part,
+    /// they come from its right. Still, and dashed, with animations off.
+    /// </summary>
+    private void DrawDots(Graphics g, PointF[] centres, int at)
+    {
+        var from = at == 0 ? 1 : at - 1;
+        var a = centres[from];
+        var b = centres[at];
+
+        if (Math.Abs(a.Y - b.Y) > 0.5f)
+        {
+            return; // Folded onto two rows: the ring alone says it.
+        }
+
+        var dir = Math.Sign(b.X - a.X);
+        var x0 = a.X + dir * (Node / 2f + 6);
+        var x1 = b.X - dir * (Node / 2f + 8);
+        var colour = StreamWaitColours.For(_runTurn);
+        var size = Math.Max(6f, Node / 4f);
+
+        if (!_dotsMove)
+        {
+            using var dashed = new Pen(colour, 3f) { DashStyle = DashStyle.Dash };
+            g.DrawLine(dashed, x0, a.Y, x1, b.Y);
+            return;
+        }
+
+        for (var j = 0; j < 3; j++)
+        {
+            var t = (_dot + j / 3.0) % 1.0;
+            var x = (float)(x0 + (x1 - x0) * t);
+            var alpha = (int)(255 * (0.35 + 0.65 * Math.Sin(Math.PI * t)));
+            var dot = new RectangleF(x - size / 2, a.Y - size / 2, size, size);
+
+            if (_runTurn == StreamWaitLook.Turn.Working)
+            {
+                using var fill = new SolidBrush(Color.FromArgb(alpha, colour));
+                g.FillEllipse(fill, dot);
+            }
+            else
+            {
+                using var ring = new Pen(Color.FromArgb(alpha, colour), 2f);
+                g.DrawEllipse(ring, dot);
+            }
         }
     }
 }
