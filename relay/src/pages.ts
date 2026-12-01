@@ -13061,11 +13061,20 @@ const HOME_LIVE_WAIT_MS = 8000;
 function homeLiveDraw() {
   if (!now.querySelector || !now.querySelectorAll) return;
   const live = Date.now() - homeLiveGoodAt < HOME_LIVE_KEPT_MS ? homeLive.id : null;
-  const hero = now.querySelector('.hero.live');
+  // WHY (1 Dec 2026, Asher: "between heats as well"): the button sat only
+  // under the On track card, so between heats, before the first race and
+  // after the last, Home gave no sign the stream was on, though the relay
+  // says live for as long as the laptop sends. It now goes under whatever
+  // card Home shows, or on its own when there is none.
+  const hero = now.querySelector('.hero.live') || now.querySelector('.hero');
+  const put = (e) => {
+    if (hero) hero.insertAdjacentElement('afterend', e);
+    else if (now.appendChild) now.appendChild(e);
+  };
   // Open-only (28 Nov 2026, stream setup plan S4.3): YouTube won't play the
   // stream on other sites, so the link goes to YouTube's own, not to Live's player.
   const openOnly = !!live && homeLive.openOnly && /^[A-Za-z0-9_-]{11}$/.test(live);
-  const want = live && hero ? (openOnly ? 'open:' : 'watch:') + live : '';
+  const want = live && (hero || now.appendChild) ? (openOnly ? 'open:' : 'watch:') + live : '';
   const shown = Array.from(now.querySelectorAll('.hcvlive'));
   if (shown.length > 0 && shown[0].getAttribute('data-live') === want) return;
   shown.forEach((e) => e.remove());
@@ -13085,15 +13094,20 @@ function homeLiveDraw() {
     const note = hcVideoOnYouTubeNote();
     note.classList.add('hcvlive');
     note.setAttribute('data-live', want);
-    hero.insertAdjacentElement('afterend', note);
-    hero.insertAdjacentElement('afterend', a);
+    if (hero) {
+      put(note);
+      put(a);
+    } else {
+      put(a);
+      put(note);
+    }
     return;
   }
   a.href = BASE + '/live?watch=1';
   a.textContent = '\\u{1F534} Live on YouTube now \\u00b7 Watch';
   a.setAttribute('aria-label', 'Watch the club\\u2019s stream live, video from YouTube');
   a.addEventListener('click', () => hcCount('video_race_opened_home'));
-  hero.insertAdjacentElement('afterend', a);
+  put(a);
 }
 async function homeLiveVideo() {
   homeLiveDraw();
@@ -13177,7 +13191,6 @@ async function load() {
       '<span class="big">' + esc(running ? lineTitle(running) : s.state) + '</span>' +
       '<span class="when">' + esc(s.state) + (s.countdown ? ' &middot; ' + esc(s.countdown) : '') +
       ' &middot; follow it live &rarr;</span>' + heroLeader(s) + '</a>';
-    void homeLiveVideo();
   } else if (coming) {
     now.innerHTML = coming;
   } else if (next && !running) {
@@ -13203,6 +13216,9 @@ async function load() {
       '<span class="big">No racing right now</span>' +
       (usual ? '<span class="when">We race ' + esc(usual) + '</span>' : '') + '</div>';
   }
+
+  // Under every card, not only On track (1 Dec 2026, Asher): see homeLiveDraw.
+  void homeLiveVideo();
 
   quiet = !live && !running && !next && !coming;
   homeLines = lines;
