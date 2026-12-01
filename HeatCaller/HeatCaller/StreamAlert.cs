@@ -269,24 +269,59 @@ public static class StreamAlert
     /// turn of the race night. A stream that dropped by itself keeps it:
     /// its reds are what the director has to see.
     /// </remarks>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): the Stop was kept as a plain
+    /// yes/no that only OBS stopping used up. A Stop that went ahead with OBS
+    /// still sending (Start and stop OBS's stream with Go live unticked, and
+    /// OBS left running) kept it for good, so a later Go live, or the same
+    /// stream hours on, that then dropped by itself lost its red strip. The
+    /// Stop is kept as when it went ahead now, and lets go of the strip only
+    /// if OBS stops sending within <see cref="StopLetsGoWithin"/> (time to
+    /// press Stop Streaming in OBS when told to); the window also forgets it
+    /// at every Go live.
+    /// </remarks>
     /// <param name="wentLive">Last tick's answer.</param>
-    /// <param name="streaming">OBS is sending now.</param>
-    /// <param name="stoppedOnPurpose">The director's Stop went ahead and OBS hasn't been seen to stop since.</param>
+    /// <param name="streaming">OBS is sending now (<see cref="StreamingForTheStrip"/>).</param>
+    /// <param name="stopWentAheadUtc">When the director's Stop went ahead, if OBS hasn't been seen to stop since.</param>
     /// <param name="newRaceNight">The race night (6am to 6am) has turned since the stream was last seen live.</param>
-    public static (bool WentLive, bool StoppedOnPurpose) WentLiveThisRun(bool wentLive, bool streaming, bool stoppedOnPurpose, bool newRaceNight)
+    /// <param name="nowUtc">Now.</param>
+    public static (bool WentLive, DateTime? StopWentAheadUtc) WentLiveThisRun(bool wentLive, bool streaming, DateTime? stopWentAheadUtc, bool newRaceNight, DateTime nowUtc)
     {
+        var stop = stopWentAheadUtc is { } at && nowUtc - at <= StopLetsGoWithin ? stopWentAheadUtc : null;
+
         if (streaming)
         {
-            return (true, stoppedOnPurpose);
+            return (true, stop);
         }
 
-        if (stoppedOnPurpose || newRaceNight)
+        if (stop is not null || newRaceNight)
         {
-            return (false, false);
+            return (false, null);
         }
 
-        return (wentLive, false);
+        return (wentLive, null);
     }
+
+    /// <summary>How long after the director's Stop OBS may go on sending and its stop still count as the director's (bug hunt 29 lookback).</summary>
+    public static readonly TimeSpan StopLetsGoWithin = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long after Test the stream ends OBS's sending is still taken for the test's (OBS's word that it stopped can be a moment late).</summary>
+    public static readonly TimeSpan TestTail = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Whether OBS sending counts towards <see cref="WentLiveThisRun"/>:
+    /// not while Test the stream runs, nor just after it.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): Test the stream starts OBS's
+    /// stream itself and stops it again, and that counted as going live, so
+    /// after a test that ended by itself the strip's reds stayed up on every
+    /// page (OBS closed later: "Stream · Camera and OBS: OBS isn't open...").
+    /// A test run over a stream already live leaves what it had: this only
+    /// keeps the test from counting as going live.
+    /// </remarks>
+    public static bool StreamingForTheStrip(bool streaming, bool testRunning, DateTime? testEndedUtc, DateTime nowUtc) =>
+        streaming && !testRunning && !(testEndedUtc is { } ended && nowUtc - ended < TestTail);
 
     /// <summary>Whether the strip has just gone red (it flashes the taskbar once then).</summary>
     public static bool JustWentRed(Alert? before, Alert? now) =>

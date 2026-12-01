@@ -665,6 +665,18 @@ internal static class StreamPageLayout
         live ? null : pieceEndedUtc ?? nowUtc;
 
     /// <summary>
+    /// Whether a Stop that went ahead is waiting to write the Stream ended
+    /// line: only when tonight's piece was open or OBS was sending at the press.
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): with the small Stop going the
+    /// main button's way (#P4), the Stop used to end yesterday's broadcast
+    /// still on YouTube noted a Stop with nothing of tonight's running, so
+    /// before tonight's stream the guide said "Stream ended · most watching
+    /// ..." and "No problems tonight." A Stop of tonight's stream notes it.
+    /// </summary>
+    public static bool StopNotesTheEnd(bool tonightsPieceOpen, bool obsSending) =>
+        tonightsPieceOpen || obsSending;
+
+    /// <summary>
     /// The look to put on the stream when the Studio swaps one look for
     /// another under it (a preset for the club's copy on its first change,
     /// or the copy for the preset again on Undo), or null when the stream is

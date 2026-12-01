@@ -17,9 +17,12 @@ public sealed partial class MainForm
     private readonly ToolTip _streamAlertTip = new();
     private bool _streamWentLiveThisRun;
 
-    // Bug hunt 29 #P8: the director's Stop went ahead (set by StreamStop), and the race night the stream was last seen live in.
-    private bool _streamStoppedOnPurpose;
+    // Bug hunt 29 #P8 and lookback: when the director's Stop went ahead (set by StreamStop, forgotten at Go live), and the race night the stream was last seen live in.
+    private DateTime? _streamStopWentAheadUtc;
     private DateTime? _streamLiveNight;
+
+    // Bug hunt 29 lookback: when Test the stream last ended (StreamRunMain), so its own stream isn't counted as going live.
+    private DateTime? _streamTestEndedUtc;
 
     // 30 Nov 2026 (asked by Asher after bug hunt 26): since when the page has counted as live, and the amber lights seen at going live (StreamAlert.SeenAtGoingLive).
     private DateTime? _streamAlertLiveSinceUtc;
@@ -79,10 +82,14 @@ public sealed partial class MainForm
         }
 
         // Bug hunt 29 #P8: cleared by the director's own Stop and at 6am, kept for a stream that dropped (StreamAlert.WentLiveThisRun).
-        var night = StreamTonight.NightOf(DateTime.UtcNow);
-        (_streamWentLiveThisRun, _streamStoppedOnPurpose) = StreamAlert.WentLiveThisRun(
-            _streamWentLiveThisRun, streaming, _streamStoppedOnPurpose, _streamLiveNight is { } liveNight && liveNight < night);
-        _streamLiveNight = streaming ? night : _streamWentLiveThisRun ? _streamLiveNight : null;
+        // Bug hunt 29 lookback: Test the stream's own stream (StreamAlert.StreamingForTheStrip) doesn't count as going live.
+        var nowUtc = DateTime.UtcNow;
+        var night = StreamTonight.NightOf(nowUtc);
+        var testRunning = (_streamMainRunning && _streamLongRun == StreamPageLayout.LongRun.TestTheStream) || _streamFlow?.Testing == true;
+        var counts = StreamAlert.StreamingForTheStrip(streaming, testRunning, _streamTestEndedUtc, nowUtc);
+        (_streamWentLiveThisRun, _streamStopWentAheadUtc) = StreamAlert.WentLiveThisRun(
+            _streamWentLiveThisRun, counts, _streamStopWentAheadUtc, _streamLiveNight is { } liveNight && liveNight < night, nowUtc);
+        _streamLiveNight = counts ? night : _streamWentLiveThisRun ? _streamLiveNight : null;
 
         StreamAlert.Alert? alert = null;
 

@@ -446,6 +446,9 @@ public sealed partial class MainForm
             // no YouTube link" up all night. StreamTonight's rule leaves
             // the test out.
             PiecesWithoutLink = pieces.Count(StreamTonight.StillNeedsLink),
+
+            // Bug hunt 29 lookback: tonight's only (not an earlier night's still held), and never the test's.
+            PiecesEnded = (_streamTonight?.PiecesTonight(now) ?? []).Count(p => p.EndedUtc is not null && !p.Test),
             LinkCheck = LinkCheckFor(open?.VideoId ?? string.Empty),
             OpenPieceWatchOnYouTube = open?.WatchOnYouTube == true,
             RelayLiveOpenOnly = _relayLiveOpenOnly,
@@ -509,12 +512,21 @@ public sealed partial class MainForm
 
     /// <summary>
     /// Paste the password (bug hunt 29 #P3): the Camera and OBS row opened,
-    /// Advanced shown, and the keyboard in "Paste OBS's connect info:". The
-    /// row is borrowed the way Paste the link borrows Drivers' phones
-    /// (StreamPageControl.BorrowedRowHold), and handed back once OBS takes
-    /// the password or the director has moved on.
+    /// Advanced shown, and the keyboard in "Server Password:" with what is
+    /// there selected. The row is borrowed the way Paste the link borrows
+    /// Drivers' phones (StreamPageControl.BorrowedRowHold), and handed back
+    /// once OBS takes the password or the director has moved on.
     /// </summary>
-    private void FocusObsPasteBox()
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 lookback): this put the keyboard in
+    /// "Paste OBS's connect info:". OBS's Show Connect Info copies each field
+    /// on its own, so the director pasted just the password there, which
+    /// reads a single line as the server's address: the password went into
+    /// "Server IP:", Use this OBS saved it as the address, and the light then
+    /// showed it on screen ("Nothing is answering at ...:4455"). The keyboard
+    /// goes into "Server Password:" now, as the help page says.
+    /// </remarks>
+    private void FocusObsPasswordBox()
     {
         if (_streamPage is not { IsDisposed: false } page)
         {
@@ -525,17 +537,17 @@ public sealed partial class MainForm
         page.OpenRowFromOutside(StreamPageLayout.Row.CameraAndObs);
         _obsAdvanced.Visible = true;
 
-        for (var parent = _txtObsPaste.Parent; parent is not null; parent = parent.Parent)
+        for (var parent = _txtObsPass.Parent; parent is not null; parent = parent.Parent)
         {
             if (parent is ScrollableControl { AutoScroll: true } scroller)
             {
-                scroller.ScrollControlIntoView(_txtObsPaste);
+                scroller.ScrollControlIntoView(_txtObsPass);
                 break;
             }
         }
 
-        var tookKeyboard = _txtObsPaste.Focus();
-        _txtObsPaste.SelectAll();
+        var tookKeyboard = _txtObsPass.Focus();
+        _txtObsPass.SelectAll();
         var hold = new StreamPageControl.BorrowedRowHold(tookKeyboard, DateTime.UtcNow);
         page.HoldOutsideRowWhile(() =>
         {
@@ -586,8 +598,10 @@ public sealed partial class MainForm
                 // opened the help page in the browser, the same as How?, so
                 // the director copied OBS's connect info and had nowhere in
                 // sight to paste it. It opens Advanced in the Camera and OBS
-                // row now, with the keyboard in "Paste OBS's connect info:".
-                FocusObsPasteBox();
+                // row now, with the keyboard in "Server Password:" (bug hunt
+                // 29 lookback: not the connect info box, which takes a lone
+                // pasted password for the server's address).
+                FocusObsPasswordBox();
                 break;
             default:
                 // Set up OBS, Restart camera, the club's stream key, Paste the

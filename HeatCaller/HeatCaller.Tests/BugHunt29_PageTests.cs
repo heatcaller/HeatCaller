@@ -192,17 +192,17 @@ public sealed class BugHunt29_PageTests
         var stream = Source("MainForm.Stream.cs");
         var fix = Between(stream, "private void OnStreamFix(StreamChain.Fix fix)", "OnStreamSetupFix(fix);");
         var password = Between(fix, "case StreamChain.Fix.CopyObsPasswordAgain:", "break;");
-        Assert.Contains("FocusObsPasteBox();", password);
+        Assert.Contains("FocusObsPasswordBox();", password);
         Assert.DoesNotContain("OpenGuide", password);
 
         // How? still opens the help page.
         Assert.Contains("AppSupport.OpenGuide(", Between(fix, "case StreamChain.Fix.OpenObsHelp:", "break;"));
 
         // The row and Advanced open before the keyboard goes in: a hidden box takes none.
-        var focus = Between(stream, "private void FocusObsPasteBox()", "/// <summary>A fix button beside");
+        var focus = Between(stream, "private void FocusObsPasswordBox()", "/// <summary>A fix button beside");
         var opened = focus.IndexOf("page.OpenRowFromOutside(StreamPageLayout.Row.CameraAndObs);", StringComparison.Ordinal);
         var advanced = focus.IndexOf("_obsAdvanced.Visible = true;", StringComparison.Ordinal);
-        var keyboard = focus.IndexOf("_txtObsPaste.Focus()", StringComparison.Ordinal);
+        var keyboard = focus.IndexOf("_txtObsPass.Focus()", StringComparison.Ordinal);
         Assert.True(opened >= 0 && advanced > opened && keyboard > advanced, focus);
         Assert.Contains("page.HoldOutsideRowWhile(", focus);
 
@@ -224,7 +224,7 @@ public sealed class BugHunt29_PageTests
 
         // The one Stop does what the main button's always did after a Stop that went ahead.
         var stop = Between(page, "private void StreamStop(Button? button)", "private readonly StreamPageLayout.StopHold");
-        var yes = Between(stop, "if (await Flow.StopStreamAsync(ct))", "_streamStoppedOnPurpose = true;");
+        var yes = Between(stop, "if (await Flow.StopStreamAsync(ct))", "// Lookback: kept as when");
         Assert.Contains("_stopAsked = true;", yes);
         Assert.Contains("_streamPage?.RunTailDropped();", yes);
         Assert.Contains("_ytEnded = null;", yes);
@@ -328,34 +328,183 @@ public sealed class BugHunt29_PageTests
     public void P8_The_directors_own_stop_lets_the_strips_red_go_once_obs_stops()
     {
         // Live: latched.
-        var s = StreamAlert.WentLiveThisRun(false, streaming: true, stoppedOnPurpose: false, newRaceNight: false);
+        var s = StreamAlert.WentLiveThisRun(false, streaming: true, stopWentAheadUtc: null, newRaceNight: false, Now);
         Assert.True(s.WentLive);
 
         // Stop pressed and went ahead; OBS still sends through the pause.
-        s = StreamAlert.WentLiveThisRun(s.WentLive, streaming: true, stoppedOnPurpose: true, newRaceNight: false);
+        s = StreamAlert.WentLiveThisRun(s.WentLive, streaming: true, Now, newRaceNight: false, Now.AddSeconds(5));
         Assert.True(s.WentLive);
-        Assert.True(s.StoppedOnPurpose);
+        Assert.Equal(Now, s.StopWentAheadUtc);
 
         // OBS has stopped: let go, and the stop is used up.
-        s = StreamAlert.WentLiveThisRun(s.WentLive, streaming: false, s.StoppedOnPurpose, newRaceNight: false);
+        s = StreamAlert.WentLiveThisRun(s.WentLive, streaming: false, s.StopWentAheadUtc, newRaceNight: false, Now.AddSeconds(10));
         Assert.False(s.WentLive);
-        Assert.False(s.StoppedOnPurpose);
+        Assert.Null(s.StopWentAheadUtc);
 
         // So closing OBS afterwards shows no red strip on Race Control.
         IReadOnlyList<StreamChain.Status> red = [new(StreamChain.LinkId.CameraAndObs, "Camera and OBS", StreamChain.Light.Red, "OBS isn't open.")];
         Assert.Null(StreamAlert.For(red, true, live: false, s.WentLive, onStreamPage: false));
 
         // A stream that dropped by itself keeps it: that red is what the director has to see.
-        var dropped = StreamAlert.WentLiveThisRun(true, streaming: false, stoppedOnPurpose: false, newRaceNight: false);
+        var dropped = StreamAlert.WentLiveThisRun(true, streaming: false, stopWentAheadUtc: null, newRaceNight: false, Now);
         Assert.True(dropped.WentLive);
         Assert.NotNull(StreamAlert.For(red, true, live: false, dropped.WentLive, onStreamPage: false));
 
         // And 6am lets it go too.
-        Assert.False(StreamAlert.WentLiveThisRun(true, streaming: false, stoppedOnPurpose: false, newRaceNight: true).WentLive);
+        Assert.False(StreamAlert.WentLiveThisRun(true, streaming: false, stopWentAheadUtc: null, newRaceNight: true, Now).WentLive);
 
         // The window ticks it through the rule, and a Stop that went ahead notes it.
         Assert.Contains("StreamAlert.WentLiveThisRun(", Source("MainForm.StreamAlert.cs"));
         Assert.DoesNotContain("_streamWentLiveThisRun |= streaming;", Source("MainForm.StreamAlert.cs"));
+    }
+
+    // ---------------------------------------------------------------- lookback
+
+    [Fact]
+    public void Lookback_Paste_the_password_puts_the_keyboard_in_server_password_not_the_connect_info_box()
+    {
+        var focus = Between(Source("MainForm.Stream.cs"), "private void FocusObsPasswordBox()", "/// <summary>A fix button beside");
+
+        // Before: the connect info box, which takes a lone pasted password for the server's address.
+        Assert.DoesNotContain("_txtObsPaste", focus);
+        Assert.Contains("scroller.ScrollControlIntoView(_txtObsPass);", focus);
+        Assert.Contains("var tookKeyboard = _txtObsPass.Focus();", focus);
+        Assert.Contains("_txtObsPass.SelectAll();", focus);
+
+        // The box is the one the help page names.
+        Assert.Contains("pair.AddRow(\"Server Password:\", _txtObsPass);", Source("MainForm.StreamSetup.cs"));
+        var docs = System.IO.File.ReadAllText(Path.Combine(RepoRoot, "website", "docs", "online", "race-video.md"));
+        Assert.Contains("paste it into **Server Password:** under **Advanced** in the **Camera and OBS** row (**Paste the password** opens it with the keyboard there)", docs);
+
+        // Why it matters: a lone line pasted in the connect info box is read as the address.
+        Assert.Equal("s3cretPass", StreamWiring.ParseConnectInfo("s3cretPass")?.Host);
+    }
+
+    [Fact]
+    public void Lookback_A_stop_with_obs_still_sending_lets_go_only_if_obs_stops_soon_after()
+    {
+        // Stop went ahead at Now with OBS left sending (Start and stop OBS's stream with Go live unticked).
+        var s = StreamAlert.WentLiveThisRun(true, streaming: true, Now, newRaceNight: false, Now.AddMinutes(1));
+        Assert.Equal(Now, s.StopWentAheadUtc);
+
+        // The director presses Stop Streaming in OBS within the five minutes: let go.
+        Assert.False(StreamAlert.WentLiveThisRun(s.WentLive, false, s.StopWentAheadUtc, false, Now.AddMinutes(3)).WentLive);
+
+        // OBS goes on sending past them: the Stop is forgotten, and a drop later keeps its red.
+        s = StreamAlert.WentLiveThisRun(true, streaming: true, Now, newRaceNight: false, Now + StreamAlert.StopLetsGoWithin + TimeSpan.FromSeconds(1));
+        Assert.Null(s.StopWentAheadUtc);
+        Assert.True(StreamAlert.WentLiveThisRun(s.WentLive, false, s.StopWentAheadUtc, false, Now.AddHours(2)).WentLive);
+
+        // Every Go live forgets an earlier Stop: they all come through StreamRunMain as LongRun.GoLive.
+        var page = Source("MainForm.StreamPage.cs");
+        var main = Between(page, "private void StreamRunMain(", "StreamRun(button, async ct =>");
+        var cleared = main.IndexOf("_streamStopWentAheadUtc = null;", StringComparison.Ordinal);
+        Assert.True(cleared > main.IndexOf("return;", StringComparison.Ordinal), "after the press turned away");
+        Assert.Contains("if (what == StreamPageLayout.LongRun.GoLive)", main);
+        Assert.Contains("page.GoLiveButton.Click += (_, _) => StreamRunMain(Flow.GoLiveAsync, page.GoLiveButton);", Source("MainForm.StreamSetup.cs"));
+        Assert.DoesNotContain("_streamStoppedOnPurpose", page + Source("MainForm.StreamAlert.cs"));
+    }
+
+    [Fact]
+    public void Lookback_A_stop_that_fails_writing_the_chapters_still_lets_the_strip_go()
+    {
+        var stop = Between(Source("MainForm.StreamPage.cs"), "private void StreamStop(Button? button)", "private readonly StreamPageLayout.StopHold");
+        // The whole Stop is in the try; the catch notes the stop before throwing on.
+        var tried = stop.IndexOf("try", StringComparison.Ordinal);
+        Assert.True(tried >= 0 && tried < stop.IndexOf("if (await Flow.StopStreamAsync(ct))", StringComparison.Ordinal), stop);
+        var caught = Between(stop, "catch\n", "throw;");
+        Assert.Contains("_streamStopWentAheadUtc = DateTime.UtcNow;", caught);
+
+        // It relies on nothing in Stop throwing before its question.
+        var flow = Source("StreamNightFlow.cs");
+        var body = Between(flow, "public async Task<bool> StopStreamAsync(CancellationToken token)", "await EndTheTestAsync();");
+        Assert.DoesNotContain("await", body.Replace("public async Task<bool>", string.Empty));
+        Assert.Contains("if (!_screen.Confirm(", body);
+    }
+
+    [Fact]
+    public void Lookback_Test_the_stream_does_not_count_as_going_live()
+    {
+        // While the test runs, and just after (OBS's word it stopped can be late).
+        Assert.False(StreamAlert.StreamingForTheStrip(true, testRunning: true, null, Now));
+        Assert.False(StreamAlert.StreamingForTheStrip(true, testRunning: false, Now, Now.AddSeconds(5)));
+
+        // Still sending well after it: a real stream (OBS started by hand) counts.
+        Assert.True(StreamAlert.StreamingForTheStrip(true, false, Now, Now + StreamAlert.TestTail));
+        Assert.True(StreamAlert.StreamingForTheStrip(true, false, null, Now));
+        Assert.False(StreamAlert.StreamingForTheStrip(false, false, null, Now));
+
+        // So a test that ends by itself leaves nothing latched...
+        var s = StreamAlert.WentLiveThisRun(false, StreamAlert.StreamingForTheStrip(true, true, null, Now), null, false, Now);
+        s = StreamAlert.WentLiveThisRun(s.WentLive, StreamAlert.StreamingForTheStrip(true, false, Now.AddMinutes(1), Now.AddMinutes(1).AddSeconds(2)), null, false, Now.AddMinutes(1));
+        s = StreamAlert.WentLiveThisRun(s.WentLive, StreamAlert.StreamingForTheStrip(false, false, Now.AddMinutes(1), Now.AddMinutes(2)), null, false, Now.AddMinutes(2));
+        Assert.False(s.WentLive);
+
+        // ...and a test over a stream already live keeps what it had.
+        Assert.True(StreamAlert.WentLiveThisRun(true, StreamAlert.StreamingForTheStrip(true, true, null, Now), null, false, Now).WentLive);
+
+        // The window asks the rule with the test's long run, and stamps the test's end.
+        var window = Source("MainForm.StreamAlert.cs");
+        Assert.Contains("var testRunning = (_streamMainRunning && _streamLongRun == StreamPageLayout.LongRun.TestTheStream) || _streamFlow?.Testing == true;", window);
+        Assert.Contains("StreamAlert.StreamingForTheStrip(streaming, testRunning, _streamTestEndedUtc, nowUtc)", window);
+        var main = Between(Source("MainForm.StreamPage.cs"), "private void StreamRunMain(", "/// <summary>Which long work holds the others");
+        Assert.Contains("_streamTestEndedUtc = DateTime.UtcNow;", Between(main, "if (what == StreamPageLayout.LongRun.TestTheStream)", "_streamMainRunning = false;"));
+    }
+
+    [Fact]
+    public void Lookback_Stop_of_yesterdays_broadcast_alone_writes_no_stream_ended_line()
+    {
+        Assert.False(StreamPageLayout.StopNotesTheEnd(tonightsPieceOpen: false, obsSending: false));
+        Assert.True(StreamPageLayout.StopNotesTheEnd(true, false));
+        Assert.True(StreamPageLayout.StopNotesTheEnd(false, true));
+        Assert.True(StreamPageLayout.StopNotesTheEnd(true, true));
+
+        // Read before Stop runs (it ends the piece and OBS's stream), and the end noted only then.
+        var stop = Between(Source("MainForm.StreamPage.cs"), "private void StreamStop(Button? button)", "private readonly StreamPageLayout.StopHold");
+        var read = stop.IndexOf("var tonightsOn = StreamPageLayout.StopNotesTheEnd(since is not null, _obsLink?.Status.Streaming == true);", StringComparison.Ordinal);
+        Assert.True(read >= 0 && read < stop.IndexOf("await Flow.StopStreamAsync(ct)", StringComparison.Ordinal), stop);
+        Assert.Contains("_stopAsked = true;", Between(stop, "if (tonightsOn)", "_streamPage?.RunTailDropped();"));
+    }
+
+    [Fact]
+    public void Lookback_With_the_allowance_gone_after_tonights_stream_has_ended_the_light_says_so()
+    {
+        StreamChain.Status YouTube(StreamChain.Input i) => StreamChain.For(i).Single(s => s.Link == StreamChain.LinkId.YouTube);
+        var ended = Ready(Now) with { QuotaGone = true, PiecesEnded = 1 };
+
+        // Before: "Once the stream starts, paste tonight's link by hand." after it had ended.
+        var withLink = YouTube(ended);
+        Assert.Equal(StreamChain.QuotaGoneWords + StreamChain.QuotaGoneEndedWords, withLink.Words);
+        Assert.Equal(StreamChain.Fix.None, withLink.Fix);
+
+        var noLink = YouTube(ended with { PiecesWithoutLink = 1 });
+        Assert.Equal(StreamChain.QuotaGoneWords + StreamChain.QuotaGoneEndedNoLinkWords, noLink.Words);
+        Assert.Equal(StreamChain.Fix.None, noLink.Fix);
+        Assert.DoesNotContain("Once the stream starts", noLink.Words);
+
+        // The Drivers' phones row is where its Paste the link is.
+        var heatCaller = StreamChain.For(ended with { PiecesWithoutLink = 1 }).Single(s => s.Link == StreamChain.LinkId.HeatCaller);
+        Assert.Equal(StreamChain.Fix.PasteLink, heatCaller.Fix);
+        Assert.Equal(StreamPageLayout.Row.Phones, StreamPageLayout.RowForLink(StreamChain.LinkId.HeatCaller));
+        Assert.Contains("Drivers' phones", StreamChain.QuotaGoneEndedNoLinkWords);
+        Assert.Equal("Paste the link", StreamPageControl.FixWords(StreamChain.Fix.PasteLink));
+
+        // Before tonight's stream, the words are as they were.
+        Assert.Equal(StreamChain.QuotaGoneWords + " Once the stream starts, paste tonight's link by hand.", YouTube(Ready(Now) with { QuotaGone = true }).Words);
+
+        // The help page's row says it too.
+        var docs = System.IO.File.ReadAllText(Path.Combine(RepoRoot, "website", "docs", "online", "race-video.md"));
+        Assert.Contains("After the stream has ended, a piece still without its link gets **Paste the link** in the **Drivers' phones** row.", docs);
+    }
+
+    [Fact]
+    public void Lookback_The_help_page_says_the_strip_lets_go_after_your_own_stop()
+    {
+        var docs = System.IO.File.ReadAllText(Path.Combine(RepoRoot, "website", "docs", "online", "race-video.md"));
+        Assert.DoesNotContain("Once you've been live, a red light keeps showing there after the stream stops", docs);
+        Assert.Contains("After your own **Stop**, the strip lets go once OBS has stopped sending", docs);
+        Assert.Contains("It also lets go at 6am", docs);
+        Assert.Equal(TimeSpan.FromMinutes(5), StreamAlert.StopLetsGoWithin);
     }
 
     // ---------------------------------------------------------------- P9
