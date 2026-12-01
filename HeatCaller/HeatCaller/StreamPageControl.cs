@@ -94,6 +94,50 @@ internal sealed class StreamPageControl : UserControl
     // Motion while it works (30 Nov 2026, plans/stream-wait-motion-plan.md, option H).
     private readonly StreamWaitLine _line = new();
     private readonly StreamGoingButton _going = new();
+    private readonly Button _stopTrying = new() { Text = StopTryingText, AutoSize = true, Visible = false };
+
+    /// <summary>D1's button, and what it says once pressed, until the step under way ends.</summary>
+    internal const string StopTryingText = "Stop trying";
+    internal const string StoppingText = "Stopping after this step";
+
+    /// <summary>Stop trying was pressed (D1).</summary>
+    public event Action? StopTryingRequested;
+
+    /// <summary>Whether Stop trying shows, and what it says (the tests).</summary>
+    internal (bool Shown, string Text, bool Enabled) StopTryingLook => (_shownNow.TryGetValue(_stopTrying, out var on) && on, _stopTrying.Text, _stopTrying.Enabled);
+
+    /// <summary>Presses Stop trying (the tests).</summary>
+    internal void PressStopTrying() => OnStopTrying();
+
+    private void OnStopTrying()
+    {
+        if (!_stopTrying.Enabled || !Run.Working)
+        {
+            return;
+        }
+
+        SetText(_stopTrying, StoppingText);
+        _stopTrying.Enabled = false;
+        StopTryingRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// D4 (30 Nov 2026, Asher: "All as suggested"): HeatCaller restarting the
+    /// camera by itself shows on the Camera and OBS row only: its light in
+    /// the working colour and the words saying which try it is. Not the
+    /// line or the strip, which are for work the director started. Null
+    /// gives the row back to the chain.
+    /// </summary>
+    public void RowWorking(StreamPageLayout.Row row, string? words)
+    {
+        if (_rows.TryGetValue(row, out var r) && r.WorkingWords != words)
+        {
+            r.WorkingWords = words;
+            Redraw(force: true);
+        }
+    }
+
+    internal string? RowWorkingWords(StreamPageLayout.Row row) => _rows.TryGetValue(row, out var r) ? r.WorkingWords : null;
     private readonly Label _ladder = new() { AutoSize = true, UseMnemonic = false, Visible = false };
     private readonly System.Windows.Forms.Timer _motion = new() { Interval = 33 };
 
@@ -131,6 +175,11 @@ internal sealed class StreamPageControl : UserControl
     /// <summary>Go live as a second button, beside a fix (fix guide look-back).</summary>
     public Button GoLiveButton { get; } = new() { Text = "Go live", AutoSize = true };
     public Button TestButton { get; } = new() { Text = "Test the stream", AutoSize = true };
+
+    /// <summary>Print the notice, at the top of the page with the streamed-event line (1 Dec 2026); it was in the Sound row.</summary>
+    public Button PrintNoticeButton { get; } = new() { Text = "Print the notice", AutoSize = true };
+
+    private readonly ButtonBar _noticeBar = new();
     public Button StopButton { get; } = new() { Text = "Stop", AutoSize = true };
     public Button BeRightBackButton { get; } = new() { Text = "Be right back", AutoSize = true };
 
@@ -335,7 +384,9 @@ internal sealed class StreamPageControl : UserControl
 
         _textSize.Wear(_notice, () => AppTheme.SmallFont);
         _notice.ForeColor = AppTheme.TextMuted;
-        _notice.Text = "This event is streamed: put the notice on the door (Print the notice, under Sound), and keep the camera off the pits.";
+        _notice.Text = "This event is streamed: put the notice on the door, and keep the camera off the pits.";
+        AppTheme.StyleButton(PrintNoticeButton, AppTheme.ButtonKind.Secondary);
+        _noticeBar.With(PrintNoticeButton);
 
         // The Studio's bar: back to the stream (G3).
         var back = new Button { Text = "← Back to the stream", AutoSize = true };
@@ -343,9 +394,18 @@ internal sealed class StreamPageControl : UserControl
         back.Click += (_, _) => StudioClosed?.Invoke();
         _studioBar.Add(new ButtonBar().With(back), gapBelow: 0);
 
+        // WHY (1 Dec 2026, Asher): the streamed-event notice is the top of
+        // the page, with Print the notice beside its words. The line sat
+        // under the buttons and sent the director to a button "under Sound",
+        // in a row that is shut most of the night.
+        _page.Add(_notice, gapBelow: UiLayout.HintGap);
+        _page.Add(_noticeBar, gapBelow: UiLayout.SectionGap);
+
         _page.Add(_headerLine, gapBelow: UiLayout.HintGap);
         _going.AutoSize = true;
-        _page.Add(new ButtonBar().With(_main, _going, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
+        AppTheme.StyleButton(_stopTrying, AppTheme.ButtonKind.Secondary);
+        _stopTrying.Click += (_, _) => OnStopTrying();
+        _page.Add(new ButtonBar().With(_main, _going, _stopTrying, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
 
         // Under the header, always: the patience line, the lights, Show each part, and the line's words.
         _page.Add(_line, gapBelow: UiLayout.HintGap);
@@ -423,6 +483,8 @@ internal sealed class StreamPageControl : UserControl
     {
         _going.Font = _main.Font;
         _going.MinimumSize = _main.Size;
+        SetText(_stopTrying, StopTryingText);
+        _stopTrying.Enabled = true;
         Run.Start(kind, UtcNow());
     }
 
@@ -579,10 +641,8 @@ internal sealed class StreamPageControl : UserControl
 
         _built = true;
 
-        // WHY (29 Nov 2026, Asher): the streamed-event notice sat under the
-        // last row, where a director setting up never scrolled to it. It is
-        // the first thing under the buttons now.
-        _page.Add(_notice, gapBelow: UiLayout.SectionGap);
+        // (The streamed-event notice was added here, under the buttons, from
+        // 29 Nov 2026; it is the top of the page now - see the constructor.)
         _page.Add(_top, gapBelow: UiLayout.SectionGap);
         _page.Add(_guide, gapBelow: UiLayout.SectionGap);
 
@@ -626,6 +686,7 @@ internal sealed class StreamPageControl : UserControl
         Show(_top, !on);
         Show(_guide, !on && _guideVisible);
         Show(_notice, !on);
+        Show(_noticeBar, !on);
 
         foreach (var r in _rows.Values)
         {
@@ -1162,7 +1223,7 @@ internal sealed class StreamPageControl : UserControl
                   + $"|{input.YesterdaysStillLive}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{counting}"
                   + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}"
-                  + $"|{Run.Working}";
+                  + $"|{Run.Working}|{Run.Kind}";
 
         if (key == _drawn && !force)
         {
@@ -1183,6 +1244,9 @@ internal sealed class StreamPageControl : UserControl
         var going = Run.Working && main.Action != StreamPageLayout.MainAction.Stop;
         Show(_main, !going);
         Show(_going, going);
+
+        // D1: only for Go live and Fix all, which run step after step.
+        Show(_stopTrying, going && Run.Kind is StreamPageLayout.LongRun.GoLive or StreamPageLayout.LongRun.FixAll);
         Show(GoLiveButton, input.VideoOn && !live && main.Action is StreamPageLayout.MainAction.Fix or StreamPageLayout.MainAction.FixAll);
         Show(TestButton, input.VideoOn && !live);
         Show(BeRightBackButton, live && main.Action != StreamPageLayout.MainAction.BeRightBack);
@@ -1221,6 +1285,7 @@ internal sealed class StreamPageControl : UserControl
         // Bug hunt 27 L9: the words come from the same test the press uses. The button only shows live with nothing wrong, where that is _rowsVisible.
         SetText(_eachPart, EachPartHides ? "Hide each part" : "Show each part");
         Show(_notice, !StudioShown && input.VideoOn && !live);
+        Show(_noticeBar, !StudioShown && input.VideoOn && !live);
         Show(_guide, !StudioShown && _guideVisible);
         Show(_top, !StudioShown);
         ApplyShows();
@@ -1643,31 +1708,37 @@ internal sealed class StreamRow
         Card.Add(body, gapBelow: 0);
     }
 
+    /// <summary>D4: HeatCaller is working on this row by itself (the camera restart); null when it isn't.</summary>
+    public string? WorkingWords { get; set; }
+
     public void Show(StreamPageLayout.RowLook look, bool open)
     {
-        _dot.ForeColor = look.Light switch
+        var working = WorkingWords is not null;
+        _dot.ForeColor = working ? StreamWaitColours.For(StreamWaitLook.Turn.Working) : look.Light switch
         {
             StreamChain.Light.Green => AppTheme.Success,
             StreamChain.Light.Amber => AppTheme.Warning,
             StreamChain.Light.Red => AppTheme.Danger,
             _ => AppTheme.TextMuted,
         };
-        _dot.AccessibleName = look.Light switch
+        _dot.AccessibleName = working ? "HeatCaller is working on it" : look.Light switch
         {
             StreamChain.Light.Green => "working",
             StreamChain.Light.Amber => "needs you",
             StreamChain.Light.Red => "not working",
             _ => "off",
         };
-        StreamPageControl.SetText(_words, look.Words);
+        StreamPageControl.SetText(_words, WorkingWords ?? look.Words);
         _fixShown = look.Fix;
         StreamPageControl.SetText(_fix, StreamPageControl.FixWords(look.Fix));
-        var fixShows = look.Fix != StreamChain.Fix.None && look.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
+
+        // While HeatCaller restarts the camera itself, its own button for the same thing is put away.
+        var fixShows = !working && look.Fix != StreamChain.Fix.None && look.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
         _fix.Visible = fixShows;
         _fixBar.Visible = fixShows;
 
         // L18: the row said in words for a screen reader.
-        Card.AccessibleName = $"{look.Name}, {_dot.AccessibleName}: {look.Words}";
+        Card.AccessibleName = $"{look.Name}, {_dot.AccessibleName}: {WorkingWords ?? look.Words}";
         StreamPageControl.SetText(_openIt, open ? "Close" : "Open");
         _openIt.Visible = _body is not null;
 

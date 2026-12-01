@@ -27,7 +27,7 @@ public sealed class BugHunt26_StreamSetupTests
 
     private static string Look => Between(Setup, "private async Task LookAtObsAsync(", "private async Task UpdateCameraPreviewAsync(");
 
-    private static string SignIn => Between(Setup, "private async Task SignInToYouTubeAsync(", "private async Task ToggleViewersAsync()");
+    private static string SignIn => Between(Setup, "private async Task SignInToYouTubeAsync(", "private async Task SignOutOfYouTubeAsync(");
 
     // ---------------------------------------------------------------- #1: the same channel signing in again
 

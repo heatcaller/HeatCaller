@@ -433,6 +433,10 @@ internal static class StreamWiring
     };
 
     /// <summary>What HeatCaller says when it restarts the camera itself.</summary>
+    /// <summary>D4: the Camera and OBS row's words while HeatCaller restarts the camera by itself.</summary>
+    internal static string AutoRestartingWords(int tryNumber) =>
+        $"Restarting the camera (try {tryNumber} of {AutoRestartTries})...";
+
     internal static string AutoRestartWords(int tryNumber) =>
         $"HeatCaller restarted the camera by itself (try {tryNumber} of {AutoRestartTries}).";
 

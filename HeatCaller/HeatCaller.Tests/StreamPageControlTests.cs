@@ -423,6 +423,51 @@ public class StreamPageControlTests
     }
 
     [Fact]
+    public void Stop_trying_shows_for_go_live_only_and_says_it_is_stopping_once_pressed()
+    {
+        // D1 (30 Nov 2026, Asher: "All as suggested").
+        OnPage((page, tick) =>
+        {
+            var asked = 0;
+            page.StopTryingRequested += () => asked++;
+            tick(TimeSpan.Zero);
+
+            page.RunStarted(StreamPageLayout.LongRun.GoLive);
+            Assert.Equal((true, StreamPageControl.StopTryingText, true), page.StopTryingLook);
+
+            page.PressStopTrying();
+            page.PressStopTrying();
+            Assert.Equal(1, asked);
+            Assert.Equal((true, StreamPageControl.StoppingText, false), page.StopTryingLook);
+
+            page.RunEnded();
+            Assert.False(page.StopTryingLook.Shown);
+
+            // A run of one step has nothing to stop between.
+            page.RunStarted(StreamPageLayout.LongRun.SetUpObs);
+            Assert.False(page.StopTryingLook.Shown);
+        }, Ready);
+    }
+
+    [Fact]
+    public void The_camera_restarting_itself_shows_on_its_row_only()
+    {
+        // D4 (30 Nov 2026, Asher: "All as suggested").
+        OnPage((page, tick) =>
+        {
+            tick(TimeSpan.Zero);
+            page.RowWorking(StreamPageLayout.Row.CameraAndObs, StreamWiring.AutoRestartingWords(2));
+
+            Assert.Equal("Restarting the camera (try 2 of 3)...", page.RowWorkingWords(StreamPageLayout.Row.CameraAndObs));
+            Assert.Equal(StreamWaitLook.Turn.None, page.LineTurn);
+            Assert.False(page.MotionTicking);
+
+            page.RowWorking(StreamPageLayout.Row.CameraAndObs, null);
+            Assert.Null(page.RowWorkingWords(StreamPageLayout.Row.CameraAndObs));
+        }, Ready);
+    }
+
+    [Fact]
     public void Learned_times_are_kept_and_the_next_run_counts_down_from_them()
     {
         var history = new Dictionary<string, List<long>>();

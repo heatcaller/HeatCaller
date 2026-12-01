@@ -135,6 +135,15 @@ public sealed partial class MainForm
     // YouTube (S5).
     private readonly Label _ytWho = StreamLine(string.Empty);
     private readonly Button _btnSignIn = new() { Text = "Sign in with YouTube", AutoSize = true };
+
+    /// <summary>
+    /// D3 (30 Nov 2026, Asher: "All as suggested"): while the sign-in waits
+    /// on the browser it doesn't move (it's the director's turn), so a closed
+    /// browser tab looked like nothing happening. Open it again stops the
+    /// waiting sign-in and opens Google's page once more, as Yes to the
+    /// "still waiting" question does.
+    /// </summary>
+    private readonly Button _btnSignInAgain = new() { Text = "Open it again", AutoSize = true, Visible = false };
     private readonly Button _btnSwitchChannel = new() { Text = "Switch channel", AutoSize = true, Visible = false };
     private readonly Button _btnSignOut = new() { Text = "Sign out", AutoSize = true, Visible = false };
     private readonly Button _btnSchedule = new() { Text = "Schedule tonight's stream", AutoSize = true, Visible = false };
@@ -147,12 +156,6 @@ public sealed partial class MainForm
     private readonly TextBox _txtClientSecret = new() { UseSystemPasswordChar = true };
     private readonly TextBox _txtClientFile = new();
     private readonly Label _ytSays = StreamLine(string.Empty);
-
-    // What viewers see (S11.4): closed until pressed.
-    private readonly Button _btnViewers = new() { Text = ShowViewersCaption, AutoSize = true };
-    private readonly StreamViewersPlayer _viewers = new();
-    private const string ShowViewersCaption = "Show what viewers see";
-    private const string HideViewersCaption = "Hide what viewers see";
 
     // Sound (S9, S10).
     private readonly CheckBox _chkStreamSound = new ThemedCheckBox { Text = "Stream sound: HeatCaller makes the stream's sound - the announcer, the effects and music that's safe to stream", AutoSize = true };
@@ -368,6 +371,9 @@ public sealed partial class MainForm
         // was being made), and Go live on top of a test. One at a time now.
         page.TestButton.Click += (_, _) => StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream);
 
+        // Print the notice is at the top of the page (1 Dec 2026, Asher); it was a button in the Sound row.
+        page.PrintNoticeButton.Click += (_, _) => PrintStreamedNotice();
+
         LoadStreamCards();
         BuildStreamAlert();
         _streamSetupTimer.Tick += (_, _) => StreamSetupTick();
@@ -426,13 +432,15 @@ public sealed partial class MainForm
         _btnSignOut.Click += (_, _) => StreamRun(_btnSignOut, SignOutOfYouTubeAsync);
         _btnSchedule.Click += (_, _) => StreamRun(_btnSchedule, ScheduleTonightAsync);
         AppTheme.StyleButton(_btnSignIn, AppTheme.ButtonKind.Primary);
-        card.Add(new ButtonBar().With(_btnSignIn, _btnSwitchChannel, _btnSignOut, _btnSchedule));
+        AppTheme.StyleButton(_btnSignInAgain, AppTheme.ButtonKind.Secondary);
+        _btnSignInAgain.Click += (_, _) => OpenSignInAgain();
+        card.Add(new ButtonBar().With(_btnSignIn, _btnSignInAgain, _btnSwitchChannel, _btnSignOut, _btnSchedule));
 
-        // S11.4: tonight's live video, small and muted, only once pressed.
-        _btnViewers.Click += async (_, _) => await ToggleViewersAsync();
-        card.Add(new ButtonBar().With(_btnViewers));
-        card.Add(_viewers, stretch: false);
 
+        // WHY (1 Dec 2026, Asher): Show what viewers see was here - a small
+        // player of tonight's YouTube video. It was a second copy of What
+        // people see at the top of the page, which shows the same picture as
+        // it leaves OBS, so it is gone.
         _cmbLatency.Items.AddRange(["Ultra-low", "Low"]);
         _cmbLatency.SelectedIndexChanged += (_, _) =>
         {
@@ -636,10 +644,8 @@ public sealed partial class MainForm
         card.Add(_soundLeftOff);
         card.Add(_soundAddress);
 
-        // S10: protect the channel (the page says the door notice once, under the rows).
-        var print = new Button { Text = "Print the notice", AutoSize = true };
-        print.Click += (_, _) => PrintStreamedNotice();
-        card.Add(new ButtonBar().With(print));
+        // S10: protect the channel. (Print the notice was a button here; it
+        // is at the top of the page with the notice's line, 1 Dec 2026.)
         card.Add(StreamHint("The channel: " + YouTubeWords.UseClubChannel), gapBelow: 0);
         return card;
     }
@@ -909,7 +915,18 @@ public sealed partial class MainForm
                         // camera by itself" was said whatever OBS answered.
                         // The words come from what happened now, and a long
                         // run started meanwhile keeps its own progress line.
-                        var result = await RestartCameraQuietAsync(ct);
+                        _streamPage?.RowWorking(StreamPageLayout.Row.CameraAndObs, StreamWiring.AutoRestartingWords(tryNumber));
+
+                        ObsResult? result;
+
+                        try
+                        {
+                            result = await RestartCameraQuietAsync(ct);
+                        }
+                        finally
+                        {
+                            _streamPage?.RowWorking(StreamPageLayout.Row.CameraAndObs, null);
+                        }
 
                         if (StreamWiring.AutoRestartWords(tryNumber, result) is { } words)
                         {
@@ -2315,6 +2332,22 @@ public sealed partial class MainForm
         }
     }
 
+    /// <summary>D3: the waiting sign-in stopped and started again, opening the browser once more.</summary>
+    private void OpenSignInAgain()
+    {
+        if (_signInWait is not { } waiting)
+        {
+            return;
+        }
+
+        _signInAgain = true;
+        _signInAgainChoose = _signInChoosing;
+        waiting.Cancel();
+    }
+
+    /// <summary>Whether the waiting sign-in asked to choose the account, for Open it again.</summary>
+    private bool _signInChoosing;
+
     private async Task SignInToYouTubeAsync(bool chooseAccount, CancellationToken token)
     {
         // WHY (30 Nov 2026, bug hunt 26 #28): a sign-in whose browser tab
@@ -2377,6 +2410,8 @@ public sealed partial class MainForm
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
             _signInWait = wait;
             _signInAgain = false;
+            _signInChoosing = chooseAccount;
+            _btnSignInAgain.Visible = true;
 
             try
             {
@@ -2440,48 +2475,9 @@ public sealed partial class MainForm
                 if (ReferenceEquals(_signInWait, wait))
                 {
                     _signInWait = null;
+                    _btnSignInAgain.Visible = false;
                 }
             }
-        }
-    }
-
-    /// <summary>
-    /// Show what viewers see (28 Nov 2026, stream setup plan S11.4): tonight's
-    /// video in the small player, or in the browser when the player can't
-    /// open here (no WebView2, or the Wi-Fi server off). Pressed again, it
-    /// closes and nothing more is fetched.
-    /// </summary>
-    private async Task ToggleViewersAsync()
-    {
-        if (_viewers.Open)
-        {
-            _viewers.Close();
-            _btnViewers.Text = ShowViewersCaption;
-            return;
-        }
-
-        if (StreamWiring.TonightsVideoId(_streamTonight?.Pieces, _streamFlow?.Night?.VideoId) is not { } video)
-        {
-            _ytSays.Text = "There's no video for tonight yet. Go live, or paste tonight's YouTube link in the Drivers' phones row.";
-            return;
-        }
-
-        _btnViewers.Enabled = false;
-
-        try
-        {
-            if (StreamWiring.ViewersPageAddress(OverlayBase(samePc: true), video) is { } page && await _viewers.OpenAsync(page))
-            {
-                _btnViewers.Text = HideViewersCaption;
-                return;
-            }
-
-            AppSupport.Open(StreamWiring.WatchUrl(video));
-            _ytSays.Text = "Tonight's video opened in the browser: the small player needs Microsoft Edge WebView2 and the Wi-Fi server.";
-        }
-        finally
-        {
-            _btnViewers.Enabled = true;
         }
     }
 

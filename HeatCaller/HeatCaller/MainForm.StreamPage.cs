@@ -330,6 +330,15 @@ public sealed partial class MainForm
         // What this laptop has learned about each step's time (plans/stream-wait-motion-plan.md).
         page.RunHistory = () => _settings.StreamStepHistoryMs ??= new Dictionary<string, List<long>>();
         page.RunHistoryChanged += () => _settings.Save();
+
+        // D1: Stop trying, between steps.
+        page.StopTryingRequested += () => Flow.StopTrying();
+
+        // D2 (30 Nov 2026, Asher: "All as suggested"): a director who pressed
+        // Go live and went back to Race Control saw nothing for up to a
+        // minute, and Race Control isn't to change. The sidebar's Stream
+        // shows a still dot while the work (and YouTube showing the stream) goes on.
+        page.Run.Changed += () => lstNav.SetWorking("Stream", page.Run.Working || page.Run.Tail);
         page.StepsChanged += steps =>
         {
             _settings.StreamSetupSteps = steps.Select(s => s.ToString()).ToList();
@@ -489,6 +498,7 @@ public sealed partial class MainForm
 
         _streamMainRunning = true;
         _streamLongRun = what;
+        Flow.ForgetStopTrying();
 
         // Nothing may come after StreamRun here: the work can finish before it returns.
         StreamRun(button, async ct =>
@@ -515,7 +525,16 @@ public sealed partial class MainForm
                     page.RunStarted(what);
                 }
 
-                await work(ct);
+                try
+                {
+                    await work(ct);
+                }
+                catch (StreamStoppedTrying)
+                {
+                    // D1: stopped between steps, as asked. Said where the run's words go.
+                    _streamPage?.RunReport(new HeatCaller.StreamRun.Report(null, HeatCaller.StreamRun.State.Stopped, StreamNightFlow.StoppedTryingWords));
+                    ShowLiveWords(StreamNightFlow.StoppedTryingWords);
+                }
             }
             finally
             {
