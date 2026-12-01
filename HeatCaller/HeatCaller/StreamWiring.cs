@@ -746,6 +746,45 @@ internal static class StreamWiring
             : (count, givenBack, heldByNow);
     }
 
+    /// <summary>
+    /// The auto restart's count when OBS goes away (closed, or the link
+    /// dropped): the tries made for this spell are given back once, so the
+    /// OBS that comes back gets its own; the spacing and the problems seen
+    /// are kept.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #C6): the count was kept through OBS
+    /// closing and opening again. With the three tries used up on one OBS,
+    /// the same black or frozen camera in the reopened OBS - often the very
+    /// reason the director restarted OBS - got no restart by itself, and
+    /// the light just waited for a press. Bug hunt 27 M1's cap is there so
+    /// the camera can't be switched off and on all evening; giving the
+    /// tries back only once a spell (until the camera is fine again) keeps
+    /// that: a link that drops again and again gets three more tries in
+    /// all, never three more on every drop, still 30 s apart.
+    /// </remarks>
+    /// <param name="givenBack">The tries were already given back for OBS going away in this spell.</param>
+    /// <returns>The count, and whether they have been given back in this spell.</returns>
+    internal static (AutoRestartCount Count, bool GivenBack) AutoRestartAfterObsGone(AutoRestartCount count, bool givenBack)
+    {
+        // A fresh count is a new spell (the camera was fine): nothing to give back yet.
+        if (count == AutoRestartCount.Fresh)
+        {
+            return (count, false);
+        }
+
+        if (givenBack || count.Tries == 0)
+        {
+            return (count, givenBack);
+        }
+
+        return (count with { Tries = 0, For = CameraProblem.None }, true);
+    }
+
+    /// <summary>Whether the tries given back for OBS going away may be given back again: only in a new spell, once the camera was fine (bug hunt 29 #C6).</summary>
+    internal static bool AutoRestartObsGivenBackAfter(AutoRestartCount count, bool givenBack) =>
+        givenBack && count != AutoRestartCount.Fresh;
+
     /// <summary>How long after the finish camera page last asked for shots it still counts as open (it asks four times a second).</summary>
     internal static readonly TimeSpan FinishCameraPageGoneAfter = TimeSpan.FromSeconds(10);
 
@@ -845,6 +884,127 @@ internal static class StreamWiring
         : cameraShown == true ? (true, false)
         : cameraShown == false ? (false, true)
         : (false, false);
+
+    /// <summary>
+    /// Whether the pre-live decision is used up by this tick's look, from
+    /// what the rule says with the long run left out of it.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #C1b): it was used up on every look,
+    /// also when the only "no" was a Fix all, Set up OBS or Go live still
+    /// running. Fix all starts OBS, the camera watch reads OBS's scene in
+    /// the middle of the run, the rule said no because of the run, and OBS
+    /// stayed on That's it for tonight with the camera never checked. Now a
+    /// look that would have put Starting soon up but for the long run
+    /// leaves it undecided, and the first look after the run decides.
+    /// </remarks>
+    /// <param name="dueWithoutLongRun">PreLiveShowsStartingSoon with longRunGoing false.</param>
+    internal static bool PreLiveDecidedAfterLook(bool dueWithoutLongRun, bool longRunGoing) =>
+        !(dueWithoutLongRun && longRunGoing);
+
+    /// <summary>
+    /// The race night (StreamTonight.NightOf) the stream was last seen
+    /// started in: OBS streaming or recording, or the night newly asking
+    /// for an opening or closing card; else as before.
+    /// </summary>
+    /// <param name="topTailBefore">The opening or closing card the night wanted at the last tick (StreamNightFlow.TopTailWanted).</param>
+    internal static DateTime? NightStartedAfterTick(DateTime? startedNight, DateTime nowNight, bool streamingOrRecording,
+        string topTailBefore, string topTailNow) =>
+        streamingOrRecording || (topTailNow.Length > 0 && !string.Equals(topTailBefore, topTailNow, StringComparison.Ordinal))
+            ? nowNight
+            : startedNight;
+
+    /// <summary>
+    /// Whether tonight's stream has started, for the pre-live Starting soon
+    /// (PreLiveShowsStartingSoon's nightStartedThisRun).
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #C1a): "seen this run" was only ever
+    /// set, never let go at 6am, and the closing card the night asked for
+    /// (That's it for tonight, after Stop) was kept too. With HeatCaller
+    /// left open overnight - a two-day meeting - the second day's OBS
+    /// opening on the first day's That's it for tonight was never switched
+    /// to Starting soon, so the camera was never checked before going live
+    /// (a lens cap, a black picture, Elgato Studio holding it). Hunt 28
+    /// promised "only when nothing has started tonight". Now it is keyed
+    /// to the race night, 6am to 6am. The other way round: after a
+    /// HeatCaller restart later the same night, after a Stop, nothing in
+    /// memory said tonight had started, and the closing card was swapped
+    /// for Starting soon; a piece of tonight's stream (kept on disk) or a
+    /// recording HeatCaller started tonight (kept on disk) says so now.
+    /// </remarks>
+    /// <param name="startedNight">The race night the stream was last seen started in this run (NightStartedAfterTick), or null.</param>
+    /// <param name="piecesTonight">Pieces of tonight's stream kept on disk (StreamTonight), tests included.</param>
+    /// <param name="ourRecordingTonight">A recording HeatCaller started, kept on disk (ObsRecordingNote).</param>
+    internal static bool NightStartedTonight(DateTime? startedNight, DateTime nowNight, int piecesTonight, bool ourRecordingTonight) =>
+        startedNight == nowNight || piecesTonight > 0 || ourRecordingTonight;
+
+    /// <summary>How long a note that HeatCaller started OBS's recording is believed after a restart (as long as a stream piece left open, StreamTonight).</summary>
+    internal static readonly TimeSpan RecordingNoteLasts = TimeSpan.FromHours(20);
+
+    /// <summary>Whether a note, read from disk, that HeatCaller started OBS's recording at <paramref name="startedUtc"/> still counts (bug hunt 29 #C2).</summary>
+    internal static bool RecordingNoteHolds(DateTime? startedUtc, DateTime nowUtc) =>
+        startedUtc is { } at && nowUtc >= at && nowUtc - at < RecordingNoteLasts;
+
+    /// <summary>
+    /// Whether HeatCaller still counts OBS's recording as its own after one
+    /// tick with both of OBS's answers in, and whether OBS has been seen
+    /// recording since HeatCaller started it.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 29 #C2): "HeatCaller started the
+    /// recording" lived only in memory and was never let go except by
+    /// HeatCaller's own stop. Restarted mid-stream, HeatCaller forgot it,
+    /// so after Stop nothing stopped the recording (OBS recorded all
+    /// night), and the next Go live that needed Set up OBS was refused with
+    /// "Stop OBS's recording first". The other way round: OBS closing
+    /// mid-stream ended HeatCaller's recording but the note stayed, so a
+    /// recording the club started itself later was stopped by HeatCaller
+    /// when the stream stopped. The note is kept on disk now (see
+    /// ObsRecordingNote), and let go when OBS, answering, isn't recording
+    /// after it was seen recording - OBS closed, or stopped from OBS - or
+    /// at the first answer after HeatCaller starts with OBS not recording.
+    /// Not let go just after HeatCaller asked OBS to start: OBS's own word
+    /// that it is recording can come a moment after its answer to the ask.
+    /// </remarks>
+    /// <param name="firstAnswerThisRun">This is the first tick since HeatCaller started with both of OBS's answers in.</param>
+    internal static (bool Ours, bool SeenRecording) RecordingOursAfter(bool ours, bool seenRecording, bool firstAnswerThisRun, bool obsRecording)
+    {
+        if (!ours)
+        {
+            return (false, false);
+        }
+
+        if (obsRecording)
+        {
+            return (true, true);
+        }
+
+        return seenRecording || firstAnswerThisRun ? (false, false) : (true, false);
+    }
+
+    /// <summary>
+    /// What the Camera box shows for each camera in OBS's list: its name,
+    /// and for a second (third...) camera with the same name, the name with
+    /// its number, as "USB Video Device (2)".
+    /// WHY (1 Dec 2026, bug hunt 29 #C5): two cameras with the same name
+    /// (two "USB Video Device", say) were listed as the same words twice,
+    /// so the director couldn't tell which one was being picked.
+    /// </summary>
+    internal static IReadOnlyList<string> CameraLabels(IReadOnlyList<ObsCamera> cameras)
+    {
+        var counts = cameras.GroupBy(c => c.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        var labels = new List<string>(cameras.Count);
+
+        foreach (var camera in cameras)
+        {
+            var n = seen[camera.Name] = seen.GetValueOrDefault(camera.Name) + 1;
+            labels.Add(counts[camera.Name] > 1 && n > 1 ? $"{camera.Name} ({n})" : camera.Name);
+        }
+
+        return labels;
+    }
 
     /// <summary>What HeatCaller says when it puts Starting soon up before going live (bug hunt 28 #2).</summary>
     /// <remarks>
@@ -1564,4 +1724,56 @@ internal static class StreamWiring
     /// </summary>
     internal static int? PeakToSay(bool signedIn, (string NightId, int Peak) kept, string tonightId) =>
         signedIn && kept.Peak > 0 && string.Equals(kept.NightId, tonightId, StringComparison.Ordinal) ? kept.Peak : null;
+}
+
+/// <summary>
+/// THE NOTE THAT HEATCALLER STARTED OBS'S RECORDING (1 Dec 2026, bug hunt
+/// 29 #C2): when it was started, kept in obs-recording.txt so a HeatCaller
+/// restart mid-stream still knows the recording is its own to stop. No file
+/// means no recording of HeatCaller's. Whether a note read back still counts
+/// is StreamWiring.RecordingNoteHolds; when it is let go is
+/// StreamWiring.RecordingOursAfter. Never throws: a note that can't be read
+/// or written is the same as none, as it was before it was kept on disk.
+/// </summary>
+internal static class ObsRecordingNote
+{
+    public static string DefaultPath => Path.Combine(AppPaths.Root, "obs-recording.txt");
+
+    /// <summary>When HeatCaller started the recording, or null for no note (or one that can't be read).</summary>
+    public static DateTime? Read(string path)
+    {
+        try
+        {
+            return File.Exists(path)
+                && DateTime.TryParse(File.ReadAllText(path).Trim(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)
+                ? at.ToUniversalTime()
+                : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Writes the note (a start time), or removes it (null).</summary>
+    public static void Write(string path, DateTime? startedUtc)
+    {
+        try
+        {
+            if (startedUtc is not { } at)
+            {
+                File.Delete(path);
+                return;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, at.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture));
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception)
+        {
+            // Kept in memory for this run all the same.
+        }
+    }
 }

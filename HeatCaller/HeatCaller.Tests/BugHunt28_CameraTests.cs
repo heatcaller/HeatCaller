@@ -106,7 +106,8 @@ public sealed class BugHunt28_CameraTests
             StreamWiring.PreLiveStartingSoonWords(ObsSetupPlan.ThatsIt));
 
         var setup = Source("MainForm.StreamSetup.cs");
-        Assert.Contains("seenScene, Flow.BeRightBack, _autoBrbOn, _streamSeenThisRun || Flow.TopTailWanted.Length > 0, _streamMainRunning);", setup, StringComparison.Ordinal);
+        // Bug hunt 29 #C1: "started" is keyed to the race night now (StreamWiring.NightStartedTonight).
+        Assert.Contains("seenScene, Flow.BeRightBack, _autoBrbOn, nightStarted, _streamMainRunning);", setup, StringComparison.Ordinal);
         Assert.Contains("obs.SwitchTo(ObsSetupPlan.StartingSoon);", setup, StringComparison.Ordinal);
         Assert.Contains("_preLiveSceneDone = false;", setup, StringComparison.Ordinal);
     }
@@ -390,7 +391,8 @@ public sealed class BugHunt28_CameraTests
     [Fact]
     public void Lookback_A_recording_seen_this_run_counts_as_the_night_started()
     {
-        Assert.Contains("if (status.Streaming || status.Recording)", Source("MainForm.StreamSetup.cs"), StringComparison.Ordinal);
+        // Bug hunt 29 #C1: kept as the race night it was seen in.
+        Assert.Contains("StreamWiring.NightStartedAfterTick(_streamStartedNight, nightNow, status.Streaming || status.Recording,", Source("MainForm.StreamSetup.cs"), StringComparison.Ordinal);
     }
 
     // ================================================================ helpers

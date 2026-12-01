@@ -220,7 +220,12 @@ public sealed partial class MainForm
     // whether Starting soon was decided on this connection; and whether this run has seen OBS streaming (StreamWiring.PreLiveShowsStartingSoon).
     private volatile string? _notShownProgramScene;
     private volatile bool _preLiveSceneDone;
-    private bool _streamSeenThisRun;
+
+    // Bug hunt 29 #C1a (1 Dec 2026): the race night the stream was last seen started in this run, and the
+    // opening or closing card the night wanted at the last tick (StreamWiring.NightStartedAfterTick), in place of a
+    // "seen this run" that was never let go at 6am.
+    private DateTime? _streamStartedNight;
+    private string _topTailSeen = string.Empty;
 
     // 30 Nov 2026 (Asher): Camera card pictures missed in a row (StreamWiring.CameraCardShowsPicture).
     private int _cameraCardFails;
@@ -260,6 +265,39 @@ public sealed partial class MainForm
     private bool _wasStreaming;
     private volatile bool _weStartedRecording;
     private bool _autoBrbDone;
+
+    // Bug hunt 29 #C2 (1 Dec 2026): _weStartedRecording is kept on disk too (ObsRecordingNote), read back once;
+    // whether OBS has been seen recording since HeatCaller started it, and whether OBS's answers have been in once
+    // this run (StreamWiring.RecordingOursAfter). Only touched on the window's thread, but for the start's own answer.
+    private bool _recordNoteRead;
+    private bool _recordSeenSinceStart;
+    private bool _recordAnsweredThisRun;
+
+    // Bug hunt 29 #C6 (1 Dec 2026): the auto restart's tries were given back once for OBS going away this spell (StreamWiring.AutoRestartAfterObsGone).
+    private bool _autoRestartObsGaveBack;
+
+    /// <summary>Where the note that HeatCaller started OBS's recording is kept (tests point it elsewhere).</summary>
+    internal string RecordingNotePath { get; set; } = ObsRecordingNote.DefaultPath;
+
+    /// <summary>Reads the note back once a run: HeatCaller started OBS's recording, before a restart (bug hunt 29 #C2).</summary>
+    private void ReadRecordingNoteOnce()
+    {
+        if (_recordNoteRead)
+        {
+            return;
+        }
+
+        _recordNoteRead = true;
+
+        if (StreamWiring.RecordingNoteHolds(ObsRecordingNote.Read(RecordingNotePath), DateTime.UtcNow))
+        {
+            _weStartedRecording = true;
+        }
+        else
+        {
+            ObsRecordingNote.Write(RecordingNotePath, null);
+        }
+    }
 
     // ---- YouTube (S5) ----
 
@@ -806,6 +844,24 @@ public sealed partial class MainForm
             // rule waits now until both answers are in on this connection.
             if (obs is not null && status.Connected && status.StreamAndRecordKnown)
             {
+                // WHY (1 Dec 2026, bug hunt 29 #C2): the note that HeatCaller
+                // started the recording was only in memory and only let go by
+                // HeatCaller's own stop: forgotten by a restart mid-stream (OBS
+                // then recorded all night, and Set up OBS was refused), and kept
+                // when OBS closing ended the recording (so the club's own later
+                // recording was stopped). Read back from disk once, and let go
+                // when OBS says it isn't recording (StreamWiring.RecordingOursAfter).
+                ReadRecordingNoteOnce();
+                var wasOurs = _weStartedRecording;
+                (var ours, _recordSeenSinceStart) = StreamWiring.RecordingOursAfter(wasOurs, _recordSeenSinceStart, !_recordAnsweredThisRun, status.Recording);
+                _recordAnsweredThisRun = true;
+
+                if (wasOurs && !ours)
+                {
+                    _weStartedRecording = false;
+                    ObsRecordingNote.Write(RecordingNotePath, null);
+                }
+
                 var step = StreamWiring.RecordStepFor(_settings.StreamRecordLocally, _wasStreaming, status.Streaming, status.Recording, _weStartedRecording);
                 // WHY (30 Nov 2026, bug hunt 26 #16): Be right back stayed "on"
                 // in HeatCaller when the stream ended from OBS's own Stop
@@ -857,6 +913,9 @@ public sealed partial class MainForm
                         if (r.Done)
                         {
                             _weStartedRecording = true;
+
+                            // Bug hunt 29 #C2: kept on disk, so a restart mid-stream still stops it; not let go until OBS is seen recording.
+                            ObsRecordingNote.Write(RecordingNotePath, DateTime.UtcNow);
                         }
 
                         StreamPost(() => _obsSays.Text = r.Words);
@@ -865,6 +924,8 @@ public sealed partial class MainForm
                 else if (step == StreamWiring.RecordStep.Stop)
                 {
                     _weStartedRecording = false;
+                    _recordSeenSinceStart = false;
+                    ObsRecordingNote.Write(RecordingNotePath, null);
                     _ = StreamBackground(async ct =>
                     {
                         var r = await ObsSetup.StopRecordAsync(obs, ct);
@@ -901,6 +962,13 @@ public sealed partial class MainForm
                 // Bug hunt 28 #2: the next connection gets its own look at OBS's scene.
                 _preLiveSceneDone = false;
                 _notShownProgramScene = null;
+
+                // WHY (1 Dec 2026, bug hunt 29 #C6): the auto restart's count
+                // outlived OBS, so with its tries used up the same camera
+                // problem in the reopened OBS got no restart by itself. The
+                // tries are given back once a spell of trouble (so a link that
+                // keeps dropping can't restart the camera for ever).
+                (_autoRestart, _autoRestartObsGaveBack) = StreamWiring.AutoRestartAfterObsGone(_autoRestart, _autoRestartObsGaveBack);
             }
 
             // WHY (30 Nov 2026, bug hunt 28 #2): OBS opened on last night's
@@ -910,17 +978,27 @@ public sealed partial class MainForm
             // streamed in this run, Starting soon goes up so the camera is
             // checked (StreamWiring.PreLiveShowsStartingSoon).
             // Bug hunt 28 lookback: a recording seen this run counts too (its closing card is tonight's own).
-            if (status.Streaming || status.Recording)
-            {
-                _streamSeenThisRun = true;
-            }
+            // WHY (1 Dec 2026, bug hunt 29 #C1a): kept as the race night it was
+            // seen in, so it lets go at 6am; the card the night asked for counts
+            // from when it was asked, not for as long as it is remembered.
+            var nightNow = StreamTonight.NightOf(now);
+            _streamStartedNight = StreamWiring.NightStartedAfterTick(_streamStartedNight, nightNow, status.Streaming || status.Recording, _topTailSeen, Flow.TopTailWanted);
+            _topTailSeen = Flow.TopTailWanted;
 
             if (obs is not null && status.Connected && _notShownProgramScene is { } seenScene && status.StreamAndRecordKnown)
             {
                 _notShownProgramScene = null;
+                var nightStarted = StreamWiring.NightStartedTonight(_streamStartedNight, nightNow,
+                    _streamTonight?.PiecesTonight(now).Count(p => StreamTonight.NightOf(p.StartedUtc) == nightNow) ?? 0, _weStartedRecording);
                 var startingSoon = StreamWiring.PreLiveShowsStartingSoon(_preLiveSceneDone, status.StreamAndRecordKnown, status.Streaming, status.Recording,
-                    seenScene, Flow.BeRightBack, _autoBrbOn, _streamSeenThisRun || Flow.TopTailWanted.Length > 0, _streamMainRunning);
-                _preLiveSceneDone = true;
+                    seenScene, Flow.BeRightBack, _autoBrbOn, nightStarted, _streamMainRunning);
+
+                // WHY (1 Dec 2026, bug hunt 29 #C1b): used up on every look, also
+                // when the only "no" was a long run going (Fix all starting OBS),
+                // so OBS stayed on That's it for tonight. Decided after the run.
+                var dueWithoutLongRun = StreamWiring.PreLiveShowsStartingSoon(_preLiveSceneDone, status.StreamAndRecordKnown, status.Streaming, status.Recording,
+                    seenScene, Flow.BeRightBack, _autoBrbOn, nightStarted, longRunGoing: false);
+                _preLiveSceneDone = StreamWiring.PreLiveDecidedAfterLook(dueWithoutLongRun, _streamMainRunning);
 
                 // WHY (30 Nov 2026, bug hunt 28 lookback): OBS was switched with
                 // automatic scene switching off; now only with it on, else the
@@ -969,6 +1047,7 @@ public sealed partial class MainForm
                 // always try 1 of 3, every few seconds. Counted by the pure
                 // rule now, which resets only on a moving picture or a new problem.
                 _autoRestart = StreamWiring.AutoRestartCountAfter(_autoRestart, cameraLight, cameraInput.Picture, cameraInput.CameraShotsFailing);
+                _autoRestartObsGaveBack = StreamWiring.AutoRestartObsGivenBackAfter(_autoRestart, _autoRestartObsGaveBack);
 
                 // Bug hunt 28 lookback: an app named that didn't hold the restart back, now closed, gives one try back.
                 var heldByNow = cameraInput.ObsOnThisPc ? _cameraHeldBy : string.Empty;
@@ -2136,9 +2215,14 @@ public sealed partial class MainForm
         {
             _cmbCamera.Items.Clear();
 
-            foreach (var camera in cameras.Where(c => c.Enabled))
+            // Bug hunt 29 #C5: two cameras of the same name are told apart in the box (StreamWiring.CameraLabels).
+            var enabled = cameras.Where(c => c.Enabled).ToList();
+            var labels = StreamWiring.CameraLabels(enabled);
+
+            for (var i = 0; i < enabled.Count; i++)
             {
-                var item = new CameraItem(camera);
+                var camera = enabled[i];
+                var item = new CameraItem(camera, labels[i]);
                 _cmbCamera.Items.Add(item);
 
                 if (picked is not null && camera.DeviceId == picked.DeviceId)
@@ -2208,9 +2292,12 @@ public sealed partial class MainForm
         }
     }
 
-    private sealed record CameraItem(ObsCamera Camera)
+    // WHY (1 Dec 2026, bug hunt 29 #C5): it showed only the camera's name, so two
+    // "USB Video Device" read the same. The label numbers the second; the saved
+    // name (StreamCameraName) stays the camera's own.
+    private sealed record CameraItem(ObsCamera Camera, string Label)
     {
-        public override string ToString() => Camera.Name;
+        public override string ToString() => Label;
     }
 
     /// <summary>Asks for a Stream URL and a stream key, the key hidden. Nothing outlives the window.</summary>
