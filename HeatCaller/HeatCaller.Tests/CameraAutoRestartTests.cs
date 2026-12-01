@@ -1,0 +1,92 @@
+namespace HeatCaller.Tests;
+
+/// <summary>
+/// 30 Nov 2026, Asher: "can we auto click restart camera for the user when
+/// it's amber?" HeatCaller presses Restart camera itself for an amber camera
+/// light, a few times at most, never while on air, and not while an app may
+/// be holding the camera.
+/// </summary>
+public class CameraAutoRestartTests
+{
+    private static readonly DateTime Now = new(2026, 11, 30, 19, 0, 0, DateTimeKind.Utc);
+
+    private static StreamChain.Input SettingUp => new()
+    {
+        NowUtc = Now,
+        VideoOn = true,
+        Obs = StreamChain.ObsState.Connected,
+        ObsHost = "localhost",
+        ObsOnThisPc = true,
+        ObsVersion = "33.0.3",
+        ObsSetUp = true,
+        CameraName = "Elgato Facecam 4K",
+        Picture = StreamChain.Picture.Moving,
+        WebServerRunning = true,
+        StreamMixOn = true,
+    };
+
+    private static StreamChain.Status Light(StreamChain.Input i) => StreamChain.CameraAndObs(i);
+
+    [Fact]
+    public void An_amber_light_with_no_picture_restarts_the_camera()
+    {
+        var light = Light(SettingUp with { CameraShotsFailing = true });
+        Assert.Equal(StreamChain.Light.Amber, light.Light);
+        Assert.True(StreamWiring.AutoRestartCameraDue(light, appHoldingCamera: false, tries: 0, lastUtc: null, Now));
+    }
+
+    [Theory]
+    [InlineData(StreamChain.Picture.Frozen)]
+    [InlineData(StreamChain.Picture.Black)]
+    public void A_frozen_or_black_picture_before_going_live_restarts_it(StreamChain.Picture picture)
+    {
+        Assert.True(StreamWiring.AutoRestartCameraDue(Light(SettingUp with { Picture = picture }), false, 0, null, Now));
+    }
+
+    [Fact]
+    public void Never_on_air_where_the_light_is_red()
+    {
+        var live = SettingUp with { Obs = StreamChain.ObsState.Streaming, OpenPieceSinceUtc = Now.AddMinutes(-5), CameraShotsFailing = true };
+        Assert.Equal(StreamChain.Light.Red, Light(live).Light);
+        Assert.False(StreamWiring.AutoRestartCameraDue(Light(live), false, 0, null, Now));
+
+        var racing = SettingUp with { Racing = true, Picture = StreamChain.Picture.Frozen };
+        Assert.False(StreamWiring.AutoRestartCameraDue(Light(racing), false, 0, null, Now));
+    }
+
+    [Fact]
+    public void Not_while_an_app_may_be_holding_the_camera()
+    {
+        var light = Light(SettingUp with { CameraShotsFailing = true, CameraHeldBy = "Elgato Studio" });
+        Assert.False(StreamWiring.AutoRestartCameraDue(light, appHoldingCamera: true, 0, null, Now));
+    }
+
+    [Fact]
+    public void Not_for_a_camera_that_is_not_plugged_in_or_a_green_light()
+    {
+        Assert.False(StreamWiring.AutoRestartCameraDue(Light(SettingUp with { CameraUnplugged = true }), false, 0, null, Now));
+        Assert.False(StreamWiring.AutoRestartCameraDue(Light(SettingUp), false, 0, null, Now));
+    }
+
+    [Fact]
+    public void Tries_again_only_after_half_a_minute_and_three_times_at_most()
+    {
+        var light = Light(SettingUp with { CameraShotsFailing = true });
+        Assert.False(StreamWiring.AutoRestartCameraDue(light, false, 1, Now, Now.AddSeconds(29)));
+        Assert.True(StreamWiring.AutoRestartCameraDue(light, false, 1, Now, Now.AddSeconds(30)));
+        Assert.False(StreamWiring.AutoRestartCameraDue(light, false, StreamWiring.AutoRestartTries, Now, Now.AddMinutes(10)));
+    }
+
+    [Fact]
+    public void A_light_that_stops_wanting_a_restart_starts_the_count_again()
+    {
+        Assert.False(StreamWiring.AutoRestartWanted(Light(SettingUp)));
+        Assert.True(StreamWiring.AutoRestartWanted(Light(SettingUp with { CameraShotsFailing = true })));
+    }
+
+    [Fact]
+    public void It_says_it_did_it()
+    {
+        Assert.Equal("HeatCaller restarted the camera by itself (try 2 of 3).", StreamWiring.AutoRestartWords(2));
+    }
+}
