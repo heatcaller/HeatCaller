@@ -2053,6 +2053,40 @@ export function videoGoesWide(watching: boolean, stopped: boolean, phone: boolea
   return watching && !stopped && phone;
 }
 
+/**
+ * Whether the Live page marks ITS OWN document wide (html.hcwide), given
+ * videoGoesWide's answer, whether it is the home-screen app's small window
+ * (html.hcmini), and whether the top page really is held sideways.
+ * WHY (30 Nov 2026, bug hunt 28): the wide rules sit under a "sideways"
+ * media query, and a frame's query is checked against the frame's own size.
+ * The small window is about 180 by 100, wider than tall, so with the phone
+ * UPRIGHT the rules matched inside it and hid its "Make the player bigger"
+ * and "Move the player to the other corner" buttons, leaving only Close.
+ * In the small window it is marked wide only when the phone is sideways.
+ * Plain JavaScript inside: it is put into the Live page as it is.
+ */
+export function frameGoesWide(wide: boolean, mini: boolean, topSideways: boolean): boolean {
+  return wide && (!mini || topSideways);
+}
+
+/**
+ * The address with a Watch ask (watch=1) taken off, the rest kept.
+ * WHY (30 Nov 2026, bug hunt 28): the home-screen app copied a fresh Live
+ * page's address, still carrying Home's watch=1, over its own history step,
+ * so Back onto it later opened a fresh Live that took it as a tap on Watch
+ * and docked the video the driver had closed. The tabs never keep or follow
+ * it now. Plain JavaScript inside: it is put into the tabs' code as it is.
+ */
+export function dropWatchAsk(path: string): string {
+  const q = path.indexOf("?");
+  if (q < 0) return path;
+  const h = path.indexOf("#", q);
+  const query = h < 0 ? path.slice(q + 1) : path.slice(q + 1, h);
+  const hash = h < 0 ? "" : path.slice(h);
+  const rest = query.split("&").filter((one) => one !== "" && one !== "watch=1");
+  return path.slice(0, q) + (rest.length > 0 ? "?" + rest.join("&") : "") + hash;
+}
+
 // Portrait only (7 Nov 2026, Asher: "disable landscape mode web app wide"):
 // ask the screen to stay upright. Only an installed app on Android grants
 // it; everywhere else it is refused, quietly, and the style's "Turn your
@@ -4262,6 +4296,7 @@ function hcNorm(path) {
 function hcPathOf(path) {
   try { return hcNorm(new URL(path, location.origin).pathname); } catch (e) { return ''; }
 }
+const hcNoWatch = ${dropWatchAsk.toString()};
 function hcFrameFor(path) {
   const f = document.createElement('iframe');
   f.className = 'hcnext';
@@ -4420,7 +4455,9 @@ function hcSync() {
   let path = '';
   try { doc = hcShown.contentDocument; path = hcShown.contentWindow.location.pathname + hcShown.contentWindow.location.search + hcShown.contentWindow.location.hash; } catch (e) { return; }
   if (!doc) return;
-  if (hcInside(path)) history.replaceState(null, '', path);
+  // WHY (30 Nov 2026, bug hunt 28): see dropWatchAsk - a fresh Live's
+  // watch=1 was written over Home's history step here.
+  if (hcInside(path)) history.replaceState(null, '', hcNoWatch(path));
   if (doc.title) document.title = doc.title;
   const theirs = Array.from(doc.querySelectorAll('nav.tabs a'));
   const lit = doc.querySelector('nav.tabs a[aria-current]');
@@ -4468,7 +4505,11 @@ function hcGo(path, back) {
     }
   }
   if (hcComing) hcComing.remove();
-  hcComing = hcFrameFor(path);
+  // WHY (30 Nov 2026, bug hunt 28): only the kept page looked at back, so
+  // Back onto an address still saying watch=1, with Live not kept (the
+  // video closed), loaded a fresh Live that docked the video by itself.
+  // Back loads it without the ask.
+  hcComing = hcFrameFor(back ? hcNoWatch(path) : path);
 }
 window.hcGo = hcGo;
 // BACK THROUGH THE TABS (14 Nov 2026, driver phone plan item 18): the bar's
@@ -10353,12 +10394,31 @@ const LIVE_VIDEO_JS = `
   })();
   function drawWide(leaving) {
     const wide = !leaving && (${videoGoesWide.toString()})(shown !== null, gone, PHONE);
-    try { document.documentElement.classList.toggle('hcwide', wide); } catch (e) { /* no class list here */ }
+    // WHY (30 Nov 2026, bug hunt 28): see frameGoesWide - upright, the small
+    // window's own sideways rules hid all its buttons but Close. The page
+    // holding it is still marked as before: its rules are checked against
+    // the real screen.
+    const mine = FRAMED && htmlHas('hcmini') ? (${frameGoesWide.toString()})(wide, true, topSideways()) : wide;
+    try { document.documentElement.classList.toggle('hcwide', mine); } catch (e) { /* no class list here */ }
     let top = window;
     try { if (FRAMED) { parent.document.documentElement.classList.toggle('hcwide', wide); top = parent; } } catch (e) { /* no bar's page */ }
     if (!PHONE) return;
     try { if (typeof top.hcTurnFree === 'function') top.hcTurnFree(wide); } catch (e) { /* not allowed here */ }
   }
+  // The top page's own screen, held sideways (the style's wide rule).
+  const SIDEWAYS = '(orientation: landscape) and (max-height: 500px)';
+  function topSideways() {
+    try { return parent.matchMedia(SIDEWAYS).matches === true; } catch (e) { return false; }
+  }
+  // Turned while the small window shows: drawn again for the new way up.
+  try {
+    if (FRAMED) {
+      const q = parent.matchMedia(SIDEWAYS);
+      const turned = () => { if (htmlHas('hcmini')) drawWide(); };
+      if (typeof q.addEventListener === 'function') q.addEventListener('change', turned);
+      else if (typeof q.addListener === 'function') q.addListener(turned);
+    }
+  } catch (e) { /* no screen to ask */ }
   try {
     window.addEventListener('pagehide', () => drawWide(true));
     window.addEventListener('pageshow', (e) => { if (e && e.persisted) drawWide(); });
@@ -10466,11 +10526,21 @@ const LIVE_VIDEO_JS = `
   // other): Listen stops and the video docks with its sound. A Listen tap
   // that gave the video up earlier is overruled, as Watch live overrules it.
   let watchAsked = false;
+  // The player on show was put back by itself, muted (open, byTap false).
+  let shownQuiet = false;
   window.hcWatchAsked = () => {
     listenShut = false;
     if (shown !== null) {
-      // Already showing (the small window): Listen stops, and the player
-      // stays as it is; one put back by itself keeps its Tap for sound.
+      // WHY (30 Nov 2026, bug hunt 28): a player put back by itself plays
+      // muted, and it was left as it was here, so this tap stopped Listen
+      // and left silence, under a note still saying Listen was on. It is
+      // opened again as a tap: with its sound, and the note says Listen is
+      // off. One already opened by a tap keeps playing as it is.
+      if (shownQuiet) {
+        keep(small ? 'small' : 'open');
+        open(shown, true);
+        return;
+      }
       try { if (typeof window.hcStopListen === 'function') window.hcStopListen(); } catch (e) { /* not listening */ }
       return;
     }
@@ -10499,6 +10569,7 @@ const LIVE_VIDEO_JS = `
     // by itself, and a muted one never talks over Listen.
     const listenOn = typeof window.hcListening === 'function' && window.hcListening() === true;
     const quiet = !byTap;
+    shownQuiet = quiet;
     f.src = HC_YT + '/embed/' + encodeURIComponent(id) + '?autoplay=1' + (quiet ? '&mute=1' : '') + '&playsinline=1&controls=0&enablejsapi=1&rel=0&origin=' + encodeURIComponent(location.origin);
     f.title = 'Live stream, ' + CLUB_NAME;
     f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
@@ -11236,7 +11307,12 @@ const LISTEN_JS = `
 
       lastRun = said.run;
       lastN = said.n;
-      at = follows ? nextAt : now + streamAhead;
+      // WHY (30 Nov 2026, bug hunt 28): a stretch after a skipped number
+      // (a silence never sent) was put at now + the cushion whatever was
+      // still playing, so two fetched together after a hiccup played over
+      // each other. It waits for the one before it to end; the too-far-
+      // behind check below still bounds the wait.
+      at = follows ? nextAt : Math.max(nextAt, now + streamAhead);
     } else {
       lastRun = null;
       lastN = -1;

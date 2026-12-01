@@ -142,6 +142,9 @@ describe("Live's docked video on a phone", () => {
         } }, getElementById: () => null },
         hcTurnFree: (free) => { turns.push(free); },
         hcGo: () => {}, hcMiniGone: () => {}, hcKeptDocked: () => {}, hcRaceVideoShown: () => false,
+        // The phone held sideways (bug hunt 28: the small window is marked
+        // wide only then; upright, see bughunt28-pages.test.ts).
+        matchMedia: () => ({ matches: true, addEventListener() {} }),
       };`);
     }
     page.run(script);
@@ -170,7 +173,7 @@ describe("Live's docked video on a phone", () => {
     assert.equal(wide(page), false, "closed");
   });
 
-  it("in the home-screen app it marks the page holding it and lets the screen turn, the small window too", async () => {
+  it("in the home-screen app it marks the page holding it and lets the screen turn, the small window too (held sideways)", async () => {
     const page = await livePhone({ live: "AAAAAAAAAAA" }, { framed: true });
     watch(page);
     assert.equal(page.eval("shellHas.has('hcwide')"), true, "the bar's page hides its notice and its tab bar");
