@@ -2501,6 +2501,40 @@ public sealed partial class MainForm
         signedInChannel ?? (youTubeBusy ? lostChannel : null);
 
     /// <summary>
+    /// Pure (bug hunt 29 #Y6): tonight's YouTube night has Failed (about ten
+    /// minutes after Google dropped the sign-in mid-stream, the viewers check
+    /// gives up), but it is the open piece's broadcast and OBS still sends to
+    /// it. Not "busy" (YouTubeBusy leaves Failed out), yet a sign-in now must
+    /// still be the same channel.
+    /// </summary>
+    internal static bool FailedNightStillGoingOutFor(YouTubeNightState state, bool nightIsOpenPieces, bool obsStreaming) =>
+        state == YouTubeNightState.Failed && nightIsOpenPieces && obsStreaming;
+
+    /// <summary>
+    /// Pure (bug hunt 29 #Y6): SignInFinishFor, and with a Failed night still
+    /// going out, another channel is refused while the same channel is taken
+    /// the usual way (a fresh night that goes back onto the saved broadcast;
+    /// keeping the Failed night would never re-attach it).
+    /// WHY (1 Dec 2026, bug hunt 29 #Y6): once the night had Failed, the
+    /// lost channel no longer counted and the sign-in was simply taken. A
+    /// wrong account said "Tonight streams to {it}" while OBS still sent to
+    /// the first channel's broadcast, which HeatCaller then forgot.
+    /// </summary>
+    internal static SignInFinish SignInFinishFor(bool streamGoingOut, string? channelBefore, string? channelNow, bool failedNightGoingOut) =>
+        !streamGoingOut && failedNightGoingOut && !string.IsNullOrWhiteSpace(channelBefore)
+        && !string.Equals(channelBefore.Trim(), channelNow?.Trim(), StringComparison.Ordinal)
+            ? SignInFinish.Refuse
+            : SignInFinishFor(streamGoingOut, channelBefore, channelNow);
+
+    /// <summary>The window's FailedNightStillGoingOutFor, read now.</summary>
+    private bool FailedNightStillGoingOut()
+    {
+        var open = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null);
+        return _streamFlow?.Night is { } night
+            && FailedNightStillGoingOutFor(night.State, YouTubeNightOnNow(open?.VideoId ?? string.Empty), _obsLink?.Status.Streaming == true);
+    }
+
+    /// <summary>
     /// Pure (bug hunt 28 lookback): what the card says when a sign-in was
     /// refused while the stream goes out. With the sign-in lost nothing was
     /// kept, so it says which channel to sign in with instead.
@@ -2521,9 +2555,10 @@ public sealed partial class MainForm
     {
         try
         {
+            // Bug hunt 29 #Y6: a Failed night whose stream still goes out counts too.
             return InvokeRequired
-                ? Invoke(() => SignInFinishFor(StreamGoingOut(), channelBefore, channelNow))
-                : SignInFinishFor(StreamGoingOut(), channelBefore, channelNow);
+                ? Invoke(() => SignInFinishFor(StreamGoingOut(), channelBefore, channelNow, FailedNightStillGoingOut()))
+                : SignInFinishFor(StreamGoingOut(), channelBefore, channelNow, FailedNightStillGoingOut());
         }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
         {
@@ -2612,6 +2647,9 @@ public sealed partial class MainForm
         // channel", and the same one was told the stream "carries on to" it
         // while the link still had to be pasted. Only while busy now.
         var channelBefore = ChannelBeforeFor(who?.ChannelId, _ytLostChannelId, YouTubeBusy());
+
+        // Bug hunt 29 #Y6: the lost channel counts too while a Failed night's stream still goes out.
+        channelBefore ??= ChannelBeforeFor(null, _ytLostChannelId, FailedNightStillGoingOut());
         var lostChannelTitle = who is null && channelBefore is not null ? _ytLostChannelTitle : null;
         var signInWasLost = who is null && channelBefore is not null;
 
@@ -2745,12 +2783,31 @@ public sealed partial class MainForm
             return;
         }
 
-        DateTime? first = _raceEvents.Active?.FirstRaceLocalTime is { } at ? (DateTime.Today + at).ToUniversalTime() : null;
+        // Bug hunt 29 #Y3: the first race of the race night the title names (6am to 6am), not of today's calendar date.
+        DateTime? first = YouTubeNightPlan.FirstRaceLocalFor(DateTime.Now, _raceEvents.Active?.FirstRaceLocalTime)?.ToUniversalTime();
         var start = StreamWiring.ScheduleStartUtc(first, DateTime.UtcNow);
         var ok = await Task.Run(() => night.ScheduleAsync(start, token), token);
-        _ytSays.Text = ok
-            ? $"Tonight's stream is on the channel as Upcoming, from {AppTime.TimeOfDay(start.ToLocalTime())}. Go live uses it."
-            : night.Words ?? YouTubeWords.SomethingElse;
+        _ytSays.Text = ScheduledWords(ok, night.Broadcast?.ScheduledStartUtc, start, night.PlanNote, night.Words);
+    }
+
+    /// <summary>
+    /// Pure: what the card says after Schedule tonight's stream.
+    /// WHY (1 Dec 2026, bug hunt 29 #Y2): it said "from" the start just
+    /// worked out, while a broadcast scheduled earlier kept its old time on
+    /// YouTube. The time said is now the broadcast's own (moved to the new
+    /// start when YouTube took the change), and anything about the broadcast
+    /// that doesn't match the club's settings is said after it (#Y1).
+    /// </summary>
+    internal static string ScheduledWords(bool ok, DateTime? broadcastStartUtc, DateTime askedStartUtc, string? planNote, string? nightWords)
+    {
+        if (!ok)
+        {
+            return nightWords ?? YouTubeWords.SomethingElse;
+        }
+
+        var from = (broadcastStartUtc ?? askedStartUtc).ToLocalTime();
+        var said = $"Tonight's stream is on the channel as Upcoming, from {AppTime.TimeOfDay(from)}. Go live uses it.";
+        return string.IsNullOrWhiteSpace(planNote) ? said : said + " " + planNote;
     }
 
     /// <summary>Tonight's broadcast is on its way or live: the channel and the sign-in mustn't change under it.</summary>

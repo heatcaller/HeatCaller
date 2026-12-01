@@ -157,6 +157,44 @@ internal static class YouTubeWords
     internal const string UseClubChannel =
         "Use a channel the club owns (a Brand Account with more than one manager), not one person's own channel.";
 
+    /// <summary>The sign-in kept changing while HeatCaller asked Google for a token (bug hunt 29 #Y5).</summary>
+    internal const string SignInChanged =
+        "The YouTube sign-in on this laptop changed while HeatCaller was using it. Press the button again.";
+
+    // ---- A broadcast found again that doesn't match the club's settings (bug hunt 29 #Y1) ----
+
+    /// <summary>"Public", "Unlisted" or "Private", as the Who can watch box and YouTube Studio say it.</summary>
+    internal static string PrivacyName(string? privacy) => YouTubeLive.PrivacyFor(privacy) switch
+    {
+        "public" => "Public",
+        "private" => "Private",
+        _ => "Unlisted",
+    };
+
+    /// <summary>"Ultra-low" or "Low", as the Latency box says it; anything else (YouTube's "normal") is Normal.</summary>
+    internal static string LatencyName(string? latency) => latency?.Trim().ToLowerInvariant() switch
+    {
+        "ultralow" => "Ultra-low",
+        "low" => "Low",
+        _ => "Normal",
+    };
+
+    internal static string PrivacyChanged(string had, string wanted) =>
+        $"Tonight's broadcast on YouTube was {PrivacyName(had)}, so HeatCaller made it {PrivacyName(wanted)}, as Who can watch says.";
+
+    internal static string PrivacyNotChanged(string has, string wanted) =>
+        $"Tonight's broadcast on YouTube is {PrivacyName(has)}, not {PrivacyName(wanted)} as Who can watch says, and HeatCaller couldn't change it. In YouTube Studio, set the stream's Visibility to {PrivacyName(wanted)}.";
+
+    internal static string MadeForKidsDiffers(bool wanted) =>
+        wanted
+            ? "Tonight's broadcast on YouTube isn't marked made for kids, but HeatCaller is set to made for kids. YouTube won't let HeatCaller change that on a broadcast already made: change Audience in the stream's settings in YouTube Studio."
+            : "Tonight's broadcast on YouTube is marked made for kids, but HeatCaller isn't set to made for kids. YouTube won't let HeatCaller change that on a broadcast already made: change Audience in the stream's settings in YouTube Studio.";
+
+    internal static string LatencyDiffers(string has, string wanted, bool onAir) =>
+        onAir
+            ? $"Tonight's broadcast on YouTube has {LatencyName(has)} latency, not {LatencyName(wanted)}. YouTube can't change that while it's live; the next broadcast uses {LatencyName(wanted)}."
+            : $"Tonight's broadcast on YouTube was made with {LatencyName(has)} latency, not {LatencyName(wanted)}. YouTube won't change that on a broadcast already made. To use {LatencyName(wanted)}, delete the Upcoming broadcast in YouTube Studio, then press Go live.";
+
     /// <summary>The sentence for a reason Google or HeatCaller gave.</summary>
     internal static string For(string? reason) => reason switch
     {
@@ -169,6 +207,7 @@ internal static class YouTubeWords
         "waitingToAskAgain" => HoldingOff,
         "yesterdayStillLive" => YesterdaysStillLive,
         "signInWhileStreaming" => SignInWhileStreaming,
+        "signInChanged" => SignInChanged,
         "descriptionTooLong" => DescriptionFull,
         "noClientConfig" => NoClientConfig,
         "noChannel" => NoChannel,

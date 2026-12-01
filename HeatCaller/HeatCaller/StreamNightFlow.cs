@@ -220,6 +220,10 @@ internal sealed class StreamNightFlow
     private bool? _wholeAtSetUp;
     private string _keyShownForStream = string.Empty;
     private volatile bool _testing;
+
+    // Bug hunt 29 #Y8: ends the running Test the stream, and its end (after its tidy-up). Window's thread only.
+    private CancellationTokenSource? _testStop;
+    private Task _testDone = Task.CompletedTask;
     private (string NightId, int Peak) _peak = (string.Empty, 0);
 
     // Bug hunt 25 #12, #16: the video this laptop's own Stop ended, and the
@@ -597,7 +601,18 @@ internal sealed class StreamNightFlow
     /// once-a-minute look): an empty piece opened after it is never joined
     /// back onto it (bug hunt 25 #16).
     /// </summary>
-    public void NoteYouTubeEnded(string video) => _endedVideo = video;
+    public void NoteYouTubeEnded(string video)
+    {
+        _endedVideo = video;
+
+        // Bug hunt 29 #Y4: its chapters are owed. Written once the piece has
+        // ended: the caller ends it straight after this, so it is posted.
+        if (ChapterVideo.Of(_night) is { } ended && ended.VideoId == video)
+        {
+            _chaptersOwed = ended;
+            _p.Post(() => _ = WriteOwedChaptersAsync(CancellationToken.None));
+        }
+    }
 
     /// <summary>
     /// Whether this laptop's own Stop ended <paramref name="video"/>, or is
@@ -1134,8 +1149,22 @@ internal sealed class StreamNightFlow
             // gets it shown, and OBS isn't started until it has it.
             var here = obs is { Status.Connected: true, ObsIsThisPc: true };
             var has = here && !status.Streaming ? await Task.Run(() => ObsSetup.ServiceAsync(obs!, token), token) : null;
+            // WHY (1 Dec 2026, bug hunt 29 #Y7): "key shown for this stream"
+            // lived only in memory. With OBS on a second PC, the first Go live
+            // of every HeatCaller run showed the key again and stopped with
+            // "paste the Server and Stream Key... then press Go live again",
+            // though the same words say OBS keeps them from night to night.
+            // It is remembered in the settings now, once Go live has carried
+            // on past it; a new stream (a new key) is still shown.
             var step = StreamWiring.GoLiveObsStepFor(
-                status.Streaming, here, StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey), _keyShownForStream == stream.Id);
+                status.Streaming, here, StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey),
+                StreamNightRules.KeyShownBefore(_keyShownForStream, S.YouTubeKeyShownForStreamId, stream.Id));
+
+            if (step == StreamWiring.GoLiveObsStep.Go && !here && _keyShownForStream == stream.Id && S.YouTubeKeyShownForStreamId != stream.Id)
+            {
+                S.YouTubeKeyShownForStreamId = stream.Id;
+                S.Save();
+            }
 
             if (step == StreamWiring.GoLiveObsStep.PushKey)
             {
@@ -1162,6 +1191,10 @@ internal sealed class StreamNightFlow
             {
                 return;
             }
+
+            // Bug hunt 29 #Y4: chapters still owed to a video YouTube ended
+            // go in before Go live lets go of it for a new broadcast.
+            await WriteOwedChaptersAsync(token);
 
             Step(StreamRun.Id.Broadcast);
             SayLive("Making tonight's broadcast on YouTube...");
@@ -1191,7 +1224,19 @@ internal sealed class StreamNightFlow
             // taking live is not one that was stopped here.
             _stoppedVideo = StreamNightRules.StoppedVideoAfterGoLive(_stoppedVideo, night.Broadcast?.Id);
 
-            await StartObsForGoLiveAsync(obs, status, token, "YouTube goes live a few seconds after OBS starts sending; the piece takes the video by itself.");
+            // WHY (1 Dec 2026, bug hunt 29 #Y1): a broadcast found again
+            // (scheduled this afternoon) was taken with whatever "Who can
+            // watch", made for kids and latency it was made with, and nothing
+            // said so. Go live now changes what YouTube lets it and says the
+            // rest, on the YouTube card and on the Going live card.
+            var note = night.PlanNote;
+
+            if (note is { Length: > 0 })
+            {
+                _screen.SayYouTube(note);
+            }
+
+            await StartObsForGoLiveAsync(obs, status, token, Then(note ?? string.Empty, "YouTube goes live a few seconds after OBS starts sending; the piece takes the video by itself."));
             return;
         }
 
@@ -1620,6 +1665,22 @@ internal sealed class StreamNightFlow
     /// and a Stop cancelled at 40 minutes showed "Stream ended" when the
     /// stream later ended by itself.
     /// </summary>
+    /// <summary>
+    /// Ends Test the stream if it is running, and waits for it to tidy up.
+    /// It then says nothing: Stop's words are the ones left (bug hunt 29 #Y8).
+    /// </summary>
+    internal async Task EndTheTestAsync()
+    {
+        if (_testStop is not { } stop)
+        {
+            return;
+        }
+
+        var done = _testDone;
+        stop.Cancel();
+        await done;
+    }
+
     public async Task<bool> StopStreamAsync(CancellationToken token)
     {
         // WHY (30 Nov 2026, bug hunt 26 #12, lookback): with race video
@@ -1642,6 +1703,11 @@ internal sealed class StreamNightFlow
         {
             return false;
         }
+
+        // Bug hunt 29 #Y8: a test still running ends first, and its tidy-up
+        // (OBS's test stream stopped, its piece marked a test) is done before
+        // OBS and the pieces are read below.
+        await EndTheTestAsync();
 
         var obs = _p.Obs();
         var status = obs?.Status ?? ObsStatus.Off;
@@ -1728,9 +1794,12 @@ internal sealed class StreamNightFlow
         SetBeRightBack(false);
         SayLive(string.Join(" ", said));
 
-        if (piece is not null)
+        // Bug hunt 29 #Y4: an earlier video YouTube ended by itself tonight gets its chapters first.
+        var owedWritten = await WriteOwedChaptersAsync(token);
+
+        if (piece is not null && (owedWritten is null || piece.VideoId != owedWritten))
         {
-            await WriteChaptersAsync(piece, night, token);
+            await WriteChaptersAsync(piece, ChapterVideo.Of(night), token);
         }
 
         return true;
@@ -1741,7 +1810,43 @@ internal sealed class StreamNightFlow
     /// description (once a night, merged so a second Stop doesn't double
     /// them); Tier 1, or a Tier 2 write that didn't take, gets Copy chapters.
     /// </summary>
-    private async Task WriteChaptersAsync(StreamTonight.Piece piece, YouTubeNight? night, CancellationToken token)
+    /// <summary>The video the chapters go into, as it was when it was live: its id, its actualStartTime and Google's clock offset.</summary>
+    internal sealed record ChapterVideo(string VideoId, DateTime ActualStartUtc, TimeSpan? GoogleClockOffset)
+    {
+        /// <summary>The night's video, or null when it has none (never live, or a pasted link).</summary>
+        public static ChapterVideo? Of(YouTubeNight? night) =>
+            night is { VideoId: { } video, ActualStartUtc: { } start } ? new ChapterVideo(video, start, night.GoogleClockOffset) : null;
+    }
+
+    // Bug hunt 29 #Y4: the video YouTube ended by itself, kept for its chapters. Window's thread only.
+    private ChapterVideo? _chaptersOwed;
+
+    /// <summary>
+    /// Writes the chapters owed to a video YouTube ended by itself, once its
+    /// piece has ended. The video written, or null when there was nothing to
+    /// write yet.
+    /// WHY (1 Dec 2026, bug hunt 29 #Y4): chapters were only ever written by
+    /// Stop, for the last piece and the night's current video. When YouTube
+    /// ended tonight's broadcast by itself and the director pressed Go live
+    /// for a new one, Go live let go of the first video, and that first video
+    /// never got its chapters - not even Copy chapters. They are written now
+    /// as soon as YouTube's end is seen (NoteYouTubeEnded), and Go live and
+    /// Stop write any still owed.
+    /// </summary>
+    internal async Task<string?> WriteOwedChaptersAsync(CancellationToken token)
+    {
+        if (_chaptersOwed is not { } owed
+            || _p.Tonight()?.Pieces.LastOrDefault(p => !p.Test && p.VideoId == owed.VideoId) is not { EndedUtc: not null } piece)
+        {
+            return null;
+        }
+
+        _chaptersOwed = null;
+        await WriteChaptersAsync(piece, owed, token);
+        return owed.VideoId;
+    }
+
+    private async Task WriteChaptersAsync(StreamTonight.Piece piece, ChapterVideo? night, CancellationToken token)
     {
         var hidden = _p.Tonight()?.HiddenRaces ?? [];
         var races = _p.Races()
@@ -1751,9 +1856,9 @@ internal sealed class StreamNightFlow
         var results = StreamWiring.LivePageAddress(S.RelayBaseUrl, S.RelayClub) is { Length: > 0 } live
             ? live[..^"/live".Length] + "/results"
             : null;
-        var tierTwo = TierTwo && night is { VideoId: { } } && night.VideoId == piece.VideoId && night.ActualStartUtc is not null;
+        var tierTwo = TierTwo && night is not null && night.VideoId == piece.VideoId;
         var block = tierTwo
-            ? StreamWiring.ChaptersBlock(races, piece.StartedUtc, piece.EndedUtc, night!.ActualStartUtc!.Value, night.GoogleClockOffset, piece.NudgeSeconds, S.VideoLeadInSeconds, results)
+            ? StreamWiring.ChaptersBlock(races, piece.StartedUtc, piece.EndedUtc, night!.ActualStartUtc, night.GoogleClockOffset, piece.NudgeSeconds, S.VideoLeadInSeconds, results)
             : StreamWiring.ChaptersBlock(races, piece.StartedUtc, piece.EndedUtc, piece.StartedUtc, null, piece.NudgeSeconds, S.VideoLeadInSeconds, results);
 
         if (block.Length == 0)
@@ -1882,6 +1987,16 @@ internal sealed class StreamNightFlow
             }
         }
 
+        // WHY (1 Dec 2026, bug hunt 29 #Y8): nothing in this loop noticed a
+        // Stop. It ran to its two minutes, held Go live with "Wait for Test
+        // the stream to finish", then said "The test didn't pass: Not
+        // finished in time" over Stop's own words. Stop now ends the test
+        // (EndTheTestAsync): the loop leaves at once, tidies up as before,
+        // and says nothing.
+        using var stop = new CancellationTokenSource();
+        var testEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _testStop = stop;
+        _testDone = testEnded.Task;
         _testing = true;
         long firstBytes = -1;
         StreamRun.Report? said = null;
@@ -1893,7 +2008,26 @@ internal sealed class StreamNightFlow
         {
             while (true)
             {
-                await _p.Delay(TimeSpan.FromSeconds(2), token);
+                if (stop.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                try
+                {
+                    using var either = CancellationTokenSource.CreateLinkedTokenSource(token, stop.Token);
+                    await _p.Delay(TimeSpan.FromSeconds(2), either.Token);
+                }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested && !token.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                if (stop.IsCancellationRequested)
+                {
+                    break;
+                }
+
                 var status = obs?.Status ?? ObsStatus.Off;
                 var pieces = tonight.Pieces;
                 var index = pieces.Count - 1;
@@ -1997,6 +2131,19 @@ internal sealed class StreamNightFlow
             }
 
             _screen.ShowTesting(false);
+
+            if (ReferenceEquals(_testStop, stop))
+            {
+                _testStop = null;
+            }
+
+            testEnded.TrySetResult();
+        }
+
+        // Bug hunt 29 #Y8: stopped by Stop, whose own words stay.
+        if (stop.IsCancellationRequested)
+        {
+            return;
         }
 
         if (verdict.Passed == true)
@@ -2018,6 +2165,15 @@ internal sealed class StreamNightFlow
 /// </summary>
 internal static class StreamNightRules
 {
+    /// <summary>
+    /// Pure (bug hunt 29 #Y7): the club's stream key has been shown for this
+    /// stream before - in this run, or in an earlier one that went on past it
+    /// (AppSettings.YouTubeKeyShownForStreamId).
+    /// </summary>
+    internal static bool KeyShownBefore(string? shownThisRun, string? shownBefore, string streamId) =>
+        streamId.Length > 0
+        && (string.Equals(shownThisRun, streamId, StringComparison.Ordinal) || string.Equals(shownBefore, streamId, StringComparison.Ordinal));
+
     /// <summary>What Stop says when it ended tonight's stream without OBS (bug hunt 25 #17).</summary>
     internal const string EndedHereWords = "HeatCaller can't reach OBS, so it has ended tonight's stream here. If OBS is still streaming, press Stop Streaming in OBS.";
 

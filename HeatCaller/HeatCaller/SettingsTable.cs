@@ -523,6 +523,7 @@ internal static class SettingsTable
             nameof(AppSettings.YouTubeClientSecretProtected),
             nameof(AppSettings.YouTubeClientFile),
             nameof(AppSettings.YouTubeReusableStreamId),
+            nameof(AppSettings.YouTubeKeyShownForStreamId),
             nameof(AppSettings.YouTubePrivacy),
             nameof(AppSettings.YouTubeMadeForKids),
             nameof(AppSettings.UsageEmailsOn),
