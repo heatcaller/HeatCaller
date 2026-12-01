@@ -257,50 +257,77 @@ public class StreamSetupObsSetupTests
         });
         Refresh();
 
-        // The fake answers from its table; this watches the requests and keeps the table true.
-        _ = Task.Run(async () =>
+        // The fake answers from its table; this keeps the table true as each request is taken in.
+        //
+        // WHY (30 Nov 2026, flaky CI since PR 397): the table was kept true by
+        // a loop on its own thread that read the requests every 5 ms, after
+        // the fake had already answered them. The flow sends CreateInput and
+        // then GetInputList straight away; on a busy CI machine the loop had
+        // not caught up, so GetInputList still listed no camera source, the
+        // camera list came back as "not read", and Go live stopped at "OBS
+        // didn't give its list of cameras" - a different few StreamSetupFlow
+        // tests failing on each run, never on a quiet PC. Now the table
+        // changes before the request is answered, as OBS's own state does.
+        var gate = new object();
+
+        obs.Taken = (type, data) =>
         {
-            var seen = 0;
-
-            while (!obs.Disposed)
+            lock (gate)
             {
-                var all = obs.Requests.ToArray();
+                var d = data.Length > 0 ? JsonDocument.Parse(data).RootElement : default;
 
-                for (; seen < all.Length; seen++)
+                switch (type)
                 {
-                    var (type, data) = all[seen];
-                    var d = data.Length > 0 ? JsonDocument.Parse(data).RootElement : default;
-
-                    switch (type)
-                    {
-                        case "CreateSceneCollection":
-                            collection = d.GetProperty("sceneCollectionName").GetString()!;
-                            collections.Add(collection);
-                            scenes[collection] = ["Scene"];
-                            break;
-                        case "SetCurrentSceneCollection":
-                            collection = d.GetProperty("sceneCollectionName").GetString()!;
-                            break;
-                        case "CreateScene":
-                            scenes[collection].Add(d.GetProperty("sceneName").GetString()!);
-                            break;
-                        case "RemoveScene":
-                            scenes[collection].Remove(d.GetProperty("sceneName").GetString()!);
-                            break;
-                        case "CreateInput":
-                            inputs.Add(d.GetProperty("inputName").GetString()!);
-                            break;
-                    }
-
-                    Refresh();
+                    case "CreateSceneCollection":
+                        collection = d.GetProperty("sceneCollectionName").GetString()!;
+                        collections.Add(collection);
+                        scenes[collection] = ["Scene"];
+                        break;
+                    case "SetCurrentSceneCollection":
+                        collection = d.GetProperty("sceneCollectionName").GetString()!;
+                        break;
+                    case "CreateScene":
+                        scenes[collection].Add(d.GetProperty("sceneName").GetString()!);
+                        break;
+                    case "RemoveScene":
+                        scenes[collection].Remove(d.GetProperty("sceneName").GetString()!);
+                        break;
+                    case "CreateInput":
+                        inputs.Add(d.GetProperty("inputName").GetString()!);
+                        break;
                 }
 
-                await Task.Delay(5);
+                Refresh();
             }
-        });
+        };
 
         scenesNow = () => scenes[collection];
         return obs;
+    }
+
+    [Fact]
+    public async Task The_stand_in_obs_changes_its_state_before_it_answers_so_the_next_request_sees_it()
+    {
+        // WHY (30 Nov 2026, flaky CI since PR 397): StatefulObs caught up on a
+        // loop of its own after answering, so a GetInputList sent straight
+        // after CreateInput could still list nothing on a busy machine.
+        using var obs = StatefulObs(out _);
+        var settings = TestLinks.Settings(obs.Port);
+        using var link = TestLinks.Make(settings, samePc: true);
+        link.Start();
+        Assert.True(await TestLinks.Within(Wait, () => link.Status.Connected), link.State);
+
+        for (var i = 0; i < 20; i++)
+        {
+            var name = "Camera " + i;
+            Assert.True(ObsJson.Succeeded(await link.RequestAsync("CreateInput", new { sceneName = "Scene", inputName = name, inputKind = "dshow_input" }, Wait, CancellationToken.None)));
+
+            // Read with no wait at all: the table is already true when the answer arrives.
+            Assert.Contains(name, JsonSerializer.Serialize(obs.Answers["GetInputList"].Data), StringComparison.Ordinal);
+
+            var list = await link.RequestAsync("GetInputList", new { inputKind = "dshow_input" }, Wait, CancellationToken.None);
+            Assert.Contains(name, ObsJson.Data(list).GetRawText(), StringComparison.Ordinal);
+        }
     }
 
     [Fact]

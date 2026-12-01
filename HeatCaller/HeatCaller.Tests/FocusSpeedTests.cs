@@ -146,6 +146,14 @@ public sealed class FocusSpeedTests
 
             T Field<T>(string name) => (T)typeof(MainForm).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
 
+            // WHY (1 Dec 2026, PR 406): since D5 Focus plays its stage only
+            // with Windows' Animation effects on, and the GitHub runner has
+            // it off - Focus changed the view without the stage, nothing was
+            // timed, and this failed on every CI run of main from PR 407 on
+            // (a FormatException from the empty LastArriveTimes). This test
+            // is about the stage, so it turns animations on for itself.
+            AppMotion.ForTests = true;
+
             try
             {
                 window.Show();
@@ -202,6 +210,7 @@ public sealed class FocusSpeedTests
                 window.Close();
                 window.Dispose();
                 StaThread.Settle();
+                AppMotion.ForTests = null;
             }
         }, TimeSpan.FromMinutes(3), () => "focus with a spare inbox");
 

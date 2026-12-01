@@ -82,6 +82,13 @@ internal sealed class FakeObs : IDisposable
     /// <summary>An answer chosen from the request's data (one input's settings, not another's); null falls through to Answers.</summary>
     public Func<string, string, (bool Ok, int Code, string Comment, object? Data)?>? AnswerFor { get; set; }
 
+    /// <summary>
+    /// Called with each request's type and data as it's taken in, before it
+    /// is answered: a stand-in that keeps state (StatefulObs) changes its
+    /// table here, so the next request is answered from the new state.
+    /// </summary>
+    public Action<string, string>? Taken { get; set; }
+
     public int Connections;
     public int Identified;
     public int PasswordRefusals;
@@ -194,6 +201,7 @@ internal sealed class FakeObs : IDisposable
                 var id = d.GetProperty("requestId").GetString() ?? string.Empty;
                 var data = d.TryGetProperty("requestData", out var rd) ? rd.GetRawText() : string.Empty;
                 Requests.Enqueue((type, data));
+                Taken?.Invoke(type, data);
 
                 if (!Answering)
                 {
