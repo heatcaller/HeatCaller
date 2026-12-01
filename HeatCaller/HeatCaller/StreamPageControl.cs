@@ -85,7 +85,17 @@ internal sealed class StreamPageControl : UserControl
 
     // The rows.
     private readonly Dictionary<StreamPageLayout.Row, StreamRow> _rows = new();
-    private readonly SignalPathControl _lights = new() { Visible = false };
+
+    // WHY (30 Nov 2026, Asher: "Under the header always"): the lights showed
+    // only while live, below the guide. They sit under the header now, in
+    // every state, so a long run's motion is beside the button pressed.
+    private readonly SignalPathControl _lights = new();
+
+    // Motion while it works (30 Nov 2026, plans/stream-wait-motion-plan.md, option H).
+    private readonly StreamWaitLine _line = new();
+    private readonly StreamGoingButton _going = new();
+    private readonly Label _ladder = new() { AutoSize = true, UseMnemonic = false, Visible = false };
+    private readonly System.Windows.Forms.Timer _motion = new() { Interval = 33 };
 
     // WHY (29 Nov 2026, Asher: "where did the green flow of dots go"): once a
     // row had been opened, the page never folded back into the line of
@@ -338,7 +348,29 @@ internal sealed class StreamPageControl : UserControl
         _page.Add(_noticeBar, gapBelow: UiLayout.SectionGap);
 
         _page.Add(_headerLine, gapBelow: UiLayout.HintGap);
-        _page.Add(new ButtonBar().With(_main, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
+        _going.AutoSize = true;
+        _page.Add(new ButtonBar().With(_main, _going, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
+
+        // Under the header, always: the patience line, the lights, Show each part, and the line's words.
+        _page.Add(_line, gapBelow: UiLayout.HintGap);
+        _page.Add(_lights, gapBelow: UiLayout.HintGap);
+        _lights.LinkClicked += OpenRowForLink;
+        _page.Add(_eachPartBar.With(_eachPart), gapBelow: UiLayout.HintGap);
+        _textSize.Wear(_ladder, () => AppTheme.SmallFont);
+        _ladder.ForeColor = AppTheme.TextMuted;
+        _page.Add(_ladder, gapBelow: UiLayout.RowGap);
+
+        Run.Changed += OnRunChanged;
+        Run.Learned += (id, took) =>
+        {
+            if (RunHistory?.Invoke() is { } history)
+            {
+                StreamStepHistory.Add(history, id, took);
+                RunHistoryChanged?.Invoke();
+            }
+        };
+        _motion.Tick += (_, _) => Animate();
+        Disposed += (_, _) => _motion.Dispose();
         Controls.Add(_page);
 
         _tick.Tick += (_, _) => Redraw();
@@ -372,6 +404,129 @@ internal sealed class StreamPageControl : UserControl
 
     /// <summary>Whether the main button can be pressed (the tests).</summary>
     internal bool MainEnabled => _main.Enabled;
+
+    // ---------------------------------------------------------------- motion while it works
+
+    /// <summary>The long run under way, step by step (StreamRunTracker).</summary>
+    public StreamRunTracker Run { get; } = new();
+
+    /// <summary>What this laptop has learned about each step's time (AppSettings.StreamStepHistoryMs); null learns nothing.</summary>
+    public Func<Dictionary<string, List<long>>>? RunHistory { get; set; }
+
+    /// <summary>A step's time was learned: MainForm saves the settings.</summary>
+    public event Action? RunHistoryChanged;
+
+    /// <summary>The clock the motion is drawn by (the tests give their own).</summary>
+    internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+    /// <summary>Windows' "Show animations" (AppMotion); the tests give their own.</summary>
+    internal Func<bool> MotionOn { get; set; } = () => AppMotion.On;
+
+    /// <summary>A long run started (a press).</summary>
+    public void RunStarted(StreamPageLayout.LongRun kind)
+    {
+        _going.Font = _main.Font;
+        _going.MinimumSize = _main.Size;
+        Run.Start(kind, UtcNow());
+    }
+
+    public void RunPlan(IReadOnlyList<StreamRun.Id> plan) => Run.SetPlan(plan);
+
+    public void RunReport(StreamRun.Report report) => Run.Report(report, UtcNow());
+
+    /// <summary>The button's work is over (YouTube showing the stream may still be waited for).</summary>
+    public void RunEnded() => Run.End(UtcNow());
+
+    /// <summary>The look last worked out (the tests).</summary>
+    internal StreamWaitLook.Look MotionShown { get; private set; } = StreamWaitLook.Look.Nothing;
+
+    /// <summary>The timer that moves things runs (the tests: only while something moves or is waited for).</summary>
+    internal bool MotionTicking => _motion.Enabled;
+
+    /// <summary>The filling button (the tests).</summary>
+    internal (bool Shown, string Caption, double Fill) GoingLook => (_shownNow.TryGetValue(_going, out var on) && on, _going.Caption, _going.Fill);
+
+    internal string LadderWords => _ladder.Text;
+
+    internal StreamWaitLook.Turn LineTurn => _line.Turn;
+
+    internal (StreamChain.LinkId? Link, StreamWaitLook.Turn Turn) LightsRun => _lights.RunShown;
+
+    private void OnRunChanged()
+    {
+        // The button's work starting or ending changes which button shows: a
+        // full draw - unless this came from inside one (the tail's end, seen
+        // by Redraw itself), which goes on to draw it.
+        if (!_redrawing)
+        {
+            Redraw();
+        }
+
+        Animate();
+    }
+
+    private bool _redrawing;
+
+    /// <summary>
+    /// One frame of the motion. The timer runs every 33 ms only while
+    /// something moves and the page shows (OBS may be encoding on this
+    /// laptop: rule 8); twice a second while it waits on the person, is held
+    /// still (animations off) or is hidden; and not at all once nothing is
+    /// left to draw.
+    /// </summary>
+    internal void Animate()
+    {
+        var now = UtcNow();
+        var look = StreamWaitLook.At(Run, now, RunHistory?.Invoke(), MotionOn());
+        MotionShown = look;
+
+        // Drawn whether or not the page shows (it's only the timer's speed
+        // that waits on that), so a page shown half-way is right at once.
+        _line.Show(look.Line, look.Glow);
+        _lights.ShowRun(look.Link, look.LinkTurn, look.Dot, look.Moving);
+
+        if (look.ButtonShown)
+        {
+            _going.Show(look.Fill, look.Caption);
+        }
+
+        SetText(_ladder, look.Ladder);
+
+        if (_ladder.Visible != look.Ladder.Length > 0)
+        {
+            _ladder.Visible = look.Ladder.Length > 0;
+        }
+
+        var something = look != StreamWaitLook.Look.Nothing || Run.Working || Run.Tail;
+        var interval = look.Moving && Visible ? 33 : 500;
+
+        if (!something)
+        {
+            _motion.Stop();
+            return;
+        }
+
+        if (_motion.Interval != interval)
+        {
+            _motion.Interval = interval;
+        }
+
+        if (!_motion.Enabled)
+        {
+            _motion.Start();
+        }
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+
+        // Shown half-way through a run: drawn from the run's state at once, and the timer back to speed.
+        if (Visible)
+        {
+            Animate();
+        }
+    }
 
     private void HoldMain()
     {
@@ -432,9 +587,6 @@ internal sealed class StreamPageControl : UserControl
         // 29 Nov 2026; it is the top of the page now - see the constructor.)
         _page.Add(_top, gapBelow: UiLayout.SectionGap);
         _page.Add(_guide, gapBelow: UiLayout.SectionGap);
-        _page.Add(_lights, gapBelow: UiLayout.HintGap);
-        _lights.LinkClicked += OpenRowForLink;
-        _page.Add(_eachPartBar.With(_eachPart), gapBelow: UiLayout.RowGap);
 
         foreach (var row in StreamPageLayout.AllRows)
         {
@@ -483,9 +635,9 @@ internal sealed class StreamPageControl : UserControl
             Show(r.Card, !on && _rowsVisible);
         }
 
+        // The lights stay with the header while the Studio is open (U4).
         if (on)
         {
-            Show(_lights, false);
             Show(_eachPartBar, false);
         }
 
@@ -833,6 +985,20 @@ internal sealed class StreamPageControl : UserControl
     /// <summary>The page worked out again and drawn when anything changed.</summary>
     internal void Redraw(bool force = false)
     {
+        _redrawing = true;
+
+        try
+        {
+            RedrawNow(force);
+        }
+        finally
+        {
+            _redrawing = false;
+        }
+    }
+
+    private void RedrawNow(bool force)
+    {
         StreamChain.Input input;
         PageFacts facts;
 
@@ -849,6 +1015,19 @@ internal sealed class StreamPageControl : UserControl
 
         var now = input.NowUtc == default ? DateTime.UtcNow : input.NowUtc;
         var chain = StreamChain.For(input);
+
+        // W13: Go live's work is over; YouTube showing the stream ends the run, or its limit does.
+        if (Run.Tail && Run.Current is { } tail)
+        {
+            if (input.BroadcastState == "live")
+            {
+                Run.TailOver(shown: true, UtcNow());
+            }
+            else if (UtcNow() - tail.StartUtc >= StreamRun.YouTubeShowsLimit)
+            {
+                Run.TailOver(shown: false, UtcNow());
+            }
+        }
         Shown = chain;
         // Rule 2 (one status, said once): race video and the server come from the chain's input, never a second source.
         var rows = StreamPageLayout.Rows(chain, facts.Graphics with { VideoOn = input.VideoOn, ServerRunning = input.WebServerRunning });
@@ -985,7 +1164,8 @@ internal sealed class StreamPageControl : UserControl
                   // Bug hunt 26 #12, lookback: Stop is shown only on a full draw, and with race video off nothing else here changes.
                   + $"|{input.YesterdaysStillLive}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{counting}"
-                  + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}";
+                  + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}"
+                  + $"|{Run.Working}";
 
         if (key == _drawn && !force)
         {
@@ -1000,6 +1180,12 @@ internal sealed class StreamPageControl : UserControl
         // The one main button, and the night's other buttons beside it.
         _main.Text = main.Text;
         AppTheme.StyleButton(_main, main.Action == StreamPageLayout.MainAction.Stop ? AppTheme.ButtonKind.Danger : AppTheme.ButtonKind.Primary);
+
+        // While the work goes on, the button that fills stands in its place
+        // (option C). Never in place of Stop: a run while live keeps Stop.
+        var going = Run.Working && main.Action != StreamPageLayout.MainAction.Stop;
+        Show(_main, !going);
+        Show(_going, going);
         Show(GoLiveButton, input.VideoOn && !live && main.Action is StreamPageLayout.MainAction.Fix or StreamPageLayout.MainAction.FixAll);
         Show(TestButton, input.VideoOn && !live);
         Show(BeRightBackButton, live && main.Action != StreamPageLayout.MainAction.BeRightBack);
@@ -1032,7 +1218,7 @@ internal sealed class StreamPageControl : UserControl
             Show(row.Card, !StudioShown && (_rowsVisible || _open == r.Row));
         }
 
-        Show(_lights, !StudioShown && live);
+        Show(_lights, true);
         Show(_eachPartBar, !StudioShown && live && steps.Count == 0);
         Show(_eachPart, !StudioShown && live && steps.Count == 0);
         SetText(_eachPart, _rowsVisible ? "Hide each part" : "Show each part");

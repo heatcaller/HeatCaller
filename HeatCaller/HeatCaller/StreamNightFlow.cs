@@ -80,6 +80,16 @@ internal interface IStreamNightScreen
 
     /// <summary>The upload speed was measured (UploadCheck): the OBS card's box shows it.</summary>
     void ShowUpload(double mbps) { }
+
+    /// <summary>
+    /// A step of a long run started, became the person's turn, or stopped
+    /// (30 Nov 2026, plans/stream-wait-motion-plan.md): the page's lights,
+    /// line and button show it. Said through the same in-order path as SayLive.
+    /// </summary>
+    void RunStep(StreamRun.Report report) { }
+
+    /// <summary>What Go live or Fix all expects to do, before it starts (StreamRun.PlanFor).</summary>
+    void RunPlan(IReadOnlyList<StreamRun.Id> plan) { }
 }
 
 /// <summary>Everything the Stream page's flows are worked out from, handed in so the tests can give stand-ins.</summary>
@@ -305,6 +315,7 @@ internal sealed class StreamNightFlow
     private void Refuse(string words)
     {
         _refusedWith = words;
+        StepStopped(words);
         _screen.SayObs(words);
         _screen.Tell(words, "Stream");
     }
@@ -601,6 +612,9 @@ internal sealed class StreamNightFlow
         {
             await MeasureUploadIfNeededAsync(_screen.SayObs, token);
         }
+
+        // Set up OBS itself starts now, after any measure (plans/stream-wait-motion-plan.md).
+        Step(StreamRun.Id.SetUpObs);
 
         var camera = _p.CameraDeviceId() is { Length: > 0 } boxed ? boxed
             : S.StreamCameraDeviceId is { Length: > 0 } saved ? saved
@@ -955,7 +969,7 @@ internal sealed class StreamNightFlow
 
     public async Task GoLiveAsync(CancellationToken token)
     {
-        if (!await GetReadyAsync(token))
+        if (!await GetReadyAsync(token, goingLive: true))
         {
             return;
         }
@@ -965,6 +979,7 @@ internal sealed class StreamNightFlow
 
         if (TierTwo && _p.YouTube() is { } api)
         {
+            Step(StreamRun.Id.YouTubeStream);
             SayLive("Getting the club's YouTube stream ready...");
             var title = _p.Plan().Title;
             YouTubeStream stream;
@@ -997,6 +1012,7 @@ internal sealed class StreamNightFlow
             }
             catch (YouTubeException ex)
             {
+                StepStopped(YouTubeWords.For(ex.Reason));
                 SayLive(YouTubeWords.For(ex.Reason) + " " + WithoutSigningIn);
                 return;
             }
@@ -1016,10 +1032,12 @@ internal sealed class StreamNightFlow
 
             if (step == StreamWiring.GoLiveObsStep.PushKey)
             {
+                Step(StreamRun.Id.KeyIntoObs);
                 var pushed = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs!, stream.RtmpsAddress, stream.StreamKey, token), token);
 
                 if (!pushed.Done)
                 {
+                    StepStopped(pushed.Words);
                     SayLive(pushed.Words);
                     return;
                 }
@@ -1028,6 +1046,7 @@ internal sealed class StreamNightFlow
             {
                 _screen.ShowStreamKey(stream.RtmpsAddress, stream.StreamKey);
                 _keyShownForStream = stream.Id;
+                _screen.RunStep(new StreamRun.Report(StreamRun.Id.KeyIntoObs, StreamRun.State.Person, "Paste the Server and Stream Key into OBS on the other PC."));
                 SayLive("OBS is on another PC: in OBS, Settings > Stream, choose Custom and paste the Server and Stream Key below, press OK, then press Go live again. OBS keeps them from night to night.");
                 return;
             }
@@ -1037,6 +1056,7 @@ internal sealed class StreamNightFlow
                 return;
             }
 
+            Step(StreamRun.Id.Broadcast);
             SayLive("Making tonight's broadcast on YouTube...");
             var ready = await Task.Run(() => night.GoLiveAsync(token, press), token);
 
@@ -1046,6 +1066,7 @@ internal sealed class StreamNightFlow
                 // left on since yesterday is not taken as tonight's. Said by
                 // itself: "you can still stream without signing in" is no
                 // help while OBS is still sending to yesterday's broadcast.
+                StepStopped(night.Yesterdays is not null ? YouTubeWords.YesterdaysStillLive : night.Words ?? YouTubeWords.SomethingElse);
                 SayLive(night.Yesterdays is not null
                     ? YouTubeWords.YesterdaysStillLive
                     : (night.Words ?? YouTubeWords.SomethingElse) + " " + WithoutSigningIn);
@@ -1084,10 +1105,16 @@ internal sealed class StreamNightFlow
     /// THE AUTO SPEED CHECK (29 Nov 2026, Asher: "Add the auto speed check"):
     /// measures the upload when UploadCheck.Needed says so, and keeps it.
     /// </summary>
-    public async Task<double?> MeasureUploadIfNeededAsync(Action<string> say, CancellationToken token) =>
-        UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow())
-            ? await MeasureUploadAsync(say, token)
-            : null;
+    public async Task<double?> MeasureUploadIfNeededAsync(Action<string> say, CancellationToken token)
+    {
+        if (!UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow()))
+        {
+            return null;
+        }
+
+        Step(StreamRun.Id.MeasureUpload);
+        return await MeasureUploadAsync(say, token);
+    }
 
     /// <summary>Measure refused: ten seconds of test data would take the upload from the stream.</summary>
     internal const string NotWhileStreaming = "OBS is streaming, so measuring now would take the upload from the stream. Measure after the stream stops.";
@@ -1126,12 +1153,20 @@ internal sealed class StreamNightFlow
     /// does before YouTube, in order, stopping only at a step that needs a
     /// person. It doesn't go live.
     /// </summary>
-    public Task<bool> FixWhatItCanAsync(CancellationToken token) => GetReadyAsync(token);
+    public Task<bool> FixWhatItCanAsync(CancellationToken token) => GetReadyAsync(token, goingLive: false);
 
-    private async Task<bool> GetReadyAsync(CancellationToken token)
+    /// <summary>A step of the run started (plans/stream-wait-motion-plan.md).</summary>
+    private void Step(StreamRun.Id id) => _screen.RunStep(new StreamRun.Report(id, StreamRun.State.Running));
+
+    /// <summary>The run stopped at the step under way, saying why; <paramref name="person"/> when it waits on the person to do something.</summary>
+    private void StepStopped(string words, bool person = false) =>
+        _screen.RunStep(new StreamRun.Report(null, person ? StreamRun.State.Person : StreamRun.State.Stopped, words));
+
+    private async Task<bool> GetReadyAsync(CancellationToken token, bool goingLive)
     {
-        bool Stop(string words)
+        bool Stop(string words, bool person = false)
         {
+            StepStopped(words, person);
             SayLive(words);
             _screen.Tell(words, "Go live");
             return false;
@@ -1139,6 +1174,21 @@ internal sealed class StreamNightFlow
 
         var samePc = _p.ObsOnThisPc();
         var obs = _p.Obs();
+
+        // What the run expects to do, so the page can sum the time left and
+        // show what it passes over as already done.
+        _screen.RunPlan(StreamRun.PlanFor(new StreamRun.PlanFacts
+        {
+            VideoOn = S.VideoEnabled,
+            SignedIn = TierTwo,
+            ServerNeeded = _p.LaptopAddress(samePc) is null && !_p.ServerRunning(),
+            ObsNeedsStarting = samePc && obs is not { Status.Connected: true },
+            MeasureNeeded = UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow()),
+            ObsNeedsSettingUp = StreamNightRules.GoLiveSetsUpObs(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun),
+            ObsStreaming = obs is { Status.Streaming: true } or { Status.Recording: true },
+            ObsStartsWithGoLive = S.ObsStartStopWithGoLive,
+            GoingLive = goingLive,
+        }));
 
         // What it's about to do, said first (OneClick.StepsFor is the same order as below).
         var plan = OneClick.Summary(OneClick.StepsFor(new OneClick.Facts
@@ -1158,6 +1208,7 @@ internal sealed class StreamNightFlow
 
         if (!S.VideoEnabled)
         {
+            Step(StreamRun.Id.TurnOnVideo);
             SayLive(OneClick.Words(OneClick.Step.TurnOnVideo));
             S.VideoEnabled = true;
             S.Save();
@@ -1167,6 +1218,7 @@ internal sealed class StreamNightFlow
         // NE1: before anything is made on YouTube.
         if (TierTwo)
         {
+            Step(StreamRun.Id.Internet);
             var net = await _p.Online(token);
 
             if (net != NetCheck.Result.Online)
@@ -1184,6 +1236,7 @@ internal sealed class StreamNightFlow
         // OBS PC not yet connected needs no address from this step).
         if (_p.LaptopAddress(samePc) is null && !StreamNightRules.NoAddressToGive(samePc, _p.ServerRunning(), null))
         {
+            Step(StreamRun.Id.StartServer);
             SayLive(OneClick.Words(OneClick.Step.StartServer));
 
             if (!_p.StartServer()
@@ -1209,6 +1262,8 @@ internal sealed class StreamNightFlow
                 return true;
             }
 
+
+            Step(StreamRun.Id.StartObs);
             SayLive(OneClick.Words(OneClick.Step.StartObs));
 
             if (await _p.StartObs(token) is { } why)
@@ -1279,9 +1334,11 @@ internal sealed class StreamNightFlow
             }
         }
 
+        Step(StreamRun.Id.FillCamera);
+
         if (await FillCameraAsync(obs, token) is { } doubt)
         {
-            return Stop(doubt);
+            return Stop(doubt, person: true);
         }
 
         return true;
@@ -1317,11 +1374,26 @@ internal sealed class StreamNightFlow
 
         if (S.ObsStartStopWithGoLive && obs is not null && status.Connected)
         {
+            Step(StreamRun.Id.ObsSends);
             var started = await Task.Run(() => ObsSetup.StartStreamAsync(obs, token), token);
+
+            if (!started.Done)
+            {
+                StepStopped(started.Words);
+            }
+            else if (TierTwo)
+            {
+                // W13: YouTube shows the stream 10-30 s after OBS starts
+                // sending. The run ends here, but the page keeps the lights
+                // and the line going until YouTube says it's live.
+                Step(StreamRun.Id.YouTubeShows);
+            }
+
             SayLive(started.Words + " " + then);
             return;
         }
 
+        _screen.RunStep(new StreamRun.Report(StreamRun.Id.ObsSends, StreamRun.State.Person, "Press Start Streaming in OBS."));
         SayLive("Now press Start Streaming in OBS. " + then);
     }
 
@@ -1577,6 +1649,7 @@ internal sealed class StreamNightFlow
 
         _testing = true;
         long firstBytes = -1;
+        StreamRun.Report? said = null;
         bool? overlay = null, sound = null;
         var started = _p.UtcNow();
         (bool? Passed, string Words) verdict = (null, string.Empty);
@@ -1626,6 +1699,26 @@ internal sealed class StreamNightFlow
                     string.Join(Environment.NewLine, lines.Select(l => (l.Passed switch { true => "✓ ", false => "✗ ", _ => "… " }) + l.Words)),
                     StreamTonight.TestVideoLink(StreamWiring.LivePageAddress(S.RelayBaseUrl, S.RelayClub), tonight.TestToken));
                 verdict = StreamWiring.TestVerdict(lines, timeUp: _p.UtcNow() - started >= TimeSpan.FromMinutes(2));
+
+                // The check it's at, for the page's lights and line
+                // (plans/stream-wait-motion-plan.md). Ticking "YouTube Studio
+                // shows the picture" is the person's turn, and so is
+                // pressing Start Streaming when HeatCaller doesn't start OBS.
+                if (verdict.Passed is null && StreamRun.TestStepFor(lines) is { } at)
+                {
+                    var persons = at == StreamRun.Id.TestStudio || (at == StreamRun.Id.TestSending && !startedObs && !status.Streaming);
+                    var now = new StreamRun.Report(at, persons ? StreamRun.State.Person : StreamRun.State.Running);
+
+                    if (now != said)
+                    {
+                        _screen.RunStep(now);
+                        said = now;
+                    }
+                }
+                else if (verdict.Passed == false)
+                {
+                    StepStopped(verdict.Words);
+                }
 
                 if (verdict.Passed is not null)
                 {

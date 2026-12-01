@@ -843,6 +843,15 @@ public sealed class AppSettings
     public List<long> OnAirReadyHistoryMs { get; set; } = new();
 
     /// <summary>
+    /// How long each of the Stream page's long steps took the last few times
+    /// on this laptop, in milliseconds, newest last, by step (30 Nov 2026,
+    /// plans/stream-wait-motion-plan.md): Go live's button counts down from
+    /// them ("About 24 s · Start OBS"), learned as On Air's is. Kept to the
+    /// last five of each - see StreamStepHistory.
+    /// </summary>
+    public Dictionary<string, List<long>> StreamStepHistoryMs { get; set; } = new();
+
+    /// <summary>
     /// The club's old voice-ID line. Retired 17 Oct 2026 - the On Air
     /// opening and the announcer's own name do that job now - and kept only
     /// so settings saved before then still load. Nothing reads it.

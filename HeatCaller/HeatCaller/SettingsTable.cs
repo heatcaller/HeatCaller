@@ -631,6 +631,7 @@ internal static class SettingsTable
             nameof(AppSettings.ChartExportWidth),
             nameof(AppSettings.ResultsCardStyle),
             nameof(AppSettings.OnAirReadyHistoryMs),
+            nameof(AppSettings.StreamStepHistoryMs),
 
             // Which of the EasyLap and I-Lap was last the line - kept by the
             // app for the Line Up offset, not chosen by anyone (5 Nov 2026).
