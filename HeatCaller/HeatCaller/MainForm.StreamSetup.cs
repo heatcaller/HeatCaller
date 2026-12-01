@@ -135,6 +135,15 @@ public sealed partial class MainForm
     // YouTube (S5).
     private readonly Label _ytWho = StreamLine(string.Empty);
     private readonly Button _btnSignIn = new() { Text = "Sign in with YouTube", AutoSize = true };
+
+    /// <summary>
+    /// D3 (30 Nov 2026, Asher: "All as suggested"): while the sign-in waits
+    /// on the browser it doesn't move (it's the director's turn), so a closed
+    /// browser tab looked like nothing happening. Open it again stops the
+    /// waiting sign-in and opens Google's page once more, as Yes to the
+    /// "still waiting" question does.
+    /// </summary>
+    private readonly Button _btnSignInAgain = new() { Text = "Open it again", AutoSize = true, Visible = false };
     private readonly Button _btnSwitchChannel = new() { Text = "Switch channel", AutoSize = true, Visible = false };
     private readonly Button _btnSignOut = new() { Text = "Sign out", AutoSize = true, Visible = false };
     private readonly Button _btnSchedule = new() { Text = "Schedule tonight's stream", AutoSize = true, Visible = false };
@@ -412,7 +421,9 @@ public sealed partial class MainForm
         _btnSignOut.Click += (_, _) => StreamRun(_btnSignOut, SignOutOfYouTubeAsync);
         _btnSchedule.Click += (_, _) => StreamRun(_btnSchedule, ScheduleTonightAsync);
         AppTheme.StyleButton(_btnSignIn, AppTheme.ButtonKind.Primary);
-        card.Add(new ButtonBar().With(_btnSignIn, _btnSwitchChannel, _btnSignOut, _btnSchedule));
+        AppTheme.StyleButton(_btnSignInAgain, AppTheme.ButtonKind.Secondary);
+        _btnSignInAgain.Click += (_, _) => OpenSignInAgain();
+        card.Add(new ButtonBar().With(_btnSignIn, _btnSignInAgain, _btnSwitchChannel, _btnSignOut, _btnSchedule));
 
         // S11.4: tonight's live video, small and muted, only once pressed.
         _btnViewers.Click += async (_, _) => await ToggleViewersAsync();
@@ -876,7 +887,17 @@ public sealed partial class MainForm
                     OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {StreamWiring.AutoRestartWords(tryNumber)} The light said: {cameraLight.Words}");
                     StreamRun(null, async ct =>
                     {
-                        await RestartCameraAsync(ct);
+                        _streamPage?.RowWorking(StreamPageLayout.Row.CameraAndObs, StreamWiring.AutoRestartingWords(tryNumber));
+
+                        try
+                        {
+                            await RestartCameraAsync(ct);
+                        }
+                        finally
+                        {
+                            _streamPage?.RowWorking(StreamPageLayout.Row.CameraAndObs, null);
+                        }
+
                         _obsSays.Text = StreamWiring.AutoRestartWords(tryNumber);
                     });
                 }
@@ -2081,6 +2102,22 @@ public sealed partial class MainForm
     internal static SignInWaitAnswer SignInWaitAnswerFor(bool saidYes, bool stillWaiting) =>
         !stillWaiting ? SignInWaitAnswer.Nothing : saidYes ? SignInWaitAnswer.StopItAndStartAgain : SignInWaitAnswer.KeepWaiting;
 
+    /// <summary>D3: the waiting sign-in stopped and started again, opening the browser once more.</summary>
+    private void OpenSignInAgain()
+    {
+        if (_signInWait is not { } waiting)
+        {
+            return;
+        }
+
+        _signInAgain = true;
+        _signInAgainChoose = _signInChoosing;
+        waiting.Cancel();
+    }
+
+    /// <summary>Whether the waiting sign-in asked to choose the account, for Open it again.</summary>
+    private bool _signInChoosing;
+
     private async Task SignInToYouTubeAsync(bool chooseAccount, CancellationToken token)
     {
         // WHY (30 Nov 2026, bug hunt 26 #28): a sign-in whose browser tab
@@ -2143,6 +2180,8 @@ public sealed partial class MainForm
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
             _signInWait = wait;
             _signInAgain = false;
+            _signInChoosing = chooseAccount;
+            _btnSignInAgain.Visible = true;
 
             try
             {
@@ -2182,6 +2221,7 @@ public sealed partial class MainForm
                 if (ReferenceEquals(_signInWait, wait))
                 {
                     _signInWait = null;
+                    _btnSignInAgain.Visible = false;
                 }
             }
         }
