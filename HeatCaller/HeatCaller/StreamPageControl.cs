@@ -105,6 +105,9 @@ internal sealed class StreamPageControl : UserControl
     private readonly Button _eachPart = new() { Text = "Show each part", AutoSize = true, Visible = false };
     private readonly ButtonBar _eachPartBar = new();
     private bool _rowsAsked;
+
+    /// <summary>Whether "Hide each part" is what the button says and does: the rows were asked for, or a row was opened by hand.</summary>
+    private bool EachPartHides => _rowsAsked || _openedByPerson;
     private readonly Label _notice = new() { AutoSize = true, UseMnemonic = false };
 
     // The Studio, when it's open in the page (plan G3).
@@ -302,7 +305,14 @@ internal sealed class StreamPageControl : UserControl
         AppTheme.StyleButton(_eachPart, AppTheme.ButtonKind.Secondary);
         _eachPart.Click += (_, _) =>
         {
-            _rowsAsked = !_rowsAsked;
+            // WHY (30 Nov 2026, bug hunt 27 L9): the press flipped _rowsAsked,
+            // but the button reads "Hide each part" whenever a row was opened
+            // by hand too (a light click opens one). Live with the rows folded,
+            // a click on the Camera light showed "Hide each part", and the
+            // first press only set _rowsAsked to true: nothing folded, and a
+            // second press was needed. The press now does what the button
+            // says, from the same test (EachPartHides).
+            _rowsAsked = !EachPartHides;
 
             if (!_rowsAsked)
             {
@@ -1022,7 +1032,7 @@ internal sealed class StreamPageControl : UserControl
         var live = input.VideoOn && (input.OpenPieceSinceUtc is not null || input.Obs == StreamChain.ObsState.Streaming);
         Problems.Update(rows, now, live);
         var startingUp = now - _startedUtc < TimeSpan.FromMinutes(1);
-        var steps = StreamPageLayout.FixSteps(rows, row => StreamPageLayout.ShouldOpen(Problems.BadSince(row), now, startingUp));
+        var steps = StreamPageLayout.FixSteps(rows, row => StreamPageLayout.ShouldOpen(Problems.BadSince(row), now, startingUp), StreamPageLayout.ObsItselfWrong(input));
 
         // The steps done: saved, plus green now (an existing club starts from what works).
         var guideFacts = new StreamPageLayout.GuideFacts
@@ -1208,7 +1218,8 @@ internal sealed class StreamPageControl : UserControl
         Show(_lights, true);
         Show(_eachPartBar, !StudioShown && live && steps.Count == 0);
         Show(_eachPart, !StudioShown && live && steps.Count == 0);
-        SetText(_eachPart, _rowsVisible ? "Hide each part" : "Show each part");
+        // Bug hunt 27 L9: the words come from the same test the press uses. The button only shows live with nothing wrong, where that is _rowsVisible.
+        SetText(_eachPart, EachPartHides ? "Hide each part" : "Show each part");
         Show(_notice, !StudioShown && input.VideoOn && !live);
         Show(_guide, !StudioShown && _guideVisible);
         Show(_top, !StudioShown);

@@ -297,7 +297,8 @@ public sealed class StreamFollowUps_StripTests
 
         var since = window.IndexOf("_streamAlertLiveSinceUtc = live ? _streamAlertLiveSinceUtc ?? input.NowUtc : null;", StringComparison.Ordinal);
         var kept = window.IndexOf("_streamAlertSeen = StreamAlert.SeenAtGoingLive(_streamAlertSeen, chain, live, StreamAlert.StillGoingLive(_streamAlertLiveSinceUtc, input.NowUtc));", StringComparison.Ordinal);
-        var used = window.IndexOf("alert = StreamAlert.For(chain, true, live, _streamWentLiveThisRun, pageStream.Visible, _streamAlertSeen);", StringComparison.Ordinal);
+        // Bug hunt 27 L7: the strip and the dismiss are now worked out together (StreamAlert.Next), so a Stream page visit no longer forgets a dismiss.
+        var used = window.IndexOf("var tick = StreamAlert.Next(chain, true, live, _streamWentLiveThisRun, pageStream.Visible, _streamAlertSeen, _streamAlertShown, _streamAlertDismissed);", StringComparison.Ordinal);
 
         Assert.True(since >= 0 && kept > since && used > kept, "Since when it is live, then what was seen, then the strip, in that order on every tick.");
 

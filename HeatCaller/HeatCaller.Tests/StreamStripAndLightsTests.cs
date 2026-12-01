@@ -10,43 +10,65 @@ namespace HeatCaller.Tests;
 /// </summary>
 public class StreamStripAndLightsTests
 {
-    private static readonly StreamAlert.Alert Camera = new(StreamChain.Light.Red, "Stream · Camera and OBS: The camera isn't plugged in.");
-    private static readonly StreamAlert.Alert Upload = new(StreamChain.Light.Red, "Stream · OBS to YouTube: OBS lost YouTube.");
+    // Bug hunt 27 L7 and L8 (30 Nov 2026): the dismiss is now kept from the
+    // lights themselves (StreamAlert.Next), not from the one strip shown, so
+    // these build the six lights. What they pin is unchanged: the problem
+    // seen stays hidden, anything else shows, and so does the same problem
+    // back after it cleared.
+    private static readonly StreamChain.Status CameraLight = new(StreamChain.LinkId.CameraAndObs, "Camera and OBS", StreamChain.Light.Red, "The camera isn't plugged in.");
+    private static readonly StreamChain.Status UploadLight = new(StreamChain.LinkId.ObsToYouTube, "OBS to YouTube", StreamChain.Light.Red, "OBS lost YouTube.");
+
+    private static IReadOnlyList<StreamChain.Status> Lights(params StreamChain.Status[] wrong) =>
+        Enum.GetValues<StreamChain.LinkId>()
+            .Select(l => wrong.FirstOrDefault(w => w.Link == l) ?? new StreamChain.Status(l, l.ToString(), StreamChain.Light.Green, "fine"))
+            .ToList();
+
+    private static StreamAlert.Tick Tick(IReadOnlyList<StreamChain.Status> chain, StreamAlert.Alert? dismissed) =>
+        StreamAlert.Next(chain, videoOn: true, live: true, wentLiveThisRun: true, onStreamPage: false, null, shown: null, dismissed);
+
+    private static StreamAlert.Alert Camera => StreamAlert.For(Lights(CameraLight), true, true, true, false)!;
 
     [Fact]
     public void Dismiss_hides_the_problem_seen_while_it_says_the_same()
     {
-        var dismissed = StreamAlert.KeepDismissed(Camera, Camera);
-        Assert.Equal(Camera, dismissed);
-        Assert.Null(StreamAlert.Showing(Camera, dismissed));
+        var tick = Tick(Lights(CameraLight), Camera);
+        Assert.Equal(Camera, tick.Dismissed);
+        Assert.Null(tick.Shows);
     }
 
     [Fact]
     public void A_different_problem_shows_through_a_dismiss()
     {
-        var dismissed = StreamAlert.KeepDismissed(Upload, Camera);
-        Assert.Null(dismissed);
-        Assert.Equal(Upload, StreamAlert.Showing(Upload, dismissed));
+        // The camera fixed, the upload lost: the dismiss goes, the new one shows.
+        var tick = Tick(Lights(UploadLight), Camera);
+        Assert.Null(tick.Dismissed);
+        Assert.Contains("OBS lost YouTube", tick.Shows!.Words);
+
+        // Both wrong: the camera stays dismissed, the upload still shows.
+        tick = Tick(Lights(CameraLight, UploadLight), Camera);
+        Assert.Equal(Camera, tick.Dismissed);
+        Assert.Contains("OBS lost YouTube", tick.Shows!.Words);
     }
 
     [Fact]
     public void The_same_words_on_another_light_show_again()
     {
-        var amber = Camera with { Light = StreamChain.Light.Amber };
-        Assert.Null(StreamAlert.KeepDismissed(amber, Camera));
-        Assert.Equal(amber, StreamAlert.Showing(amber, null));
+        var amber = Lights(CameraLight with { Light = StreamChain.Light.Amber });
+        var tick = Tick(amber, Camera);
+        Assert.Null(tick.Dismissed);
+        Assert.Equal(StreamChain.Light.Amber, tick.Shows!.Light);
     }
 
     [Fact]
     public void A_dismissed_problem_back_after_it_cleared_shows_again()
     {
         // Cleared: nothing is kept.
-        var dismissed = StreamAlert.KeepDismissed(null, Camera);
-        Assert.Null(dismissed);
+        var tick = Tick(Lights(), Camera);
+        Assert.Null(tick.Dismissed);
 
         // Back: it shows.
-        dismissed = StreamAlert.KeepDismissed(Camera, dismissed);
-        Assert.Equal(Camera, StreamAlert.Showing(Camera, dismissed));
+        tick = Tick(Lights(CameraLight), tick.Dismissed);
+        Assert.Equal(Camera, tick.Shows);
     }
 
     [Theory]

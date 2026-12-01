@@ -252,10 +252,22 @@ internal static class StreamPageLayout
     /// Rows that need OBS wait for the Camera and OBS step while OBS itself
     /// is the problem.
     /// </summary>
-    public static IReadOnlyList<FixStep> FixSteps(IReadOnlyList<RowLook> rows, Func<Row, bool> pastGrace)
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 27 L10): any amber or red Camera and OBS
+    /// row held the Sound, Upload and Graphics steps back, so a black camera
+    /// (the lens cap on) with Stream sound off showed "Sound: ... (checked
+    /// once Camera and OBS is fixed)" and no Turn on Stream sound button,
+    /// though OBS was there to take it. They wait now only while OBS itself
+    /// can't be reached or isn't set up (<paramref name="obsItselfWrong"/>,
+    /// ObsItselfWrong). That can't be told from the row: Fix.None sits on
+    /// "Connecting to OBS" and on a camera that is unplugged alike, and the
+    /// row names the camera before it says OBS isn't set up.
+    /// </remarks>
+    /// <param name="obsItselfWrong">OBS can't be reached or isn't set up (ObsItselfWrong).</param>
+    public static IReadOnlyList<FixStep> FixSteps(IReadOnlyList<RowLook> rows, Func<Row, bool> pastGrace, bool obsItselfWrong)
     {
         var wrong = rows.Where(r => r.Light is StreamChain.Light.Red or StreamChain.Light.Amber && pastGrace(r.Row)).ToList();
-        var obsWrong = wrong.Any(r => r.Row == Row.CameraAndObs);
+        var obsWrong = obsItselfWrong && wrong.Any(r => r.Row == Row.CameraAndObs);
 
         return wrong.Select(r => new FixStep(
             r.Row,
@@ -264,6 +276,15 @@ internal static class StreamPageLayout
             FixesItself(r.Fix),
             obsWrong && r.Row is Row.Sound or Row.Upload or Row.Graphics ? Row.CameraAndObs : null)).ToList();
     }
+
+    /// <summary>
+    /// OBS itself can't be reached (not open, not installed, not watched,
+    /// connecting, refused, too old...) or isn't set up with HeatCaller's
+    /// scenes and parts: the steps that need OBS wait for it (FixSteps).
+    /// A camera problem with OBS there and set up is not this.
+    /// </summary>
+    public static bool ObsItselfWrong(StreamChain.Input i) =>
+        i.Obs is not (StreamChain.ObsState.Connected or StreamChain.ObsState.Streaming) || !i.ObsSetUp;
 
     /// <summary>F2: the rows still fine, said in one line.</summary>
     public static string StillFine(IReadOnlyList<RowLook> rows)
