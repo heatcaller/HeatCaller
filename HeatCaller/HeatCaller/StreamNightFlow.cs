@@ -312,8 +312,25 @@ internal sealed class StreamNightFlow
     /// HeatCaller showing it off), and That's it for tonight opened the next
     /// Go live's stream. The reconnect now asks for what this says
     /// (ObsLink.SceneAfterReconnect), set whether or not OBS was reachable.
+    /// WHY (1 Dec 2026, bug hunt 29 C1, lookback): That's it for tonight
+    /// stayed wanted until a race scene was sent, so with HeatCaller left
+    /// open overnight the next race night still wanted last night's closing
+    /// card: a link drop before OBS confirmed the switch to Starting soon
+    /// put That's it for tonight back on reconnect. Only Starting soon and
+    /// Be right back carry past 6am (StreamNightRules.TopTailStillWanted).
     /// </remarks>
-    public string TopTailWanted { get; private set; } = string.Empty;
+    public string TopTailWanted
+    {
+        get => StreamNightRules.TopTailStillWanted(_topTailWanted, _topTailNight, StreamTonight.NightOf(_p.UtcNow()));
+        private set
+        {
+            _topTailWanted = value;
+            _topTailNight = StreamTonight.NightOf(_p.UtcNow());
+        }
+    }
+
+    private string _topTailWanted = string.Empty;
+    private DateTime _topTailNight;
 
     /// <summary>
     /// A race scene was sent to OBS: Starting soon and That's it for tonight
@@ -2339,6 +2356,14 @@ internal static class StreamNightRules
     /// </summary>
     internal static bool GoLiveShowsStartingSoon(bool obsConnected, bool obsStreaming, bool collectionCurrent) =>
         obsConnected && !obsStreaming && collectionCurrent;
+
+    /// <summary>
+    /// The opening or closing card still wanted now (bug hunt 29 C1,
+    /// lookback): That's it for tonight belongs to the race night it was
+    /// asked on, and is let go at 6am.
+    /// </summary>
+    internal static string TopTailStillWanted(string wanted, DateTime askedNight, DateTime nightNow) =>
+        wanted == ObsSetupPlan.ThatsIt && askedNight != nightNow ? string.Empty : wanted;
 
     /// <summary>
     /// What the night wants once a race scene is sent to OBS (bug hunt 28

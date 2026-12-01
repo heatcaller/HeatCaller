@@ -2408,6 +2408,12 @@ public partial class MainForm
         _announcer.StreamingToListeners = () => _listenStream.Streaming;
         _announcer.CaptionToListeners = _listenStream.Caption;
 
+        // WHY (1 Dec 2026, bug hunt 29 R1): the sponsors' logo time counted
+        // whenever an overlay page asked, live or not, so a Set up OBS at 5pm
+        // and a stream at 7:30 told the sponsor their logo was on the stream
+        // for the 2.5 hours before as well. Only while OBS says it streams.
+        SponsorStream.OnTheStream = () => _obsLink?.Status is { Connected: true, Streaming: true };
+
         // WHY (28 Nov 2026, stream setup plan S9.2): the stream's own sound
         // for OBS - a copy of the room's on-air mix with only the music
         // that's safe to stream, levelled to about -14 LUFS. Its thread asks
