@@ -2825,6 +2825,9 @@ function hcVel(tag, cls, text) {
 // A Watch button, drawn the same everywhere (V2): the kit's quiet button
 // with a play mark, or the primary one for Watch live. With no signal it
 // says so and waits (V7) - checked as it is tapped too.
+// The Watch buttons on the page, for the one online/offline pair below.
+let hcVideoButtons = [];
+let hcVideoButtonsHeard = false;
 function hcVideoButton(label, spoken, onTap, primary) {
   const b = hcVel('button', (primary ? 'go' : 'go quiet') + ' hcvbtn');
   b.type = 'button';
@@ -2835,9 +2838,26 @@ function hcVideoButton(label, spoken, onTap, primary) {
     b.setAttribute('aria-label', off ? spoken + ' (needs signal)' : spoken);
   };
   show();
-  try { addEventListener('online', show); addEventListener('offline', show); } catch (e) { /* stays as drawn */ }
+  // WHY (1 Dec 2026, bug hunt 29 #R4): each button added its own online and
+  // offline listeners on the window and never took them off, and Live draws
+  // a new Watch live (every 20 s) and a new Watch the last race (every look
+  // while the stream has stopped) all night - so they piled up, each one
+  // keeping a button that was long gone. One pair is shared now, and a
+  // button no longer on the page is let go.
+  const mine = { b, show, fresh: true };
+  try { Promise.resolve().then(() => { mine.fresh = false; }); } catch (e) { mine.fresh = false; }
+  hcVideoButtons = hcVideoButtons.filter((o) => o.fresh || o.b.isConnected !== false);
+  hcVideoButtons.push(mine);
+  if (!hcVideoButtonsHeard) {
+    hcVideoButtonsHeard = true;
+    try { addEventListener('online', hcVideoButtonsRedraw); addEventListener('offline', hcVideoButtonsRedraw); } catch (e) { /* stays as drawn */ }
+  }
   b.addEventListener('click', () => { show(); if (!b.disabled) onTap(b); });
   return b;
+}
+function hcVideoButtonsRedraw() {
+  hcVideoButtons = hcVideoButtons.filter((o) => o.fresh || o.b.isConnected !== false);
+  for (const o of hcVideoButtons) o.show();
 }
 let hcVideoShut = null;
 // The sheet. o: title (the race), when, finish ("You finished P3"), from
@@ -10580,7 +10600,9 @@ const LIVE_VIDEO_JS = `
     keep(small ? 'small' : 'open');
     open(liveId, true);
   };
-  function open(id, byTap) {
+  // asked: docked by the next look for the driver's own Watch tap on Home
+  // (hcWatchAsked) - with its sound, as a tap is, though not on this page.
+  function open(id, byTap, asked) {
     if (!id || liveOpenOnly) return;
     hcCount('video_live_opened');
     shown = id;
@@ -10594,7 +10616,12 @@ const LIVE_VIDEO_JS = `
     // (back on this page from another tab) - every phone plays a muted video
     // by itself, and a muted one never talks over Listen.
     const listenOn = typeof window.hcListening === 'function' && window.hcListening() === true;
-    const quiet = !byTap;
+    // WHY (1 Dec 2026, bug hunt 29 #R3): Home's Watch tapped before this
+    // page knew of the stream stopped Listen at once, and the next look then
+    // docked the video muted, as if put back by itself, with no note - the
+    // driver had asked to watch and got silence. That one plays with its
+    // sound now (hcVideoAutoplay shows Tap for sound if the phone refuses).
+    const quiet = !byTap && !asked;
     shownQuiet = quiet;
     f.src = HC_YT + '/embed/' + encodeURIComponent(id) + '?autoplay=1' + (quiet ? '&mute=1' : '') + '&playsinline=1&controls=0&enablejsapi=1&rel=0&origin=' + encodeURIComponent(location.origin);
     f.title = 'Live stream, ' + CLUB_NAME;
@@ -10618,7 +10645,7 @@ const LIVE_VIDEO_JS = `
     // player put back while Listen is on for another reason - the night's
     // memory set to open by another window of the same browser, say.
     if (listenOn) {
-      if (byTap) {
+      if (byTap || asked) {
         try { window.hcStopListen(); } catch (e) { /* not listening */ }
         notes.push('Listen is off while you watch.');
       } else {
@@ -10650,10 +10677,21 @@ const LIVE_VIDEO_JS = `
     drawButton();
     drawWide();
   }
+  // What the stopped card was last drawn with - see stopped().
+  let stoppedCard = null;
   function stopped() {
+    // WHY (1 Dec 2026, bug hunt 29 #R4): drawn again on every look (once a
+    // minute) and with a class that left out the other corner, so a card
+    // the driver had moved to the left jumped back to the right, and the
+    // next Move the player to the other corner tap seemed to do nothing.
+    // Each redraw also made a new Watch the last race button. The corner is
+    // kept now, and a card already showing the same last race is left alone.
+    const card = JSON.stringify(lastRace);
+    dock.className = dockClass();
+    if (gone && card === stoppedCard) return;
+    stoppedCard = card;
     gone = true;
     drawWide();
-    dock.className = 'hcdock' + (small ? ' small' : '');
     dock.textContent = '';
     const box = hcVel('div', 'hcvplayer');
     box.appendChild(hcVel('p', 'note', 'The stream has stopped.'));
@@ -10729,7 +10767,11 @@ const LIVE_VIDEO_JS = `
       // Not for a Watch link given up by a tap on Listen (listenShut).
       if (((asked || watchAsked) && !listenShut) || was === 'open' || was === 'small') {
         small = was === 'small';
-        open(liveId, false);
+        // The driver's own Watch tap (not ?watch=1 on the address, which
+        // docks without playing): remembered, and with its sound (#R3).
+        const tapped = watchAsked && !listenShut;
+        if (tapped) keep(small ? 'small' : 'open');
+        open(liveId, false, tapped);
       }
       watchAsked = false;
       // Asked once, honoured once (15 Nov 2026, bug hunt 21 #23): left on
