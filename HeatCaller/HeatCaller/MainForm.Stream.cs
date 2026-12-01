@@ -422,6 +422,12 @@ public sealed partial class MainForm
             },
             TierTwoWords = night?.Words ?? string.Empty,
 
+            // Bug hunt 27 M6: Google dropped the sign-in; the row offers Sign in with YouTube.
+            YouTubeSignInLost = _ytSignInLost && !signedIn,
+
+            // Bug hunt 28 lookback: a HeatCaller broadcast to get back onto, not a pasted link.
+            YouTubeNightOn = YouTubeNightOnNow(open?.VideoId ?? string.Empty),
+
             // WHY (30 Nov 2026, bug hunt 26 #12, lookback): the page was
             // never told that yesterday's broadcast is still on YouTube, so
             // "Press Stop to end it" pointed at a Stop that only shows while

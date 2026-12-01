@@ -108,6 +108,22 @@ public sealed class StreamSetupFlowTests
 
         public void ShowCameras(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked) => CamerasShown = (cameras, picked);
 
+        /// <summary>The steps the flow said, in order, and the plan it expected (plans/stream-wait-motion-plan.md).</summary>
+        public List<StreamRun.Report> Steps { get; } = new();
+
+        public IReadOnlyList<StreamRun.Id> Plan { get; private set; } = [];
+
+        public void RunStep(StreamRun.Report report)
+        {
+            lock (_gate) { Steps.Add(report); }
+            OnStep?.Invoke(report);
+        }
+
+        /// <summary>Something the test does as a step is said (D1: press Stop trying mid-run).</summary>
+        public Action<StreamRun.Report>? OnStep { get; set; }
+
+        public void RunPlan(IReadOnlyList<StreamRun.Id> plan) => Plan = plan;
+
         public double? UploadShown { get; private set; }
 
         public void ShowUpload(double mbps) => UploadShown = mbps;
@@ -1140,6 +1156,123 @@ public sealed class StreamSetupFlowTests
         Assert.Single(rig.Sent("CreateSceneCollection"));
         Assert.Equal(1, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts"));
         Assert.Single(rig.Sent("StartStream"));
+    }
+
+    // ---------------------------------------------------------------- Motion while it works (30 Nov 2026, plans/stream-wait-motion-plan.md)
+
+    private static StreamRun.Id?[] Started(Rig rig) =>
+        rig.Screen.Steps.Where(s => s.State == StreamRun.State.Running).Select(s => s.Id).ToArray();
+
+    [Fact]
+    public async Task Go_live_from_nothing_says_each_step_in_order_and_ends_waiting_for_youtube_to_show_it()
+    {
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        fake.FollowsStartStop = true;
+        using var rig = new Rig(fake, samePc: true, signedIn: true);
+        rig.Settings.VideoEnabled = false;
+        rig.Settings.ObsStartStopWithGoLive = true;
+        rig.CollectionCurrent = false;
+        CamerasInObs(rig, ("Elgato Facecam 4K", Facecam));
+        GoLiveAnswers(rig);
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        var started = Started(rig);
+        var order = new StreamRun.Id?[]
+        {
+            StreamRun.Id.TurnOnVideo, StreamRun.Id.Internet, StreamRun.Id.StartObs, StreamRun.Id.MeasureUpload, StreamRun.Id.SetUpObs,
+            StreamRun.Id.FillCamera, StreamRun.Id.YouTubeStream, StreamRun.Id.Broadcast, StreamRun.Id.ObsSends, StreamRun.Id.YouTubeShows,
+        };
+        Assert.Equal(order, started.Where(order.Contains).ToArray());
+        Assert.Equal(StreamRun.Id.YouTubeShows, started[^1]);
+        Assert.DoesNotContain(rig.Screen.Steps, s => s.State is StreamRun.State.Stopped or StreamRun.State.Person);
+
+        // The plan it expected says the same order, so the page can count down the steps still to come.
+        Assert.Equal(order.Select(o => o!.Value), rig.Screen.Plan.Where(p => order.Contains(p)));
+    }
+
+    [Fact]
+    public async Task Two_cameras_end_the_run_on_the_persons_turn_and_nothing_is_said_after_it()
+    {
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        fake.FollowsStartStop = true;
+        using var rig = new Rig(fake, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        rig.CollectionCurrent = false;
+        CamerasInObs(rig, ("Elgato Facecam 4K", Facecam), ("Logitech C920", "c920"));
+        GoLiveAnswers(rig);
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        var last = rig.Screen.Steps[^1];
+        Assert.Equal(StreamRun.State.Person, last.State);
+        Assert.Equal(OneClick.PickTheCamera, last.Words);
+        Assert.Equal(StreamRun.Id.FillCamera, Started(rig)[^1]);
+    }
+
+    [Fact]
+    public async Task Stop_trying_stops_go_live_as_the_next_step_starts_and_makes_nothing_on_youtube()
+    {
+        // D1 (30 Nov 2026, Asher: "All as suggested"): between steps only.
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        fake.FollowsStartStop = true;
+        using var rig = new Rig(fake, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        rig.CollectionCurrent = false;
+        CamerasInObs(rig, ("Elgato Facecam 4K", Facecam));
+        GoLiveAnswers(rig);
+        rig.Screen.OnStep = r =>
+        {
+            if (r is { Id: StreamRun.Id.FillCamera, State: StreamRun.State.Running })
+            {
+                rig.Flow.StopTrying();
+            }
+        };
+
+        await Assert.ThrowsAsync<StreamStoppedTrying>(() => rig.Flow.GoLiveAsync(CancellationToken.None));
+
+        // The camera step it was at finished; nothing after it started.
+        Assert.Equal(StreamRun.Id.FillCamera, Started(rig)[^1]);
+        Assert.Equal(Facecam, CameraSet(rig));
+        Assert.Equal(0, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts"));
+        Assert.Empty(rig.Sent("StartStream"));
+
+        // Pressed again, it carries on to the end; nothing is made twice.
+        rig.Screen.OnStep = null;
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+        Assert.Single(rig.Sent("CreateSceneCollection"));
+        Assert.Single(rig.Sent("StartStream"));
+    }
+
+    [Fact]
+    public async Task A_stop_trying_left_from_a_finished_run_does_not_stop_the_next_one()
+    {
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        fake.FollowsStartStop = true;
+        using var rig = new Rig(fake, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        rig.CollectionCurrent = false;
+        CamerasInObs(rig, ("Elgato Facecam 4K", Facecam));
+        GoLiveAnswers(rig);
+
+        rig.Flow.StopTrying();
+        rig.Flow.ForgetStopTrying();
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Single(rig.Sent("StartStream"));
+    }
+
+    [Fact]
+    public async Task Offline_stops_the_internet_step_with_its_words()
+    {
+        using var rig = new Rig(new FakeObs(), samePc: true, signedIn: true);
+        rig.Net = NetCheck.Result.SignInPage;
+        GoLiveAnswers(rig);
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Equal(StreamRun.Id.Internet, Started(rig)[^1]);
+        Assert.Equal(new StreamRun.Report(null, StreamRun.State.Stopped, NetCheck.Words(NetCheck.Result.SignInPage)), rig.Screen.Steps[^1]);
     }
 
     [Fact]

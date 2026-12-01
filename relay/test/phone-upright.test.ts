@@ -30,7 +30,8 @@ describe("Turn your phone upright: a phone's screen, not a small window", () => 
     const html = SHARED_ASSETS["app.css"]!.body;
     const rule = html.match(/@media \(orientation: landscape\)[^{]*\{\s*([^{]+)\{\s*content: "Turn your phone upright"/);
     assert.ok(rule, "the notice's rule");
-    assert.equal(rule[1]!.trim(), "html.hc-phone body::after");
+    // Never inside the small video's frame (bug hunt 27 M3).
+    assert.equal(rule[1]!.trim(), "html.hc-phone:not(.hcmini) body::after");
   });
 
   function markPhone(w: number, h: number, touch: number, framed: boolean): string[] {
@@ -71,22 +72,26 @@ describe("Turn your phone upright: a phone's screen, not a small window", () => 
  * should only do this on the live tab when the video is docked").
  */
 describe("Live's docked video fills a phone turned sideways", () => {
-  it("only while it plays on Live itself, on a phone", () => {
-    assert.equal(videoGoesWide(true, false, false, true), true, "docked and playing on Live");
-    assert.equal(videoGoesWide(false, false, false, true), false, "no video docked");
-    assert.equal(videoGoesWide(true, true, false, true), false, "the stream has stopped");
-    assert.equal(videoGoesWide(true, false, true, true), false, "the small window over another tab");
-    assert.equal(videoGoesWide(true, false, false, false), false, "not a phone");
+  // WHY (30 Nov 2026, Asher: "changed my mind, when minimized and the phone
+  // rotates to landscape the video should follow"): the small window over
+  // another tab goes wide as well; it no longer has a say of its own.
+  it("while it plays, on Live or as the small window over another tab, on a phone", () => {
+    assert.equal(videoGoesWide(true, false, true), true, "docked and playing");
+    assert.equal(videoGoesWide(false, false, true), false, "no video docked");
+    assert.equal(videoGoesWide(true, true, true), false, "the stream has stopped");
+    assert.equal(videoGoesWide(true, false, false), false, "not a phone");
   });
 
   it("sideways, the wide mark hides the notice and the tab bar and fills the screen with the player", () => {
     const css = SHARED_ASSETS["app.css"]!.body;
-    const at = css.indexOf("html.hc-phone body::after { content: \"Turn your phone upright\"");
+    const at = css.indexOf("html.hc-phone:not(.hcmini) body::after { content: \"Turn your phone upright\"");
     const block = css.slice(css.lastIndexOf("@media (orientation: landscape)", at), css.indexOf("\n}", at));
     assert.match(block, /html\.hc-phone\.hcwide body::after \{ display: none; \}/);
     assert.match(block, /html\.hcwide nav\.tabs \{ display: none; \}/);
-    assert.match(block, /html\.hcwide \.hcdock:not\(\[hidden\]\) \{ position: fixed; inset: 0;/);
-    assert.match(block, /html\.hcwide \.hcdock \.hcvplayer \{ width: 100%; height: 100%; aspect-ratio: auto;/);
+    assert.match(block, /html\.hcwide body \.hcdock:not\(\[hidden\]\) \{ position: fixed; inset: 0;/);
+    assert.match(block, /html\.hcwide body \.hcdock \.hcvplayer \{ width: 100%; height: 100%; aspect-ratio: auto;/);
+    // The home-screen app's small window opens out to the whole screen.
+    assert.match(block, /html\.hcwide \.hcstage iframe\.hckept\.hcmini \{ left: 0; top: 0; right: 0; bottom: 0; width: 100%; height: 100%;/);
   });
 
   it("the Live page marks itself and the page holding it, and lets the screen turn", () => {
@@ -137,6 +142,9 @@ describe("Live's docked video on a phone", () => {
         } }, getElementById: () => null },
         hcTurnFree: (free) => { turns.push(free); },
         hcGo: () => {}, hcMiniGone: () => {}, hcKeptDocked: () => {}, hcRaceVideoShown: () => false,
+        // The phone held sideways (bug hunt 28: the small window is marked
+        // wide only then; upright, see bughunt28-pages.test.ts).
+        matchMedia: () => ({ matches: true, addEventListener() {} }),
       };`);
     }
     page.run(script);
@@ -150,14 +158,14 @@ describe("Live's docked video on a phone", () => {
     b.click();
   };
 
-  it("is marked wide while it plays on Live, and not over another tab or once closed", async () => {
+  it("is marked wide while it plays, on Live and over another tab, and not once closed", async () => {
     const page = await livePhone({ live: "AAAAAAAAAAA" });
     assert.equal(wide(page), false, "nothing docked yet");
     watch(page);
     assert.equal(wide(page), true, "docked on Live");
 
     page.eval("document.documentElement.classList.add('hcheld'); window.hcVideoAway();");
-    assert.equal(wide(page), false, "over another tab in a phone's browser");
+    assert.equal(wide(page), true, "over another tab in a phone's browser: the video follows");
     page.eval("document.documentElement.classList.remove('hcheld'); window.hcVideoAway();");
     assert.equal(wide(page), true, "back on Live");
 
@@ -165,14 +173,17 @@ describe("Live's docked video on a phone", () => {
     assert.equal(wide(page), false, "closed");
   });
 
-  it("in the home-screen app it marks the page holding it and lets the screen turn, and the small window does neither", async () => {
+  it("in the home-screen app it marks the page holding it and lets the screen turn, the small window too (held sideways)", async () => {
     const page = await livePhone({ live: "AAAAAAAAAAA" }, { framed: true });
     watch(page);
     assert.equal(page.eval("shellHas.has('hcwide')"), true, "the bar's page hides its notice and its tab bar");
     page.eval("window.hcMini(true);");
-    assert.equal(wide(page), false, "the small window over another tab");
-    assert.equal(page.eval("shellHas.has('hcwide')"), false);
-    assert.equal(page.eval("JSON.stringify(turns.slice(-2))"), "[true,false]", "free to turn on Live, upright again over another tab");
+    assert.equal(wide(page), true, "the small window over another tab");
+    assert.equal(page.eval("shellHas.has('hcwide')"), true, "the bar's page opens the small window out");
+    assert.equal(page.eval("turns[turns.length - 1]"), true, "still free to turn");
+    page.eval("window.hcCloseVideo(true);");
+    assert.equal(page.eval("shellHas.has('hcwide')"), false, "closed");
+    assert.equal(page.eval("turns[turns.length - 1]"), false, "held upright again");
   });
 
   it("not on a phone, and not once the stream has stopped", async () => {
@@ -197,5 +208,20 @@ describe("Live's docked video on a phone", () => {
     assert.match(kids[0]!.textContent, /behind the timing/);
     assert.match(kids[1]!.className, /hcvplayer/, "then the player, straight under it");
     assert.ok(kids[1]!.find((n) => /hcdbar/.test(n.className)).length === 1, "the buttons sit on the player");
+  });
+});
+
+// WHY (30 Nov 2026, Asher, with a screenshot: "get rid of the chin I have
+// circled on all tabs"; then "reduce the spacing above and below the time
+// warning above the video by 75%").
+describe("The small video and the note above it", () => {
+  const css = SHARED_ASSETS["app.css"]!.body;
+  it("the home-screen app's small window is as tall as its video, with no strip under it", () => {
+    assert.ok(css.includes("height: calc(min(46vw, 280px) * 0.5625); border-radius: 10px;"), "the video's own height");
+    assert.ok(!css.includes("0.5625 + 46px"), "no room left for the old Sound row");
+  });
+  it("has a quarter of the old space above and below the note", () => {
+    assert.ok(css.includes("background: var(--bg); padding: 1.5px 0 4px; }"), "1.5px above, was 6px");
+    assert.ok(css.includes(".hcdock .hcdnote { font-size: 0.8rem; line-height: 1.3; margin: 0 0 0.75px; }"), "0.75px below, was 3px");
   });
 });

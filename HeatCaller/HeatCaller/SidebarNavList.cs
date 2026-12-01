@@ -451,6 +451,26 @@ public sealed class SidebarNavList : Panel, IMessageFilter
     /// Sets the count pill for a nav item. Zero or less clears it, so
     /// callers can push a raw count without special-casing "none".
     /// </summary>
+    /// <summary>
+    /// D2 (30 Nov 2026, Asher: "All as suggested"): a still dot on a page
+    /// whose work is going on while you're elsewhere (the Stream page's Go
+    /// live). Still, never moving: the sidebar is in view all night.
+    /// </summary>
+    public void SetWorking(string itemName, bool on)
+    {
+        if (on ? !_working.Add(itemName) : !_working.Remove(itemName))
+        {
+            return;
+        }
+
+        _tipFor = null;
+        Invalidate();
+    }
+
+    internal bool IsWorking(string itemName) => _working.Contains(itemName);
+
+    private readonly HashSet<string> _working = new(StringComparer.OrdinalIgnoreCase);
+
     public void SetBadge(string itemName, int count)
     {
         var had = _badges.TryGetValue(itemName, out var existing) ? existing : 0;
@@ -732,7 +752,7 @@ public sealed class SidebarNavList : Panel, IMessageFilter
             // dot in the plate's corner: "something is waiting on this page"
             // survives the narrowing even though "3" does not. The figure
             // itself is in the hover tooltip - see ShowHoverTip.
-            if (_badges.TryGetValue(name, out var waiting) && waiting > 0)
+            if ((_badges.TryGetValue(name, out var waiting) && waiting > 0) || _working.Contains(name))
             {
                 var dot = UiLayout.AtTextSize(7);
                 var edge = UiLayout.AtDpi(5);
@@ -777,6 +797,19 @@ public sealed class SidebarNavList : Panel, IMessageFilter
                 AppTheme.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
             pillWidth += UiLayout.AtDpi(8); // breathing room between label and pill - a gap, see IconInset
+        }
+        else if (_working.Contains(name))
+        {
+            // D2: a small still dot where a count would sit.
+            var dot = UiLayout.AtTextSize(8);
+            var dotRect = new Rectangle(plate.Right - dot - endGap, bounds.Top + (bounds.Height - dot) / 2, dot, dot);
+
+            using (var fill = new SolidBrush(AppTheme.Accent))
+            {
+                g.FillEllipse(fill, dotRect);
+            }
+
+            pillWidth = dot + UiLayout.AtDpi(8);
         }
 
         // The name gets what is left of the plate, and ends in "..." when

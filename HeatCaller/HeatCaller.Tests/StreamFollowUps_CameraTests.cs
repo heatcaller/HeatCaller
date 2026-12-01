@@ -58,7 +58,7 @@ public sealed class StreamFollowUps_CameraTests
     private static StreamPageLayout.MainButton Main(StreamChain.Input i, bool live)
     {
         var rows = StreamPageLayout.Rows(StreamChain.For(i), new StreamPageLayout.GraphicsFacts(true, true, "Race night (auto)", true, 9, 16));
-        var steps = StreamPageLayout.FixSteps(rows, _ => true);
+        var steps = StreamPageLayout.FixSteps(rows, _ => true, StreamPageLayout.ObsItselfWrong(i));
         var viewersSeeIt = StreamPageLayout.ViewersSeeIt(steps, i.Picture, i.Racing, i.CameraUnplugged, i.CameraShotsFailing);
         return StreamPageLayout.Main(i.VideoOn, live, beRightBackOn: false, steps, viewersSeeIt);
     }

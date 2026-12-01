@@ -187,6 +187,21 @@ public static class StreamChain
         public string TierTwoWords { get; init; } = string.Empty;
 
         /// <summary>
+        /// Google dropped this laptop's YouTube sign-in and nobody has signed
+        /// in again since (bug hunt 27 M6): the YouTube row says so, with
+        /// Sign in with YouTube.
+        /// </summary>
+        public bool YouTubeSignInLost { get; init; }
+
+        /// <summary>
+        /// Tonight's YouTube night holds a broadcast HeatCaller made, on its
+        /// way, live or failed, and it is the open piece's video (bug hunt 28
+        /// lookback): a sign-in again goes back onto it. False for a stream
+        /// gone out through a pasted link.
+        /// </summary>
+        public bool YouTubeNightOn { get; init; }
+
+        /// <summary>
         /// Signed in, and YouTube is still live with a broadcast left on
         /// since yesterday that Go live would not take as tonight's
         /// (StreamNightFlow.YesterdaysStillLive). The YouTube light then
@@ -232,6 +247,13 @@ public static class StreamChain
 
     /// <summary>Whether a piece is open, i.e. HeatCaller thinks the stream is on.</summary>
     private static bool Live(Input i) => i.OpenPieceSinceUtc is not null || i.Obs == ObsState.Streaming;
+
+    /// <summary>
+    /// Whether viewers may be watching the camera now: live, a piece open,
+    /// or a race running. The Camera and OBS light's red test, and (bug hunt
+    /// 27 M2, 30 Nov 2026) when the club's camera is not swapped back in.
+    /// </summary>
+    internal static bool CameraOnAir(Input i) => Live(i) || i.Racing;
 
     internal static Status CameraAndObs(Input i)
     {
@@ -300,7 +322,7 @@ public static class StreamChain
         // soon or between races, live on YouTube, the light stayed green - and
         // nothing looked at whether the camera was there at all. Now red
         // whenever the stream is on (or racing), amber before going live.
-        var onAir = Live(i) || i.Racing;
+        var onAir = CameraOnAir(i);
         var bad = onAir ? Light.Red : Light.Amber;
 
         // WHY (30 Nov 2026, asked by Asher after bug hunt 26): an unplugged
@@ -330,9 +352,14 @@ public static class StreamChain
         // check the cable or press Restart camera, and neither helps. The app
         // is named first (only for OBS on this laptop, where it can be the
         // one holding it).
-        var heldBy = i.ObsOnThisPc && i.CameraHeldBy.Length > 0
-            ? $"{Capital(i.CameraHeldBy)} is open and may be using the camera: close it, then press Restart camera."
-            : null;
+        // WHY (30 Nov 2026, bug hunt 27 M7): the app named is now one
+        // Windows says is using the camera at this moment, not one that is
+        // merely open, so the words say so plainly.
+        // WHY (30 Nov 2026, bug hunt 28 lookback): every app was told to be
+        // closed before pressing Restart camera, while HeatCaller restarted
+        // the camera itself for all but the camera makers' apps; the words
+        // follow the restart's own rule now (StreamWiring.CameraHeldByWords).
+        var heldBy = StreamWiring.CameraHeldByWords(i.ObsOnThisPc, i.CameraHeldBy);
 
         if (i.Picture == Picture.Black)
         {
@@ -795,6 +822,27 @@ public static class StreamChain
             return new(LinkId.YouTube, name, Light.Amber, "Waiting for YouTube to go live...");
         }
 
+        // WHY (30 Nov 2026, bug hunt 27 M6): with the sign-in dropped by
+        // Google the row said "Not live." with no button (the Tier 2 words
+        // above are only read while signed in), so nothing on the page led
+        // back to Sign in with YouTube. Only while there is no video yet: a
+        // pasted link is still what phones play.
+        // WHY (30 Nov 2026, bug hunt 27 lookback): this also held while live,
+        // above the row that asks for tonight's link, so a stream gone out
+        // through the paste-the-link path kept only a Sign in button all
+        // night and never offered Paste the link. Before going live only.
+        // WHY (30 Nov 2026, bug hunt 28): but live WITH a video (a broadcast
+        // HeatCaller made), the row fell through to the green "Live, plays
+        // on other sites" line, so a sign-in Google dropped mid-stream showed
+        // nothing: the viewer count stopped, Stop no longer ended it on
+        // YouTube and no chapters were written. Now it says so, with Sign
+        // in. Live with no video yet still asks for tonight's link.
+        if (SignInLostRowShows(i))
+        {
+            return new(LinkId.YouTube, name, Light.Amber,
+                YouTubeWords.SignInLostFor(SignInLostWhileLive(i)), Fix.SignInToYouTube);
+        }
+
         if (!Live(i) && i.OpenPieceVideoId.Length == 0)
         {
             return new(LinkId.YouTube, name, Light.Off,
@@ -819,6 +867,39 @@ public static class StreamChain
         return new(LinkId.YouTube, name, i.LinkCheck == VideoCheck.Playable ? Light.Green : Light.Amber,
             i.LinkCheck == VideoCheck.Playable ? $"{state}, plays on other sites · video {shortId}" : $"{state} · video {shortId} · checking it plays...");
     }
+
+    /// <summary>
+    /// Pure: whether the YouTube row says Google dropped the sign-in (bug
+    /// hunts 27 and 28): before going live with no video, or live with one.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 lookback): "live with a video" took any
+    /// video, a pasted link too. A sign-in that died before the night then
+    /// left the row amber all night over a pasted stream phones played fine,
+    /// promising a viewer count, chapters and Stop on YouTube that signing in
+    /// never brings (there is no HeatCaller broadcast to go back onto). Now
+    /// only with tonight's YouTube night on that video (SignInLostWhileLive);
+    /// a pasted link stays green, as hunt 27's lookback kept it.
+    /// </remarks>
+    internal static bool SignInLostRowShows(Input i) =>
+        i.YouTubeSignInLost && !i.SignedInToYouTube
+        && (i.OpenPieceVideoId.Length == 0 ? !Live(i) : SignInLostWhileLive(i));
+
+    /// <summary>
+    /// Pure (bug hunt 28 lookback): the one "while live" rule for a dropped
+    /// sign-in, used by the YouTube row and the YouTube card alike: live,
+    /// with a video, and that video is tonight's YouTube night to get back
+    /// onto. Then signing in again is the way back, not pasting the link.
+    /// </summary>
+    internal static bool SignInLostWhileLiveFor(bool live, string openPieceVideoId, bool youTubeNightOn) =>
+        live && openPieceVideoId.Length > 0 && youTubeNightOn;
+
+    private static bool SignInLostWhileLive(Input i) =>
+        SignInLostWhileLiveFor(Live(i), i.OpenPieceVideoId, i.YouTubeNightOn);
+
+    /// <summary>The same "live" the rows use (Live), for the YouTube card's read (bug hunt 28 lookback).</summary>
+    internal static bool LiveFor(DateTime? openPieceSinceUtc, ObsState obs) =>
+        Live(new Input { OpenPieceSinceUtc = openPieceSinceUtc, Obs = obs });
 
     internal static Status HeatCallerLink(Input i)
     {

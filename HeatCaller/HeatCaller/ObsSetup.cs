@@ -892,16 +892,77 @@ public static class ObsSetup
     /// "Restart camera" (S11.1): the camera source off and on again, which
     /// wakes most USB cameras that have frozen.
     /// </summary>
-    public static async Task<ObsResult> RestartCameraAsync(IObsRequests obs, CancellationToken token)
+    public static async Task<ObsResult> RestartCameraAsync(IObsRequests obs, CancellationToken token, TimeSpan? pause = null)
     {
-        var off = await obs.RequestAsync("SetInputSettings", new { inputName = ObsSetupPlan.CameraInput, inputSettings = new { active = false }, overlay = true }, StepWait, token);
-        await Task.Delay(1000, token);
-        var on = await obs.RequestAsync("SetInputSettings", new { inputName = ObsSetupPlan.CameraInput, inputSettings = new { active = true }, overlay = true }, StepWait, token);
+        token.ThrowIfCancellationRequested();
 
-        return ObsJson.Succeeded(off) && ObsJson.Succeeded(on)
+        // WHY (30 Nov 2026, bug hunt 27 L11): a restart cut short between
+        // "off" and "on" (HeatCaller closing, the link dropping, a timeout)
+        // left active: false saved in the camera's settings, which can mean
+        // a black camera after the next OBS start that Restart camera then
+        // couldn't undo. Once "off" has been sent, "on" is always sent too,
+        // and once more on its own short wait if the first "on" didn't land.
+        JsonElement? off = null;
+        JsonElement? on = null;
+        var cut = false;
+
+        try
+        {
+            off = await obs.RequestAsync("SetInputSettings", CameraActive(false), StepWait, token);
+            await Task.Delay(pause ?? TimeSpan.FromSeconds(1), token);
+            on = await obs.RequestAsync("SetInputSettings", CameraActive(true), StepWait, token);
+        }
+        catch (OperationCanceledException)
+        {
+            cut = true;
+        }
+
+        if (!ObsJson.Succeeded(on))
+        {
+            // Not the cancelled token: this one is only for putting the camera back on.
+            using var last = new CancellationTokenSource(OnAgainWait);
+
+            try
+            {
+                on = await obs.RequestAsync("SetInputSettings", CameraActive(true), OnAgainWait, last.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                on = null;
+            }
+        }
+
+        // WHY (30 Nov 2026, bug hunt 27 lookback): an "off" OBS refused (no
+        // camera source by that name, say) also gets "on" refused, and that
+        // was reported as "OBS may have the camera turned off" - wrong, as it
+        // was never turned off, and OBS's own reason was lost. A refused
+        // "off" (an answer that says no, not no answer) is said as itself.
+        if (!cut && off is not null && !ObsJson.Succeeded(off) && !ObsJson.Succeeded(on))
+        {
+            return new ObsResult(false, Failed("Restarting the camera", off));
+        }
+
+        if (!ObsJson.Succeeded(on))
+        {
+            return new ObsResult(false, CameraMayBeOff);
+        }
+
+        token.ThrowIfCancellationRequested();
+
+        return cut || ObsJson.Succeeded(off)
             ? new ObsResult(true, "The camera was restarted.")
-            : new ObsResult(false, Failed("Restarting the camera", ObsJson.Succeeded(off) ? on : off));
+            : new ObsResult(false, Failed("Restarting the camera", off));
     }
+
+    /// <summary>How long the last try at putting the camera back on waits for OBS (bug hunt 27 L11).</summary>
+    internal static readonly TimeSpan OnAgainWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>What Restart camera says when OBS never said the camera was back on (bug hunt 27 L11).</summary>
+    internal const string CameraMayBeOff =
+        "Restarting the camera didn't finish: OBS may have the camera turned off. Press Restart camera again, or turn the camera on in OBS.";
+
+    private static object CameraActive(bool active) =>
+        new { inputName = ObsSetupPlan.CameraInput, inputSettings = new { active }, overlay = true };
 
     /// <summary>
     /// The overlay's address follows the laptop (S3.3): when the laptop's

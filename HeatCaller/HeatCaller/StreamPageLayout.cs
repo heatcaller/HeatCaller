@@ -240,22 +240,41 @@ internal static class StreamPageLayout
         badSinceUtc is { } since && nowUtc - since >= (startingUp ? StartingUpGrace : Grace);
 
     /// <summary>Fixes HeatCaller can do by itself (F3): one press does all of them in order.</summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 page-3): Restart camera and Check the
+    /// link again were counted here, so a lens cap and the phone pages server
+    /// off gave "Fix both: does them in order". But Fix both / Fix all runs
+    /// only what Go live does before YouTube (FixWhatItCanAsync), which never
+    /// restarts the camera or checks the link, so the camera row was still
+    /// amber after the press. Every fix left here is one that run does; the
+    /// other two are their own button, one press each.
+    /// </remarks>
     public static bool FixesItself(StreamChain.Fix fix) => fix is StreamChain.Fix.StartObs
         or StreamChain.Fix.SetUpObs
         or StreamChain.Fix.StartWebServer
-        or StreamChain.Fix.FindCameras
-        or StreamChain.Fix.RestartCamera
-        or StreamChain.Fix.CheckLinkAgain;
+        or StreamChain.Fix.FindCameras;
 
     /// <summary>
     /// F1: one step per row that's wrong (and past its grace), in row order.
     /// Rows that need OBS wait for the Camera and OBS step while OBS itself
     /// is the problem.
     /// </summary>
-    public static IReadOnlyList<FixStep> FixSteps(IReadOnlyList<RowLook> rows, Func<Row, bool> pastGrace)
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 27 L10): any amber or red Camera and OBS
+    /// row held the Sound, Upload and Graphics steps back, so a black camera
+    /// (the lens cap on) with Stream sound off showed "Sound: ... (checked
+    /// once Camera and OBS is fixed)" and no Turn on Stream sound button,
+    /// though OBS was there to take it. They wait now only while OBS itself
+    /// can't be reached or isn't set up (<paramref name="obsItselfWrong"/>,
+    /// ObsItselfWrong). That can't be told from the row: Fix.None sits on
+    /// "Connecting to OBS" and on a camera that is unplugged alike, and the
+    /// row names the camera before it says OBS isn't set up.
+    /// </remarks>
+    /// <param name="obsItselfWrong">OBS can't be reached or isn't set up (ObsItselfWrong).</param>
+    public static IReadOnlyList<FixStep> FixSteps(IReadOnlyList<RowLook> rows, Func<Row, bool> pastGrace, bool obsItselfWrong)
     {
         var wrong = rows.Where(r => r.Light is StreamChain.Light.Red or StreamChain.Light.Amber && pastGrace(r.Row)).ToList();
-        var obsWrong = wrong.Any(r => r.Row == Row.CameraAndObs);
+        var obsWrong = obsItselfWrong && wrong.Any(r => r.Row == Row.CameraAndObs);
 
         return wrong.Select(r => new FixStep(
             r.Row,
@@ -264,6 +283,15 @@ internal static class StreamPageLayout
             FixesItself(r.Fix),
             obsWrong && r.Row is Row.Sound or Row.Upload or Row.Graphics ? Row.CameraAndObs : null)).ToList();
     }
+
+    /// <summary>
+    /// OBS itself can't be reached (not open, not installed, not watched,
+    /// connecting, refused, too old...) or isn't set up with HeatCaller's
+    /// scenes and parts: the steps that need OBS wait for it (FixSteps).
+    /// A camera problem with OBS there and set up is not this.
+    /// </summary>
+    public static bool ObsItselfWrong(StreamChain.Input i) =>
+        i.Obs is not (StreamChain.ObsState.Connected or StreamChain.ObsState.Streaming) || !i.ObsSetUp;
 
     /// <summary>F2: the rows still fine, said in one line.</summary>
     public static string StillFine(IReadOnlyList<RowLook> rows)
@@ -459,6 +487,19 @@ internal static class StreamPageLayout
     /// here and are never held.
     /// </summary>
     public enum LongRun { None, GoLive, FixAll, SetUpObs, TestTheStream, LowerQuality, ClubStreamKey, MeasureUpload }
+
+    /// <summary>What Stop trying says after Fix both / Fix all (bug hunt 28 page-2).</summary>
+    internal const string FixAllStoppedTryingWords = "Stopped. Everything done so far stays done, and nothing went live: press the Fix button again to carry on.";
+
+    /// <summary>
+    /// What Stop trying says, by the run it stopped.
+    /// WHY (30 Nov 2026, bug hunt 28 page-2): Fix both and Fix all said
+    /// "press Go live again to carry on" too. Go live doesn't only finish the
+    /// fixes: it makes tonight's YouTube broadcast and starts the stream, so a
+    /// director setting up early who did as told went live on Starting soon.
+    /// </summary>
+    public static string StoppedTryingWords(LongRun what) =>
+        what == LongRun.FixAll ? FixAllStoppedTryingWords : StreamNightFlow.StoppedTryingWords;
 
     /// <summary>The long work a fix button starts, or None for a quick fix (Find cameras, Restart camera, Sign in, Start OBS...).</summary>
     public static LongRun LongRunFor(StreamChain.Fix fix) => fix switch

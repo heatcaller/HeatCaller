@@ -124,7 +124,8 @@ public class StreamPageLayoutTests
             Look(R.Phones, L.Green),
         ];
 
-        var steps = StreamPageLayout.FixSteps(rows, _ => true);
+        // Bug hunt 27 L10: OBS isn't open here (Start OBS), so OBS itself is wrong and Sound still waits for it.
+        var steps = StreamPageLayout.FixSteps(rows, _ => true, obsItselfWrong: true);
 
         Assert.Equal([R.CameraAndObs, R.Sound], steps.Select(s => s.Row));
         Assert.Null(steps[0].WaitsFor);
@@ -135,7 +136,7 @@ public class StreamPageLayoutTests
         Assert.Equal("1 thing needs you while live", StreamPageLayout.FixTitle(1, live: true));
 
         // Within the grace, nothing yet.
-        Assert.Empty(StreamPageLayout.FixSteps(rows, _ => false));
+        Assert.Empty(StreamPageLayout.FixSteps(rows, _ => false, obsItselfWrong: true));
     }
 
     [Fact]

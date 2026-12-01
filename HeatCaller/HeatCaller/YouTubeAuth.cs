@@ -72,6 +72,13 @@ internal sealed class YouTubeAuth : IYouTubeAccess
 
     public bool IsSignedIn => SignedIn is not null;
 
+    /// <summary>
+    /// Raised when Google refused the saved sign-in (invalid_grant) and it was
+    /// deleted from this laptop: nobody is signed in any more (bug hunt 27
+    /// M6). On whatever thread the call ran on. Carries nothing secret.
+    /// </summary>
+    public event Action? SignInLost;
+
     // ---- Signing in ----
 
     /// <summary>
@@ -80,7 +87,12 @@ internal sealed class YouTubeAuth : IYouTubeAccess
     /// token sealed, and returns the channel. <paramref name="chooseAccount"/>
     /// is Switch channel: Google asks which account (or Brand Account) to use.
     /// </summary>
-    public async Task<YouTubeChannel> SignInAsync(bool chooseAccount, CancellationToken ct, TimeSpan? timeout = null)
+    /// <param name="mayTake">
+    /// Asked once the new channel is known and before anything is saved:
+    /// false keeps the sign-in this laptop had and throws "signInWhileStreaming"
+    /// (bug hunt 27 L15). Null takes any channel.
+    /// </param>
+    public async Task<YouTubeChannel> SignInAsync(bool chooseAccount, CancellationToken ct, TimeSpan? timeout = null, Func<YouTubeChannel, bool>? mayTake = null)
     {
         var verifier = NewVerifier();
         var state = NewState();
@@ -120,6 +132,15 @@ internal sealed class YouTubeAuth : IYouTubeAccess
         // the old channel while calls went out as the new account (S5.9).
         var access = GoogleHttp.Str(tokens["access_token"]) ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
         var channel = await new YouTubeLive(_http, new JustThisToken(access)).GetMyChannelAsync(ct).ConfigureAwait(false);
+
+        // WHY (30 Nov 2026, bug hunt 27 L15): a sign-in that finished after
+        // Go live had started was saved whatever the channel, and the page
+        // then dropped tonight's night. Asked here, before the save, so a
+        // refused one leaves the old sign-in exactly as it was.
+        if (mayTake is not null && !mayTake(channel))
+        {
+            throw new YouTubeException(YouTubeFailure.Refused, "signInWhileStreaming");
+        }
 
         Save(new SavedSignIn
         {
@@ -216,7 +237,23 @@ internal sealed class YouTubeAuth : IYouTubeAccess
         catch (YouTubeException ex) when (ex.Reason == "invalid_grant")
         {
             // Google has dropped it: keeping it would only fail again.
-            DeleteSaved();
+            // WHY (30 Nov 2026, bug hunt 27 M6): deleted only if it is still
+            // the one Google refused. A Sign in with YouTube that finished
+            // while this call was out has saved a new one, which must stay.
+            if (ReadSaved()?.RefreshToken == saved.RefreshToken)
+            {
+                DeleteSaved();
+                ForgetAccessToken();
+
+                // WHY (30 Nov 2026, bug hunt 27 M6): the saved sign-in was
+                // deleted and nothing told the page, which kept its own
+                // "signed in": the card said "Signed in as ...", Sign in with
+                // YouTube stayed hidden, and every Go live after refused with
+                // "Sign in to YouTube again" instead of falling back to
+                // pasting the link. Whoever shows the sign-in hears it here.
+                SignInLost?.Invoke();
+            }
+
             throw;
         }
 

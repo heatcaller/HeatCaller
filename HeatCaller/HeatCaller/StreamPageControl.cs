@@ -85,7 +85,61 @@ internal sealed class StreamPageControl : UserControl
 
     // The rows.
     private readonly Dictionary<StreamPageLayout.Row, StreamRow> _rows = new();
-    private readonly SignalPathControl _lights = new() { Visible = false };
+
+    // WHY (30 Nov 2026, Asher: "Under the header always"): the lights showed
+    // only while live, below the guide. They sit under the header now, in
+    // every state, so a long run's motion is beside the button pressed.
+    private readonly SignalPathControl _lights = new();
+
+    // Motion while it works (30 Nov 2026, plans/stream-wait-motion-plan.md, option H).
+    private readonly StreamWaitLine _line = new();
+    private readonly StreamGoingButton _going = new();
+    private readonly Button _stopTrying = new() { Text = StopTryingText, AutoSize = true, Visible = false };
+
+    /// <summary>D1's button, and what it says once pressed, until the step under way ends.</summary>
+    internal const string StopTryingText = "Stop trying";
+    internal const string StoppingText = "Stopping after this step";
+
+    /// <summary>Stop trying was pressed (D1).</summary>
+    public event Action? StopTryingRequested;
+
+    /// <summary>Whether Stop trying shows, and what it says (the tests).</summary>
+    internal (bool Shown, string Text, bool Enabled) StopTryingLook => (_shownNow.TryGetValue(_stopTrying, out var on) && on, _stopTrying.Text, _stopTrying.Enabled);
+
+    /// <summary>Presses Stop trying (the tests).</summary>
+    internal void PressStopTrying() => OnStopTrying();
+
+    private void OnStopTrying()
+    {
+        if (!_stopTrying.Enabled || !Run.Working)
+        {
+            return;
+        }
+
+        SetText(_stopTrying, StoppingText);
+        _stopTrying.Enabled = false;
+        StopTryingRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// D4 (30 Nov 2026, Asher: "All as suggested"): HeatCaller restarting the
+    /// camera by itself shows on the Camera and OBS row only: its light in
+    /// the working colour and the words saying which try it is. Not the
+    /// line or the strip, which are for work the director started. Null
+    /// gives the row back to the chain.
+    /// </summary>
+    public void RowWorking(StreamPageLayout.Row row, string? words)
+    {
+        if (_rows.TryGetValue(row, out var r) && r.WorkingWords != words)
+        {
+            r.WorkingWords = words;
+            Redraw(force: true);
+        }
+    }
+
+    internal string? RowWorkingWords(StreamPageLayout.Row row) => _rows.TryGetValue(row, out var r) ? r.WorkingWords : null;
+    private readonly Label _ladder = new() { AutoSize = true, UseMnemonic = false, Visible = false };
+    private readonly System.Windows.Forms.Timer _motion = new() { Interval = 33 };
 
     // WHY (29 Nov 2026, Asher: "where did the green flow of dots go"): once a
     // row had been opened, the page never folded back into the line of
@@ -95,6 +149,9 @@ internal sealed class StreamPageControl : UserControl
     private readonly Button _eachPart = new() { Text = "Show each part", AutoSize = true, Visible = false };
     private readonly ButtonBar _eachPartBar = new();
     private bool _rowsAsked;
+
+    /// <summary>Whether "Hide each part" is what the button says and does: the rows were asked for, or a row was opened by hand.</summary>
+    private bool EachPartHides => _rowsAsked || _openedByPerson;
     private readonly Label _notice = new() { AutoSize = true, UseMnemonic = false };
 
     // The Studio, when it's open in the page (plan G3).
@@ -118,6 +175,11 @@ internal sealed class StreamPageControl : UserControl
     /// <summary>Go live as a second button, beside a fix (fix guide look-back).</summary>
     public Button GoLiveButton { get; } = new() { Text = "Go live", AutoSize = true };
     public Button TestButton { get; } = new() { Text = "Test the stream", AutoSize = true };
+
+    /// <summary>Print the notice, at the top of the page with the streamed-event line (1 Dec 2026); it was in the Sound row.</summary>
+    public Button PrintNoticeButton { get; } = new() { Text = "Print the notice", AutoSize = true };
+
+    private readonly ButtonBar _noticeBar = new();
     public Button StopButton { get; } = new() { Text = "Stop", AutoSize = true };
     public Button BeRightBackButton { get; } = new() { Text = "Be right back", AutoSize = true };
 
@@ -172,6 +234,13 @@ internal sealed class StreamPageControl : UserControl
 
         /// <summary>The Stream ended words (L15, F8), or empty.</summary>
         public string EndedWords { get; init; } = string.Empty;
+
+        /// <summary>
+        /// OBS is connected and has said, on this connection, that its stream
+        /// is stopped (bug hunt 28 lookback): not just a link that dropped or
+        /// has only just come back.
+        /// </summary>
+        public bool ObsSaidStreamStopped { get; init; }
     }
 
     public StreamPageControl()
@@ -292,7 +361,14 @@ internal sealed class StreamPageControl : UserControl
         AppTheme.StyleButton(_eachPart, AppTheme.ButtonKind.Secondary);
         _eachPart.Click += (_, _) =>
         {
-            _rowsAsked = !_rowsAsked;
+            // WHY (30 Nov 2026, bug hunt 27 L9): the press flipped _rowsAsked,
+            // but the button reads "Hide each part" whenever a row was opened
+            // by hand too (a light click opens one). Live with the rows folded,
+            // a click on the Camera light showed "Hide each part", and the
+            // first press only set _rowsAsked to true: nothing folded, and a
+            // second press was needed. The press now does what the button
+            // says, from the same test (EachPartHides).
+            _rowsAsked = !EachPartHides;
 
             if (!_rowsAsked)
             {
@@ -315,7 +391,9 @@ internal sealed class StreamPageControl : UserControl
 
         _textSize.Wear(_notice, () => AppTheme.SmallFont);
         _notice.ForeColor = AppTheme.TextMuted;
-        _notice.Text = "This event is streamed: put the notice on the door (Print the notice, under Sound), and keep the camera off the pits.";
+        _notice.Text = "This event is streamed: put the notice on the door, and keep the camera off the pits.";
+        AppTheme.StyleButton(PrintNoticeButton, AppTheme.ButtonKind.Secondary);
+        _noticeBar.With(PrintNoticeButton);
 
         // The Studio's bar: back to the stream (G3).
         var back = new Button { Text = "← Back to the stream", AutoSize = true };
@@ -323,8 +401,39 @@ internal sealed class StreamPageControl : UserControl
         back.Click += (_, _) => StudioClosed?.Invoke();
         _studioBar.Add(new ButtonBar().With(back), gapBelow: 0);
 
+        // WHY (1 Dec 2026, Asher): the streamed-event notice is the top of
+        // the page, with Print the notice beside its words. The line sat
+        // under the buttons and sent the director to a button "under Sound",
+        // in a row that is shut most of the night.
+        _page.Add(_notice, gapBelow: UiLayout.HintGap);
+        _page.Add(_noticeBar, gapBelow: UiLayout.SectionGap);
+
         _page.Add(_headerLine, gapBelow: UiLayout.HintGap);
-        _page.Add(new ButtonBar().With(_main, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
+        _going.AutoSize = true;
+        AppTheme.StyleButton(_stopTrying, AppTheme.ButtonKind.Secondary);
+        _stopTrying.Click += (_, _) => OnStopTrying();
+        _page.Add(new ButtonBar().With(_main, _going, _stopTrying, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
+
+        // Under the header, always: the patience line, the lights, Show each part, and the line's words.
+        _page.Add(_line, gapBelow: UiLayout.HintGap);
+        _page.Add(_lights, gapBelow: UiLayout.HintGap);
+        _lights.LinkClicked += OpenRowForLink;
+        _page.Add(_eachPartBar.With(_eachPart), gapBelow: UiLayout.HintGap);
+        _textSize.Wear(_ladder, () => AppTheme.SmallFont);
+        _ladder.ForeColor = AppTheme.TextMuted;
+        _page.Add(_ladder, gapBelow: UiLayout.RowGap);
+
+        Run.Changed += OnRunChanged;
+        Run.Learned += (id, took) =>
+        {
+            if (RunHistory?.Invoke() is { } history)
+            {
+                StreamStepHistory.Add(history, id, took);
+                RunHistoryChanged?.Invoke();
+            }
+        };
+        _motion.Tick += (_, _) => Animate();
+        Disposed += (_, _) => _motion.Dispose();
         Controls.Add(_page);
 
         _tick.Tick += (_, _) => Redraw();
@@ -358,6 +467,134 @@ internal sealed class StreamPageControl : UserControl
 
     /// <summary>Whether the main button can be pressed (the tests).</summary>
     internal bool MainEnabled => _main.Enabled;
+
+    // ---------------------------------------------------------------- motion while it works
+
+    /// <summary>The long run under way, step by step (StreamRunTracker).</summary>
+    public StreamRunTracker Run { get; } = new();
+
+    /// <summary>What this laptop has learned about each step's time (AppSettings.StreamStepHistoryMs); null learns nothing.</summary>
+    public Func<Dictionary<string, List<long>>>? RunHistory { get; set; }
+
+    /// <summary>A step's time was learned: MainForm saves the settings.</summary>
+    public event Action? RunHistoryChanged;
+
+    /// <summary>The clock the motion is drawn by (the tests give their own).</summary>
+    internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+    /// <summary>Windows' "Show animations" (AppMotion); the tests give their own.</summary>
+    internal Func<bool> MotionOn { get; set; } = () => AppMotion.On;
+
+    /// <summary>A long run started (a press).</summary>
+    public void RunStarted(StreamPageLayout.LongRun kind)
+    {
+        _going.Font = _main.Font;
+        _going.MinimumSize = _main.Size;
+        SetText(_stopTrying, StopTryingText);
+        _stopTrying.Enabled = true;
+        Run.Start(kind, UtcNow());
+    }
+
+    public void RunPlan(IReadOnlyList<StreamRun.Id> plan) => Run.SetPlan(plan);
+
+    public void RunReport(StreamRun.Report report) => Run.Report(report, UtcNow());
+
+    /// <summary>The button's work is over (YouTube showing the stream may still be waited for).</summary>
+    public void RunEnded() => Run.End(UtcNow());
+
+    /// <summary>The stream was stopped: Go live's wait on YouTube ends quietly (bug hunt 28 page-1).</summary>
+    public void RunTailDropped() => Run.TailDropped(UtcNow());
+
+    /// <summary>The look last worked out (the tests).</summary>
+    internal StreamWaitLook.Look MotionShown { get; private set; } = StreamWaitLook.Look.Nothing;
+
+    /// <summary>The timer that moves things runs (the tests: only while something moves or is waited for).</summary>
+    internal bool MotionTicking => _motion.Enabled;
+
+    /// <summary>The filling button (the tests).</summary>
+    internal (bool Shown, string Caption, double Fill) GoingLook => (_shownNow.TryGetValue(_going, out var on) && on, _going.Caption, _going.Fill);
+
+    internal string LadderWords => _ladder.Text;
+
+    internal StreamWaitLook.Turn LineTurn => _line.Turn;
+
+    internal (StreamChain.LinkId? Link, StreamWaitLook.Turn Turn) LightsRun => _lights.RunShown;
+
+    private void OnRunChanged()
+    {
+        // The button's work starting or ending changes which button shows: a
+        // full draw - unless this came from inside one (the tail's end, seen
+        // by Redraw itself), which goes on to draw it.
+        if (!_redrawing)
+        {
+            Redraw();
+        }
+
+        Animate();
+    }
+
+    private bool _redrawing;
+
+    /// <summary>
+    /// One frame of the motion. The timer runs every 33 ms only while
+    /// something moves and the page shows (OBS may be encoding on this
+    /// laptop: rule 8); twice a second while it waits on the person, is held
+    /// still (animations off) or is hidden; and not at all once nothing is
+    /// left to draw.
+    /// </summary>
+    internal void Animate()
+    {
+        var now = UtcNow();
+        var look = StreamWaitLook.At(Run, now, RunHistory?.Invoke(), MotionOn());
+        MotionShown = look;
+
+        // Drawn whether or not the page shows (it's only the timer's speed
+        // that waits on that), so a page shown half-way is right at once.
+        _line.Show(look.Line, look.Glow);
+        _lights.ShowRun(look.Link, look.LinkTurn, look.Dot, look.Moving);
+
+        if (look.ButtonShown)
+        {
+            _going.Show(look.Fill, look.Caption);
+        }
+
+        SetText(_ladder, look.Ladder);
+
+        if (_ladder.Visible != look.Ladder.Length > 0)
+        {
+            _ladder.Visible = look.Ladder.Length > 0;
+        }
+
+        var something = look != StreamWaitLook.Look.Nothing || Run.Working || Run.Tail;
+        var interval = look.Moving && Visible ? 33 : 500;
+
+        if (!something)
+        {
+            _motion.Stop();
+            return;
+        }
+
+        if (_motion.Interval != interval)
+        {
+            _motion.Interval = interval;
+        }
+
+        if (!_motion.Enabled)
+        {
+            _motion.Start();
+        }
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+
+        // Shown half-way through a run: drawn from the run's state at once, and the timer back to speed.
+        if (Visible)
+        {
+            Animate();
+        }
+    }
 
     private void HoldMain()
     {
@@ -414,15 +651,10 @@ internal sealed class StreamPageControl : UserControl
 
         _built = true;
 
-        // WHY (29 Nov 2026, Asher): the streamed-event notice sat under the
-        // last row, where a director setting up never scrolled to it. It is
-        // the first thing under the buttons now.
-        _page.Add(_notice, gapBelow: UiLayout.SectionGap);
+        // (The streamed-event notice was added here, under the buttons, from
+        // 29 Nov 2026; it is the top of the page now - see the constructor.)
         _page.Add(_top, gapBelow: UiLayout.SectionGap);
         _page.Add(_guide, gapBelow: UiLayout.SectionGap);
-        _page.Add(_lights, gapBelow: UiLayout.HintGap);
-        _lights.LinkClicked += OpenRowForLink;
-        _page.Add(_eachPartBar.With(_eachPart), gapBelow: UiLayout.RowGap);
 
         foreach (var row in StreamPageLayout.AllRows)
         {
@@ -464,15 +696,16 @@ internal sealed class StreamPageControl : UserControl
         Show(_top, !on);
         Show(_guide, !on && _guideVisible);
         Show(_notice, !on);
+        Show(_noticeBar, !on);
 
         foreach (var r in _rows.Values)
         {
             Show(r.Card, !on && _rowsVisible);
         }
 
+        // The lights stay with the header while the Studio is open (U4).
         if (on)
         {
-            Show(_lights, false);
             Show(_eachPartBar, false);
         }
 
@@ -772,6 +1005,23 @@ internal sealed class StreamPageControl : UserControl
     /// </summary>
     internal void OpenRowForLink(StreamChain.LinkId link)
     {
+        // WHY (30 Nov 2026, bug hunt 28 page-4): the lights stay under the
+        // header while the Studio is open, but the rows are hidden behind it.
+        // A click opened the row out of sight, so nothing seemed to happen,
+        // and after Back to the stream the page was found unfolded with that
+        // row open. A click now closes the Studio first, as Back to the
+        // stream does (the Studio saves as it goes), so the row shows. If
+        // nothing closes it, the click changes nothing.
+        if (StudioShown)
+        {
+            StudioClosed?.Invoke();
+
+            if (StudioShown)
+            {
+                return;
+            }
+        }
+
         var row = StreamPageLayout.RowForLink(link);
 
         if (_open != row)
@@ -820,6 +1070,20 @@ internal sealed class StreamPageControl : UserControl
     /// <summary>The page worked out again and drawn when anything changed.</summary>
     internal void Redraw(bool force = false)
     {
+        _redrawing = true;
+
+        try
+        {
+            RedrawNow(force);
+        }
+        finally
+        {
+            _redrawing = false;
+        }
+    }
+
+    private void RedrawNow(bool force)
+    {
         StreamChain.Input input;
         PageFacts facts;
 
@@ -836,6 +1100,30 @@ internal sealed class StreamPageControl : UserControl
 
         var now = input.NowUtc == default ? DateTime.UtcNow : input.NowUtc;
         var chain = StreamChain.For(input);
+
+        // W13: Go live's work is over; YouTube showing the stream ends the run, or its limit does.
+        if (Run.Tail && Run.Current is { } tail)
+        {
+            // WHY (30 Nov 2026, bug hunt 28 page-1): a stream that stopped
+            // (Stop in OBS, OBS failing) left the page waiting on YouTube
+            // for the rest of the minute, then saying to check YouTube
+            // Studio. OBS no longer sending ends the wait quietly.
+            // (TailOver does nothing once the wait has ended here.)
+            //
+            // WHY (30 Nov 2026, bug hunt 28 lookback): but only when OBS has
+            // said so. A short drop of the link to OBS also read as "not
+            // sending" and ended the wait as done while OBS kept sending.
+            Run.TailWatchObs(input.Obs == StreamChain.ObsState.Streaming, facts.ObsSaidStreamStopped, UtcNow());
+
+            if (input.BroadcastState == "live")
+            {
+                Run.TailOver(shown: true, UtcNow());
+            }
+            else if (UtcNow() - tail.StartUtc >= StreamRun.YouTubeShowsLimit)
+            {
+                Run.TailOver(shown: false, UtcNow());
+            }
+        }
         Shown = chain;
         // Rule 2 (one status, said once): race video and the server come from the chain's input, never a second source.
         var rows = StreamPageLayout.Rows(chain, facts.Graphics with { VideoOn = input.VideoOn, ServerRunning = input.WebServerRunning });
@@ -843,7 +1131,7 @@ internal sealed class StreamPageControl : UserControl
         var live = input.VideoOn && (input.OpenPieceSinceUtc is not null || input.Obs == StreamChain.ObsState.Streaming);
         Problems.Update(rows, now, live);
         var startingUp = now - _startedUtc < TimeSpan.FromMinutes(1);
-        var steps = StreamPageLayout.FixSteps(rows, row => StreamPageLayout.ShouldOpen(Problems.BadSince(row), now, startingUp));
+        var steps = StreamPageLayout.FixSteps(rows, row => StreamPageLayout.ShouldOpen(Problems.BadSince(row), now, startingUp), StreamPageLayout.ObsItselfWrong(input));
 
         // The steps done: saved, plus green now (an existing club starts from what works).
         var guideFacts = new StreamPageLayout.GuideFacts
@@ -972,7 +1260,8 @@ internal sealed class StreamPageControl : UserControl
                   // Bug hunt 26 #12, lookback: Stop is shown only on a full draw, and with race video off nothing else here changes.
                   + $"|{input.YesterdaysStillLive}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{counting}"
-                  + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}";
+                  + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}"
+                  + $"|{Run.Working}|{Run.Kind}";
 
         if (key == _drawn && !force)
         {
@@ -987,6 +1276,15 @@ internal sealed class StreamPageControl : UserControl
         // The one main button, and the night's other buttons beside it.
         _main.Text = main.Text;
         AppTheme.StyleButton(_main, main.Action == StreamPageLayout.MainAction.Stop ? AppTheme.ButtonKind.Danger : AppTheme.ButtonKind.Primary);
+
+        // While the work goes on, the button that fills stands in its place
+        // (option C). Never in place of Stop: a run while live keeps Stop.
+        var going = Run.Working && main.Action != StreamPageLayout.MainAction.Stop;
+        Show(_main, !going);
+        Show(_going, going);
+
+        // D1: only for Go live and Fix all, which run step after step.
+        Show(_stopTrying, going && Run.Kind is StreamPageLayout.LongRun.GoLive or StreamPageLayout.LongRun.FixAll);
         Show(GoLiveButton, input.VideoOn && !live && main.Action is StreamPageLayout.MainAction.Fix or StreamPageLayout.MainAction.FixAll);
         Show(TestButton, input.VideoOn && !live);
         Show(BeRightBackButton, live && main.Action != StreamPageLayout.MainAction.BeRightBack);
@@ -1019,11 +1317,13 @@ internal sealed class StreamPageControl : UserControl
             Show(row.Card, !StudioShown && (_rowsVisible || _open == r.Row));
         }
 
-        Show(_lights, !StudioShown && live);
+        Show(_lights, true);
         Show(_eachPartBar, !StudioShown && live && steps.Count == 0);
         Show(_eachPart, !StudioShown && live && steps.Count == 0);
-        SetText(_eachPart, _rowsVisible ? "Hide each part" : "Show each part");
+        // Bug hunt 27 L9: the words come from the same test the press uses. The button only shows live with nothing wrong, where that is _rowsVisible.
+        SetText(_eachPart, EachPartHides ? "Hide each part" : "Show each part");
         Show(_notice, !StudioShown && input.VideoOn && !live);
+        Show(_noticeBar, !StudioShown && input.VideoOn && !live);
         Show(_guide, !StudioShown && _guideVisible);
         Show(_top, !StudioShown);
         ApplyShows();
@@ -1446,31 +1746,37 @@ internal sealed class StreamRow
         Card.Add(body, gapBelow: 0);
     }
 
+    /// <summary>D4: HeatCaller is working on this row by itself (the camera restart); null when it isn't.</summary>
+    public string? WorkingWords { get; set; }
+
     public void Show(StreamPageLayout.RowLook look, bool open)
     {
-        _dot.ForeColor = look.Light switch
+        var working = WorkingWords is not null;
+        _dot.ForeColor = working ? StreamWaitColours.For(StreamWaitLook.Turn.Working) : look.Light switch
         {
             StreamChain.Light.Green => AppTheme.Success,
             StreamChain.Light.Amber => AppTheme.Warning,
             StreamChain.Light.Red => AppTheme.Danger,
             _ => AppTheme.TextMuted,
         };
-        _dot.AccessibleName = look.Light switch
+        _dot.AccessibleName = working ? "HeatCaller is working on it" : look.Light switch
         {
             StreamChain.Light.Green => "working",
             StreamChain.Light.Amber => "needs you",
             StreamChain.Light.Red => "not working",
             _ => "off",
         };
-        StreamPageControl.SetText(_words, look.Words);
+        StreamPageControl.SetText(_words, WorkingWords ?? look.Words);
         _fixShown = look.Fix;
         StreamPageControl.SetText(_fix, StreamPageControl.FixWords(look.Fix));
-        var fixShows = look.Fix != StreamChain.Fix.None && look.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
+
+        // While HeatCaller restarts the camera itself, its own button for the same thing is put away.
+        var fixShows = !working && look.Fix != StreamChain.Fix.None && look.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
         _fix.Visible = fixShows;
         _fixBar.Visible = fixShows;
 
         // L18: the row said in words for a screen reader.
-        Card.AccessibleName = $"{look.Name}, {_dot.AccessibleName}: {look.Words}";
+        Card.AccessibleName = $"{look.Name}, {_dot.AccessibleName}: {WorkingWords ?? look.Words}";
         StreamPageControl.SetText(_openIt, open ? "Close" : "Open");
         _openIt.Visible = _body is not null;
 
