@@ -58,7 +58,7 @@ public class StreamYouTubeEndedTests
     {
         var steps = new List<StreamPageLayout.FixStep> { new(StreamPageLayout.Row.YouTube, "ended", StreamChain.Fix.GoLiveAgain, false, null) };
 
-        var main = StreamPageLayout.Main(videoOn: true, live: true, beRightBackOn: false, steps, viewersSeeIt: true);
+        var main = StreamPageLayout.MainButtonFor(videoOn: true, live: true, beRightBackOn: false, steps, viewersSeeIt: true);
 
         Assert.Equal(new StreamPageLayout.MainButton("Go live", StreamPageLayout.MainAction.Fix, StreamChain.Fix.GoLiveAgain), main);
     }
@@ -69,7 +69,7 @@ public class StreamYouTubeEndedTests
         var struggling = new List<StreamPageLayout.FixStep> { new(StreamPageLayout.Row.CameraAndObs, "OBS skipped 10% of frames", StreamChain.Fix.LowerQuality, false, null) };
 
         Assert.False(StreamPageLayout.ViewersSeeIt(struggling, StreamChain.Picture.Moving, racing: true));
-        Assert.Equal(StreamPageLayout.MainAction.Stop, StreamPageLayout.Main(true, true, false, struggling, StreamPageLayout.ViewersSeeIt(struggling, StreamChain.Picture.Moving, racing: true)).Action);
+        Assert.Equal(StreamPageLayout.MainAction.Stop, StreamPageLayout.MainButtonFor(true, true, false, struggling, StreamPageLayout.ViewersSeeIt(struggling, StreamChain.Picture.Moving, racing: true)).Action);
 
         // A black or frozen picture while racing (bug hunt 26 #8), or the stream to YouTube in trouble, still is.
         Assert.True(StreamPageLayout.ViewersSeeIt(struggling, StreamChain.Picture.Black, racing: true));

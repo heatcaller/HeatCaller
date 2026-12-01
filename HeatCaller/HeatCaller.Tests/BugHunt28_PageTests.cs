@@ -177,8 +177,8 @@ public sealed class BugHunt28_PageTests
             new(StreamPageLayout.Row.CameraAndObs, "OBS isn't open", StreamChain.Fix.StartObs, true, null),
             new(StreamPageLayout.Row.Graphics, "server", StreamChain.Fix.StartWebServer, true, null),
         };
-        Assert.StartsWith("Fix ", StreamPageLayout.Main(true, false, false, steps, false).Text);
-        Assert.StartsWith("Fix ", StreamPageLayout.Main(true, false, false, [.. steps, steps[1] with { Row = StreamPageLayout.Row.Upload }], false).Text);
+        Assert.StartsWith("Fix ", StreamPageLayout.MainButtonFor(true, false, false, steps, false).Text);
+        Assert.StartsWith("Fix ", StreamPageLayout.MainButtonFor(true, false, false, [.. steps, steps[1] with { Row = StreamPageLayout.Row.Upload }], false).Text);
 
         // The catch picks the words by the run that stopped.
         var main = Between(Source("MainForm.StreamPage.cs"), "catch (StreamStoppedTrying)", "finally");
@@ -202,7 +202,7 @@ public sealed class BugHunt28_PageTests
                 : Look(r, StreamChain.Light.Green))
             .ToList();
         var steps = StreamPageLayout.FixSteps(rows, _ => true, obsItselfWrong: false);
-        var main = StreamPageLayout.Main(true, false, false, steps, false);
+        var main = StreamPageLayout.MainButtonFor(true, false, false, steps, false);
 
         Assert.Equal(2, steps.Count);
         Assert.NotEqual(StreamPageLayout.MainAction.FixAll, main.Action);

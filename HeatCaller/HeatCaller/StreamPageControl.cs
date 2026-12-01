@@ -14,7 +14,7 @@ namespace HeatCaller;
 ///
 ///   Header        the one line ("Not live · 39.4 Mbps up · 1080p30" or
 ///                 "LIVE 1:24:05 · 37 watching") and the one main button
-///                 (StreamPageLayout.Main), with the night's other buttons.
+///                 (StreamPageLayout.MainButtonFor), with the night's other buttons.
 ///   Going live    MainForm's strip: what Go live / Test the stream are
 ///                 doing, the stream key behind Show, chapters.
 ///   Top           What people see (OBS's program, with its scene), the
@@ -1198,7 +1198,7 @@ internal sealed class StreamPageControl : UserControl
         // see". It is given the same facts the Camera and OBS light reads.
         var picture = input.Picture;
         var viewersSeeIt = StreamPageLayout.ViewersSeeIt(steps, picture, input.Racing, input.CameraUnplugged, input.CameraShotsFailing);
-        var main = StreamPageLayout.Main(input.VideoOn, live, facts.BeRightBackOn, steps, viewersSeeIt);
+        var main = StreamPageLayout.MainButtonFor(input.VideoOn, live, facts.BeRightBackOn, steps, viewersSeeIt);
         _mainShown = main;
         HoldMain();
 

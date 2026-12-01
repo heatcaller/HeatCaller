@@ -635,7 +635,7 @@ public sealed partial class MainForm
         _streamWaitWords = string.Empty;
     }
 
-    /// <summary>The one main button (StreamPageLayout.Main).</summary>
+    /// <summary>The one main button (StreamPageLayout.MainButtonFor).</summary>
     private void OnStreamMain(StreamPageLayout.MainButton main)
     {
         // Bug hunt 25 #15: Go live or Fix all is still running; not again on top of it.
