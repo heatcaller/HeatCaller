@@ -445,6 +445,9 @@ public sealed partial class MainForm
             Quality = quality?.Name,
             OnAirScene = _onAirScene,
             EndedWords = _streamEndedWords,
+
+            // Bug hunt 28 lookback: a link that dropped or is just back doesn't end Go live's wait on YouTube.
+            ObsSaidStreamStopped = _obsLink?.Status is { Connected: true, StreamKnown: true, Streaming: false },
         };
     }
 
@@ -532,8 +535,10 @@ public sealed partial class MainForm
                 catch (StreamStoppedTrying)
                 {
                     // D1: stopped between steps, as asked. Said where the run's words go.
-                    _streamPage?.RunReport(new HeatCaller.StreamRun.Report(null, HeatCaller.StreamRun.State.Stopped, StreamNightFlow.StoppedTryingWords));
-                    ShowLiveWords(StreamNightFlow.StoppedTryingWords);
+                    // Bug hunt 28 page-2: Fix all's words send the director back to Fix, not Go live.
+                    var stopped = StreamPageLayout.StoppedTryingWords(what);
+                    _streamPage?.RunReport(new HeatCaller.StreamRun.Report(null, HeatCaller.StreamRun.State.Stopped, stopped));
+                    ShowLiveWords(stopped);
                 }
             }
             finally
@@ -680,6 +685,13 @@ public sealed partial class MainForm
                         _stopAskedSince = since;
                         _stopAsked = true;
 
+                        // WHY (30 Nov 2026, bug hunt 28 page-1): a Stop
+                        // inside Go live's first minute left the page
+                        // waiting on YouTube, then saying to check YouTube
+                        // Studio, with the sidebar's working dot on. The
+                        // wait ends quietly now: the stream was stopped.
+                        _streamPage?.RunTailDropped();
+
                         // Bug hunt 26 #17: a Stop here ends the stream YouTube
                         // had ended; "YouTube ended tonight's broadcast" is
                         // not said of whatever streams next.
@@ -745,6 +757,9 @@ public sealed partial class MainForm
         }
 
         obs.SwitchTo(scene);
+
+        // Bug hunt 28 flow-2 (30 Nov 2026): the night knows what was picked, for a reconnect.
+        Flow.SceneAskedByHand(scene);
         _programNextUtc = DateTime.MinValue;
     }
 
@@ -861,6 +876,13 @@ public sealed partial class MainForm
         ClearPicture(_streamPage?.OnAirPicture);
         ClearPicture(_cameraPreview);
         _cameraStill = null;
+
+        // WHY (30 Nov 2026, bug hunt 27 L6): the card's "No picture from
+        // OBS" flag stayed up after the picture was cleared, so it was never
+        // drawn again: after OBS restarted with the camera still held the
+        // card was a plain black box, which looks like a black camera.
+        _cameraCardBlank = false;
+        _cameraCardFails = 0;
     }
 
     /// <summary>Whether a picture from OBS that has just come back is still wanted on the page (bug hunt 26 #27).</summary>

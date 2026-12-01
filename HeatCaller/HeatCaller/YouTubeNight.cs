@@ -556,6 +556,19 @@ internal sealed class YouTubeNight
                 return YouTubeResume.Refused;
             }
 
+            // WHY (30 Nov 2026, bug hunt 27 M5): a broadcast saved with Go
+            // live pressed but never bound to the club's stream (the bind got
+            // no answer on venue Wi-Fi, or HeatCaller closed just before it)
+            // came back as "waiting for live" with nothing bound. OBS sent to
+            // the club's stream, YouTube never went live, and every Go live
+            // said it was already on its way. It is bound here first; if the
+            // bind fails the record stays and the night stays off, so the
+            // next try (or Go live) binds it.
+            if (NeedsBinding(broadcast, record.GoLivePressed, _plan.StreamId))
+            {
+                broadcast = await _api.BindAsync(broadcast.Id, _plan.StreamId, ct).ConfigureAwait(false);
+            }
+
             Yesterdays = null;
             Broadcast = broadcast;
 
@@ -624,6 +637,20 @@ internal sealed class YouTubeNight
     internal static bool AnotherChannels(string? recordChannel, string? signedInChannel) =>
         !string.IsNullOrWhiteSpace(recordChannel) && !string.IsNullOrWhiteSpace(signedInChannel)
         && !string.Equals(recordChannel.Trim(), signedInChannel.Trim(), StringComparison.Ordinal);
+
+    /// <summary>
+    /// True when a broadcast that is to go live is not bound to the club's
+    /// stream (bug hunt 27 M5): Go live was pressed for it, it isn't on air
+    /// (one on air or live is already taking a stream, and YouTube won't
+    /// rebind it), and its bound stream is not the plan's. Pure.
+    /// </summary>
+    internal static bool NeedsBinding(YouTubeBroadcast broadcast, bool goLivePressed, string? planStreamId) =>
+        goLivePressed
+        && !string.IsNullOrWhiteSpace(planStreamId)
+        && !broadcast.IsOnAir
+        && !broadcast.IsOver
+        && broadcast.LifeCycleStatus != "live"
+        && !string.Equals(broadcast.BoundStreamId, planStreamId, StringComparison.Ordinal);
 
     // An earlier try said "YouTube didn't answer... HeatCaller will try
     // again" on a night that is still off. There is nothing left to try
@@ -715,6 +742,18 @@ internal sealed class YouTubeNight
                 // let go and a new one is made below.
                 if (State != YouTubeNightState.Live || !await OverOnYouTubeAsync(Broadcast.Id, ct, press).ConfigureAwait(false))
                 {
+                    // WHY (30 Nov 2026, bug hunt 27 M5): "already on its way"
+                    // was said without looking at the binding. A broadcast
+                    // waiting for live that was never bound to the club's
+                    // stream (brought back after a restart, or a bind that
+                    // got no answer) stayed unbound for every press, and
+                    // YouTube never went live however long OBS streamed.
+                    // Go live binds it now, then waits as before.
+                    if (State == YouTubeNightState.WaitingForLive && NeedsBinding(Broadcast, goLivePressed: true, _plan.StreamId))
+                    {
+                        Broadcast = await _api.BindAsync(Broadcast.Id, _plan.StreamId, ct, press).ConfigureAwait(false);
+                    }
+
                     // Pressed twice: already on its way. The caller starts
                     // OBS next, so "is it live yet?" is asked quickly again.
                     AskQuicklyAgain();
@@ -809,29 +848,43 @@ internal sealed class YouTubeNight
         // TryResumeAsync, so a Go live pressed before the re-attach has
         // happened does not make a second broadcast beside one still live
         // from before 6am, and never takes one saved under another channel.
+        // WHY (30 Nov 2026, bug hunt 27 L16): Yesterdays was let go here,
+        // before the call just below that may get no answer. Go live pressed
+        // over "Press Stop to end it" on venue Wi-Fi forgot yesterday's
+        // broadcast, so Stop then skipped YouTube and it stayed live while
+        // OBS sent. It is let go only once one of the ways below has found
+        // or made tonight's (Took).
         var record = _store.Load();
-        Yesterdays = null;
 
         if (record is { BroadcastId.Length: > 0 } && !AnotherChannels(record.ChannelId, _plan.ChannelId))
         {
             var tonights = record.NightId == _plan.NightId;
 
-            if ((tonights || IsTheNightBefore(record.NightId, _plan.NightId))
-                && await _api.GetBroadcastAsync(record.BroadcastId, ct, press).ConfigureAwait(false) is { IsOver: false } saved
-                && (tonights || saved.IsOnAir))
+            if (tonights || IsTheNightBefore(record.NightId, _plan.NightId))
             {
-                // WHY (30 Nov 2026, bug hunt 26 #12, lookback): see
-                // LeftOnFromYesterday. It is held so Stop can end it, and
-                // nothing is made beside it: OBS is still sending to the
-                // club's one stream, which a second broadcast would take.
-                if (IsLeftOnFromYesterday(tonights, saved))
+                var saved = await _api.GetBroadcastAsync(record.BroadcastId, ct, press).ConfigureAwait(false);
+
+                if (saved is { IsOver: false } && (tonights || saved.IsOnAir))
                 {
-                    Yesterdays = saved;
-                    throw new YouTubeException(YouTubeFailure.Refused, "yesterdayStillLive");
+                    // WHY (30 Nov 2026, bug hunt 26 #12, lookback): see
+                    // LeftOnFromYesterday. It is held so Stop can end it, and
+                    // nothing is made beside it: OBS is still sending to the
+                    // club's one stream, which a second broadcast would take.
+                    if (IsLeftOnFromYesterday(tonights, saved))
+                    {
+                        Yesterdays = saved;
+                        throw new YouTubeException(YouTubeFailure.Refused, "yesterdayStillLive");
+                    }
+
+                    return Took(saved, goLive || record.GoLivePressed);
                 }
 
-                Keep(saved, goLive || record.GoLivePressed);
-                return saved;
+                // YouTube answered, and the one held as yesterday's is over
+                // or gone (ended in YouTube Studio, say): nothing to Stop.
+                if (Yesterdays?.Id == record.BroadcastId)
+                {
+                    Yesterdays = null;
+                }
             }
         }
 
@@ -839,8 +892,7 @@ internal sealed class YouTubeNight
         //    timed-out insert), found by tonight's title.
         if (TonightsBroadcast(await _api.ListMyOpenBroadcastsAsync(ct, press).ConfigureAwait(false), _plan.Title) is { } found)
         {
-            Keep(found, goLive);
-            return found;
+            return Took(found, goLive);
         }
 
         // 3. A new one. An insert isn't safe to retry: if it timed out, it may
@@ -860,15 +912,13 @@ internal sealed class YouTubeNight
             {
                 var made = await _api.InsertBroadcastAsync(request, ct, press).ConfigureAwait(false);
                 DroppedOptions = made.DroppedOptions;
-                Keep(made.Broadcast, goLive);
-                return made.Broadcast;
+                return Took(made.Broadcast, goLive);
             }
             catch (YouTubeException ex) when (ex.TimedOut)
             {
                 if (TonightsBroadcast(await _api.ListMyOpenBroadcastsAsync(ct, press).ConfigureAwait(false), _plan.Title) is { } after)
                 {
-                    Keep(after, goLive);
-                    return after;
+                    return Took(after, goLive);
                 }
 
                 if (attempt >= 1)
@@ -877,6 +927,14 @@ internal sealed class YouTubeNight
                 }
             }
         }
+    }
+
+    // Tonight's is found or made: only now is yesterday's let go (bug hunt 27 L16).
+    private YouTubeBroadcast Took(YouTubeBroadcast broadcast, bool goLive)
+    {
+        Yesterdays = null;
+        Keep(broadcast, goLive);
+        return broadcast;
     }
 
     // Saved the moment the id is known (S5.12).

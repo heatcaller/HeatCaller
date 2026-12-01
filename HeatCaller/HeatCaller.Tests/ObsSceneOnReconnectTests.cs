@@ -36,14 +36,15 @@ public sealed class ObsSceneOnReconnectTests
     [Fact]
     public void A_link_that_comes_back_asks_for_a_scene_only_when_one_was_missed()
     {
-        Assert.Equal("Racing", ObsLink.SceneAfterReconnect(missed: true, " Racing "));
+        Assert.Equal("Racing", ObsLink.SceneAfterReconnect(unconfirmed: "Grid", " Racing "));
 
         // Nothing was missed: OBS is left on Starting soon, or whatever the director picked.
-        Assert.Equal(string.Empty, ObsLink.SceneAfterReconnect(missed: false, "Racing"));
+        Assert.Equal(string.Empty, ObsLink.SceneAfterReconnect(unconfirmed: "", "Racing"));
+        Assert.Equal(string.Empty, ObsLink.SceneAfterReconnect(unconfirmed: null, "Racing"));
 
-        // Missed, but nothing is to be sent now (Be right back is on, or switching was turned off).
-        Assert.Equal(string.Empty, ObsLink.SceneAfterReconnect(missed: true, ""));
-        Assert.Equal(string.Empty, ObsLink.SceneAfterReconnect(missed: true, null));
+        // Missed, but nothing is to be sent now (switching was turned off).
+        Assert.Equal(string.Empty, ObsLink.SceneAfterReconnect(unconfirmed: "Grid", ""));
+        Assert.Equal(string.Empty, ObsLink.SceneAfterReconnect(unconfirmed: "Grid", null));
     }
 
     [Fact]

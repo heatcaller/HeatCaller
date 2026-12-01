@@ -78,10 +78,20 @@ public class CameraAutoRestartTests
     }
 
     [Fact]
-    public void A_light_that_stops_wanting_a_restart_starts_the_count_again()
+    public void Only_a_camera_really_fine_again_starts_the_count_again()
     {
+        // CHANGED (30 Nov 2026, bug hunt 27 M1): any light that stopped
+        // asking for a restart started the count again, and the restart
+        // itself makes the picture "not known yet", so the count never got
+        // past 1. A picture not known yet keeps the count; a moving one
+        // with the light asking for nothing starts it again.
         Assert.False(StreamWiring.AutoRestartWanted(Light(SettingUp)));
         Assert.True(StreamWiring.AutoRestartWanted(Light(SettingUp with { CameraShotsFailing = true })));
+
+        var spent = new StreamWiring.AutoRestartCount(2, Now, StreamWiring.CameraProblem.NoPicture, StreamWiring.CameraProblem.NoPicture);
+        var unknown = SettingUp with { Picture = StreamChain.Picture.Unknown };
+        Assert.Equal(spent, StreamWiring.AutoRestartCountAfter(spent, Light(unknown), unknown.Picture, false));
+        Assert.Equal(StreamWiring.AutoRestartCount.Fresh, StreamWiring.AutoRestartCountAfter(spent, Light(SettingUp), StreamChain.Picture.Moving, false));
     }
 
     [Fact]

@@ -284,6 +284,65 @@ internal sealed class StreamNightFlow
     {
         BeRightBack = on;
         _screen.ShowBeRightBack(on);
+
+        if (on)
+        {
+            TopTailWanted = ObsSetupPlan.BeRightBack;
+        }
+        else if (TopTailWanted == ObsSetupPlan.BeRightBack)
+        {
+            TopTailWanted = string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// The opening or closing scene the night wants on OBS now (Starting
+    /// soon, Be right back, That's it for tonight), or empty for the race's
+    /// own scenes.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 27 lookback): a scene sent into a dead link
+    /// was put back on reconnect exactly as it was, even when the night had
+    /// moved on without asking OBS again - Go live and Stop only switch OBS
+    /// while the link is up. So Be right back came back after Stop (with
+    /// HeatCaller showing it off), and That's it for tonight opened the next
+    /// Go live's stream. The reconnect now asks for what this says
+    /// (ObsLink.SceneAfterReconnect), set whether or not OBS was reachable.
+    /// </remarks>
+    public string TopTailWanted { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// A race scene was sent to OBS: Starting soon and That's it for tonight
+    /// are over, as OBS has just left them. Be right back stays until its own press.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 flow-2): only Starting soon was let go.
+    /// After Stop, the race's own scene switches carry on moving OBS off That's
+    /// it for tonight, but the night still "wanted" it, so a later stream
+    /// started from OBS's own Start Streaming got the closing card put back
+    /// over the racing on any OBS reconnect.
+    /// </remarks>
+    public void RaceSceneAsked()
+    {
+        TopTailWanted = StreamNightRules.TopTailAfterRaceScene(TopTailWanted);
+    }
+
+    /// <summary>
+    /// The director picked a scene with What people see's buttons (Be right
+    /// back goes through SetBeRightBack, not here).
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 flow-2): the scene buttons switched OBS
+    /// without telling the night. Starting soon stayed "wanted" all night
+    /// after Go live (with automatic switching off, nothing else cleared it),
+    /// so a Racing press lost while the link to OBS was dropping was made up
+    /// as Starting soon on reconnect, and viewers watched the card through
+    /// the race. A Starting soon picked by hand and lost was made up as the
+    /// race's scene, or nothing.
+    /// </remarks>
+    public void SceneAskedByHand(string scene)
+    {
+        TopTailWanted = StreamNightRules.TopTailAfterHandPick(TopTailWanted, scene);
     }
 
     /// <summary>A new sign-in, a sign-out or new sign-in details: tonight's broadcast object is made again.</summary>
@@ -745,7 +804,35 @@ internal sealed class StreamNightFlow
     /// for the director's own choice once the club's camera was listed again,
     /// and saved over the club's.
     /// </summary>
-    public void NoteStandInCamera(string? deviceId) => _standInCamera = string.IsNullOrEmpty(deviceId) ? null : deviceId;
+    public void NoteStandInCamera(string? deviceId)
+    {
+        _standInCamera = string.IsNullOrEmpty(deviceId) ? null : deviceId;
+        _standInAwaitingPicture = false;
+    }
+
+    // WHY (30 Nov 2026, bug hunt 27 M2): the swap back forgot the stand-in
+    // the moment the club's camera was put back, before it had given a
+    // picture. A club camera listed but held by another app, or still
+    // waking, gave black, and nothing knew which camera had been working.
+    // The stand-in is now kept until the club's camera gives a moving
+    // picture (SavedCameraGavePicture).
+    private bool _standInAwaitingPicture;
+
+    /// <summary>The club's camera was put back in place of the stand-in and hasn't yet given a moving picture.</summary>
+    internal bool StandInAwaitingPicture => _standInAwaitingPicture;
+
+    /// <summary>Whether the last FillCameraAsync put the club's saved camera back in place of a stand-in (bug hunt 27 M2).</summary>
+    internal bool SavedCameraPutBack { get; private set; }
+
+    /// <summary>The club's camera, put back, has given a moving picture: the stand-in is forgotten now (bug hunt 27 M2).</summary>
+    public void SavedCameraGavePicture()
+    {
+        if (_standInAwaitingPicture)
+        {
+            _standInAwaitingPicture = false;
+            _standInCamera = null;
+        }
+    }
 
     /// <summary>
     /// One-click plan C1, C2, C4: HeatCaller's camera source gets a camera
@@ -768,8 +855,10 @@ internal sealed class StreamNightFlow
     /// camera away nothing is written to OBS and nothing is remembered, and
     /// the words say the camera isn't plugged in.
     /// </param>
-    public async Task<string?> FillCameraAsync(IStreamObs obs, CancellationToken token, bool pickIfMissing = true)
+    /// <param name="laptopCameraGivesWay">See StreamNightRules.GoesBackToSavedCamera (bug hunt 27 L3): false from the camera watch's swap back.</param>
+    public async Task<string?> FillCameraAsync(IStreamObs obs, CancellationToken token, bool pickIfMissing = true, bool laptopCameraGivesWay = true)
     {
+        SavedCameraPutBack = false;
         var device = await Task.Run(() => ObsSetup.CameraSourceDeviceAsync(obs, token), token);
 
         // Not known (no answer, or no camera source yet): nothing to fill.
@@ -820,14 +909,23 @@ internal sealed class StreamNightFlow
             var current = ObsSetup.ListedCamera(device, cameras);
 
             // The club's camera is back: it goes into OBS again in place of the stand-in.
-            if (StreamNightRules.GoesBackToSavedCamera(device, _standInCamera, saved, cameras)
+            if (StreamNightRules.GoesBackToSavedCamera(device, _standInCamera, saved, cameras, laptopCameraGivesWay)
                 && ObsSetup.ListedCamera(saved, cameras) is { } back)
             {
                 var put = await Task.Run(() => ObsSetup.SetCameraAsync(obs, back.DeviceId, token), token);
 
                 if (put.Done)
                 {
+                    // WHY (30 Nov 2026, bug hunt 27 lookback): the stand-in
+                    // was kept until the club's camera gave a picture, but
+                    // nothing ever put it back - keeping it only meant that
+                    // a director who then picked the laptop camera in OBS by
+                    // hand (the club's camera black, held by another app) had
+                    // it swapped out again every 5 s. Once the club's camera
+                    // is back the stand-in is forgotten, as before M2.
                     _standInCamera = null;
+                    _standInAwaitingPicture = false;
+                    SavedCameraPutBack = true;
                     Remember(back);
                     _screen.ShowCameras(cameras, back);
                     _screen.SayObs($"The camera is {back.Name} again.");
@@ -843,7 +941,11 @@ internal sealed class StreamNightFlow
             // one picked in OBS itself): never remembered in its place.
             if (!savedAway)
             {
-                _standInCamera = null;
+                if (!_standInAwaitingPicture)
+                {
+                    _standInCamera = null;
+                }
+
                 Remember(current);
             }
 
@@ -883,11 +985,16 @@ internal sealed class StreamNightFlow
         {
             // A stand-in, so the stream has a picture: said, and not remembered.
             _standInCamera = picked.DeviceId;
+            _standInAwaitingPicture = false;
             _screen.SayObs(StreamNightRules.CameraAwayWords(S.StreamCameraName, picked.Name));
             return null;
         }
 
-        _standInCamera = null;
+        if (!_standInAwaitingPicture)
+        {
+            _standInCamera = null;
+        }
+
         Remember(picked);
         _screen.SayObs($"The camera is {picked.Name}.");
         return null;
@@ -1165,6 +1272,15 @@ internal sealed class StreamNightFlow
         if (_stopTryingAsked && id != StreamRun.Id.YouTubeShows)
         {
             _stopTryingAsked = false;
+
+            // WHY (30 Nov 2026, bug hunt 28 flow-5): the stop was said only
+            // after this throw, with no step named, so it landed on the step
+            // before - one that had just finished cleanly. The Upload light
+            // got a red cross after a good measure, as if the check had
+            // failed. Said here on the step that never started, the one
+            // before is marked done (and its time learned); the page's own
+            // later stop with the same words then changes nothing.
+            _screen.RunStep(new StreamRun.Report(id, StreamRun.State.Stopped, StoppedTryingWords));
             throw new StreamStoppedTrying();
         }
 
@@ -1199,12 +1315,31 @@ internal sealed class StreamNightFlow
         {
             StepStopped(words, person);
             SayLive(words);
-            _screen.Tell(words, "Go live");
+
+            // WHY (30 Nov 2026, bug hunt 28 lookback): a Fix both / Fix all
+            // that stopped showed its box titled "Go live", as if Go live had
+            // been pressed.
+            _screen.Tell(words, goingLive ? "Go live" : "Fix");
             return false;
         }
 
         var samePc = _p.ObsOnThisPc();
         var obs = _p.Obs();
+
+        // WHY (30 Nov 2026, bug hunt 28 flow-3): recording counted as
+        // streaming, so the plan showed no camera, key or start steps though
+        // Go live then did put the key in and start the stream. Only an OBS
+        // that is streaming is left alone now; one that is only recording
+        // and needs setting up stops at Set up OBS (below).
+        //
+        // WHY (30 Nov 2026, bug hunt 28 lookback): with OBS only recording
+        // and set up already, the upload was still measured and kept, but
+        // the quality it picked was never put into OBS (OBS can't be set up
+        // while it records). Kept, it also stopped the next Go live from
+        // measuring, so the stream went out at the old quality on a weaker
+        // line. While OBS records the upload isn't measured at all: the
+        // first run after the recording stops measures it and puts it in.
+        var recordingNow = obs is { Status: { Connected: true, Streaming: false, Recording: true } };
 
         // What the run expects to do, so the page can sum the time left and
         // show what it passes over as already done.
@@ -1214,9 +1349,9 @@ internal sealed class StreamNightFlow
             SignedIn = TierTwo,
             ServerNeeded = _p.LaptopAddress(samePc) is null && !_p.ServerRunning(),
             ObsNeedsStarting = samePc && obs is not { Status.Connected: true },
-            MeasureNeeded = UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow()),
+            MeasureNeeded = !recordingNow && UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow()),
             ObsNeedsSettingUp = StreamNightRules.GoLiveSetsUpObs(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun),
-            ObsStreaming = obs is { Status.Streaming: true } or { Status.Recording: true },
+            ObsStreaming = obs is { Status.Streaming: true },
             ObsStartsWithGoLive = S.ObsStartStopWithGoLive,
             GoingLive = goingLive,
         }));
@@ -1229,7 +1364,7 @@ internal sealed class StreamNightFlow
             ObsOnThisPc = samePc,
             ObsConnected = obs is { Status.Connected: true },
             ObsSetUp = !StreamNightRules.GoLiveSetsUpObs(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun),
-            ObsStreaming = obs is { Status.Streaming: true } or { Status.Recording: true },
+            ObsStreaming = obs is { Status.Streaming: true },
         }));
 
         if (plan.Length > 0)
@@ -1310,10 +1445,31 @@ internal sealed class StreamNightFlow
             }
         }
 
-        if (obs.Status.Streaming || obs.Status.Recording)
+        if (obs.Status.Streaming)
         {
             // Left alone: setting OBS up mid-stream would drop the stream.
             return true;
+        }
+
+        // WHY (30 Nov 2026, bug hunt 28 flow-3): an OBS that was only
+        // recording was let through here as if streaming, with no words. Go
+        // live then put the key in and started the stream with Set up OBS and
+        // the camera skipped, so it could go out on the club's own scenes or a
+        // half set-up collection with no picture, and Fix all said it was done
+        // having done nothing. OBS can't be set up while it records, so that
+        // stops, saying so; when it is set up already, the camera is still
+        // filled below.
+        var recording = obs.Status.Recording;
+
+        if (recording && StreamNightRules.GoLiveSetsUpObs(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun))
+        {
+            Step(StreamRun.Id.SetUpObs);
+
+            // WHY (30 Nov 2026, bug hunt 28 lookback): Fix both / Fix all
+            // stopping here said "then press Go live again" too. Go live
+            // makes tonight's broadcast and starts the stream, so a director
+            // fixing things early who did as told went live.
+            return Stop(goingLive ? StreamNightRules.RecordingStopsSetUp : StreamNightRules.RecordingStopsSetUpFix);
         }
 
         // Bug hunt 26 #23: OBS on another PC, the server running, and no
@@ -1328,7 +1484,8 @@ internal sealed class StreamNightFlow
         // WHY (29 Nov 2026, the build's review): measured whether or not OBS
         // is about to be set up - a club that set OBS up before has a blank
         // upload too, and a later night's venue is a different line.
-        var measured = await MeasureUploadIfNeededAsync(SayLive, token);
+        // Bug hunt 28 lookback: not while OBS records (see recordingNow above).
+        var measured = recording ? null : await MeasureUploadIfNeededAsync(SayLive, token);
 
         // WHY (30 Nov 2026, bug hunt 26 #2): Set up OBS was run only when
         // HeatCaller's collection was not the one in use. A Set up OBS that
@@ -1338,7 +1495,8 @@ internal sealed class StreamNightFlow
         // stream went out on scenes with no graphics, card or sound - or on
         // an empty scene. Now it is also run when the look says something
         // Set up OBS makes is missing. A club that is properly set up is
-        // left alone, and so is an OBS that is streaming or recording (above).
+        // left alone, and so is an OBS that is streaming (above); one that is
+        // only recording stopped above if it needed this.
         if (StreamNightRules.GoLiveSetsUpObs(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun))
         {
             SayLive(OneClick.Words(OneClick.Step.SetUpObs));
@@ -1354,7 +1512,7 @@ internal sealed class StreamNightFlow
                 SayLive(note);
             }
         }
-        else if (measured is not null && !SetUpThisRun && PickedQuality() is { } fresh)
+        else if (measured is not null && !recording && !SetUpThisRun && PickedQuality() is { } fresh)
         {
             // OBS set up already: the new quality goes in as Lower the quality puts one in, by Set up OBS.
             SayLive($"Putting {fresh.Name} into OBS...");
@@ -1378,7 +1536,30 @@ internal sealed class StreamNightFlow
     /// <summary>OBS onto Starting soon (P8), then its stream started when the club lets HeatCaller (decision 3).</summary>
     private async Task StartObsForGoLiveAsync(IStreamObs? obs, ObsStatus status, CancellationToken token, string then)
     {
-        var startingSoon = obs is not null && status.Connected && _p.ObsCollectionCurrent();
+        // WHY (30 Nov 2026, bug hunt 28 flow-1): Go live is offered while OBS
+        // is still sending (YouTube ended tonight's broadcast by itself), and
+        // this put OBS on Starting soon whatever it was sending. Viewers of
+        // the new broadcast saw the opening card over the race, and with
+        // automatic scene switching off it stayed there until Racing was
+        // pressed. An OBS that is already streaming keeps its picture now,
+        // and the night doesn't "want" Starting soon either.
+        //
+        // WHY (30 Nov 2026, bug hunt 28 lookback): that only covered OBS
+        // still sending. When OBS lost YouTube mid-race, tried again and gave
+        // up, the OBS to YouTube light offers Go live, and this put the
+        // stream back on Starting soon in the middle of a heat - and the
+        // night "wanted" it, so with automatic switching off it stayed until
+        // Racing was pressed. Coming back after OBS gave up keeps OBS's
+        // picture and what the night wanted, as a stream still sending does.
+        var cameBack = StreamNightRules.GoLiveAfterObsGaveUp(status.GaveUpUtc, TopTailWanted, _p.UtcNow());
+        var startingSoon = !cameBack
+            && StreamNightRules.GoLiveShowsStartingSoon(obs is not null && status.Connected, status.Streaming, _p.ObsCollectionCurrent());
+
+        // Bug hunt 27 lookback: the night wants Starting soon now, reachable or not (TopTailWanted).
+        if (!status.Streaming && !cameBack)
+        {
+            TopTailWanted = ObsSetupPlan.StartingSoon;
+        }
 
         if (startingSoon)
         {
@@ -1465,6 +1646,9 @@ internal sealed class StreamNightFlow
         var obs = _p.Obs();
         var status = obs?.Status ?? ObsStatus.Off;
         var piece = _p.Tonight()?.Pieces.LastOrDefault(p => !p.Test);
+
+        // Bug hunt 27 lookback: the night wants That's it for tonight now, reachable or not (TopTailWanted).
+        TopTailWanted = ObsSetupPlan.ThatsIt;
 
         // P8: the close first, so viewers see it before the picture goes.
         if (obs is not null && status.Connected && _p.ObsCollectionCurrent())
@@ -1581,10 +1765,30 @@ internal sealed class StreamNightFlow
         {
             try
             {
-                if (await Task.Run(() => api.UpdateDescriptionAsync(video, existing => YouTubeChapters.MergeInto(existing, block), token), token))
+                // WHY (30 Nov 2026, bug hunt 27 L17): the whole block was
+                // merged in whatever its length, and a long meeting's was
+                // refused by YouTube with the wrong advice. Kept within the
+                // limit now, and said when the list had to be cut.
+                var fitted = default(YouTubeChapters.Fitted);
+
+                if (await Task.Run(() => api.UpdateDescriptionAsync(video, existing =>
                 {
-                    _screen.SetChapters(block, showCopyButton: false);
-                    SayLive(Then(LiveWords, "The chapters are in the video's description on YouTube."));
+                    fitted = YouTubeChapters.MergeWithin(existing, block);
+                    return fitted.Description;
+                }, token), token))
+                {
+                    if (fitted.ChaptersAll > 0 && fitted.ChaptersKept == 0)
+                    {
+                        _screen.SetChapters(block, showCopyButton: true);
+                        SayLive(Then(LiveWords, YouTubeWords.DescriptionFull));
+                        return;
+                    }
+
+                    // Cut short, the whole list stays on Copy chapters.
+                    _screen.SetChapters(block, showCopyButton: fitted.Trimmed);
+                    SayLive(Then(LiveWords, fitted.Trimmed
+                        ? YouTubeWords.ChaptersTrimmed(fitted.ChaptersKept, fitted.ChaptersAll)
+                        : "The chapters are in the video's description on YouTube."));
                     return;
                 }
             }
@@ -1749,6 +1953,17 @@ internal sealed class StreamNightFlow
                 else if (verdict.Passed == false)
                 {
                     StepStopped(verdict.Words);
+                }
+                else if (verdict.Passed == true && StreamNightRules.TestPassedOnPersonsTurn(said) is { } done)
+                {
+                    // WHY (30 Nov 2026, bug hunt 28 flow-4): the run only turns
+                    // a running step done as it ends. When the director's tick
+                    // in YouTube Studio was the last check to pass, that step
+                    // was left as the person's turn, so for a minute after
+                    // "Stream tested" the line and the YouTube light still
+                    // said the test was waiting on the director.
+                    _screen.RunStep(done);
+                    said = done;
                 }
 
                 if (verdict.Passed is not null)
@@ -1932,6 +2147,71 @@ internal static class StreamNightRules
     internal const string NoAddressForObsPc =
         "This laptop has no network address the OBS PC can reach it at. Put this laptop and the OBS PC on the same network (the same Wi-Fi, or a cable between them), then press Set up OBS again.";
 
+    /// <summary>
+    /// Go live or Fix all with OBS only recording and needing to be set up
+    /// (bug hunt 28 flow-3): OBS can't be set up while it records.
+    /// </summary>
+    internal const string RecordingStopsSetUp =
+        "OBS is recording, so HeatCaller can't set it up now. Stop the recording in OBS, then press Go live again.";
+
+    /// <summary>The same, when it stops Fix both or Fix all (bug hunt 28 lookback): never sent to Go live.</summary>
+    internal const string RecordingStopsSetUpFix =
+        "OBS is recording, so HeatCaller can't set it up now. Stop the recording in OBS, then press the Fix button again.";
+
+    /// <summary>
+    /// Whether this Go live is the stream coming back after OBS lost YouTube,
+    /// tried again and gave up (bug hunt 28 lookback): within the time the
+    /// OBS to YouTube light offers Go live for it (StreamChain.GaveUpShownFor).
+    /// The night is under way then, so Starting soon is not put on air -
+    /// unless Stop was pressed since (the night wants That's it for
+    /// tonight), when Go live opens on Starting soon as any new stream does.
+    /// </summary>
+    internal static bool GoLiveAfterObsGaveUp(DateTime? gaveUpUtc, string topTailWanted, DateTime nowUtc) =>
+        gaveUpUtc is { } gaveUp && nowUtc - gaveUp < StreamChain.GaveUpShownFor
+        && topTailWanted != ObsSetupPlan.ThatsIt;
+
+    /// <summary>
+    /// Whether Go live puts OBS on Starting soon (P8): connected, on
+    /// HeatCaller's collection, and not already streaming - an OBS that is
+    /// sending keeps its picture (bug hunt 28 flow-1).
+    /// </summary>
+    internal static bool GoLiveShowsStartingSoon(bool obsConnected, bool obsStreaming, bool collectionCurrent) =>
+        obsConnected && !obsStreaming && collectionCurrent;
+
+    /// <summary>
+    /// What the night wants once a race scene is sent to OBS (bug hunt 28
+    /// flow-2): Starting soon and That's it for tonight are over; Be right
+    /// back stays until its own press.
+    /// </summary>
+    internal static string TopTailAfterRaceScene(string wanted) =>
+        wanted == ObsSetupPlan.StartingSoon || wanted == ObsSetupPlan.ThatsIt ? string.Empty : wanted;
+
+    /// <summary>
+    /// What the night wants once the director picks a scene by hand (bug
+    /// hunt 28 flow-2): an opening or closing card picked is wanted; any
+    /// other scene means the race's scenes. Be right back is left to
+    /// SetBeRightBack, so picking it here changes nothing.
+    /// </summary>
+    internal static string TopTailAfterHandPick(string wanted, string scene)
+    {
+        var picked = (scene ?? string.Empty).Trim();
+
+        if (picked == ObsSetupPlan.BeRightBack)
+        {
+            return wanted;
+        }
+
+        return ObsSetupPlan.TopTailScenes.Contains(picked, StringComparer.Ordinal) ? picked : string.Empty;
+    }
+
+    /// <summary>
+    /// Test the stream passed while the last step it said was the person's
+    /// turn (bug hunt 28 flow-4): that step, now done. Null when there is
+    /// nothing to put right.
+    /// </summary>
+    internal static StreamRun.Report? TestPassedOnPersonsTurn(StreamRun.Report? said) =>
+        said is { State: StreamRun.State.Person } ? said with { State = StreamRun.State.Done } : null;
+
     /// <summary>The same, when it stops Go live or Fix all.</summary>
     internal const string NoAddressForObsPcGoLive =
         "This laptop has no network address the OBS PC can reach it at. Put this laptop and the OBS PC on the same network (the same Wi-Fi, or a cable between them), then press Go live again.";
@@ -2060,7 +2340,16 @@ internal static class StreamNightRules
     /// </summary>
     /// <param name="inObs">The camera the source names.</param>
     /// <param name="standIn">The stand-in HeatCaller put in this run, or null.</param>
-    internal static bool GoesBackToSavedCamera(string? inObs, string? standIn, string? saved, IReadOnlyList<ObsCamera> cameras)
+    /// <param name="laptopCameraGivesWay">
+    /// Whether the laptop's own camera gives way when it isn't known to be
+    /// HeatCaller's stand-in. WHY (30 Nov 2026, bug hunt 27 L3): since the
+    /// 5-second camera watch (#399) asked this, a laptop camera the director
+    /// picked in OBS itself, because the Facecam was playing up, was undone
+    /// within seconds, mid-stream too, every time. True only where it was
+    /// asked before (connecting to OBS, Go live, Set up OBS); the watch
+    /// passes false and swaps back only a stand-in HeatCaller put in.
+    /// </param>
+    internal static bool GoesBackToSavedCamera(string? inObs, string? standIn, string? saved, IReadOnlyList<ObsCamera> cameras, bool laptopCameraGivesWay = true)
     {
         // WHY (30 Nov 2026, bug hunt 26, merged with the camera watch): the
         // saved camera was looked for by its exact id. Back in another USB
@@ -2081,7 +2370,7 @@ internal static class StreamNightRules
             return true;
         }
 
-        return cameras.FirstOrDefault(c => c.DeviceId == inObs) is { } now
+        return laptopCameraGivesWay && cameras.FirstOrDefault(c => c.DeviceId == inObs) is { } now
             && CameraPick.IsBuiltIn(now.Name) && !CameraPick.IsBuiltIn(club.Name);
     }
 

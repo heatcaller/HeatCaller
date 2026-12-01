@@ -94,17 +94,22 @@ public sealed partial class MainForm
             // used. Kept up on the Stream page too, where no strip shows.
             _streamAlertLiveSinceUtc = live ? _streamAlertLiveSinceUtc ?? input.NowUtc : null;
             _streamAlertSeen = StreamAlert.SeenAtGoingLive(_streamAlertSeen, chain, live, StreamAlert.StillGoingLive(_streamAlertLiveSinceUtc, input.NowUtc));
-            alert = StreamAlert.For(chain, true, live, _streamWentLiveThisRun, pageStream.Visible, _streamAlertSeen);
+            // WHY (30 Nov 2026, bug hunt 27 L7 and L8): the dismiss was worked
+            // out from the strip after it was hidden for the Stream page, so a
+            // visit there forgot it, and it compared the exact words, so a
+            // count that ticked ("no sound for 32 seconds") brought it back.
+            // StreamAlert.Next keeps it from the lights, the page or not.
+            var tick = StreamAlert.Next(chain, true, live, _streamWentLiveThisRun, pageStream.Visible, _streamAlertSeen, _streamAlertShown, _streamAlertDismissed);
+            _streamAlertDismissed = tick.Dismissed;
+            alert = tick.Shows;
         }
         else
         {
-            // Race video off is not live: a later stream starts again.
+            // Race video off is not live: a later stream starts again, and nothing stays dismissed.
             _streamAlertLiveSinceUtc = null;
             _streamAlertSeen = null;
+            _streamAlertDismissed = null;
         }
-
-        _streamAlertDismissed = StreamAlert.KeepDismissed(alert, _streamAlertDismissed);
-        alert = StreamAlert.Showing(alert, _streamAlertDismissed);
 
         if (alert == _streamAlertShown)
         {

@@ -381,7 +381,10 @@ describe("listening along to the whole room (2 Nov 2026)", () => {
 
     const [one, three] = page.sound.starts;
     assert.ok(one !== undefined && three !== undefined);
-    assert.notEqual(three.at, one.at + one.length);
+    // WHY (30 Nov 2026, bug hunt 28): this used to pin 3 starting anywhere
+    // but the end of 1, and it started on top of it, both playing at once.
+    // Not joined on as the very next stretch is, but never over it.
+    assert.ok(three.at >= one.at + one.length - 1e-9, `3 at ${three.at}, 1 ends ${one.at + one.length}`);
   });
 
   it("back from another app, drops what it had and picks up the room where it is now", async () => {

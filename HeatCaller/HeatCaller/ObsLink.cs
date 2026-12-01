@@ -961,25 +961,50 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         var send = Task.Run(() => SendLoopAsync(socket, live, connection.Token), CancellationToken.None);
         // Bug hunt 24's open item, closed 30 Nov 2026: a scene missed while
         // the link was down is made up for now - see SwitchTo.
-        var missed = _sceneMissed;
-        _sceneMissed = false;
+        // WHY (30 Nov 2026, bug hunt 27 M4): "missed" used to mean only
+        // "asked for while the state said down". After a Wi-Fi drop the
+        // state stays "connected" for up to a minute, so Staging, Racing,
+        // Be right back or That's it for tonight went into the dead socket
+        // and nothing made them up. Now any scene OBS hasn't said yes to is
+        // made up, whichever way it was lost.
+        while (_scenes.Reader.TryRead(out _))
+        {
+            // A leftover from the dead link: the make-up below replaces it.
+        }
 
-        if (missed)
+        long unconfirmedNumber;
+        string unconfirmed;
+
+        lock (_sceneGate)
+        {
+            unconfirmedNumber = _unconfirmedNumber;
+            unconfirmed = _unconfirmedScene;
+        }
+
+        if (unconfirmed.Length > 0)
         {
             string? sceneNow = null;
+            string? topTailNow = null;
 
             try
             {
                 sceneNow = SceneOnReconnect?.Invoke();
+                topTailNow = TopTailOnReconnect?.Invoke();
             }
             catch (Exception)
             {
                 // The window is closing; OBS is left as it is.
             }
 
-            if (SceneAfterReconnect(missed, sceneNow) is { Length: > 0 } scene)
+            if (SceneAfterReconnect(unconfirmed, sceneNow, topTailNow) is { Length: > 0 } scene)
             {
-                _scenes.Writer.TryWrite(scene);
+                Ask(scene);
+            }
+            else
+            {
+                // Nothing to send now (switching turned off, practice): the
+                // old ask is let go, so it isn't asked about again next time.
+                Confirm(unconfirmedNumber);
             }
         }
 
@@ -1140,10 +1165,12 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
 
     /// <summary>
     /// The scenes asked for, the newest kept when several queue up while OBS
-    /// is away - only the last one matters by the time it is back.
+    /// is away - only the last one matters by the time it is back. Each
+    /// carries its own number, which becomes its request id (hc-scene-N), so
+    /// OBS's answer can be matched to the ask it is for.
     /// </summary>
-    private readonly Channel<string> _scenes =
-        Channel.CreateBounded<string>(new BoundedChannelOptions(1)
+    private readonly Channel<(long Number, string Scene)> _scenes =
+        Channel.CreateBounded<(long Number, string Scene)>(new BoundedChannelOptions(1)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
         });
@@ -1162,7 +1189,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
 
         if (State is "connected" or "streaming")
         {
-            _scenes.Writer.TryWrite(scene.Trim());
+            Ask(scene.Trim());
         }
         else
         {
@@ -1174,37 +1201,160 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             // until the next change of race state. It is noted here, and the
             // scene for the race as it then stands is asked for once the
             // link is back (SceneAfterReconnect).
-            _sceneMissed = true;
+            NoteAsked(scene.Trim());
         }
     }
 
-    /// <summary>True when a scene was asked for while the link was down and has not been made up for yet.</summary>
-    private volatile bool _sceneMissed;
+    private readonly object _sceneGate = new();
+    private long _sceneCount;
+    private long _unconfirmedNumber;
+    private string _unconfirmedScene = string.Empty;
 
     /// <summary>
-    /// Asked once the link is back after a scene was missed: the scene for
-    /// the race as it stands NOW (not the one that was missed), or blank to
-    /// leave OBS alone. Set by the main window; called on the link's thread.
+    /// The last scene asked for, until OBS answers that very ask with
+    /// success; blank once it has. A link that comes back while this holds a
+    /// scene makes it up (SceneAfterReconnect).
+    /// WHY (30 Nov 2026, bug hunt 27 M4): this replaces a flag set only while
+    /// the link's state said down, which missed the minute after a Wi-Fi
+    /// drop when the state still says "connected".
+    /// </summary>
+    internal string UnconfirmedScene
+    {
+        get { lock (_sceneGate) { return _unconfirmedScene; } }
+    }
+
+    /// <summary>Notes the scene as the newest ask, not yet confirmed, and gives it its number.</summary>
+    private long NoteAsked(string scene)
+    {
+        lock (_sceneGate)
+        {
+            _unconfirmedNumber = ++_sceneCount;
+            _unconfirmedScene = scene;
+            return _unconfirmedNumber;
+        }
+    }
+
+    /// <summary>Queues the scene for the link and keeps it unconfirmed until OBS says yes.</summary>
+    private void Ask(string scene)
+    {
+        var number = NoteAsked(scene);
+        _scenes.Writer.TryWrite((number, scene));
+    }
+
+    /// <summary>
+    /// OBS said yes to ask <paramref name="number"/>. Only that ask is
+    /// cleared: a late yes to an older scene never clears a newer one still
+    /// waiting.
+    /// </summary>
+    internal void Confirm(long number)
+    {
+        lock (_sceneGate)
+        {
+            if (number == _unconfirmedNumber)
+            {
+                _unconfirmedScene = string.Empty;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Asked once the link is back after a scene went unconfirmed: the scene
+    /// for the race as it stands NOW (not the one that was missed), or blank
+    /// to leave OBS alone. Set by the main window; called on the link's thread.
     /// </summary>
     public Func<string?>? SceneOnReconnect { get; set; }
 
-    /// <summary>
-    /// The scene to ask for as the link comes back: only when one was missed
-    /// while it was down, and then the one for the race as it stands now. A
-    /// link that comes back with nothing missed leaves OBS on whatever it is
-    /// showing - Starting soon, or a scene the director picked.
-    /// </summary>
-    internal static string SceneAfterReconnect(bool missed, string? sceneNow) =>
-        missed && !string.IsNullOrWhiteSpace(sceneNow) ? sceneNow.Trim() : string.Empty;
+    /// <summary>The opening or closing scene the night wants now, empty for none, null when not known (bug hunt 27 lookback). Called on the link's thread.</summary>
+    public Func<string?>? TopTailOnReconnect { get; set; }
 
-    private int _sceneCount;
+    /// <summary>
+    /// The scene to ask for as the link comes back: only when the last one
+    /// asked for was never confirmed by OBS, and then the one for the race as
+    /// it stands now. A link that comes back with nothing unconfirmed leaves
+    /// OBS on whatever it is showing - Starting soon, or a scene the director
+    /// picked.
+    /// WHY (30 Nov 2026, bug hunt 27 M4): Starting soon, Be right back and
+    /// That's it for tonight are asked for again as they were. The race's
+    /// scene now is blank while Be right back is held and is the
+    /// between-races scene after Stop, so making those up with the race's
+    /// scene would leave OBS on the race while HeatCaller shows Be right
+    /// back on, or on the race scenes after the night is over. The race
+    /// moving on replaces them only by asking for a new scene, which then
+    /// becomes the unconfirmed one.
+    /// </summary>
+    /// <param name="topTailNow">
+    /// The opening or closing scene the night wants now (StreamNightFlow.TopTailWanted):
+    /// empty for the race's own scenes, null when not known (no night yet),
+    /// which keeps the rule above.
+    /// WHY (30 Nov 2026, bug hunt 27 lookback): an unconfirmed Be right back
+    /// or That's it for tonight was asked for again after Stop or Go live had
+    /// moved the night on while the link was known to be down. What the night
+    /// wants now wins.
+    /// </param>
+    internal static string SceneAfterReconnect(string? unconfirmed, string? sceneNow, string? topTailNow = null)
+    {
+        var missed = (unconfirmed ?? string.Empty).Trim();
+
+        if (missed.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        if (topTailNow is not null)
+        {
+            if (topTailNow.Trim().Length > 0)
+            {
+                return topTailNow.Trim();
+            }
+
+            // The night is on the race's scenes: an opening or closing scene
+            // missed since has been let go (Back to the race, the first heat).
+            if (!string.IsNullOrWhiteSpace(sceneNow))
+            {
+                return sceneNow.Trim();
+            }
+
+            // WHY (30 Nov 2026, bug hunt 28 flow-2): with no race scene to
+            // send (automatic switching off), a race scene the director
+            // picked with the scene buttons and lost in the drop was let go
+            // too, so OBS stayed on the card it was leaving. It is the
+            // director's own pick: it is asked for again.
+            return ObsSetupPlan.TopTailScenes.Contains(missed, StringComparer.Ordinal) ? string.Empty : missed;
+        }
+
+        if (ObsSetupPlan.TopTailScenes.Contains(missed, StringComparer.Ordinal))
+        {
+            return missed;
+        }
+
+        return string.IsNullOrWhiteSpace(sceneNow) ? string.Empty : sceneNow.Trim();
+    }
+
+    /// <summary>The number of our scene ask that OBS answered with success, or null when the message is something else or the ask failed.</summary>
+    internal static long? SceneConfirmed(JsonElement message)
+    {
+        if (!message.TryGetProperty("op", out var op) || op.ValueKind != JsonValueKind.Number || op.GetInt32() != 7
+            || !message.TryGetProperty("d", out var d)
+            || !d.TryGetProperty("requestId", out var id) || id.ValueKind != JsonValueKind.String
+            || !d.TryGetProperty("requestStatus", out var status)
+            || !status.TryGetProperty("result", out var ok) || ok.ValueKind != JsonValueKind.True)
+        {
+            return null;
+        }
+
+        const string prefix = "hc-scene-";
+        var text = id.GetString() ?? string.Empty;
+
+        return text.StartsWith(prefix, StringComparison.Ordinal) && long.TryParse(text.AsSpan(prefix.Length), out var number)
+            ? number
+            : null;
+    }
 
     private async Task PumpScenesAsync(Live live, CancellationToken token)
     {
-        await foreach (var scene in _scenes.Reader.ReadAllAsync(token))
+        await foreach (var (number, scene) in _scenes.Reader.ReadAllAsync(token))
         {
-            var id = "hc-scene-" + Interlocked.Increment(ref _sceneCount);
-            live.Outgoing.Writer.TryWrite(Message(id, "SetCurrentProgramScene", new { sceneName = scene }));
+            live.Outgoing.Writer.TryWrite(Message("hc-scene-" + number, "SetCurrentProgramScene", new { sceneName = scene }));
         }
     }
 
@@ -1372,6 +1522,16 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
 
             if (op == 7)
             {
+                // WHY (30 Nov 2026, bug hunt 27 M4): OBS's yes to a scene
+                // switch used to be dropped unread, so nothing could tell a
+                // scene OBS took from one sent into a dead link. The yes now
+                // clears that ask; one never answered is made up on reconnect.
+                if (SceneConfirmed(root) is { } confirmed)
+                {
+                    Confirm(confirmed);
+                    continue;
+                }
+
                 // OBS's answer to a scene switch that failed - a scene name it
                 // doesn't have, most often. Said once until it changes.
                 if (SceneProblem(root) is { } problem)

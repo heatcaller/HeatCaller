@@ -41,6 +41,50 @@ internal static class YouTubeWords
     internal const string SignInTimedOut =
         "Sign-in didn't finish in the browser. Press Sign in with YouTube to try again.";
 
+    /// <summary>
+    /// A sign-in to another channel finished while tonight's stream was on
+    /// its way or live, and was not kept (bug hunt 27 L15).
+    /// </summary>
+    internal const string SignInWhileStreaming =
+        "That sign-in was for a different channel, and tonight's stream is already going out, so HeatCaller kept the channel it had. To change the channel, press Stop first, then sign in again.";
+
+    /// <summary>
+    /// Google dropped this laptop's sign-in (bug hunt 27 M6): the YouTube
+    /// row says so, with Sign in with YouTube.
+    /// </summary>
+    internal const string SignInLost =
+        "YouTube signed HeatCaller out on this laptop. Press Sign in with YouTube, or paste tonight's link by hand.";
+
+    /// <summary>
+    /// Google dropped the sign-in while tonight's stream was going out (bug
+    /// hunt 28): pasting the link isn't the way back, signing in again is.
+    /// </summary>
+    internal const string SignInLostWhileLive =
+        "YouTube signed HeatCaller out on this laptop. The stream still plays, but the viewer count, the chapters and Stop ending it on YouTube wait until you press Sign in with YouTube.";
+
+    /// <summary>
+    /// Google dropped the sign-in while tonight's stream went out, and the
+    /// director signed in with another channel (bug hunt 28 lookback): it
+    /// was not taken, and nothing else is signed in.
+    /// </summary>
+    internal static string SignInLostOtherChannel(string channelTitle) =>
+        $"That sign-in was for a different channel from tonight's stream, so it wasn't used. Sign in again with {channelTitle}.";
+
+    /// <summary>As SignInLostOtherChannel, when the dropped channel's name isn't known.</summary>
+    internal const string SignInLostOtherChannelUnnamed =
+        "That sign-in was for a different channel from tonight's stream, so it wasn't used. Sign in again with the channel tonight's stream is on.";
+
+    /// <summary>Which of the two, by whether tonight's stream is going out (bug hunt 28).</summary>
+    internal static string SignInLostFor(bool streamGoingOut) => streamGoingOut ? SignInLostWhileLive : SignInLost;
+
+    /// <summary>The video's description has no room for the chapters (bug hunt 27 L17).</summary>
+    internal const string DescriptionFull =
+        "There's no room left in the video's description on YouTube for the chapters. Shorten the description in YouTube Studio, then press Copy chapters and paste them in.";
+
+    /// <summary>Only some of the night's chapters fit in the video's description (bug hunt 27 L17).</summary>
+    internal static string ChaptersTrimmed(int kept, int all) =>
+        $"The video's description on YouTube only had room for the first {kept} of tonight's {all} chapters, so those are in it.";
+
     internal const string NoAnswer =
         "YouTube didn't answer. Check the laptop's internet; HeatCaller will try again.";
 
@@ -124,6 +168,8 @@ internal static class YouTubeWords
         "rateLimitExceeded" or "userRateLimitExceeded" => SlowDown,
         "waitingToAskAgain" => HoldingOff,
         "yesterdayStillLive" => YesterdaysStillLive,
+        "signInWhileStreaming" => SignInWhileStreaming,
+        "descriptionTooLong" => DescriptionFull,
         "noClientConfig" => NoClientConfig,
         "noChannel" => NoChannel,
         "access_denied" => SignInCancelled,

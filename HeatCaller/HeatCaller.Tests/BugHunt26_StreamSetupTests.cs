@@ -467,7 +467,8 @@ public sealed class BugHunt26_StreamSetupTests
 
         // The press is checked against the waiting sign-in before anything else, and returns without starting one.
         var asked = SignIn.IndexOf("if (SignInPressFor(_signInWait is not null) == SignInPress.AskToStartAgain)", StringComparison.Ordinal);
-        var started = SignIn.IndexOf("await auth.SignInAsync(chooseAccount, wait.Token);", StringComparison.Ordinal);
+        // Bug hunt 27 L15: the call now also asks whether to take the channel (mayTake).
+        var started = SignIn.IndexOf("await auth.SignInAsync(chooseAccount, wait.Token, mayTake:", StringComparison.Ordinal);
         Assert.True(asked >= 0 && started > asked);
         Assert.True(SignIn.IndexOf("return;", asked, StringComparison.Ordinal) < started);
 
@@ -804,7 +805,9 @@ public sealed class BugHunt26_StreamSetupTests
         var told = Setup.IndexOf("Flow.NoteStandInCamera(picked.Camera.DeviceId);", StringComparison.Ordinal);
 
         Assert.True(away >= 0 && told > away && told - away < 400, "told right where the stand-in is said");
-        Assert.Contains("public void NoteStandInCamera(string? deviceId) => _standInCamera =", Source("StreamNightFlow.cs"), StringComparison.Ordinal);
+        // CHANGED (30 Nov 2026, bug hunt 27 M2): NoteStandInCamera has a body now (it also ends the wait for the club camera's picture).
+        Assert.Contains("public void NoteStandInCamera(string? deviceId)", Source("StreamNightFlow.cs"), StringComparison.Ordinal);
+        Assert.Contains("_standInCamera = string.IsNullOrEmpty(deviceId) ? null : deviceId;", Source("StreamNightFlow.cs"), StringComparison.Ordinal);
     }
 
     private static int Count(string text, string what)

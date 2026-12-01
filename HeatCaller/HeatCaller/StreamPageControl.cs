@@ -149,6 +149,9 @@ internal sealed class StreamPageControl : UserControl
     private readonly Button _eachPart = new() { Text = "Show each part", AutoSize = true, Visible = false };
     private readonly ButtonBar _eachPartBar = new();
     private bool _rowsAsked;
+
+    /// <summary>Whether "Hide each part" is what the button says and does: the rows were asked for, or a row was opened by hand.</summary>
+    private bool EachPartHides => _rowsAsked || _openedByPerson;
     private readonly Label _notice = new() { AutoSize = true, UseMnemonic = false };
 
     // The Studio, when it's open in the page (plan G3).
@@ -231,6 +234,13 @@ internal sealed class StreamPageControl : UserControl
 
         /// <summary>The Stream ended words (L15, F8), or empty.</summary>
         public string EndedWords { get; init; } = string.Empty;
+
+        /// <summary>
+        /// OBS is connected and has said, on this connection, that its stream
+        /// is stopped (bug hunt 28 lookback): not just a link that dropped or
+        /// has only just come back.
+        /// </summary>
+        public bool ObsSaidStreamStopped { get; init; }
     }
 
     public StreamPageControl()
@@ -351,7 +361,14 @@ internal sealed class StreamPageControl : UserControl
         AppTheme.StyleButton(_eachPart, AppTheme.ButtonKind.Secondary);
         _eachPart.Click += (_, _) =>
         {
-            _rowsAsked = !_rowsAsked;
+            // WHY (30 Nov 2026, bug hunt 27 L9): the press flipped _rowsAsked,
+            // but the button reads "Hide each part" whenever a row was opened
+            // by hand too (a light click opens one). Live with the rows folded,
+            // a click on the Camera light showed "Hide each part", and the
+            // first press only set _rowsAsked to true: nothing folded, and a
+            // second press was needed. The press now does what the button
+            // says, from the same test (EachPartHides).
+            _rowsAsked = !EachPartHides;
 
             if (!_rowsAsked)
             {
@@ -484,6 +501,9 @@ internal sealed class StreamPageControl : UserControl
 
     /// <summary>The button's work is over (YouTube showing the stream may still be waited for).</summary>
     public void RunEnded() => Run.End(UtcNow());
+
+    /// <summary>The stream was stopped: Go live's wait on YouTube ends quietly (bug hunt 28 page-1).</summary>
+    public void RunTailDropped() => Run.TailDropped(UtcNow());
 
     /// <summary>The look last worked out (the tests).</summary>
     internal StreamWaitLook.Look MotionShown { get; private set; } = StreamWaitLook.Look.Nothing;
@@ -985,6 +1005,23 @@ internal sealed class StreamPageControl : UserControl
     /// </summary>
     internal void OpenRowForLink(StreamChain.LinkId link)
     {
+        // WHY (30 Nov 2026, bug hunt 28 page-4): the lights stay under the
+        // header while the Studio is open, but the rows are hidden behind it.
+        // A click opened the row out of sight, so nothing seemed to happen,
+        // and after Back to the stream the page was found unfolded with that
+        // row open. A click now closes the Studio first, as Back to the
+        // stream does (the Studio saves as it goes), so the row shows. If
+        // nothing closes it, the click changes nothing.
+        if (StudioShown)
+        {
+            StudioClosed?.Invoke();
+
+            if (StudioShown)
+            {
+                return;
+            }
+        }
+
         var row = StreamPageLayout.RowForLink(link);
 
         if (_open != row)
@@ -1067,6 +1104,17 @@ internal sealed class StreamPageControl : UserControl
         // W13: Go live's work is over; YouTube showing the stream ends the run, or its limit does.
         if (Run.Tail && Run.Current is { } tail)
         {
+            // WHY (30 Nov 2026, bug hunt 28 page-1): a stream that stopped
+            // (Stop in OBS, OBS failing) left the page waiting on YouTube
+            // for the rest of the minute, then saying to check YouTube
+            // Studio. OBS no longer sending ends the wait quietly.
+            // (TailOver does nothing once the wait has ended here.)
+            //
+            // WHY (30 Nov 2026, bug hunt 28 lookback): but only when OBS has
+            // said so. A short drop of the link to OBS also read as "not
+            // sending" and ended the wait as done while OBS kept sending.
+            Run.TailWatchObs(input.Obs == StreamChain.ObsState.Streaming, facts.ObsSaidStreamStopped, UtcNow());
+
             if (input.BroadcastState == "live")
             {
                 Run.TailOver(shown: true, UtcNow());
@@ -1083,7 +1131,7 @@ internal sealed class StreamPageControl : UserControl
         var live = input.VideoOn && (input.OpenPieceSinceUtc is not null || input.Obs == StreamChain.ObsState.Streaming);
         Problems.Update(rows, now, live);
         var startingUp = now - _startedUtc < TimeSpan.FromMinutes(1);
-        var steps = StreamPageLayout.FixSteps(rows, row => StreamPageLayout.ShouldOpen(Problems.BadSince(row), now, startingUp));
+        var steps = StreamPageLayout.FixSteps(rows, row => StreamPageLayout.ShouldOpen(Problems.BadSince(row), now, startingUp), StreamPageLayout.ObsItselfWrong(input));
 
         // The steps done: saved, plus green now (an existing club starts from what works).
         var guideFacts = new StreamPageLayout.GuideFacts
@@ -1272,7 +1320,8 @@ internal sealed class StreamPageControl : UserControl
         Show(_lights, true);
         Show(_eachPartBar, !StudioShown && live && steps.Count == 0);
         Show(_eachPart, !StudioShown && live && steps.Count == 0);
-        SetText(_eachPart, _rowsVisible ? "Hide each part" : "Show each part");
+        // Bug hunt 27 L9: the words come from the same test the press uses. The button only shows live with nothing wrong, where that is _rowsVisible.
+        SetText(_eachPart, EachPartHides ? "Hide each part" : "Show each part");
         Show(_notice, !StudioShown && input.VideoOn && !live);
         Show(_noticeBar, !StudioShown && input.VideoOn && !live);
         Show(_guide, !StudioShown && _guideVisible);

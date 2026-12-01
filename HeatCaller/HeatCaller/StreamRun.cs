@@ -274,6 +274,9 @@ internal sealed class StreamRunTracker
     // another step replaces it, unlearned.
     private bool _placeholder;
 
+    // OBS was seen sending while the tail waited on YouTube (TailWatchObs).
+    private bool _tailSawStreaming;
+
     /// <summary>A step ran to its end: how long it took, for the history.</summary>
     public event Action<StreamRun.Id, TimeSpan>? Learned;
 
@@ -318,6 +321,7 @@ internal sealed class StreamRunTracker
         Outcome = null;
 
         _placeholder = false;
+        _tailSawStreaming = false;
 
         if (StreamRun.OnlyStep(kind) is { } only)
         {
@@ -475,6 +479,77 @@ internal sealed class StreamRunTracker
         }
 
         Finish(now);
+    }
+
+    /// <summary>
+    /// The tail ends quietly: the stream was stopped (Stop, or OBS no longer
+    /// sending), so there is nothing left for YouTube to show.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 page-1): the tail ended only when
+    /// YouTube went live or its minute ran out, and Stop never touched it.
+    /// A director who pressed Go live, saw the wrong camera and pressed Stop
+    /// kept "Waiting on YouTube." and the sidebar's working dot for the rest
+    /// of the minute, then got "YouTube hasn't shown the stream yet. Check
+    /// YouTube Studio." in amber for another minute, about a stream they had
+    /// ended on purpose. Now the step closes as done, with no words, nothing
+    /// learned (YouTube never showed it, so the time means nothing) and no
+    /// person's turn, and the run ends: nothing is left on the line.
+    /// </remarks>
+    public void TailDropped(DateTime now)
+    {
+        if (!Tail)
+        {
+            return;
+        }
+
+        _steps[^1] = Current! with { State = StreamRun.State.Done, EndUtc = now, Words = string.Empty };
+        Finish(now);
+    }
+
+    /// <summary>
+    /// What OBS is doing while the tail waits (each redraw): once OBS has been
+    /// seen sending, OBS no longer sending ends the tail quietly
+    /// (<see cref="TailDropped"/>). Before OBS is first seen sending nothing
+    /// changes, because a stream OBS has only just been asked to start takes
+    /// a moment to show as sending. For a caller that only knows "sending or
+    /// not"; the page uses the overload that is told whether OBS said its
+    /// stream stopped.
+    /// </summary>
+    public void TailWatchObs(bool obsStreaming, DateTime now) =>
+        TailWatchObs(obsStreaming, obsSaidStopped: !obsStreaming, now);
+
+    /// <summary>
+    /// The same, ending the tail only when OBS, still connected, has said its
+    /// stream is stopped (<paramref name="obsSaidStopped"/>).
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 lookback): "not sending" was read from
+    /// the OBS link's state, and a short drop of the link reads "connecting",
+    /// then "connected" before OBS has said whether it streams. So a Wi-Fi
+    /// blip to the OBS PC in Go live's first minute ended the wait on
+    /// YouTube as done, with no words, while OBS kept sending - and "YouTube
+    /// hasn't shown the stream yet. Check YouTube Studio." was never said
+    /// when YouTube didn't show it. A link that is down or just back is
+    /// "don't know" now, and the wait carries on.
+    /// </remarks>
+    public void TailWatchObs(bool obsStreaming, bool obsSaidStopped, DateTime now)
+    {
+        if (!Tail)
+        {
+            return;
+        }
+
+        if (obsStreaming)
+        {
+            _tailSawStreaming = true;
+            return;
+        }
+
+        if (_tailSawStreaming && obsSaidStopped)
+        {
+            TailDropped(now);
+        }
     }
 
     private void Finish(DateTime now)
