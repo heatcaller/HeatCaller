@@ -44,7 +44,7 @@ internal static class RememberedSizes
     /// </summary>
     public static Size Of(Label label, Size proposedSize, Func<Size> measure)
     {
-        if (label.Image is not null || label.ImageList is not null)
+        if (label.Image is not null || label.ImageList is not null || !HasTakenItsFont(label))
         {
             return measure();
         }
@@ -59,7 +59,7 @@ internal static class RememberedSizes
     /// <summary>The same for a button - see MeasuredButton, which knows whether it is the form's default.</summary>
     internal static Size Of(Button button, bool isDefault, Size proposedSize, Func<Size> measure)
     {
-        if (button.Image is not null || button.ImageList is not null || button.BackgroundImage is not null)
+        if (button.Image is not null || button.ImageList is not null || button.BackgroundImage is not null || !HasTakenItsFont(button))
         {
             return measure();
         }
@@ -73,6 +73,69 @@ internal static class RememberedSizes
             button.AutoEllipsis, button.UseCompatibleTextRendering, button.RightToLeft, button.AutoSizeMode, grown, isDefault);
 
         return Remember(Buttons, key, measure);
+    }
+
+    /// <summary>
+    /// The font each control measured through here last took in its own
+    /// OnFontChanged - see HasTakenItsFont. Weak, so a closed window's
+    /// controls are not kept alive by it.
+    /// </summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, Font> FontsTaken = new();
+
+    /// <summary>
+    /// Notes that <paramref name="control"/> has taken the font it has now:
+    /// called as it is made, and at the end of its OnFontChanged.
+    /// </summary>
+    internal static void TookFont(Control control) => FontsTaken.AddOrUpdate(control, control.Font);
+
+    /// <summary>
+    /// Whether what <paramref name="control"/> measures now is in the font it
+    /// says it has - and so can be remembered under that font.
+    ///
+    /// WHY (30 Nov 2026, Asher: the layout test's "Status:" needs 22px tall
+    /// and has 19px on the Connection page): a control that wears its
+    /// parent's font reports the parent's new font the moment the parent's
+    /// changes, but Windows' own measure still answers in the old one until
+    /// the font change has reached the control itself. Anything that lays a
+    /// page out from inside the page's own font change - TextSize.Apply,
+    /// from a FontChanged handler, lines the captions up and so lays the
+    /// grids out - measured captions in that gap. They answered in Segoe UI
+    /// 9pt (15px tall), and that was remembered under Barlow 11.5pt for the
+    /// rest of the run: "Status:" was measured 15px tall in every window
+    /// after, its row was worked out too short, and the caption was squeezed
+    /// to 19px of the 22 it needs - and at 150% and 200% to 24 of 32 and 29
+    /// of 42, its last letters cut off along the bottom. The layout test
+    /// asked through the same remembered size and saw nothing wrong, except
+    /// when the cache had let everything go between building the page and
+    /// checking it, which is why it failed once in a while in a full run.
+    /// Measured in that gap, a size is used but not remembered.
+    /// </summary>
+    private static bool HasTakenItsFont(Control control) =>
+        !_fresh && FontsTaken.TryGetValue(control, out var taken) && Equals(taken, control.Font);
+
+    /// <summary>On this thread, inside Fresh: everything is measured, nothing remembered or looked up.</summary>
+    [ThreadStatic]
+    private static bool _fresh;
+
+    /// <summary>
+    /// Measures afresh on this thread until disposed - for the layout check,
+    /// which must see what a control really needs, not what was remembered.
+    ///
+    /// WHY (30 Nov 2026, Asher): the check asked through the same remembered
+    /// sizes as the page, so a size remembered wrong (see HasTakenItsFont)
+    /// fooled both alike, and "Status:" was cut off at every start with the
+    /// check passing.
+    /// </summary>
+    internal static IDisposable Fresh()
+    {
+        var was = _fresh;
+        _fresh = true;
+        return new Restore(was);
+    }
+
+    private sealed class Restore(bool was) : IDisposable
+    {
+        public void Dispose() => _fresh = was;
     }
 
     private static Size Remember<TKey>(ConcurrentDictionary<TKey, Size> sizes, TKey key, Func<Size> measure)
@@ -100,6 +163,15 @@ internal static class RememberedSizes
 /// </summary>
 internal class MeasuredLabel : Label
 {
+    public MeasuredLabel() => RememberedSizes.TookFont(this);
+
+    /// <summary>Its own font change done: what it measures from now on is in this font - see RememberedSizes.HasTakenItsFont.</summary>
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        RememberedSizes.TookFont(this);
+    }
+
     public override Size GetPreferredSize(Size proposedSize) =>
         RememberedSizes.Of(this, proposedSize, () => base.GetPreferredSize(proposedSize));
 }
@@ -110,6 +182,15 @@ internal class MeasuredLabel : Label
 /// </summary>
 internal class MeasuredButton : Button
 {
+    public MeasuredButton() => RememberedSizes.TookFont(this);
+
+    /// <summary>See MeasuredLabel.OnFontChanged.</summary>
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        RememberedSizes.TookFont(this);
+    }
+
     public override Size GetPreferredSize(Size proposedSize) =>
         RememberedSizes.Of(this, IsDefault, proposedSize, () => base.GetPreferredSize(proposedSize));
 }
