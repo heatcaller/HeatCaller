@@ -26,11 +26,25 @@ internal static class AppMotion
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfo(uint action, uint param, [MarshalAs(UnmanagedType.Bool)] out bool value, uint winIni);
 
+    /// <summary>
+    /// Set by a test that needs animations on or off whatever this PC's
+    /// switch says; null reads Windows.
+    /// WHY (1 Dec 2026, PR 406): the GitHub runner has Animation effects off,
+    /// so since D5 Focus never played its stage there and the Focus test that
+    /// times the stage failed on every run, while passing on a PC with it on.
+    /// </summary>
+    internal static bool? ForTests { get; set; }
+
     /// <summary>Animations on. True when Windows can't be asked.</summary>
     public static bool On
     {
         get
         {
+            if (ForTests is { } pinned)
+            {
+                return pinned;
+            }
+
             if (_on is { } known)
             {
                 return known;

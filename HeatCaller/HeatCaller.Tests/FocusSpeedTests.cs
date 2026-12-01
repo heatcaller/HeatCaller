@@ -146,21 +146,19 @@ public sealed class FocusSpeedTests
 
             T Field<T>(string name) => (T)typeof(MainForm).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
 
+            // WHY (1 Dec 2026, PR 406): since D5 Focus plays its stage only
+            // with Windows' Animation effects on, and the GitHub runner has
+            // it off - Focus changed the view without the stage, nothing was
+            // timed, and this failed on every CI run of main from PR 407 on
+            // (a FormatException from the empty LastArriveTimes). This test
+            // is about the stage, so it turns animations on for itself.
+            AppMotion.ForTests = true;
+
             try
             {
                 window.Show();
                 Pump(2500);
                 var page = Field<RaceControlControl>("_raceControlControl");
-
-                // WHY (1 Dec 2026, flaky CI on PR 406): Focus plays on a stage
-                // that has two seconds to come up (FocusStage.Begin); on a busy
-                // CI runner it sometimes didn't, and Focus rightly changed the
-                // view without it. Nothing was timed, LastArriveTimes stayed
-                // empty, and int.Parse threw. A press that played without the
-                // stage now puts the window back and plays the round again; one
-                // that never plays the stage still fails, saying so.
-                var arrive = typeof(MainForm).GetProperty(nameof(MainForm.LastArriveTimes), BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
-                var withoutStage = 0;
 
                 for (var round = 0; round < 2; round++)
                 {
@@ -169,7 +167,6 @@ public sealed class FocusSpeedTests
                     var spare = Field<Form>("_spareInbox");
                     var parking = Field<Panel>("_spareParking");
 
-                    arrive.SetValue(window, string.Empty);
                     page.FocusButton.PerformPress();
                     var until = Environment.TickCount64 + 8000;
                     while (typeof(MainForm).GetField("_focusStage", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is not null && Environment.TickCount64 < until)
@@ -177,32 +174,22 @@ public sealed class FocusSpeedTests
                         Pump(10);
                     }
 
-                    var played = window.LastArriveTimes.Length > 0;
+                    var inbox = Field<Form>("_inboxForm");
+                    var dock = Field<Panel>("_inboxDock");
+                    var split = Field<Splitter>("_inboxSplit");
+                    var waited = int.Parse(window.LastArriveTimes.Split(',')[0].Replace("waited", string.Empty).Trim());
+                    var emptyDocks = window.Controls.OfType<Panel>().Count(p => p.Dock == DockStyle.Right && p.Controls.Count == 0);
 
-                    if (played)
+                    seen.Add(string.Join(" ", new[]
                     {
-                        var inbox = Field<Form>("_inboxForm");
-                        var dock = Field<Panel>("_inboxDock");
-                        var split = Field<Splitter>("_inboxSplit");
-                        var waited = int.Parse(window.LastArriveTimes.Split(',')[0].Replace("waited", string.Empty).Trim());
-                        var emptyDocks = window.Controls.OfType<Panel>().Count(p => p.Dock == DockStyle.Right && p.Controls.Count == 0);
-
-                        seen.Add(string.Join(" ", new[]
-                        {
-                            $"same inbox {ReferenceEquals(inbox, spare)}",
-                            $"never moved {ReferenceEquals(inbox.Parent, parking)}",
-                            $"parking is the dock {ReferenceEquals(dock, parking)}",
-                            $"docked right {dock.Dock == DockStyle.Right && dock.Visible && dock.Right == window.ClientSize.Width}",
-                            $"splitter beside it {split.Visible && split.Right == dock.Left}",
-                            $"no empty dock {emptyDocks == 0}",
-                            $"picture after not queued {waited < 150}",
-                        }));
-                    }
-                    else if (++withoutStage > 3)
-                    {
-                        seen.Add("Focus never played on its stage, four presses running");
-                        break;
-                    }
+                        $"same inbox {ReferenceEquals(inbox, spare)}",
+                        $"never moved {ReferenceEquals(inbox.Parent, parking)}",
+                        $"parking is the dock {ReferenceEquals(dock, parking)}",
+                        $"docked right {dock.Dock == DockStyle.Right && dock.Visible && dock.Right == window.ClientSize.Width}",
+                        $"splitter beside it {split.Visible && split.Right == dock.Left}",
+                        $"no empty dock {emptyDocks == 0}",
+                        $"picture after not queued {waited < 150}",
+                    }));
 
                     // Restore, and the inbox closed again for the next round's spare.
                     page.FocusButton.PerformPress();
@@ -214,11 +201,6 @@ public sealed class FocusSpeedTests
 
                     Field<Form?>("_inboxForm")?.Close();
                     Pump(300);
-
-                    if (!played)
-                    {
-                        round--;
-                    }
                 }
 
                 return seen;
@@ -228,6 +210,7 @@ public sealed class FocusSpeedTests
                 window.Close();
                 window.Dispose();
                 StaThread.Settle();
+                AppMotion.ForTests = null;
             }
         }, TimeSpan.FromMinutes(3), () => "focus with a spare inbox");
 
