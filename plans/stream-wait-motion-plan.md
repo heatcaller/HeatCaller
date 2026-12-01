@@ -331,3 +331,49 @@ H has one clock only. E's "going for 0:23" is dropped, so the button's time left
 | Record of the run afterwards | yes (chip times) | no |
 
 H feels more like broadcast software and teaches the chain, and G is calmer and more exact. Picking between them is Asher's call, best made by playing both tabs at 1×.
+
+## 11. Build and look-back
+
+Built 30 Nov 2026 on `claude/stream-wait-motion`: option H (B's lights, C's learned fill, E's line and ladder), with the lights under the header always. Asher: "commit the plan then build it ... perform a look back when done."
+
+✅ built and tested. 🧪 built, checked by its rule or by eye only. ⏳ left.
+
+| Item | State | Where, and the test |
+|---|---|---|
+| Phase 0: the steps, the history, the tracker, the look | ✅ | `StreamRun`, `StreamStepHistory`, `StreamRunTracker`, `StreamWaitLook` (StreamRun.cs); `StreamRunTests` (16): the plan's order, skips as "already", the median of five, the ladder at max(3 s, 1.5×), no countdown without history or past a step's usual time, the fill capped at 90% of the step under way, no motion on the person's turn or a stop, the speeds within rule 4 |
+| Phase 1: the flow says its steps | ✅ | `IStreamNightScreen.RunStep` / `RunPlan`, said beside `SayLive` in `GetReadyAsync`, `GoLiveAsync`, `StartObsForGoLiveAsync`; `Go_live_from_nothing_says_each_step_in_order...`, `Two_cameras_end_the_run_on_the_persons_turn...`, `Offline_stops_the_internet_step...` |
+| Test the stream's checks as steps | 🧪 | `StreamRun.TestStepFor` (tested); the flow's reports in the test loop have no flow test of their own |
+| Phase 2: W13, YouTube showing the stream | ✅ | the tracker's tail, ended by the page when the broadcast is `live` or after 60 s; `Youtube_showing_the_stream_ends_the_run_once_the_broadcast_is_live` |
+| Phase 3: the line, the lights, the button | ✅ / 🧪 | `StreamWaitLine`, `StreamGoingButton` (StreamWaitControls.cs), `SignalPathControl.ShowRun`; page tests for what each shows and that the timer stops. Pictures (DrawToBitmap) looked at in Daylight only |
+| The lights under the header always (U1-U4, U8) | ✅ | `The_lights_sit_under_the_header_when_not_live_too`; the live fold test unchanged and passing; the Studio keeps the lights |
+| Phase 4: Windows' Animation effects | 🧪 | `AppMotion` (SPI_GETCLIENTAREAANIMATION, read again on UserPreferenceChanged); the page honouring it is tested (`With_windows_animations_off...`); the Windows switch itself only by reading the API's documentation |
+| Phase 5: screen readers | 🧪 | name changes announced on a step change, never a frame (the button, the lights); not tried with Narrator |
+| Phase 6: one-step runs | ✅ | Set up OBS, Measure, Lower the quality, the club's stream key (`StreamRun.OnlyStep`); `Learned_times_are_kept_and_the_next_run_counts_down_from_them` |
+| Learned times | ✅ | `AppSettings.StreamStepHistoryMs` (in SettingsTable's kept-by-the-app list), saved as each step is learned |
+| Phase 7: docs, release notes | ✅ | `online/race-video.md` (the page tour, **While it works**), `release-notes.md` |
+| `mkdocs build --strict` | ⏳ | Python isn't installed on this laptop |
+
+### Found while building, and changed
+
+| # | Found | Changed |
+|---|---|---|
+| B1 | **The button's words couldn't be read.** The first picture showed white words over the pale, unfilled part: TextRenderer ignores a Graphics clip, so the filled part's words were drawn across the whole button. | Drawn with GDI+, which keeps to the clip |
+| B2 | **The light being worked on kept the chain's amber "!"**, which reads "needs you" while HeatCaller is fixing that very part. | It takes the run's colour and shows "…" while working or waiting |
+| B3 | **"Show animations" is the Windows 10 name.** Windows 11 calls it **Animation effects** (Settings → Accessibility → Visual effects). | Docs, release note and the code's comment use Windows 11's name |
+| B4 | **The docs first said a stop shows "Camera: your turn"** on the button. A stop ends Go live's run, so the buttons come back; only a turn mid-run (Test the stream's YouTube Studio tick) is on the button. | Docs say which is which |
+| B5 | **The tail's end is seen inside a full draw**, which raised a second full draw inside the first. | A guard: the draw under way carries on and draws it |
+| B6 | **Building into a folder at the repo root broke a test** that walks up from the build output looking for `HeatCaller/<file>`. Not the change. | Built inside `HeatCaller/` instead; deleted afterwards |
+| B7 | **Set up OBS pressed by hand learned a time of nothing.** It measures the upload first, and the press's Set up OBS step was taken as done the moment the measure began, so the next countdown would have promised a set-up in no time. Found reading the diff, not by a test. The same would have happened to Test the stream's first step. | The press's step is a placeholder until the flow says a step; Set up OBS says its own step after any measure; a refusal stops the step instead of ending it as done. `Set_up_obs_by_hand_that_measures_first_learns_each_its_own_time`, `A_run_of_one_step_refused_at_once_learns_nothing` |
+
+### Left, and loose ends
+
+| # | What | Why it's left |
+|---|---|---|
+| X1 | **Not every wait moves yet.** **Start OBS** on its own (the OBS row's button), **Find cameras**, **Stop** (W17), **Sign in with YouTube** (W19) and the camera restart (W18) don't go through the page's long-run path, so they still show words only. | Each needs its own run kind. Stop and Sign in also touch decisions D3 and D4 |
+| X2 | **The lights' height.** Always under the header, they take their full height (about 70 px at the normal text size), pushing What people see down. The compact row (U5, about 48 px) isn't built. | Worth seeing on Asher's 1366 × 768 laptop first |
+| X3 | **The fill empties before the button's words change (H2)** isn't built: the button turns back into **Go live** or the fix at once. | Asher to try both |
+| X4 | **Three things move at once (H1).** If it feels busy on a real night, the line's travelling glow can go and stay a still bar. | Needs a real night |
+| X5 | **The tail moves while live.** Up to 60 s after OBS starts sending, the line and the YouTube light keep going, the one exception to "nothing moves while live". | Deliberate: it's the wait that made people press things again |
+| X6 | **The plan is a guess.** A step Go live predicted but didn't need (the key already in OBS) shows as "already"; one it didn't predict is added when it starts. The countdown is only shown when every step still to come has been timed here. | Fine as it is; the words never claim more than is known |
+| X7 | **Seen in Daylight only, at the normal text size.** Midnight, Synthwave and the largest text size aren't looked at yet, nor a real run in the app. | The app was open on this laptop during the build; a real press from OBS closed is the check that matters |
+| X8 | **Decisions D1-D5** (Stop trying, a dot on the sidebar's Stream, Sign in's wait, the camera restart, Focus following Animation effects) are still Asher's. | Unchanged by the build |

@@ -2662,6 +2662,11 @@ public sealed partial class MainForm
 
         public void ShowUpload(double mbps) => form.ShowMeasuredUpload(mbps);
 
+        // On the window's thread, in order, as SayLive is (plans/stream-wait-motion-plan.md).
+        public void RunStep(StreamRun.Report report) => form._streamPage?.RunReport(report);
+
+        public void RunPlan(IReadOnlyList<StreamRun.Id> plan) => form._streamPage?.RunPlan(plan);
+
         public void Tell(string words, string title)
         {
             if (form.InvokeRequired)

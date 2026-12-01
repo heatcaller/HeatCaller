@@ -326,6 +326,10 @@ public sealed partial class MainForm
     {
         page.FactsSource = StreamPageFacts;
         page.MainRequested += OnStreamMain;
+
+        // What this laptop has learned about each step's time (plans/stream-wait-motion-plan.md).
+        page.RunHistory = () => _settings.StreamStepHistoryMs ??= new Dictionary<string, List<long>>();
+        page.RunHistoryChanged += () => _settings.Save();
         page.StepsChanged += steps =>
         {
             _settings.StreamSetupSteps = steps.Select(s => s.ToString()).ToList();
@@ -508,6 +512,7 @@ public sealed partial class MainForm
                 if (_streamPage is { IsDisposed: false } page)
                 {
                     page.MainRunning = true;
+                    page.RunStarted(what);
                 }
 
                 await work(ct);
@@ -516,6 +521,11 @@ public sealed partial class MainForm
             {
                 _streamMainRunning = false;
                 _streamLongRun = StreamPageLayout.LongRun.None;
+
+                if (_streamPage is { IsDisposed: false } ran)
+                {
+                    ran.RunEnded();
+                }
 
                 foreach (var other in off)
                 {
