@@ -31,6 +31,7 @@ public sealed partial class MainForm
             if (ObsScenes.ToSend(_settings, state, _race.IsPracticeMode, _race.IsDemoMode, _streamFlow?.BeRightBack == true) is { Length: > 0 } scene)
             {
                 _obsLink?.SwitchTo(scene);
+                _streamFlow?.RaceSceneAsked();
             }
         };
 
@@ -41,6 +42,9 @@ public sealed partial class MainForm
         // by the same rule - so never while Be right back is held.
         _obsLink.SceneOnReconnect = () =>
             ObsScenes.ToSend(_settings, _race.State, _race.IsPracticeMode, _race.IsDemoMode, _streamFlow?.BeRightBack == true);
+
+        // Bug hunt 27 lookback (30 Nov 2026): what the night wants now wins over a stale opening or closing scene.
+        _obsLink.TopTailOnReconnect = () => _streamFlow?.TopTailWanted;
         RelaySettingsControl.Stream = _streamTonight;
         RelaySettingsControl.Obs = _obsLink;
         RelaySettingsControl.DeadVideos = () => _relayPublisher.DeadVideos;

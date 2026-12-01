@@ -376,4 +376,22 @@ Built 30 Nov 2026 on `claude/stream-wait-motion`: option H (B's lights, C's lear
 | X5 | **The tail moves while live.** Up to 60 s after OBS starts sending, the line and the YouTube light keep going, the one exception to "nothing moves while live". | Deliberate: it's the wait that made people press things again |
 | X6 | **The plan is a guess.** A step Go live predicted but didn't need (the key already in OBS) shows as "already"; one it didn't predict is added when it starts. The countdown is only shown when every step still to come has been timed here. | Fine as it is; the words never claim more than is known |
 | X7 | **Seen in Daylight only, at the normal text size.** Midnight, Synthwave and the largest text size aren't looked at yet, nor a real run in the app. | The app was open on this laptop during the build; a real press from OBS closed is the check that matters |
-| X8 | **Decisions D1-D5** (Stop trying, a dot on the sidebar's Stream, Sign in's wait, the camera restart, Focus following Animation effects) are still Asher's. | Unchanged by the build |
+| X8 | **Decisions D1-D5** (Stop trying, a dot on the sidebar's Stream, Sign in's wait, the camera restart, Focus following Animation effects). | Decided 30 Nov 2026, Asher: "All as suggested". D1-D4 built (below); D5 held while Asher asked about it |
+
+### The decisions, built
+
+30 Nov 2026, Asher: "All as suggested", on `claude/stream-wait-decisions`.
+
+| # | What | State | Where, and the test |
+|---|---|---|---|
+| D1 | **Stop trying** beside the filling button, for Go live and Fix all only. It stops as the next step would start (never inside one, so never inside Set up OBS), says "Stopping after this step" until then, and the strip says "Stopped. Everything done so far stays done: press Go live again to carry on." YouTube showing the stream (the tail) isn't stopped: OBS is already sending. A press too late for the last step is forgotten at the next run's start | ✅ | `StreamNightFlow.Step` / `StopTrying` / `ForgetStopTrying`, `StreamStoppedTrying`; `Stop_trying_stops_go_live_as_the_next_step_starts...`, `A_stop_trying_left_from_a_finished_run...`, `Stop_trying_shows_for_go_live_only...` |
+| D2 | **A still dot on the sidebar's Stream** while the work or the tail goes on, where a count would sit (the rail's corner when the sidebar is narrow). Race Control is unchanged | ✅ / 🧪 | `SidebarNavList.SetWorking`; `SidebarWorkingDotTests`; the drawing by eye only |
+| D3 | **Open it again** on the YouTube card while Sign in waits for the browser: stops the waiting sign-in and opens Google's page again, as the "still waiting" question's Yes does. Nothing moves (the director's turn) | 🧪 | `MainForm.OpenSignInAgain`; in the window, no test |
+| D4 | **The camera restart on its row only**: the Camera and OBS light in the working colour, "Restarting the camera (try 2 of 3)...", and the row's own Restart camera put away while it runs. Not the line or the strip | ✅ | `StreamPageControl.RowWorking`, `StreamRow.WorkingWords`, `StreamWiring.AutoRestartingWords`; `The_camera_restarting_itself_shows_on_its_row_only` |
+| D5 | **Focus following Animation effects**: Focus and Restore animate only with both Windows switches on (the older UI effects one they read, and Animation effects). The docs already said Animation effects off stills Focus; now it surely does | ✅ | `AppMotion.FocusMoves` in both places `MainForm.Focus` checked; `AppMotionTests` (Asher, 30 Nov 2026: "Add D5 and ship") |
+
+Found while building them:
+
+- **"Stopping after this step..." lost its dots on the button.** The app strips a trailing "..." from button captions, so the words are "Stopping after this step".
+- **`StreamRun` inside MainForm is MainForm's own method**, so the step type is written out in full there.
+- `One_click_leaves_an_obs_that_is_already_streaming_alone` failed once in 2 ms under load and passed alone three times and in its class: a timing-sensitive test, not this change.

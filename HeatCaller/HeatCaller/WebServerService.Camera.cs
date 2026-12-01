@@ -21,6 +21,18 @@ public sealed partial class WebServerService
     /// <summary>The photo finish the camera page works for - null until the host sets it, and the camera then says it isn't set up.</summary>
     public PhotoFinish? PhotoFinish { get; set; }
 
+    private long _cameraPageAskedTicks;
+
+    /// <summary>
+    /// When HeatCaller's own finish camera page last asked for shots (it
+    /// asks four times a second while open), or null for never.
+    /// WHY (30 Nov 2026, bug hunt 28 #3): that page keeps a webcam open in
+    /// the browser all night, and the stream camera's check blamed the
+    /// browser for a black stream camera (StreamWiring.CameraAppInUse).
+    /// </summary>
+    public DateTime? CameraPageAskedUtc =>
+        Interlocked.Read(ref _cameraPageAskedTicks) is var t and > 0 ? new DateTime(t, DateTimeKind.Utc) : null;
+
     /// <summary>Whether a request came from this PC itself.</summary>
     private static bool FromThisPc(HttpListenerContext context)
     {
@@ -57,6 +69,7 @@ public sealed partial class WebServerService
                 break;
 
             case "/api/camera/shots":
+                Interlocked.Exchange(ref _cameraPageAskedTicks, DateTime.UtcNow.Ticks);
                 _ = int.TryParse(context.Request.QueryString["after"], out var after);
                 WriteJson(context, photoFinish.AfterJson(after));
                 break;

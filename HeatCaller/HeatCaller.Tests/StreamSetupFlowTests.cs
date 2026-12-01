@@ -113,7 +113,14 @@ public sealed class StreamSetupFlowTests
 
         public IReadOnlyList<StreamRun.Id> Plan { get; private set; } = [];
 
-        public void RunStep(StreamRun.Report report) { lock (_gate) { Steps.Add(report); } }
+        public void RunStep(StreamRun.Report report)
+        {
+            lock (_gate) { Steps.Add(report); }
+            OnStep?.Invoke(report);
+        }
+
+        /// <summary>Something the test does as a step is said (D1: press Stop trying mid-run).</summary>
+        public Action<StreamRun.Report>? OnStep { get; set; }
 
         public void RunPlan(IReadOnlyList<StreamRun.Id> plan) => Plan = plan;
 
@@ -1201,6 +1208,58 @@ public sealed class StreamSetupFlowTests
         Assert.Equal(StreamRun.State.Person, last.State);
         Assert.Equal(OneClick.PickTheCamera, last.Words);
         Assert.Equal(StreamRun.Id.FillCamera, Started(rig)[^1]);
+    }
+
+    [Fact]
+    public async Task Stop_trying_stops_go_live_as_the_next_step_starts_and_makes_nothing_on_youtube()
+    {
+        // D1 (30 Nov 2026, Asher: "All as suggested"): between steps only.
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        fake.FollowsStartStop = true;
+        using var rig = new Rig(fake, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        rig.CollectionCurrent = false;
+        CamerasInObs(rig, ("Elgato Facecam 4K", Facecam));
+        GoLiveAnswers(rig);
+        rig.Screen.OnStep = r =>
+        {
+            if (r is { Id: StreamRun.Id.FillCamera, State: StreamRun.State.Running })
+            {
+                rig.Flow.StopTrying();
+            }
+        };
+
+        await Assert.ThrowsAsync<StreamStoppedTrying>(() => rig.Flow.GoLiveAsync(CancellationToken.None));
+
+        // The camera step it was at finished; nothing after it started.
+        Assert.Equal(StreamRun.Id.FillCamera, Started(rig)[^1]);
+        Assert.Equal(Facecam, CameraSet(rig));
+        Assert.Equal(0, rig.Google.Count(HttpMethod.Post, "/liveBroadcasts"));
+        Assert.Empty(rig.Sent("StartStream"));
+
+        // Pressed again, it carries on to the end; nothing is made twice.
+        rig.Screen.OnStep = null;
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+        Assert.Single(rig.Sent("CreateSceneCollection"));
+        Assert.Single(rig.Sent("StartStream"));
+    }
+
+    [Fact]
+    public async Task A_stop_trying_left_from_a_finished_run_does_not_stop_the_next_one()
+    {
+        var fake = StreamSetupObsSetupTests.StatefulObs(out _);
+        fake.FollowsStartStop = true;
+        using var rig = new Rig(fake, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        rig.CollectionCurrent = false;
+        CamerasInObs(rig, ("Elgato Facecam 4K", Facecam));
+        GoLiveAnswers(rig);
+
+        rig.Flow.StopTrying();
+        rig.Flow.ForgetStopTrying();
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Single(rig.Sent("StartStream"));
     }
 
     [Fact]

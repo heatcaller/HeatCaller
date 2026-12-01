@@ -327,8 +327,17 @@ const STYLE = `
    phone rotates to landscape the video should follow"). "body" in these
    rules puts them above the small window's own (html.hcheld, html.hcmini),
    which come later in this sheet. */
+/* WHY (30 Nov 2026, bug hunt 27 M3): the small video over the other tabs of
+   the home-screen app is the Live page in a frame, wider than it is tall and
+   under 500px, so inside it a phone held UPRIGHT matched this rule.
+   html.hcmini hides everything in that frame but its player ("body *"), and
+   body::after is not one of them, so the notice could cover the race video.
+   Only the top page marks a phone now (PHONE_MARK_JS), and the small frame
+   never draws the notice either way: the top page's covers it when the
+   phone really is sideways. :not(.hcmini) ties with the .hcwide rule below,
+   which comes later, so the wide video still hides the notice. */
 @media (orientation: landscape) and (max-height: 500px) and (hover: none) and (pointer: coarse) {
-  html.hc-phone body::after { content: "Turn your phone upright"; position: fixed; inset: 0; z-index: 9999;
+  html.hc-phone:not(.hcmini) body::after { content: "Turn your phone upright"; position: fixed; inset: 0; z-index: 9999;
                 display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center;
                 background: var(--bg); color: var(--text); font-size: 1.2rem; font-weight: 600; }
   html.hc-phone.hcwide body::after { display: none; }
@@ -2044,17 +2053,44 @@ export function videoGoesWide(watching: boolean, stopped: boolean, phone: boolea
   return watching && !stopped && phone;
 }
 
+/**
+ * Whether the Live page marks ITS OWN document wide (html.hcwide), given
+ * videoGoesWide's answer, whether it is the home-screen app's small window
+ * (html.hcmini), and whether the top page really is held sideways.
+ * WHY (30 Nov 2026, bug hunt 28): the wide rules sit under a "sideways"
+ * media query, and a frame's query is checked against the frame's own size.
+ * The small window is about 180 by 100, wider than tall, so with the phone
+ * UPRIGHT the rules matched inside it and hid its "Make the player bigger"
+ * and "Move the player to the other corner" buttons, leaving only Close.
+ * In the small window it is marked wide only when the phone is sideways.
+ * Plain JavaScript inside: it is put into the Live page as it is.
+ */
+export function frameGoesWide(wide: boolean, mini: boolean, topSideways: boolean): boolean {
+  return wide && (!mini || topSideways);
+}
+
+/**
+ * The address with a Watch ask (watch=1) taken off, the rest kept.
+ * WHY (30 Nov 2026, bug hunt 28): the home-screen app copied a fresh Live
+ * page's address, still carrying Home's watch=1, over its own history step,
+ * so Back onto it later opened a fresh Live that took it as a tap on Watch
+ * and docked the video the driver had closed. The tabs never keep or follow
+ * it now. Plain JavaScript inside: it is put into the tabs' code as it is.
+ */
+export function dropWatchAsk(path: string): string {
+  const q = path.indexOf("?");
+  if (q < 0) return path;
+  const h = path.indexOf("#", q);
+  const query = h < 0 ? path.slice(q + 1) : path.slice(q + 1, h);
+  const hash = h < 0 ? "" : path.slice(h);
+  const rest = query.split("&").filter((one) => one !== "" && one !== "watch=1");
+  return path.slice(0, q) + (rest.length > 0 ? "?" + rest.join("&") : "") + hash;
+}
+
 // Portrait only (7 Nov 2026, Asher: "disable landscape mode web app wide"):
 // ask the screen to stay upright. Only an installed app on Android grants
 // it; everywhere else it is refused, quietly, and the style's "Turn your
 // phone upright" covers a phone held sideways.
-const PORTRAIT_JS = `${CLOCK_JS}
-try {
-  if (screen.orientation && typeof screen.orientation.lock === 'function') {
-    const asked = screen.orientation.lock('portrait');
-    if (asked && typeof asked.catch === 'function') asked.catch(() => {});
-  }
-} catch (e) { /* not allowed here */ }
 // A phone: a touch screen whose short side is a phone's (screen, not window:
 // a laptop's window can be made as small as a phone, its screen can't).
 // WHY (30 Nov 2026, Asher: "it still shows turn your phone upright unless on
@@ -2062,10 +2098,21 @@ try {
 // the Live page in a small frame, wider than it is tall, so the frame took
 // itself for a phone on its side and covered the video with the notice. Only
 // the top page marks a phone now; its notice covers every frame under it.
-try {
+// WHY (30 Nov 2026, bug hunt 27 L12): its own piece now, so a page with no
+// other script (the clubs directory) can mark a phone too. Without it a phone
+// held sideways there showed the page sideways, never the notice.
+const PHONE_MARK_JS = `try {
   const hcTop = (function () { try { return window.top === window; } catch (e) { return false; } })();
   if (hcTop && (${isPhoneScreen.toString()})(screen.width, screen.height, navigator.maxTouchPoints || 0)) document.documentElement.classList.add('hc-phone');
-} catch (e) { /* no screen size: no notice */ }
+} catch (e) { /* no screen size: no notice */ }`;
+const PORTRAIT_JS = `${CLOCK_JS}
+try {
+  if (screen.orientation && typeof screen.orientation.lock === 'function') {
+    const asked = screen.orientation.lock('portrait');
+    if (asked && typeof asked.catch === 'function') asked.catch(() => {});
+  }
+} catch (e) { /* not allowed here */ }
+${PHONE_MARK_JS}
 // Free to turn, or held upright again (30 Nov 2026, Asher: the docked video
 // goes landscape when the phone turns, on Live only). Asked of the top page,
 // which is the one that asked to stay upright; refused quietly where a page
@@ -2586,8 +2633,16 @@ function hcVideoLink(v, label, spoken, from, primary) {
   a.target = '_blank';
   a.rel = 'noopener';
   a.setAttribute('aria-label', spoken);
-  a.addEventListener('click', () => hcCount('video_youtube_app'));
+  a.addEventListener('click', () => { hcCount('video_youtube_app'); hcHushForYouTube(); });
   return a;
+}
+// WHY (30 Nov 2026, bug hunt 27 L14): Open in YouTube left Listen playing,
+// here or in the Live page kept for it, so a phone that keeps a page's sound
+// going in the background gave the announcer twice, Listen's and the
+// stream's, about 20 s apart. Opening the video in YouTube is that tap's
+// sound, as Watch live is (one tap stops the other): Listen stops.
+function hcHushForYouTube() {
+  try { if (typeof hcHushListen === 'function') hcHushListen(); else if (typeof window.hcStopListen === 'function') window.hcStopListen(); } catch (e) { /* not listening */ }
 }
 // Said once under the link(s), so the jump to YouTube is no surprise.
 function hcVideoOnYouTubeNote() {
@@ -2670,7 +2725,8 @@ function hcVideoRefused(answered, state, stillMs, waitedMs, blocked) {
 // refused to start it with sound, or it was put back by itself. That tap
 // stops Listen too. box: the player, which the button sits over;
 // o.startMuted: play without sound (a player put back by itself, with no
-// tap to allow sound - bug hunt 19 #39: it never stops Listen).
+// tap to allow sound - bug hunt 19 #39: it never stops Listen);
+// o.onSound: told when Tap for sound is tapped.
 function hcVideoAutoplay(frame, box, o) {
   o = o || {};
   const say = (func, args) => {
@@ -2701,6 +2757,10 @@ function hcVideoAutoplay(frame, box, o) {
     // The video's sound is this tap's sound: Listen stops.
     try { if (typeof hcHushListen === 'function') hcHushListen(); else if (typeof window.hcStopListen === 'function') window.hcStopListen(); } catch (e) { /* not listening */ }
     say('unMute'); say('setVolume', [100]); say('playVideo');
+    // WHY (30 Nov 2026, bug hunt 28 lookback): the live player could not
+    // tell this tap had given it its sound, so Home's Watch took it as still
+    // muted and reloaded it, often muted again on an iPhone.
+    try { if (typeof o.onSound === 'function') o.onSound(); } catch (e) { /* the page's own business */ }
   });
   box.appendChild(sound);
   const heard = (e) => {
@@ -2860,7 +2920,9 @@ function hcVideoSheet(v, o) {
   out.href = hcVideoYouTube(v, from);
   out.target = '_blank';
   out.rel = 'noopener';
-  out.addEventListener('click', () => hcCount('video_youtube_app'));
+  // Listen stops here too (bug hunt 27 L14): before Play, on saving data,
+  // nothing else in this sheet has stopped it yet.
+  out.addEventListener('click', () => { hcCount('video_youtube_app'); hcHushForYouTube(); });
   sheet.appendChild(out);
 
   // SHARE THIS RACE (14 Nov 2026, stream overlay plan 7.4): the family's
@@ -4239,6 +4301,7 @@ function hcNorm(path) {
 function hcPathOf(path) {
   try { return hcNorm(new URL(path, location.origin).pathname); } catch (e) { return ''; }
 }
+const hcNoWatch = ${dropWatchAsk.toString()};
 function hcFrameFor(path) {
   const f = document.createElement('iframe');
   f.className = 'hcnext';
@@ -4397,7 +4460,9 @@ function hcSync() {
   let path = '';
   try { doc = hcShown.contentDocument; path = hcShown.contentWindow.location.pathname + hcShown.contentWindow.location.search + hcShown.contentWindow.location.hash; } catch (e) { return; }
   if (!doc) return;
-  if (hcInside(path)) history.replaceState(null, '', path);
+  // WHY (30 Nov 2026, bug hunt 28): see dropWatchAsk - a fresh Live's
+  // watch=1 was written over Home's history step here.
+  if (hcInside(path)) history.replaceState(null, '', hcNoWatch(path));
   if (doc.title) document.title = doc.title;
   const theirs = Array.from(doc.querySelectorAll('nav.tabs a'));
   const lit = doc.querySelector('nav.tabs a[aria-current]');
@@ -4420,15 +4485,36 @@ function hcBringBack() {
   if (old) hcLetGo(old);
   hcSync();
 }
-function hcGo(path) {
+// back: the move is Back through the tabs (popstate), not a tap. WHY (30 Nov
+// 2026, bug hunt 27 lookback): Home's Watch leaves ?watch=1 in the bar's own
+// address, so Back onto Live later counted as "asked to watch" - Back alone
+// stopped Listen and popped the video up. Only a tap passes the ask on.
+function hcGo(path, back) {
   if (!hcInside(path)) return;
   if (hcKept) {
     let keptPath = hcHeldPath;
     if (hcKept !== 'self') { try { keptPath = hcKept.contentWindow.location.pathname; } catch (e) { keptPath = ''; } }
-    if (keptPath !== '' && hcPathOf(keptPath) === hcPathOf(path)) { hcBringBack(); return; }
+    if (keptPath !== '' && hcPathOf(keptPath) === hcPathOf(path)) {
+      const w = hcKept === 'self' ? window : hcKept.contentWindow;
+      hcBringBack();
+      // WHY (30 Nov 2026, bug hunt 27 L13): Home's Watch (/live?watch=1),
+      // tapped with Listen kept or held, brought the Live page back just as
+      // it was - still listening, no video - since ?watch=1 was dropped
+      // here and the page never saw it. It is now passed on, and the Live
+      // page does what its own Watch live does: Listen stops and the video
+      // docks and plays.
+      if (!back && /[?&]watch=1(&|#|$)/.test(path)) {
+        try { if (w && typeof w.hcWatchAsked === 'function') w.hcWatchAsked(); } catch (e) { /* not the Live page */ }
+      }
+      return;
+    }
   }
   if (hcComing) hcComing.remove();
-  hcComing = hcFrameFor(path);
+  // WHY (30 Nov 2026, bug hunt 28): only the kept page looked at back, so
+  // Back onto an address still saying watch=1, with Live not kept (the
+  // video closed), loaded a fresh Live that docked the video by itself.
+  // Back loads it without the ask.
+  hcComing = hcFrameFor(back ? hcNoWatch(path) : path);
 }
 window.hcGo = hcGo;
 // BACK THROUGH THE TABS (14 Nov 2026, driver phone plan item 18): the bar's
@@ -4446,11 +4532,11 @@ try {
       if (hcHeldOnce === '' || hcPathOf(path) === hcPathOf(hcHeldOnce) || !hcInside(path)) return;
       hcHold(hcHeldOnce);
       if (typeof hcCount === 'function') hcCount('back_used');
-      hcGo(path);
+      hcGo(path, true);
       return;
     }
     if (hcHeld && hcPathOf(path) === hcPathOf(hcHeldPath)) { hcUnhold(); return; }
-    if (hcInside(path)) { if (typeof hcCount === 'function') hcCount('back_used'); hcGo(path); }
+    if (hcInside(path)) { if (typeof hcCount === 'function') hcCount('back_used'); hcGo(path, true); }
   });
 } catch (e) { /* no window events here */ }
 function hcTop() {
@@ -10313,15 +10399,50 @@ const LIVE_VIDEO_JS = `
   })();
   function drawWide(leaving) {
     const wide = !leaving && (${videoGoesWide.toString()})(shown !== null, gone, PHONE);
-    try { document.documentElement.classList.toggle('hcwide', wide); } catch (e) { /* no class list here */ }
+    // WHY (30 Nov 2026, bug hunt 28): see frameGoesWide - upright, the small
+    // window's own sideways rules hid all its buttons but Close. The page
+    // holding it is still marked as before: its rules are checked against
+    // the real screen.
+    const mine = FRAMED && htmlHas('hcmini') ? (${frameGoesWide.toString()})(wide, true, topSideways()) : wide;
+    try { document.documentElement.classList.toggle('hcwide', mine); } catch (e) { /* no class list here */ }
     let top = window;
     try { if (FRAMED) { parent.document.documentElement.classList.toggle('hcwide', wide); top = parent; } } catch (e) { /* no bar's page */ }
     if (!PHONE) return;
     try { if (typeof top.hcTurnFree === 'function') top.hcTurnFree(wide); } catch (e) { /* not allowed here */ }
   }
+  // The top page's own screen, held sideways (the style's wide rule).
+  const SIDEWAYS = '(orientation: landscape) and (max-height: 500px)';
+  function topSideways() {
+    try { return parent.matchMedia(SIDEWAYS).matches === true; } catch (e) { return false; }
+  }
+  // Turned while the small window shows: drawn again for the new way up.
+  // WHY (30 Nov 2026, bug hunt 28 lookback): the query belongs to the
+  // home-screen app's page, which stays open all night, and the listener
+  // was never taken off, so every Live page that was let go stayed in the
+  // phone's memory through it. It is taken off as this page goes, and put
+  // back if the page comes back from the browser's back-forward store.
+  const turned = () => { if (htmlHas('hcmini')) drawWide(); };
+  let turnQuery = null;
+  function hearTurns(on) {
+    try {
+      if (on && turnQuery === null && FRAMED) {
+        const q = parent.matchMedia(SIDEWAYS);
+        if (typeof q.addEventListener === 'function') q.addEventListener('change', turned);
+        else if (typeof q.addListener === 'function') q.addListener(turned);
+        else return;
+        turnQuery = q;
+      } else if (!on && turnQuery !== null) {
+        const q = turnQuery;
+        turnQuery = null;
+        if (typeof q.removeEventListener === 'function') q.removeEventListener('change', turned);
+        else if (typeof q.removeListener === 'function') q.removeListener(turned);
+      }
+    } catch (e) { /* no screen to ask */ }
+  }
+  hearTurns(true);
   try {
-    window.addEventListener('pagehide', () => drawWide(true));
-    window.addEventListener('pageshow', (e) => { if (e && e.persisted) drawWide(); });
+    window.addEventListener('pagehide', () => { hearTurns(false); drawWide(true); });
+    window.addEventListener('pageshow', (e) => { if (e && e.persisted) { hearTurns(true); drawWide(); } });
   } catch (e) { /* no page events here */ }
   function dockClass() {
     return 'hcdock' + (small ? ' small' : '') + (corner() ? ' left' : '');
@@ -10418,6 +10539,47 @@ const LIVE_VIDEO_JS = `
     small = was === 'small';
     open(liveId, false);
   };
+  // WHY (30 Nov 2026, bug hunt 27 L13): Home's Watch tapped while this page
+  // was kept for its Listen (the home-screen app) or holding the bar (a
+  // phone's browser) brought this page back still listening and with no
+  // video, so the driver had to tap Watch live again. The tabs now pass the
+  // ask on, and it is taken as a tap on Watch live (one tap stops the
+  // other): Listen stops and the video docks with its sound. A Listen tap
+  // that gave the video up earlier is overruled, as Watch live overrules it.
+  let watchAsked = false;
+  // The player on show was put back by itself, muted (open, byTap false).
+  let shownQuiet = false;
+  window.hcWatchAsked = () => {
+    listenShut = false;
+    if (shown !== null) {
+      // WHY (30 Nov 2026, bug hunt 28): a player put back by itself plays
+      // muted, and it was left as it was here, so this tap stopped Listen
+      // and left silence, under a note still saying Listen was on. It is
+      // opened again as a tap: with its sound, and the note says Listen is
+      // off. One already opened by a tap keeps playing as it is.
+      // WHY (30 Nov 2026, bug hunt 28 lookback): only a player still muted
+      // and still showing tonight's live stream is opened again. One the
+      // driver gave its sound with Tap for sound was reloaded mid-race (on
+      // an iPhone, often muted again), and a stream that had stopped was
+      // put back as if live, over its "The stream has stopped." card.
+      if (shownQuiet && !gone && shown === liveId) {
+        keep(small ? 'small' : 'open');
+        open(shown, true);
+        return;
+      }
+      try { if (typeof window.hcStopListen === 'function') window.hcStopListen(); } catch (e) { /* not listening */ }
+      return;
+    }
+    if (!liveId || liveOpenOnly || raceOpen()) {
+      // No stream to dock yet: Listen stops all the same, and the next look
+      // docks the video once the stream is on, as Home's Watch link does.
+      try { if (typeof window.hcStopListen === 'function') window.hcStopListen(); } catch (e) { /* not listening */ }
+      watchAsked = true;
+      return;
+    }
+    keep(small ? 'small' : 'open');
+    open(liveId, true);
+  };
   function open(id, byTap) {
     if (!id || liveOpenOnly) return;
     hcCount('video_live_opened');
@@ -10433,6 +10595,7 @@ const LIVE_VIDEO_JS = `
     // by itself, and a muted one never talks over Listen.
     const listenOn = typeof window.hcListening === 'function' && window.hcListening() === true;
     const quiet = !byTap;
+    shownQuiet = quiet;
     f.src = HC_YT + '/embed/' + encodeURIComponent(id) + '?autoplay=1' + (quiet ? '&mute=1' : '') + '&playsinline=1&controls=0&enablejsapi=1&rel=0&origin=' + encodeURIComponent(location.origin);
     f.title = 'Live stream, ' + CLUB_NAME;
     f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
@@ -10440,7 +10603,7 @@ const LIVE_VIDEO_JS = `
     f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     box.appendChild(f);
     dock.appendChild(box);
-    hcVideoAutoplay(f, box, { startMuted: quiet });
+    hcVideoAutoplay(f, box, { startMuted: quiet, onSound: () => { if (shown === id) shownQuiet = false; } });
     // On the video's own corner, so the note above it never sits under them.
     box.appendChild(controls());
     const notes = [lowLatency ? 'The video runs a few seconds behind the timing.' : 'The video runs about 20 s behind the timing.'];
@@ -10564,10 +10727,11 @@ const LIVE_VIDEO_JS = `
       const was = kept();
       const asked = /[?&]watch=1(&|$)/.test(location.search || '');
       // Not for a Watch link given up by a tap on Listen (listenShut).
-      if ((asked && !listenShut) || was === 'open' || was === 'small') {
+      if (((asked || watchAsked) && !listenShut) || was === 'open' || was === 'small') {
         small = was === 'small';
         open(liveId, false);
       }
+      watchAsked = false;
       // Asked once, honoured once (15 Nov 2026, bug hunt 21 #23): left on
       // the address, ?watch=1 docked the player again a minute after it
       // was closed, every minute. Taken off as follow= and from= are.
@@ -11169,7 +11333,12 @@ const LISTEN_JS = `
 
       lastRun = said.run;
       lastN = said.n;
-      at = follows ? nextAt : now + streamAhead;
+      // WHY (30 Nov 2026, bug hunt 28): a stretch after a skipped number
+      // (a silence never sent) was put at now + the cushion whatever was
+      // still playing, so two fetched together after a hiccup played over
+      // each other. It waits for the one before it to end; the too-far-
+      // behind check below still bounds the wait.
+      at = follows ? nextAt : Math.max(nextAt, now + streamAhead);
     } else {
       lastRun = null;
       lastN = -1;
@@ -12839,7 +13008,8 @@ function homeLiveDraw() {
     a.rel = 'noopener';
     a.textContent = '\\u{1F534} Live on YouTube now \\u00b7 Open in YouTube';
     a.setAttribute('aria-label', 'Open the club\\u2019s live stream in YouTube');
-    a.addEventListener('click', () => hcCount('video_youtube_app'));
+    // Listen, kept on Live, stops (30 Nov 2026, bug hunt 27 L14).
+    a.addEventListener('click', () => { hcCount('video_youtube_app'); hcHushForYouTube(); });
     const note = hcVideoOnYouTubeNote();
     note.classList.add('hcvlive');
     note.setAttribute('data-live', want);
@@ -21994,11 +22164,18 @@ export function pausedPage(club: string, clubName: string, _context: PageContext
  * THE CLUB DIRECTORY, /clubs (19 Nov 2026, cross-club index phases 1 and
  * 2 - see directory.ts): the listed clubs, each a tile to its own pages,
  * with "Racing now" and its next night. Never a driver. HeatCaller's own
- * default look and the Pit Wall kit's tiles and pills; no script, so
- * nothing is kept in the browser. It reloads itself every 30 seconds so a
- * "Racing now" left open does not outlive the race by much.
+ * default look and the Pit Wall kit's tiles and pills. Nothing is kept in
+ * the browser. It reloads itself every 30 seconds so a "Racing now" left
+ * open does not outlive the race by much.
+ *
+ * WHY (30 Nov 2026, bug hunt 27 L12): it had no script at all, so nothing
+ * marked a phone (html.hc-phone) and a phone held sideways showed the page
+ * sideways instead of "Turn your phone upright", as every other page does.
+ * It now carries the one small check that marks a phone (PHONE_MARK_JS),
+ * under the page's nonce - the policy blocks any script without it - and
+ * still nothing else: no storage, no requests.
  */
-export function directoryPage(entries: readonly DirectoryEntry[]): string {
+export function directoryPage(entries: readonly DirectoryEntry[], nonce = ""): string {
   const tiles = entries.map((entry) => {
     const badge = entry.racingNow ? ' <span class="pill running">Racing now</span>' : "";
     const racing = entry.racingNow && entry.racing !== "" ? `<span>${escapeHtml(entry.racing)}</span>` : "";
@@ -22027,6 +22204,7 @@ ${NO_ZOOM_HEAD}
 .dirs .tile span:not(.pill) { font-size: 0.9rem; }
 .dirnone { padding: 4px 16px; color: var(--muted); }
 </style>
+<script nonce="${escapeHtml(nonce)}">${PHONE_MARK_JS}</script>
 </head>
 <body>
 <div class="wrap">

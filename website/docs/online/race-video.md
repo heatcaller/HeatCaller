@@ -56,7 +56,7 @@ Under the lights, a strip says what **Go live** and **Test the stream** are doin
 
 **The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live and everything works, the rows fold away and the six lights under the buttons stand for them. **Show each part** under the lights shows the rows again, and **Hide each part** folds them; a row you open and close again folds back by itself.
 
-Under the rows, a line reminds you: "This event is streamed: put the notice on the door (Print the notice, under Sound), and keep the camera off the pits."
+At the top of the page, a line reminds you: "This event is streamed: put the notice on the door, and keep the camera off the pits." **Print the notice** is under it.
 
 On **Race Control**, the Next Up bar has a **STREAM** block with the worst light's words in its color, or "All good". Click it to open the **Stream** page. The **Ready to race** checklist has a line for the stream too: "test the stream (Stream page)" until **Test the stream** has passed tonight.
 
@@ -92,13 +92,13 @@ While you're live, what viewers see comes first. If the camera goes black or fre
 
 From the moment OBS connects, live or not, HeatCaller checks every few seconds:
 
-- **The camera.** Whether the camera is still plugged in, and whether its picture is moving, frozen or black. Pull the cord and the **Camera and OBS** light says "The camera (Elgato Facecam 4K) isn't plugged in, or Windows can't see it" within seconds. It also says when OBS stops giving HeatCaller a picture from the camera at all. When OBS gives no picture, the **Camera** card says "No picture from OBS" rather than keeping the last one, and if an app that takes the camera for itself is open on this laptop, such as Elgato Studio, the light names it. Plug the club's camera back in after HeatCaller put another one on the stream and it goes back by itself within seconds. Before you go live, when the light is amber with **Restart camera**, HeatCaller presses it for you, up to three times, half a minute apart, and says so ("HeatCaller restarted the camera by itself (try 1 of 3)."). It waits while an app such as Elgato Studio may be holding the camera, and restarts it once that app is closed. While you're live, when the light is red, it leaves **Restart camera** to you, since a restart shows a second of black.
+- **The camera.** Whether the camera is still plugged in, and whether its picture is moving, frozen or black. Pull the cord and the **Camera and OBS** light says "The camera (Elgato Facecam 4K) isn't plugged in, or Windows can't see it" within seconds. It also says when OBS stops giving HeatCaller a picture from the camera at all. When OBS gives no picture, the **Camera** card says "No picture from OBS" rather than keeping the last one, and if Windows says an app on this laptop is using a camera right now, the light names it. That is only with OBS on this laptop, and an app merely running in the tray is not named. Windows doesn't say which camera an app has, so only a camera maker's own app (Elgato Studio, Elgato Camera Hub, NVIDIA Broadcast, Logi Tune or Logi Capture) is named as holding the camera. Any other app, such as Microsoft Teams or Zoom on the laptop's own webcam, is named as one that "may be using it". HeatCaller's own finish camera page in your browser is never named as holding the stream camera. Plug the club's camera back in after HeatCaller put another one on the stream and, before you go live, it goes back by itself within seconds. While you're live or racing it isn't swapped in by itself, since the switch can show black: the page says "Your camera (Elgato Facecam 4K) is back. The stream stays on the camera it's on now: press Find cameras between races to put yours back." A laptop camera you pick in OBS yourself is left alone. Before you go live, when the light is amber with **Restart camera**, HeatCaller presses it for you, up to three times, half a minute apart, and says so ("HeatCaller restarted the camera by itself (try 1 of 3)."). While it restarts it, the **Camera and OBS** row's light is in the accent color and says "Restarting the camera (try 1 of 3)...", and the row's own **Restart camera** button is put away until it's done. After three tries it leaves it to you until the picture is back. It waits while a camera maker's app such as Elgato Studio is using the camera, and restarts it once that app is closed. An app that only "may be using it" doesn't hold the restarts back, and if you close it after the three tries, HeatCaller tries once more. It doesn't restart the camera while **Go live**, **Set up OBS** or **Fix all** is running. While you're live, when the light is red, it leaves **Restart camera** to you, since a restart shows a second of black. If OBS opens on **That's it for tonight** or **Be right back** from last time, which have no camera, HeatCaller puts **Starting soon** up before you go live, so the camera can be checked, and says so. That's only while OBS isn't streaming or recording, and only with **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** ticked under **Advanced**: without it, the words ask you to press **Starting soon** under **What people see**.
 - **OBS and YouTube.** When OBS loses YouTube it says OBS is reconnecting; if OBS tries again and gives up, the stream stops and the **OBS to YouTube** light says so, with **Go live**, for half an hour.
 - **The rest of the chain:** the sound, YouTube's own word on the broadcast, tonight's link and what drivers' phones are offered.
 
 While you're live, a problem with any of these is red. Before you go live, a camera problem is amber, so setting up with the lens cap on doesn't shout at you. Each change in the camera is written to the log, for example "The camera (Elgato Facecam 4K) isn't in OBS's list of cameras: unplugged?".
 
-**On every page.** While you're live, a red light shows as a strip across the top of HeatCaller, whichever page you're on, with **Open Stream** and **Dismiss**. The strip is in HeatCaller's own colours, with a red or amber stripe down its left edge. An amber light shows there only if it turned amber after the stream went live: a warning that was already there when you went live stays on the **Stream** page. The strip goes when the light is green again. Once you've been live, a red light keeps showing there after the stream stops (OBS closed, or OBS giving up on YouTube). If HeatCaller isn't the window in front when the strip goes red, its taskbar button flashes. **Dismiss** hides the problem the strip is showing; a different problem, or the same one back after it cleared, shows again. With race video off, the strip never shows.
+**On every page.** While you're live, a red light shows as a strip across the top of HeatCaller, whichever page you're on, with **Open Stream** and **Dismiss**. The strip is in HeatCaller's own colours, with a red or amber stripe down its left edge. An amber light shows there only if it turned amber after the stream went live: a warning that was already there when you went live stays on the **Stream** page. The strip goes when the light is green again. Once you've been live, a red light keeps showing there after the stream stops (OBS closed, or OBS giving up on YouTube). If HeatCaller isn't the window in front when the strip goes red, its taskbar button flashes. **Dismiss** hides the problem the strip is showing, while you visit the **Stream** page too, and while a count in it ticks over (seconds without sound, frames skipped). A different problem, or the same one back after it cleared, shows again. With race video off, the strip never shows.
 
 After **Stop**, the guide shows **Stream ended**: how long the stream ran, the most watching, where **Copy chapters** is, and the night's problems, for example "2 problems tonight: Camera and OBS 1:12 (Restart camera), Upload 0:20". It stays until you go live again.
 
@@ -171,6 +171,10 @@ When it's your turn, nothing moves: the line and the light turn amber. In the mi
 
 After OBS starts sending, YouTube takes 10 to 30 seconds to show the stream. **Stop** and **Be right back** are back straight away, but the line and the **YouTube** light keep going until YouTube says the stream is live. If it hasn't after a minute, the words say "YouTube hasn't shown the stream yet. Check YouTube Studio."
 
+**Stop trying**, beside the button while **Go live** or a **Fix both** works, stops it as its next step would start, never part-way through one, so OBS is never left half set up. The button says "Stopping after this step" until then. Everything done so far stays done: press **Go live** again to carry on. After **Fix both** or **Fix all**, the words say to press the Fix button again instead, since that doesn't go live.
+
+While **Go live** works, the **Stream** page's name in the sidebar has a small still dot, so you can see it's still going from **Race Control** or any other page. The dot goes when it's done.
+
 **Set up OBS**, **Measure**, **Lower the quality** and **Use the club's stream key instead** show the same while they work.
 
 If **Animation effects** is off in Windows (**Settings → Accessibility → Visual effects**), nothing moves: the line and the light change color, and the words and the button still say each step.
@@ -207,13 +211,13 @@ There are two ways to run YouTube, and both work fully.
 
 ### Sign in once
 
-Press **Sign in with YouTube**. Your browser opens at Google's sign-in; come back to HeatCaller when it says so. The card then says which channel and which laptop, for example "Signed in as Thunder Valley RC on RACE-LAPTOP."
+Press **Sign in with YouTube**. Your browser opens at Google's sign-in; come back to HeatCaller when it says so. While HeatCaller waits, the card says "Waiting for the browser...". If you closed that browser tab, or it never opened, press **Open it again**. The card then says which channel and which laptop, for example "Signed in as Thunder Valley RC on RACE-LAPTOP."
 
 Signed in, **Go live** makes the broadcast, gives OBS the stream key and knows the moment YouTube went live, so races line up from YouTube's own start without a nudge. The sign-in stays on this laptop and is never sent to the relay.
 
 - **Switch channel** signs in again, for a different channel or Brand Account.
 - **Sign out** removes the sign-in from this laptop.
-- **Schedule tonight's stream** puts tonight's broadcast on the channel as Upcoming, from the first race (or an hour from now). **Go live** then uses it.
+- **Schedule tonight's stream** puts tonight's broadcast on the channel as Upcoming, from the first race (or an hour from now). **Go live** then uses it. The button is hidden while tonight's stream is going out.
 - Signing in on a second laptop may sign the first one out of YouTube. A new laptop needs its own sign-in.
 
 These settings apply to the broadcasts HeatCaller makes:
@@ -316,7 +320,7 @@ The row shows the level, for example "Level -14 LUFS · peak -3 dB · OBS is lis
 
 ### This event is streamed
 
-The page reminds you, under the rows, to put a notice on the door and to keep the camera off the pits. **Print the notice** opens a page to print, "This event is streamed", saying the club streams tonight's racing and that anyone who'd rather not be on the stream should tell the race director.
+The page reminds you, at its top, to put a notice on the door and to keep the camera off the pits. **Print the notice**, under that line, opens a page to print, "This event is streamed", saying the club streams tonight's racing and that anyone who'd rather not be on the stream should tell the race director.
 
 ## The Drivers' phones row
 
@@ -384,7 +388,9 @@ What each light says when it isn't green, and what to do.
 | "The camera ... isn't plugged in, or Windows can't see it." | Plug the camera back in. When OBS can see another camera, the light also offers **Find cameras**, which puts that camera on the stream until yours is back. |
 | "The camera picture has frozen." or "The camera picture is black." | Check the camera's cable and cover, or press **Restart camera**. |
 | "OBS isn't giving HeatCaller a picture from the camera." | Check the camera is plugged in, or press **Restart camera**. |
-| "... Elgato Studio is open and may be using the camera: close it, then press Restart camera." | Most webcams work with one app at a time. Close the app it names (Elgato Studio, Elgato Camera Hub, the Windows Camera app, Teams, Zoom and others), including from the tray, then press **Restart camera**. |
+| "... Elgato Studio is using the camera: close it, then press Restart camera." | Most webcams work with one app at a time. Close the app it names, including from the tray, then press **Restart camera**. |
+| "... Microsoft Teams may be using it: if the picture doesn't come back, close that app, then press Restart camera." | That app has a camera open, but maybe not this one. HeatCaller still restarts the camera by itself. If the picture stays black, close the app, then press **Restart camera**. |
+| "Restarting the camera didn't finish: OBS may have the camera turned off. ..." | Press **Restart camera** again, or turn the camera on in OBS. |
 | The **Camera** card says "No picture from OBS". | OBS has stopped giving a picture of the camera. The light beside it says why. |
 | "This laptop is struggling to stream and time at once ..." | Press **Lower the quality**, or stream from a second PC. |
 | "... is connected. Press Set up OBS ..." | Press **Set up OBS**. |

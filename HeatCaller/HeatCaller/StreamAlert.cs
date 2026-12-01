@@ -13,8 +13,8 @@ namespace HeatCaller;
 /// </summary>
 public static class StreamAlert
 {
-    /// <summary>What the strip shows: its light (red or amber) and its words.</summary>
-    public sealed record Alert(StreamChain.Light Light, string Words);
+    /// <summary>What the strip shows: its light (red or amber), its words, and the link it is about (null when not known).</summary>
+    public sealed record Alert(StreamChain.Light Light, string Words, StreamChain.LinkId? Link = null);
 
     /// <summary>
     /// The strip, or null for none. Never with race video off (a club that
@@ -39,16 +39,22 @@ public static class StreamAlert
     /// that may show are picked first, then the worst of those.
     /// </remarks>
     /// <param name="seenAtGoingLive">The amber lights seen at going live and what each said (SeenAtGoingLive); null for none.</param>
+    /// <param name="dismissed">The problem the director dismissed, still the same problem (KeepDismissed); null for none.</param>
     public static Alert? For(IReadOnlyList<StreamChain.Status> chain, bool videoOn, bool live, bool wentLiveThisRun, bool onStreamPage,
-        IReadOnlyDictionary<StreamChain.LinkId, string>? seenAtGoingLive = null)
+        IReadOnlyDictionary<StreamChain.LinkId, string>? seenAtGoingLive = null, Alert? dismissed = null)
     {
         if (!videoOn || onStreamPage || chain.Count == 0)
         {
             return null;
         }
 
-        var mayShow = chain.Where(s => s.Light == StreamChain.Light.Red ? live || wentLiveThisRun
-            : s.Light == StreamChain.Light.Amber && live && !SeenBefore(s, seenAtGoingLive)).ToList();
+        // WHY (30 Nov 2026, bug hunt 27 L7): the dismissed light is left out
+        // here, before the worst is picked, so a worse problem on another
+        // link coming and going no longer ends the dismiss. Before, the strip
+        // compared only the one worst light with the dismissed one, so any
+        // other light taking the strip for a moment brought the dismissed
+        // problem straight back once it went.
+        var mayShow = MayShow(chain, live, wentLiveThisRun, seenAtGoingLive).Where(s => !SameProblem(s, dismissed)).ToList();
         var shows = mayShow.Count > 0;
         var worst = shows ? StreamChain.Worst(mayShow) : chain[0];
 
@@ -59,8 +65,46 @@ public static class StreamAlert
         // again every second for as long as it showed. The part that counts
         // is left out here, as on the Stream page (bug hunt 26 #31); the
         // Stream page's own row still has it.
-        return shows ? new Alert(worst.Light, $"Stream · {worst.Name}: {StreamChain.SteadyWords(worst.Words)}") : null;
+        return shows ? new Alert(worst.Light, StripWords(worst), worst.Link) : null;
     }
+
+    /// <summary>The lights the strip may show, the Stream page or not: a red once the stream has been live, an amber new since going live.</summary>
+    private static IEnumerable<StreamChain.Status> MayShow(IReadOnlyList<StreamChain.Status> chain, bool live, bool wentLiveThisRun,
+        IReadOnlyDictionary<StreamChain.LinkId, string>? seenAtGoingLive) =>
+        chain.Where(s => s.Light == StreamChain.Light.Red ? live || wentLiveThisRun
+            : s.Light == StreamChain.Light.Amber && live && !SeenBefore(s, seenAtGoingLive));
+
+    /// <summary>What the strip says for a light.</summary>
+    private static string StripWords(StreamChain.Status light) => $"Stream · {light.Name}: {StreamChain.SteadyWords(light.Words)}";
+
+    /// <summary>Whole numbers in a light's words: "31", "2.5", "3,000", "8:15".</summary>
+    private static readonly System.Text.RegularExpressions.Regex Numbers =
+        new(@"\d+(?:[.,:]\d+)*", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Words with every number taken out, so a count that ticks is still the same problem.</summary>
+    internal static string WithoutNumbers(string words) => Numbers.Replace(words, "#");
+
+    /// <summary>
+    /// Whether a light now is the problem the director dismissed: the same
+    /// link, the same light, and the same words once numbers are taken out.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 27 L8): Dismiss compared the strip's exact
+    /// words, and some lights carry a number that changes every second or
+    /// so: "no sound for 31 seconds", "skipped 2.5% of frames", "posts take
+    /// 4 s". So "The stream has had no sound for 31 seconds while racing"
+    /// came back a second after Dismiss as "32 seconds", and flashed the
+    /// taskbar again. The numbers are taken out of all the words rather
+    /// than a list of lights, so words that come from elsewhere (YouTube's
+    /// own) are covered too. The light stays in: the same camera words go
+    /// from amber to red once a race is on air, and that shows again. A
+    /// different problem on the same link has other words, and shows.
+    /// </remarks>
+    internal static bool SameProblem(StreamChain.Status light, Alert? dismissed) =>
+        dismissed is not null
+        && (dismissed.Link is not { } link || link == light.Link)
+        && light.Light == dismissed.Light
+        && WithoutNumbers(StripWords(light)) == WithoutNumbers(dismissed.Words);
 
     /// <summary>An amber light that was amber, saying the same thing, when the stream went live.</summary>
     private static bool SeenBefore(StreamChain.Status light, IReadOnlyDictionary<StreamChain.LinkId, string>? seenAtGoingLive) =>
@@ -156,8 +200,9 @@ public static class StreamAlert
     }
 
     /// <summary>
-    /// The strip the director dismissed, kept while the strip would still say
-    /// exactly that; null once it says anything else or goes.
+    /// The strip the director dismissed, kept while that light is still the
+    /// same problem (SameProblem) and the strip could still show it; null
+    /// once the problem changes or clears.
     /// </summary>
     /// <remarks>
     /// WHY (30 Nov 2026, Asher: "add a button to dismiss the banner on race
@@ -167,13 +212,47 @@ public static class StreamAlert
     /// hides that one problem only: a different problem, a change of light,
     /// or the same problem back after it cleared, shows again, so a dismiss
     /// never hides something new.
+    /// WHY (30 Nov 2026, bug hunt 27 L7): the dismiss was kept only while the
+    /// strip showed that very problem, and the strip never shows on the
+    /// Stream page. So opening Stream (or pressing Open Stream) to look at
+    /// the problem forgot the dismiss, and coming back put the same strip up
+    /// again, flashing the taskbar if it was red. This asks the lights
+    /// themselves, the Stream page or not: the dismiss ends only when the
+    /// problem changes, or clears for real (the light stops being red or
+    /// amber, or an amber once the stream is no longer live), or race video
+    /// is turned off. A red that stays after the stream stops still shows
+    /// on the strip, so its dismiss stays too: ending it there would undo a
+    /// Dismiss pressed after the stream stopped.
     /// </remarks>
-    public static Alert? KeepDismissed(Alert? alert, Alert? dismissed) =>
-        alert is not null && alert == dismissed ? dismissed : null;
+    public static Alert? KeepDismissed(IReadOnlyList<StreamChain.Status> chain, bool videoOn, bool live, bool wentLiveThisRun,
+        IReadOnlyDictionary<StreamChain.LinkId, string>? seenAtGoingLive, Alert? dismissed) =>
+        dismissed is not null && videoOn && MayShow(chain, live, wentLiveThisRun, seenAtGoingLive).Any(s => SameProblem(s, dismissed))
+            ? dismissed
+            : null;
 
-    /// <summary>What the strip shows once a dismissed one (KeepDismissed) is taken off.</summary>
-    public static Alert? Showing(Alert? alert, Alert? dismissed) =>
-        alert is not null && alert == dismissed ? null : alert;
+    /// <summary>One tick of the strip: what it shows, the dismiss still kept, and whether it has just gone red (the taskbar flashes once then).</summary>
+    public sealed record Tick(Alert? Shows, Alert? Dismissed, bool Flash);
+
+    /// <summary>
+    /// One tick of the strip, worked out from the lights, what it showed last
+    /// tick (<paramref name="shown"/>) and the dismiss (<paramref name="dismissed"/>).
+    /// The window keeps Shows and Dismissed and hands them back next tick.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 27 L7 and L8): the window worked out the
+    /// strip, then the dismiss from the strip, so a strip hidden only because
+    /// the Stream page was showing ended the dismiss. Here the dismiss is
+    /// kept from the lights first, and only then is the strip hidden for the
+    /// Stream page. A dismissed problem never shows, so it never flashes the
+    /// taskbar a second time.
+    /// </remarks>
+    public static Tick Next(IReadOnlyList<StreamChain.Status> chain, bool videoOn, bool live, bool wentLiveThisRun, bool onStreamPage,
+        IReadOnlyDictionary<StreamChain.LinkId, string>? seenAtGoingLive, Alert? shown, Alert? dismissed)
+    {
+        var kept = KeepDismissed(chain, videoOn, live, wentLiveThisRun, seenAtGoingLive, dismissed);
+        var shows = For(chain, videoOn, live, wentLiveThisRun, onStreamPage, seenAtGoingLive, kept);
+        return new Tick(shows, kept, JustWentRed(shown, shows));
+    }
 
     /// <summary>Whether the strip has just gone red (it flashes the taskbar once then).</summary>
     public static bool JustWentRed(Alert? before, Alert? now) =>

@@ -517,7 +517,7 @@ public sealed class BugHunt26_StreamPageTests
 
         // So the fix guide never says HeatCaller can do it itself.
         var rows = StreamPageLayout.Rows(StreamChain.For(notSetUp with { Obs = StreamChain.ObsState.Streaming }), new StreamPageLayout.GraphicsFacts(true, true, "x", true, 0, 0));
-        Assert.DoesNotContain(StreamPageLayout.FixSteps(rows, _ => true), s => s.Row == StreamPageLayout.Row.CameraAndObs && s.ByItself);
+        Assert.DoesNotContain(StreamPageLayout.FixSteps(rows, _ => true, obsItselfWrong: true), s => s.Row == StreamPageLayout.Row.CameraAndObs && s.ByItself);
     }
 
     [Fact]
@@ -737,7 +737,7 @@ public sealed class BugHunt26_StreamPageTests
         Assert.Equal(YouTubeWords.YesterdaysStillLive, Link(input, StreamChain.LinkId.YouTube).Words);
 
         var rows = StreamPageLayout.Rows(StreamChain.For(input), Facts().Graphics);
-        var steps = StreamPageLayout.FixSteps(rows, _ => true);
+        var steps = StreamPageLayout.FixSteps(rows, _ => true, StreamPageLayout.ObsItselfWrong(input));
         var main = StreamPageLayout.Main(input.VideoOn, live: false, beRightBackOn: false, steps, viewersSeeIt: false);
 
         Assert.NotEqual(StreamPageLayout.MainAction.Stop, main.Action);

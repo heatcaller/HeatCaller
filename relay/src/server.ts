@@ -2974,7 +2974,10 @@ export class Relay {
         this.directoryVisits?.count();
       }
 
-      sendHtml(response, 200, directoryPage(await this.directoryNow()), randomBytes(16).toString("base64"));
+      // One nonce for the page and its policy (30 Nov 2026, bug hunt 27
+      // L12): the page now carries the small script that marks a phone.
+      const nonce = randomBytes(16).toString("base64");
+      sendHtml(response, 200, directoryPage(await this.directoryNow(), nonce), nonce);
       return;
     }
 

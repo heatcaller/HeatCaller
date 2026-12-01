@@ -135,6 +135,15 @@ public sealed partial class MainForm
     // YouTube (S5).
     private readonly Label _ytWho = StreamLine(string.Empty);
     private readonly Button _btnSignIn = new() { Text = "Sign in with YouTube", AutoSize = true };
+
+    /// <summary>
+    /// D3 (30 Nov 2026, Asher: "All as suggested"): while the sign-in waits
+    /// on the browser it doesn't move (it's the director's turn), so a closed
+    /// browser tab looked like nothing happening. Open it again stops the
+    /// waiting sign-in and opens Google's page once more, as Yes to the
+    /// "still waiting" question does.
+    /// </summary>
+    private readonly Button _btnSignInAgain = new() { Text = "Open it again", AutoSize = true, Visible = false };
     private readonly Button _btnSwitchChannel = new() { Text = "Switch channel", AutoSize = true, Visible = false };
     private readonly Button _btnSignOut = new() { Text = "Sign out", AutoSize = true, Visible = false };
     private readonly Button _btnSchedule = new() { Text = "Schedule tonight's stream", AutoSize = true, Visible = false };
@@ -147,12 +156,6 @@ public sealed partial class MainForm
     private readonly TextBox _txtClientSecret = new() { UseSystemPasswordChar = true };
     private readonly TextBox _txtClientFile = new();
     private readonly Label _ytSays = StreamLine(string.Empty);
-
-    // What viewers see (S11.4): closed until pressed.
-    private readonly Button _btnViewers = new() { Text = ShowViewersCaption, AutoSize = true };
-    private readonly StreamViewersPlayer _viewers = new();
-    private const string ShowViewersCaption = "Show what viewers see";
-    private const string HideViewersCaption = "Hide what viewers see";
 
     // Sound (S9, S10).
     private readonly CheckBox _chkStreamSound = new ThemedCheckBox { Text = "Stream sound: HeatCaller makes the stream's sound - the announcer, the effects and music that's safe to stream", AutoSize = true };
@@ -209,16 +212,40 @@ public sealed partial class MainForm
     // 30 Nov 2026 (Asher, with Elgato Studio holding the Facecam): an app that may be holding the camera, named on the light (StreamWiring.CameraAppOpen).
     private volatile string _cameraHeldBy = string.Empty;
 
+    // Bug hunt 28 #1 (30 Nov 2026): the last shot of the camera while OBS wasn't showing it, and when (StreamWiring.NotShownPicture). The camera watch's own.
+    private CameraFrame? _notShownFrame;
+    private DateTime? _notShownUtc;
+
+    // Bug hunt 28 #2 (30 Nov 2026): OBS's program scene read by the camera watch with the camera not shown, for the tick;
+    // whether Starting soon was decided on this connection; and whether this run has seen OBS streaming (StreamWiring.PreLiveShowsStartingSoon).
+    private volatile string? _notShownProgramScene;
+    private volatile bool _preLiveSceneDone;
+    private bool _streamSeenThisRun;
+
     // 30 Nov 2026 (Asher): Camera card pictures missed in a row (StreamWiring.CameraCardShowsPicture).
     private int _cameraCardFails;
 
     // 30 Nov 2026 (Asher: "I had to click find cameras for the elgato to show"): the club's camera is back in OBS's list while a stand-in is in the source, and whether the swap back was asked for.
     private volatile bool _cameraBackDue;
-    private bool _cameraBackAsked;
 
-    // 30 Nov 2026 (Asher): restarts HeatCaller made by itself for the camera's current problem (StreamWiring.AutoRestartCameraDue).
-    private int _autoRestartTries;
-    private DateTime? _autoRestartLastUtc;
+    // Bug hunt 27 M2, L2 (30 Nov 2026): a swap back running, when one may next be tried, and whether the on-air words were said for this return (StreamWiring.CameraBackStepFor).
+    private bool _cameraBackRunning;
+
+    // Bug hunt 27 lookback (30 Nov 2026): this run has seen the club's camera away, so a laptop camera in OBS gives way when it comes back (StreamWiring.LaptopCameraGivesWay).
+    private volatile bool _cameraBackLaptopGivesWay;
+    private DateTime _cameraBackNextUtc = DateTime.MinValue;
+    private bool _cameraBackSaidOnAir;
+
+    // The camera the camera watch last saw named in HeatCaller's camera source (bug hunt 27 M2: whose picture is moving).
+    private volatile string _cameraInObs = string.Empty;
+
+    // 30 Nov 2026 (Asher): restarts HeatCaller made by itself for the camera's current problem
+    // (StreamWiring.AutoRestartCameraDue; bug hunt 27 M1: counted by StreamWiring.AutoRestartCountAfter).
+    private StreamWiring.AutoRestartCount _autoRestart = StreamWiring.AutoRestartCount.Fresh;
+
+    // Bug hunt 28 lookback: the app last named as using the camera, and whether a try was given back this spell (StreamWiring.AutoRestartAfterAppGone).
+    private string _autoRestartHeldBy = string.Empty;
+    private bool _autoRestartGivenBack;
     private (StreamChain.Picture Picture, bool Unplugged, bool Failing) _cameraLogged = (StreamChain.Picture.Unknown, false, false);
 
     // Between OBS's snapshots (StreamWiring.KbpsBetween, SkippedPercentBetween).
@@ -243,6 +270,21 @@ public sealed partial class MainForm
     private volatile string? _ytProblem;
     private int _ytTickBusy;
     private volatile bool _ytResumeDue;
+
+    // Bug hunt 27 M6: Google dropped the sign-in, and nobody has signed in
+    // or out since. The YouTube row says so, with Sign in with YouTube.
+    private volatile bool _ytSignInLost;
+
+    // WHY (30 Nov 2026, bug hunt 28 M6 lookback): the channel whose sign-in
+    // Google dropped. Without it, signing back in mid-stream knew no channel
+    // to match, so it was either refused or told the director the stream
+    // carried on with a pasted link. Cleared wherever _ytSignInLost is.
+    private volatile string? _ytLostChannelId;
+
+    // WHY (30 Nov 2026, bug hunt 28 lookback): its name, so a sign-in to
+    // another channel can say which one to sign in with, rather than that
+    // HeatCaller "kept the channel it had" with nothing signed in.
+    private volatile string? _ytLostChannelTitle;
 
     // Bug hunt 26 #14: how many tries in a row YouTube didn't answer, and
     // when the next is due. Only touched on the window's thread.
@@ -354,6 +396,9 @@ public sealed partial class MainForm
         // was being made), and Go live on top of a test. One at a time now.
         page.TestButton.Click += (_, _) => StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream);
 
+        // Print the notice is at the top of the page (1 Dec 2026, Asher); it was a button in the Sound row.
+        page.PrintNoticeButton.Click += (_, _) => PrintStreamedNotice();
+
         LoadStreamCards();
         BuildStreamAlert();
         _streamSetupTimer.Tick += (_, _) => StreamSetupTick();
@@ -412,13 +457,15 @@ public sealed partial class MainForm
         _btnSignOut.Click += (_, _) => StreamRun(_btnSignOut, SignOutOfYouTubeAsync);
         _btnSchedule.Click += (_, _) => StreamRun(_btnSchedule, ScheduleTonightAsync);
         AppTheme.StyleButton(_btnSignIn, AppTheme.ButtonKind.Primary);
-        card.Add(new ButtonBar().With(_btnSignIn, _btnSwitchChannel, _btnSignOut, _btnSchedule));
+        AppTheme.StyleButton(_btnSignInAgain, AppTheme.ButtonKind.Secondary);
+        _btnSignInAgain.Click += (_, _) => OpenSignInAgain();
+        card.Add(new ButtonBar().With(_btnSignIn, _btnSignInAgain, _btnSwitchChannel, _btnSignOut, _btnSchedule));
 
-        // S11.4: tonight's live video, small and muted, only once pressed.
-        _btnViewers.Click += async (_, _) => await ToggleViewersAsync();
-        card.Add(new ButtonBar().With(_btnViewers));
-        card.Add(_viewers, stretch: false);
 
+        // WHY (1 Dec 2026, Asher): Show what viewers see was here - a small
+        // player of tonight's YouTube video. It was a second copy of What
+        // people see at the top of the page, which shows the same picture as
+        // it leaves OBS, so it is gone.
         _cmbLatency.Items.AddRange(["Ultra-low", "Low"]);
         _cmbLatency.SelectedIndexChanged += (_, _) =>
         {
@@ -622,10 +669,8 @@ public sealed partial class MainForm
         card.Add(_soundLeftOff);
         card.Add(_soundAddress);
 
-        // S10: protect the channel (the page says the door notice once, under the rows).
-        var print = new Button { Text = "Print the notice", AutoSize = true };
-        print.Click += (_, _) => PrintStreamedNotice();
-        card.Add(new ButtonBar().With(print));
+        // S10: protect the channel. (Print the notice was a button here; it
+        // is at the top of the page with the notice's line, 1 Dec 2026.)
         card.Add(StreamHint("The channel: " + YouTubeWords.UseClubChannel), gapBelow: 0);
         return card;
     }
@@ -848,7 +893,52 @@ public sealed partial class MainForm
                 _cameraShotsFailed = 0;
                 _cameraHeldBy = string.Empty;
                 _cameraBackDue = false;
-                _cameraBackAsked = false;
+                _cameraBackNextUtc = DateTime.MinValue;
+                _cameraBackSaidOnAir = false;
+                _cameraInObs = string.Empty;
+
+                // Bug hunt 28 #2: the next connection gets its own look at OBS's scene.
+                _preLiveSceneDone = false;
+                _notShownProgramScene = null;
+            }
+
+            // WHY (30 Nov 2026, bug hunt 28 #2): OBS opened on last night's
+            // That's it for tonight, which has no camera, so nothing about
+            // the camera was checked before going live and the auto Restart
+            // camera never ran. Once a connection, before anything is
+            // streamed in this run, Starting soon goes up so the camera is
+            // checked (StreamWiring.PreLiveShowsStartingSoon).
+            // Bug hunt 28 lookback: a recording seen this run counts too (its closing card is tonight's own).
+            if (status.Streaming || status.Recording)
+            {
+                _streamSeenThisRun = true;
+            }
+
+            if (obs is not null && status.Connected && _notShownProgramScene is { } seenScene && status.StreamAndRecordKnown)
+            {
+                _notShownProgramScene = null;
+                var startingSoon = StreamWiring.PreLiveShowsStartingSoon(_preLiveSceneDone, status.StreamAndRecordKnown, status.Streaming, status.Recording,
+                    seenScene, Flow.BeRightBack, _autoBrbOn, _streamSeenThisRun || Flow.TopTailWanted.Length > 0, _streamMainRunning);
+                _preLiveSceneDone = true;
+
+                // WHY (30 Nov 2026, bug hunt 28 lookback): OBS was switched with
+                // automatic scene switching off; now only with it on, else the
+                // director is told to press Starting soon (StreamWiring.PreLiveStepFor).
+                var step = StreamWiring.PreLiveStepFor(startingSoon, _settings.ObsSwitchScenes);
+
+                if (step == StreamWiring.PreLiveStep.SwitchToStartingSoon)
+                {
+                    obs.SwitchTo(ObsSetupPlan.StartingSoon);
+                }
+
+                if (step != StreamWiring.PreLiveStep.None)
+                {
+                    var words = step == StreamWiring.PreLiveStep.SwitchToStartingSoon
+                        ? StreamWiring.PreLiveStartingSoonWords(seenScene)
+                        : StreamWiring.PreLivePressStartingSoonWords(seenScene);
+                    _obsSays.Text = words;
+                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {words}");
+                }
             }
 
             // WHY (30 Nov 2026, Asher: "I had to click find cameras for the
@@ -856,53 +946,135 @@ public sealed partial class MainForm
             // back into OBS on a press or the next connection to OBS, so the
             // laptop's webcam (the stand-in) stayed on the stream. The camera
             // watch now sees the club's camera back in OBS's list within 5 s,
-            // and the same fill a connection runs puts it back, once per
-            // return. It only ever puts the club's own saved camera back
+            // and the same fill a connection runs puts it back. It only ever
+            // puts the club's own saved camera back
             // (StreamNightRules.GoesBackToSavedCamera); a camera a person
-            // picked in OBS is left alone.
+            // picked in OBS is left alone. Bug hunt 27 (M2, L2, L3): never
+            // on air, again every 30 s when it didn't happen, and only for a
+            // stand-in HeatCaller put in (StreamWiring.CameraBackStepFor).
             // 30 Nov 2026 (Asher: "can we auto click restart camera for the
             // user when it's amber?"): HeatCaller presses Restart camera
             // itself for an amber camera light, a few times at most
             // (StreamWiring.AutoRestartCameraDue).
-            if (obs is not null && status.Connected && !_cameraUnplugged)
-            {
-                var cameraLight = StreamChain.CameraAndObs(StreamInput());
+            var cameraInput = obs is not null && status.Connected ? StreamInput() : null;
 
-                if (StreamWiring.AutoRestartCameraDue(cameraLight, _cameraHeldBy.Length > 0, _autoRestartTries, _autoRestartLastUtc, now))
+            if (cameraInput is not null && !_cameraUnplugged)
+            {
+                var cameraLight = StreamChain.CameraAndObs(cameraInput);
+
+                // WHY (30 Nov 2026, bug hunt 27 M1): the count was reset on
+                // any tick the light stopped asking for a restart, and the
+                // restart itself makes the picture "not known yet", so it was
+                // always try 1 of 3, every few seconds. Counted by the pure
+                // rule now, which resets only on a moving picture or a new problem.
+                _autoRestart = StreamWiring.AutoRestartCountAfter(_autoRestart, cameraLight, cameraInput.Picture, cameraInput.CameraShotsFailing);
+
+                // Bug hunt 28 lookback: an app named that didn't hold the restart back, now closed, gives one try back.
+                var heldByNow = cameraInput.ObsOnThisPc ? _cameraHeldBy : string.Empty;
+                (_autoRestart, _autoRestartGivenBack, _autoRestartHeldBy) = StreamWiring.AutoRestartAfterAppGone(_autoRestart, _autoRestartGivenBack, _autoRestartHeldBy, heldByNow,
+                    StreamWiring.CameraProblemOf(cameraLight, cameraInput.Picture, cameraInput.CameraShotsFailing) != StreamWiring.CameraProblem.None);
+
+                // Bug hunt 27 L4: an app here only holds the camera with OBS on this laptop.
+                // Bug hunt 27 L5: never under Go live, Set up OBS or Fix all.
+                if (StreamWiring.AutoRestartMayRun(_streamMainRunning)
+                    // Bug hunt 28 #3: only an app on the known camera-app list holds the restart back.
+                    && StreamWiring.AutoRestartCameraDue(cameraLight, StreamWiring.AppBlocksAutoRestart(StreamWiring.AppHoldsCamera(cameraInput.ObsOnThisPc, _cameraHeldBy), _cameraHeldBy), _autoRestart.Tries, _autoRestart.LastUtc, now))
                 {
-                    _autoRestartTries++;
-                    _autoRestartLastUtc = now;
-                    var tryNumber = _autoRestartTries;
-                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {StreamWiring.AutoRestartWords(tryNumber)} The light said: {cameraLight.Words}");
+                    _autoRestart = _autoRestart with { Tries = _autoRestart.Tries + 1, LastUtc = now };
+                    var tryNumber = _autoRestart.Tries;
+                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] HeatCaller is restarting the camera by itself (try {tryNumber} of {StreamWiring.AutoRestartTries}). The light said: {cameraLight.Words}");
                     StreamRun(null, async ct =>
                     {
-                        await RestartCameraAsync(ct);
-                        _obsSays.Text = StreamWiring.AutoRestartWords(tryNumber);
+                        // WHY (30 Nov 2026, bug hunt 27 L5): "restarted the
+                        // camera by itself" was said whatever OBS answered.
+                        // The words come from what happened now, and a long
+                        // run started meanwhile keeps its own progress line.
+                        _streamPage?.RowWorking(StreamPageLayout.Row.CameraAndObs, StreamWiring.AutoRestartingWords(tryNumber));
+
+                        ObsResult? result;
+
+                        try
+                        {
+                            result = await RestartCameraQuietAsync(ct);
+                        }
+                        finally
+                        {
+                            _streamPage?.RowWorking(StreamPageLayout.Row.CameraAndObs, null);
+                        }
+
+                        if (StreamWiring.AutoRestartWords(tryNumber, result) is { } words)
+                        {
+                            OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {words}");
+
+                            if (StreamWiring.AutoRestartMayRun(_streamMainRunning))
+                            {
+                                _obsSays.Text = words;
+                            }
+                        }
                     });
                 }
-                else if (!StreamWiring.AutoRestartWanted(cameraLight))
-                {
-                    _autoRestartTries = 0;
-                    _autoRestartLastUtc = null;
-                }
             }
 
-            if (obs is not null && status.Connected && _cameraBackDue && !_cameraBackAsked)
+            // Bug hunt 27 M2: the club's camera put back has given a moving picture, so the stand-in is forgotten.
+            if (_streamFlow is { StandInAwaitingPicture: true } flow && (StreamChain.Picture)_cameraPicture == StreamChain.Picture.Moving
+                && _cameraInObs.Length > 0 && _cameraInObs != flow.StandInCamera)
             {
-                _cameraBackAsked = true;
+                flow.SavedCameraGavePicture();
+            }
+
+            var backStep = cameraInput is null
+                ? StreamWiring.CameraBackStep.None
+                : StreamWiring.CameraBackStepFor(_cameraBackDue, StreamChain.CameraOnAir(cameraInput), _cameraBackRunning, _cameraBackSaidOnAir, _cameraBackNextUtc, now);
+
+            if (!_cameraBackDue)
+            {
+                _cameraBackNextUtc = DateTime.MinValue;
+                _cameraBackSaidOnAir = false;
+            }
+
+            if (backStep == StreamWiring.CameraBackStep.SayFindCameras)
+            {
+                // Bug hunt 27 M2: on air the working stand-in stays; the director is told once.
+                _cameraBackSaidOnAir = true;
+                var words = StreamWiring.CameraBackOnAirWords(_settings.StreamCameraName ?? string.Empty);
+                _obsSays.Text = words;
+                OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {words}");
+            }
+            else if (backStep == StreamWiring.CameraBackStep.SwapBack && obs is not null)
+            {
+                // Bug hunt 27 L2: one that doesn't happen is tried again later, not given up on.
+                _cameraBackRunning = true;
+                _cameraBackNextUtc = now + StreamWiring.CameraBackRetry;
                 StreamRun(null, async ct =>
                 {
-                    if (await Flow.FillCameraAsync(obs, ct, pickIfMissing: false) is { } doubt)
+                    try
                     {
-                        _obsSays.Text = doubt;
-                    }
+                        // Bug hunt 27 L3: the watch only swaps back a stand-in HeatCaller put in.
+                        var doubt = await Flow.FillCameraAsync(obs, ct, pickIfMissing: false, laptopCameraGivesWay: _cameraBackLaptopGivesWay);
 
-                    _obsLookNextUtc = DateTime.MinValue;
+                        if (Flow.SavedCameraPutBack)
+                        {
+                            // WHY (30 Nov 2026, bug hunt 27 M2): the camera
+                            // watch kept judging the club's camera against
+                            // the stand-in's old pictures. Cleared, as a
+                            // camera put in from the Camera box clears it.
+                            _cameraWatchClear = true;
+                            _cameraPicture = (int)StreamChain.Picture.Unknown;
+                            _cameraBackDue = false;
+                        }
+
+                        if (doubt is not null)
+                        {
+                            _obsSays.Text = doubt;
+                        }
+
+                        _obsLookNextUtc = DateTime.MinValue;
+                    }
+                    finally
+                    {
+                        _cameraBackRunning = false;
+                    }
                 });
-            }
-            else if (!_cameraBackDue)
-            {
-                _cameraBackAsked = false;
             }
 
             var picture = (StreamChain.Picture)_cameraPicture;
@@ -1185,11 +1357,21 @@ public sealed partial class MainForm
 
         // YouTube.
         var signedIn = _ytSignedIn;
-        SetText(_ytWho, StreamWiring.SignInWords(signedIn, _ytAuth is null ? _ytProblem : null, Environment.MachineName));
+        // Bug hunt 27 M6: say why it is signed out when Google dropped it.
+        // Bug hunt 28: while the stream goes out, pasting the link isn't the way back.
+        // WHY (30 Nov 2026, bug hunt 28 lookback): this asked YouTubeBusy()
+        // while the row asked "live with a video", so about ten minutes after
+        // the drop (tonight's night failed, busy went false) the card said
+        // "paste tonight's link" beside a row saying to sign in, and while
+        // waiting for YouTube it said "the stream still plays" before
+        // anything played. Both now use StreamChain.SignInLostWhileLiveFor.
+        SetText(_ytWho, signedIn is null && _ytSignInLost
+            ? YouTubeWords.SignInLostFor(SignInLostWhileLiveNow())
+            : StreamWiring.SignInWords(signedIn, _ytAuth is null ? _ytProblem : null, Environment.MachineName));
         _btnSignIn.Visible = signedIn is null;
         _btnSwitchChannel.Visible = signedIn is not null;
         _btnSignOut.Visible = signedIn is not null;
-        _btnSchedule.Visible = signedIn is not null;
+        _btnSchedule.Visible = ScheduleShows(signedIn is not null, YouTubeBusy());
 
         // The Race video card's Ultra-low tick is the same choice (StreamWiring.SetLatency).
         var latency = YouTubeLive.LatencyFor(_settings.YouTubeLatency) == YouTubeLive.LatencyLow ? 1 : 0;
@@ -1604,6 +1786,7 @@ public sealed partial class MainForm
         {
             _cameraWatchClear = false;
             _cameraWatch.Clear();
+            (_notShownFrame, _notShownUtc) = (null, null);
         }
 
         // Not known (OBS didn't say) keeps what was last known.
@@ -1638,20 +1821,73 @@ public sealed partial class MainForm
             // calls listed, so that flag comes down here too.
             _cameraSourceEmpty = CameraMissingAfterWatch(pluggedIn, _cameraSourceEmpty);
 
+            _cameraInObs = plug.Device ?? string.Empty;
+
             // The club's camera back in the list with a stand-in in OBS: the tick puts it back (_cameraBackDue).
+            // Bug hunt 27 L3: only a stand-in HeatCaller put in; a laptop camera picked in OBS by hand is left alone.
+            // WHY (30 Nov 2026, bug hunt 27 lookback): with L3 alone, a laptop
+            // camera left in OBS from an earlier session (HeatCaller opened,
+            // then the club's camera plugged in) was never swapped out by
+            // itself - Asher's "I had to click find cameras" again. The laptop
+            // camera gives way when this run has seen the club's camera away
+            // and it has come back (a plug-in), never for a pick made while
+            // the club's camera was already there (StreamWiring.LaptopCameraGivesWay).
+            if (plug.Cameras is { } listed)
+            {
+                var clubListed = ObsSetup.ListedCamera(_settings.StreamCameraDeviceId, listed) is { } club;
+                var clubInObs = clubListed && ObsSetup.ListedCamera(plug.Device, listed) == ObsSetup.ListedCamera(_settings.StreamCameraDeviceId, listed);
+                _cameraBackLaptopGivesWay = StreamWiring.LaptopCameraGivesWay(_cameraBackLaptopGivesWay, clubListed, clubInObs);
+            }
+
             _cameraBackDue = pluggedIn && plug.Cameras is { } cameras
-                && StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras);
+                && StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: _cameraBackLaptopGivesWay);
         }
 
         // WHY (30 Nov 2026, the cord pulled): a camera source OBS isn't
         // drawing can hand back an old picture, which isn't frozen.
-        if (await ObsSetup.CameraActiveAsync(obs, token) == false)
+        var cameraShown = await ObsSetup.CameraActiveAsync(obs, token);
+
+        // WHY (30 Nov 2026, bug hunt 28 lookback): the first watch OBS answers
+        // decides Starting soon before going live, camera shown or not
+        // (StreamWiring.PreLiveAfterWatch); it used to wait for the camera to
+        // leave the program scene, maybe hours later.
+        var (preLiveDone, readScene) = StreamWiring.PreLiveAfterWatch(_preLiveSceneDone, cameraShown);
+        _preLiveSceneDone = preLiveDone;
+
+        if (cameraShown == false)
         {
-            _cameraPicture = (int)StreamChain.Picture.Unknown;
             _cameraWatch.Clear();
             _cameraShotsFailed = 0;
+
+            // WHY (30 Nov 2026, bug hunt 28 #1, #2): no shot was taken here,
+            // so with Be right back or That's it for tonight up (neither has
+            // the camera) the picture could never read moving: HeatCaller's
+            // own Be right back never put the race back by itself. A shot is
+            // taken and only a picture that changed since the last one counts
+            // (StreamWiring.NotShownPicture); anything else stays not known.
+            var notShown = ObsFrameCheck.Decode(await ObsSetup.CameraScreenshotAsync(obs, token));
+            var takenUtc = DateTime.UtcNow;
+            var (earlier, earlierUtc) = (_notShownFrame, _notShownUtc);
+            _cameraPicture = (int)StreamWiring.NotShownPicture(earlier, earlierUtc, notShown, takenUtc);
+            _notShownFrame = notShown;
+            _notShownUtc = notShown is null ? null : takenUtc;
+
+            if ((StreamChain.Picture)_cameraPicture == StreamChain.Picture.Moving)
+            {
+                _cameraHeldBy = string.Empty;
+            }
+
+            // Bug hunt 28 #2: OBS's program scene, once a connection, for the tick to decide on Starting soon.
+            if (readScene)
+            {
+                _notShownProgramScene = await ProgramSceneAsync(obs, token);
+            }
+
             return;
         }
+
+        // Bug hunt 28 #1: shots of the camera while OBS wasn't showing it are never judged against one that it is.
+        (_notShownFrame, _notShownUtc) = (null, null);
 
         var shot = await ObsSetup.CameraScreenshotAsync(obs, token);
         var frame = ObsFrameCheck.Decode(shot);
@@ -1661,7 +1897,7 @@ public sealed partial class MainForm
         if (frame is null)
         {
             _cameraShotsFailed = Math.Min(_cameraShotsFailed + 1, 1000);
-            _cameraHeldBy = CameraAppOpenNow();
+            _cameraHeldBy = CameraHeldByNow();
             return;
         }
 
@@ -1669,31 +1905,78 @@ public sealed partial class MainForm
         _cameraPicture = (int)StreamWiring.PictureFor(_cameraWatch.Add(DateTime.UtcNow, frame));
 
         // Looked for only while the picture is wrong: a moving picture names nothing.
-        _cameraHeldBy = (StreamChain.Picture)_cameraPicture == StreamChain.Picture.Black ? CameraAppOpenNow() : string.Empty;
+        _cameraHeldBy = (StreamChain.Picture)_cameraPicture == StreamChain.Picture.Black ? CameraHeldByNow() : string.Empty;
     }
 
-    /// <summary>An app open on this laptop that may be holding the camera (StreamWiring.CameraAppOpen), or empty. Never throws.</summary>
-    private static string CameraAppOpenNow()
+    /// <summary>
+    /// The app using the camera on this laptop now, or empty; always empty
+    /// with OBS on another PC (bug hunt 27 L4: an app here can't hold that
+    /// PC's camera, and it blocked the auto restart there).
+    /// </summary>
+    private string CameraHeldByNow() =>
+        ObsHost.IsThisPc((_settings.VideoObsHost ?? string.Empty).Trim()) ? CameraAppInUseNow() : string.Empty;
+
+    /// <summary>Windows's record of which apps use the webcam (read only).</summary>
+    private const string WebcamConsentKey = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam";
+
+    /// <summary>
+    /// The app other than OBS using the camera on this laptop right now
+    /// (StreamWiring.CameraAppInUse), or empty. Never throws.
+    /// WHY (30 Nov 2026, bug hunt 27 M7): this went by the programs that
+    /// were running, so Teams or Camera Hub sitting in the tray counted as
+    /// holding the camera all evening. Windows's own record of camera use
+    /// says which app has it now. Read only; when it can't be read, nothing
+    /// is named (never a guess from what is running).
+    /// </summary>
+    private string CameraAppInUseNow()
     {
+        // Bug hunt 28 #3: no browser is blamed while HeatCaller's own finish camera page is open.
+        var finishPageOpen = StreamWiring.FinishCameraPageOpen(_webServer.CameraPageAskedUtc, DateTime.UtcNow);
+
         try
         {
-            var processes = System.Diagnostics.Process.GetProcesses();
+            using var webcam = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(WebcamConsentKey, writable: false);
 
-            try
+            if (webcam is null)
             {
-                return StreamWiring.CameraAppOpen(processes.Select(p => p.ProcessName)) ?? string.Empty;
+                return string.Empty;
             }
-            finally
+
+            var uses = new List<StreamWiring.CameraUse>();
+            AddCameraUses(webcam, uses);
+
+            using (var nonPackaged = webcam.OpenSubKey("NonPackaged", writable: false))
             {
-                foreach (var p in processes)
+                if (nonPackaged is not null)
                 {
-                    p.Dispose();
+                    AddCameraUses(nonPackaged, uses);
                 }
             }
+
+            return StreamWiring.CameraAppInUse(uses, finishPageOpen) ?? string.Empty;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException or ObjectDisposedException)
         {
             return string.Empty;
+        }
+    }
+
+    /// <summary>Each app under one key of the record, with its last start and stop (0 when not there).</summary>
+    private static void AddCameraUses(Microsoft.Win32.RegistryKey parent, List<StreamWiring.CameraUse> uses)
+    {
+        foreach (var name in parent.GetSubKeyNames())
+        {
+            if (string.Equals(name, "NonPackaged", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            using var app = parent.OpenSubKey(name, writable: false);
+
+            if (app is not null)
+            {
+                uses.Add(new StreamWiring.CameraUse(name, app.GetValue("LastUsedTimeStart") is long start ? start : 0, app.GetValue("LastUsedTimeStop") is long stop ? stop : 0));
+            }
         }
     }
 
@@ -1907,6 +2190,12 @@ public sealed partial class MainForm
                 _settings.StreamCameraDeviceId = picked.Camera.DeviceId;
                 _settings.StreamCameraName = picked.Camera.Name;
                 _settings.Save();
+
+                // WHY (30 Nov 2026, bug hunt 27 L3): a stand-in from earlier
+                // stayed remembered after the director saved a camera here,
+                // so that camera picked again later, by hand in OBS, was
+                // taken for HeatCaller's stand-in and swapped out.
+                Flow.NoteStandInCamera(null);
             }
             else
             {
@@ -2001,9 +2290,20 @@ public sealed partial class MainForm
             }
 
             var auth = new YouTubeAuth(client, _ytHttp, YouTubeAuth.DefaultTokenPath);
+
+            // WHY (30 Nov 2026, bug hunt 27 M6): Google dropping the sign-in
+            // deleted it from this laptop, but the page's own "signed in" was
+            // never cleared: it kept saying "Signed in as ...", hid Sign in
+            // with YouTube, and every Go live refused with "Sign in to YouTube
+            // again" instead of falling back to pasting the link. Now the
+            // page is signed out the moment it happens.
+            auth.SignInLost += () => YouTubeSignInLost(auth);
             _ytAuth = auth;
             _ytApi = new YouTubeLive(_ytHttp, auth);
             _ytSignedIn = auth.SignedIn;
+            _ytSignInLost = false;
+            _ytLostChannelId = null;
+            _ytLostChannelTitle = null;
 
             // Re-attached on the UI thread's next tick (NightFor is UI-only),
             // once Race video is on.
@@ -2013,6 +2313,29 @@ public sealed partial class MainForm
         {
             _ytProblem ??= YouTubeWords.NoAnswer;
         }
+    }
+
+    /// <summary>
+    /// Google refused this laptop's sign-in and it was deleted (bug hunt 27
+    /// M6). Any thread. Signed out as far as the page knows, so the card shows
+    /// Sign in with YouTube, the YouTube row gets its Sign in fix, and Go live
+    /// goes the way it does when nobody signed in (start OBS, paste the link).
+    /// Tonight's night object is left alone: what it holds is still what
+    /// YouTube has, and the same channel signing in again goes back onto it.
+    /// </summary>
+    private void YouTubeSignInLost(YouTubeAuth from)
+    {
+        if (!ReferenceEquals(_ytAuth, from))
+        {
+            return;
+        }
+
+        // Bug hunt 28: kept, so the same channel signing in again goes back onto tonight's night.
+        _ytLostChannelId = _ytSignedIn?.ChannelId ?? _ytLostChannelId;
+        _ytLostChannelTitle = _ytSignedIn?.ChannelTitle ?? _ytLostChannelTitle;
+        _ytSignedIn = null;
+        _ytSignInLost = true;
+        _ytResumeDue = false;
     }
 
     /// <summary>About once a second while waiting for live or live; YouTubeNight.Due decides what's asked.</summary>
@@ -2081,6 +2404,149 @@ public sealed partial class MainForm
     internal static SignInWaitAnswer SignInWaitAnswerFor(bool saidYes, bool stillWaiting) =>
         !stillWaiting ? SignInWaitAnswer.Nothing : saidYes ? SignInWaitAnswer.StopItAndStartAgain : SignInWaitAnswer.KeepWaiting;
 
+    /// <summary>What becomes of a sign-in that has just come back from the browser (bug hunt 27 L15).</summary>
+    internal enum SignInFinish
+    {
+        /// <summary>Nothing is going out: take it, make tonight's night again and go back onto a saved broadcast.</summary>
+        TakeIt,
+
+        /// <summary>Tonight's stream is going out and it is the same channel: take it and keep tonight's night as it is.</summary>
+        KeepTonightsNight,
+
+        /// <summary>Tonight's stream is going out and it is another channel (or the old one isn't known): don't take it.</summary>
+        Refuse,
+    }
+
+    /// <summary>
+    /// Pure: whether a sign-in that finished now is taken. <paramref name="streamGoingOut"/>
+    /// is Go live running, or tonight's broadcast on its way or live.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 27 lookback): with nobody signed in before
+    /// (Go live going out through the paste-the-link path), the sign-in was
+    /// refused with words about keeping "the channel it had" - there was
+    /// none - and the director's consent was thrown away. With no channel
+    /// before there is no night on YouTube to lose: it is taken, keeping
+    /// tonight's night as it is.
+    /// </remarks>
+    internal static SignInFinish SignInFinishFor(bool streamGoingOut, string? channelBefore, string? channelNow) =>
+        !streamGoingOut
+            ? SignInFinish.TakeIt
+            : string.IsNullOrWhiteSpace(channelBefore)
+                ? SignInFinish.KeepTonightsNight
+            : !string.IsNullOrWhiteSpace(channelBefore) && string.Equals(channelBefore.Trim(), channelNow?.Trim(), StringComparison.Ordinal)
+                ? SignInFinish.KeepTonightsNight
+                : SignInFinish.Refuse;
+
+    /// <summary>
+    /// Pure (bug hunt 28): whether a Sign in with YouTube press is refused
+    /// because tonight's broadcast is on its way or live. Not when Google
+    /// dropped the sign-in and nobody is signed in: there is no channel to
+    /// change, and the card asked for that press.
+    /// </summary>
+    internal static bool SignInPressRefusedFor(bool youTubeBusy, bool signedIn, bool signInLost) =>
+        youTubeBusy && (signedIn || !signInLost);
+
+    /// <summary>Pure (bug hunt 28): what the card says when a sign-in keeps tonight's night.</summary>
+    internal static string SignInKeptWords(bool hadChannel, string channelTitle) =>
+        hadChannel
+            ? $"Signed in again. Tonight's stream carries on to {channelTitle}."
+            : $"Signed in as {channelTitle}. Tonight's stream carries on with the link you paste; the next Go live uses YouTube.";
+
+    /// <summary>Said when Schedule tonight's stream is pressed while tonight's stream is on its way or live (bug hunt 28).</summary>
+    internal const string ScheduleWhileStreaming = "Tonight's stream is already going out, so there's nothing to schedule.";
+
+    /// <summary>Pure (bug hunt 28): why Schedule tonight's stream does nothing, or null when it may go ahead.</summary>
+    internal static string? ScheduleRefusalFor(bool videoOn, bool youTubeBusy) =>
+        !videoOn ? "Turn on Race video first."
+        : youTubeBusy ? ScheduleWhileStreaming
+        : null;
+
+    /// <summary>Pure (bug hunt 28): Schedule tonight's stream shows while signed in, and not while tonight's stream goes out.</summary>
+    internal static bool ScheduleShows(bool signedIn, bool youTubeBusy) => signedIn && !youTubeBusy;
+    /// <summary>
+    /// Pure (bug hunt 28 lookback): tonight's YouTube night is one to get
+    /// back onto by signing in again: a broadcast HeatCaller made, on its
+    /// way, live, or failed (the viewers check fails once Google drops the
+    /// sign-in), and it is the open piece's video. Not a pasted link.
+    /// </summary>
+    internal static bool YouTubeNightOnFor(YouTubeNightState state, string? nightVideoId, string openPieceVideoId) =>
+        state is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live or YouTubeNightState.Failed
+        && !string.IsNullOrEmpty(nightVideoId)
+        && string.Equals(nightVideoId, openPieceVideoId, StringComparison.Ordinal);
+
+    private bool YouTubeNightOnNow(string openPieceVideoId) =>
+        _streamFlow?.Night is { } night
+        && YouTubeNightOnFor(night.State, night.VideoId ?? night.Broadcast?.Id, openPieceVideoId);
+
+    /// <summary>The row's "while live" rule, read for the YouTube card (bug hunt 28 lookback).</summary>
+    private bool SignInLostWhileLiveNow()
+    {
+        var open = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null);
+        var video = open?.VideoId ?? string.Empty;
+        var obs = StreamWiring.ObsStateFor(_obsLink?.State, _obsLink?.Problem ?? ObsProblem.None);
+        return StreamChain.SignInLostWhileLiveFor(StreamChain.LiveFor(open?.StartedUtc, obs), video, YouTubeNightOnNow(video));
+    }
+
+    /// <summary>
+    /// Pure (bug hunt 28 lookback): the channel a sign-in now is matched
+    /// against while the stream goes out: who is signed in, or else the
+    /// channel Google dropped, but only while tonight's YouTube night is
+    /// busy. With no YouTube night (Go live through the paste-the-link path)
+    /// there is no night to lose, so no channel before, as hunt 27's
+    /// lookback rule has it.
+    /// </summary>
+    internal static string? ChannelBeforeFor(string? signedInChannel, string? lostChannel, bool youTubeBusy) =>
+        signedInChannel ?? (youTubeBusy ? lostChannel : null);
+
+    /// <summary>
+    /// Pure (bug hunt 28 lookback): what the card says when a sign-in was
+    /// refused while the stream goes out. With the sign-in lost nothing was
+    /// kept, so it says which channel to sign in with instead.
+    /// </summary>
+    internal static string SignInRefusedWords(string? reason, bool signInWasLost, string? lostChannelTitle) =>
+        reason == "signInWhileStreaming" && signInWasLost
+            ? string.IsNullOrWhiteSpace(lostChannelTitle)
+                ? YouTubeWords.SignInLostOtherChannelUnnamed
+                : YouTubeWords.SignInLostOtherChannel(lostChannelTitle.Trim())
+            : YouTubeWords.For(reason);
+
+    /// <summary>Go live is running, or tonight's broadcast is on its way or live.</summary>
+    private bool StreamGoingOut() =>
+        YouTubeBusy() || (_streamMainRunning && _streamLongRun == StreamPageLayout.LongRun.GoLive);
+
+    // Asked from the sign-in's own thread, so read on the window's (bug hunt 27 L15).
+    private SignInFinish SignInFinishNow(string? channelBefore, string channelNow)
+    {
+        try
+        {
+            return InvokeRequired
+                ? Invoke(() => SignInFinishFor(StreamGoingOut(), channelBefore, channelNow))
+                : SignInFinishFor(StreamGoingOut(), channelBefore, channelNow);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            // Closing: nothing is changed.
+            return SignInFinish.Refuse;
+        }
+    }
+
+    /// <summary>D3: the waiting sign-in stopped and started again, opening the browser once more.</summary>
+    private void OpenSignInAgain()
+    {
+        if (_signInWait is not { } waiting)
+        {
+            return;
+        }
+
+        _signInAgain = true;
+        _signInAgainChoose = _signInChoosing;
+        waiting.Cancel();
+    }
+
+    /// <summary>Whether the waiting sign-in asked to choose the account, for Open it again.</summary>
+    private bool _signInChoosing;
+
     private async Task SignInToYouTubeAsync(bool chooseAccount, CancellationToken token)
     {
         // WHY (30 Nov 2026, bug hunt 26 #28): a sign-in whose browser tab
@@ -2126,11 +2592,27 @@ public sealed partial class MainForm
         var who = _ytSignedIn;
         var note = StreamWiring.SignInNote(who, Environment.MachineName);
 
-        if (YouTubeBusy())
+        // WHY (30 Nov 2026, bug hunt 28): with Google's sign-in dropped
+        // mid-stream, the card said "Press Sign in with YouTube" and this
+        // press answered "Stop tonight's stream before changing the channel"
+        // for up to ten minutes, until tonight's night failed by itself.
+        // Nobody is signed in then, so there is no channel to change: the
+        // press goes through, and the lost channel is matched below.
+        if (SignInPressRefusedFor(YouTubeBusy(), who is not null, _ytSignInLost))
         {
             _ytSays.Text = "Stop tonight's stream before changing the channel.";
             return;
         }
+
+        // WHY (30 Nov 2026, bug hunt 28 lookback): the lost channel counted
+        // whatever the state. A sign-in that died at start-up is remembered
+        // all night, so during Go live through the paste-the-link path (no
+        // YouTube night) another account was refused as "a different
+        // channel", and the same one was told the stream "carries on to" it
+        // while the link still had to be pasted. Only while busy now.
+        var channelBefore = ChannelBeforeFor(who?.ChannelId, _ytLostChannelId, YouTubeBusy());
+        var lostChannelTitle = who is null && channelBefore is not null ? _ytLostChannelTitle : null;
+        var signInWasLost = who is null && channelBefore is not null;
 
         if (AppDialog.Show(this, note + "Your browser opens at Google's sign-in; come back here when it says so.", "Sign in with YouTube", MessageBoxButtons.OKCancel) != DialogResult.OK)
         {
@@ -2143,12 +2625,39 @@ public sealed partial class MainForm
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
             _signInWait = wait;
             _signInAgain = false;
+            _signInChoosing = chooseAccount;
+            _btnSignInAgain.Visible = true;
 
             try
             {
                 _ytSays.Text = "Waiting for the browser...";
-                var channel = await auth.SignInAsync(chooseAccount, wait.Token);
+
+                // WHY (30 Nov 2026, bug hunt 27 L15): the "stop the stream
+                // first" check above is made at the press, but the browser can
+                // take minutes. A sign-in that finished after Go live had
+                // started dropped tonight's night: Stop no longer ended the
+                // broadcast, the viewer count stopped and no chapters were
+                // written. Now, while the stream is on its way or live, the
+                // same channel is taken and tonight's night kept, and another
+                // channel is not taken at all (the old sign-in stays).
+                var finish = SignInFinish.TakeIt;
+                var channel = await auth.SignInAsync(chooseAccount, wait.Token, mayTake: picked =>
+                {
+                    finish = SignInFinishNow(channelBefore, picked.Id);
+                    return finish != SignInFinish.Refuse;
+                });
                 _ytSignedIn = await Task.Run(() => auth.SignedIn, token);
+                _ytSignInLost = false;
+                _ytLostChannelId = null;
+                _ytLostChannelTitle = null;
+
+                if (finish == SignInFinish.KeepTonightsNight)
+                {
+                    // Bug hunt 28: the lost channel back counts as signed in again, not as a pasted link.
+                    _ytSays.Text = SignInKeptWords(channelBefore is not null, channel.Title);
+                    return;
+                }
+
                 Flow.ForgetNight();
 
                 // WHY (30 Nov 2026, bug hunt 26 #1): the broadcast object
@@ -2167,7 +2676,11 @@ public sealed partial class MainForm
             }
             catch (YouTubeException ex)
             {
-                _ytSays.Text = YouTubeWords.For(ex.Reason);
+                // WHY (30 Nov 2026, bug hunt 28 lookback): with Google's
+                // sign-in dropped, another channel was refused with "HeatCaller
+                // kept the channel it had... press Stop first", though nothing
+                // was kept and the way back is the right account, not Stop.
+                _ytSays.Text = SignInRefusedWords(ex.Reason, signInWasLost, lostChannelTitle);
                 return;
             }
             catch (OperationCanceledException) when (_signInAgain && !token.IsCancellationRequested)
@@ -2182,48 +2695,9 @@ public sealed partial class MainForm
                 if (ReferenceEquals(_signInWait, wait))
                 {
                     _signInWait = null;
+                    _btnSignInAgain.Visible = false;
                 }
             }
-        }
-    }
-
-    /// <summary>
-    /// Show what viewers see (28 Nov 2026, stream setup plan S11.4): tonight's
-    /// video in the small player, or in the browser when the player can't
-    /// open here (no WebView2, or the Wi-Fi server off). Pressed again, it
-    /// closes and nothing more is fetched.
-    /// </summary>
-    private async Task ToggleViewersAsync()
-    {
-        if (_viewers.Open)
-        {
-            _viewers.Close();
-            _btnViewers.Text = ShowViewersCaption;
-            return;
-        }
-
-        if (StreamWiring.TonightsVideoId(_streamTonight?.Pieces, _streamFlow?.Night?.VideoId) is not { } video)
-        {
-            _ytSays.Text = "There's no video for tonight yet. Go live, or paste tonight's YouTube link in the Drivers' phones row.";
-            return;
-        }
-
-        _btnViewers.Enabled = false;
-
-        try
-        {
-            if (StreamWiring.ViewersPageAddress(OverlayBase(samePc: true), video) is { } page && await _viewers.OpenAsync(page))
-            {
-                _btnViewers.Text = HideViewersCaption;
-                return;
-            }
-
-            AppSupport.Open(StreamWiring.WatchUrl(video));
-            _ytSays.Text = "Tonight's video opened in the browser: the small player needs Microsoft Edge WebView2 and the Wi-Fi server.";
-        }
-        finally
-        {
-            _btnViewers.Enabled = true;
         }
     }
 
@@ -2242,6 +2716,9 @@ public sealed partial class MainForm
 
         await auth.SignOutAsync(token);
         _ytSignedIn = null;
+        _ytSignInLost = false;
+        _ytLostChannelId = null;
+        _ytLostChannelTitle = null;
         Flow.ForgetNight();
 
         // Bug hunt 26 #1, #14: nobody is signed in, so nothing goes back onto a broadcast until the next sign-in asks.
@@ -2254,9 +2731,16 @@ public sealed partial class MainForm
     /// <summary>S5.16: tonight's broadcast made ahead, at the first race or an hour from now.</summary>
     private async Task ScheduleTonightAsync(CancellationToken token)
     {
-        if (!_settings.VideoEnabled || Flow.NightFor() is not { } night)
+        // WHY (30 Nov 2026, bug hunt 28): pressed while waiting for live or
+        // live, it said tonight's stream was "on the channel as Upcoming"
+        // with the stream on air, and if YouTube had ended the broadcast
+        // unnoticed it made a second, empty Upcoming one and put it in place
+        // of the live one, so Stop then said the stream "never went live".
+        var refused = ScheduleRefusalFor(_settings.VideoEnabled, YouTubeBusy());
+
+        if (refused is not null || Flow.NightFor() is not { } night)
         {
-            _ytSays.Text = !_settings.VideoEnabled ? "Turn on Race video first." : _ytProblem ?? YouTubeWords.NoClientConfig;
+            _ytSays.Text = refused ?? _ytProblem ?? YouTubeWords.NoClientConfig;
             return;
         }
 
@@ -2536,27 +3020,50 @@ public sealed partial class MainForm
         }
 
         _obsLink?.TryNow();
-        var until = DateTime.UtcNow + OneClick.ObsWait;
+        var from = DateTime.UtcNow;
+        var until = from + OneClick.ObsWait;
 
+        // WHY (30 Nov 2026, bug hunt 28 #4): the wait ignored what the link
+        // found and always ended on "tick Enable WebSocket server"; a refused
+        // password or a too-old OBS now stops it in its own words (OneClick.ObsWaitStop).
         while (_obsLink?.Status.Connected != true && DateTime.UtcNow < until)
         {
+            if (_obsLink is { } waiting && OneClick.ObsWaitStop(waiting.Problem, waiting.Status.ObsVersion, DateTime.UtcNow - from, waitOver: false) is { } stop)
+            {
+                return stop;
+            }
+
             await Task.Delay(500, token);
         }
 
-        return _obsLink?.Status.Connected == true ? null : OneClick.ObsDidNotAnswer;
+        return _obsLink?.Status.Connected == true ? null
+            : OneClick.ObsWaitStop(_obsLink?.Problem ?? ObsProblem.None, _obsLink?.Status.ObsVersion, DateTime.UtcNow - from, waitOver: true);
     }
 
+    /// <summary>Restart camera, pressed: what OBS answered is said.</summary>
     private async Task RestartCameraAsync(CancellationToken token)
+    {
+        if (await RestartCameraQuietAsync(token) is { } result)
+        {
+            _obsSays.Text = result.Words;
+        }
+    }
+
+    /// <summary>
+    /// The camera source off and on again; what OBS answered, or null with
+    /// no OBS to ask. Says nothing itself (bug hunt 27 L5: the auto restart
+    /// says what happened in its own words).
+    /// </summary>
+    private async Task<ObsResult?> RestartCameraQuietAsync(CancellationToken token)
     {
         if (ConnectedObs() is not { } obs)
         {
-            return;
+            return null;
         }
 
         _cameraWatchClear = true;
         _cameraPicture = (int)StreamChain.Picture.Unknown;
-        var result = await Task.Run(() => ObsSetup.RestartCameraAsync(obs, token), token);
-        _obsSays.Text = result.Words;
+        return await Task.Run(() => ObsSetup.RestartCameraAsync(obs, token), token);
     }
 
     /// <summary>
