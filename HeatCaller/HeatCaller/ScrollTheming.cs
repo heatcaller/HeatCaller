@@ -32,6 +32,11 @@ internal static class ScrollTheming
         // coming into view blank until the scrolling stops.
         ScrollRepaint.Attach(scrollable);
 
+        // The wheel: a scroll that began on the page stays the page's, and
+        // a scrolling panel inside one hands the turn on at its own top or
+        // bottom (30 Nov 2026) - see WheelPassThrough.AttachPage.
+        WheelPassThrough.AttachPage(scrollable);
+
         if (scrollable.AutoScrollMargin.Height < ScrollBottomRoom && !WithoutRoomBelow.TryGetValue(scrollable, out _))
         {
             scrollable.AutoScrollMargin = new Size(scrollable.AutoScrollMargin.Width, ScrollBottomRoom);

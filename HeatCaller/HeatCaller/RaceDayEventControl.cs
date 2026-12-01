@@ -75,30 +75,13 @@ public sealed partial class RaceDayEventControl : UserControl
     /// </summary>
     private static void RefuseWheel(ComboBox box)
     {
-        box.MouseWheel += (_, e) =>
-        {
-            if (e is not HandledMouseEventArgs { Handled: false } handled || box.DroppedDown)
-            {
-                return;
-            }
-
-            handled.Handled = true;
-
-            if (e.Delta != 0 && WheelPassThrough.ScrollingPage(box) is { } page)
-            {
-                var screen = box.PointToScreen(e.Location);
-                var wParam = (IntPtr)(e.Delta << 16);
-                var lParam = (IntPtr)((screen.Y << 16) | (screen.X & 0xFFFF));
-
-                SendWheel(page.Handle, WM_MOUSEWHEEL, wParam, lParam);
-            }
-        };
+        // WHY (30 Nov 2026, Asher): the rule is every drop-down's now, kept
+        // in one place (WheelRule: a closed list, box.DroppedDown false,
+        // takes no turn). It is still asked for here by name, so these
+        // boxes refuse the wheel whether or not the theme pass has reached
+        // them.
+        WheelPassThrough.Attach(box);
     }
-
-    private const int WM_MOUSEWHEEL = 0x020A;
-
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static extern IntPtr SendWheel(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
     /// <summary>The marshal rule box, for tests.</summary>
     internal ComboBox MarshalRuleBox => _cmbMarshalRule;
@@ -380,13 +363,13 @@ public sealed partial class RaceDayEventControl : UserControl
         // pointer happening to be over the box would have switched the race
         // day, silently, mid-evening. Refused outright: the box is set by
         // clicking it, which is a thing somebody meant to do.
-        _cmbEvent.MouseWheel += (_, e) =>
-        {
-            if (e is HandledMouseEventArgs handled)
-            {
-                handled.Handled = true;
-            }
-        };
+        //
+        // WHY (30 Nov 2026, Asher): it refused the turn and kept it, so the
+        // page stopped scrolling with the pointer over this box, and its own
+        // open list could not be scrolled by the wheel either. Now it is
+        // refused as every drop-down's is: the page gets the turn, and an
+        // open list scrolls.
+        RefuseWheel(_cmbEvent);
 
         // New Race Day and Set Up Tonight... used to sit beside this box.
         // Starting a night is the Templates tab's now (14 Nov 2026), and the

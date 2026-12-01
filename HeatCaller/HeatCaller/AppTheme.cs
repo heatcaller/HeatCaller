@@ -3724,6 +3724,10 @@ public static class AppTheme
                     break;
                 case DataGridView grid:
                     StyleGrid(grid);
+
+                    // The wheel goes past a table down the page until the
+                    // table is clicked into (30 Nov 2026, WheelRule).
+                    WheelPassThrough.Attach(grid);
                     break;
                 case GroupBox groupBox:
                     StyleGroupBox(groupBox);
@@ -3753,29 +3757,44 @@ public static class AppTheme
                     richTextBox.ForeColor = TextDark;
                     InputOutline.Attach(richTextBox);
                     ThinScrollBar.Attach(richTextBox);
+                    WheelPassThrough.Attach(richTextBox);
                     break;
                 case TrackBar trackBar:
                     trackBar.BackColor = trackBar.Parent?.BackColor ?? Background;
                     TrackBarSkin.Attach(trackBar);
+                    WheelPassThrough.AttachValue(trackBar);
                     break;
                 case DateTimePicker picker:
                     StyleDateTimePicker(picker);
+                    WheelPassThrough.AttachValue(picker);
                     break;
 
                 case ComboBox comboBox:
                     StyleComboBox(comboBox);
+
+                    // WHY (30 Nov 2026, Asher): every drop-down, not five of
+                    // them. A turn of the wheel over a closed one changed
+                    // what was picked and stopped the page under the pointer
+                    // - on the Stream page, the camera OBS was showing. A
+                    // drop-down is changed by clicking it; see WheelRule.
+                    WheelPassThrough.Attach(comboBox);
                     break;
                 case NumericUpDown numericUpDown:
                     numericUpDown.BackColor = Surface;
                     numericUpDown.ForeColor = TextDark;
                     InputOutline.Attach(numericUpDown);
                     UpDownButtonsSkin.Attach(numericUpDown);
+
+                    // A number changes on the wheel only once its box has
+                    // been clicked into (30 Nov 2026, WheelRule).
+                    WheelPassThrough.AttachValue(numericUpDown);
                     break;
                 case CheckedListBox checkedListBox:
                     checkedListBox.BackColor = Surface;
                     checkedListBox.ForeColor = TextDark;
                     InputOutline.Attach(checkedListBox);
                     ThinScrollBar.Attach(checkedListBox);
+                    WheelPassThrough.Attach(checkedListBox);
                     break;
                 case ListBox listBox:
                     listBox.BackColor = Surface;
@@ -3787,6 +3806,10 @@ public static class AppTheme
                     // The picked item in the theme's colours, and a long one
                     // ended with "..." - see PlainList.
                     PlainList.Attach(listBox);
+
+                    // And the wheel goes past it down the page until it is
+                    // clicked into (30 Nov 2026, WheelRule).
+                    WheelPassThrough.Attach(listBox);
                     break;
                 case ListView listView:
                     StyleListView(listView);

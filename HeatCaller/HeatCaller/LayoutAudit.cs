@@ -590,9 +590,52 @@ internal static class LayoutAudit
         settle?.Invoke();
         eachView?.Invoke(pageName);
 
+        CheckWheel(page, pageName, findings);
         Walk(page, pageName, isPage: true, findings, settle, eachView);
 
         return findings;
+    }
+
+    /// <summary>What a finding is called when a control would take the mouse wheel from the page.</summary>
+    internal const string TakesTheWheel = "Takes the wheel";
+
+    /// <summary>
+    /// Every drop-down, number box, slider, list, table and many-line text
+    /// box on the page follows the wheel rule (WheelRule), shown or not.
+    ///
+    /// WHY (30 Nov 2026, Asher): the theme pass attaches the rule, and a
+    /// control put on a page after the pass has run would miss it - and
+    /// stop the page scrolling under the pointer, or change with nobody
+    /// having picked anything, as the Stream page's Camera: box did. Nothing
+    /// would say so. Found here, it fails the page and window sweeps.
+    /// </summary>
+    private static void CheckWheel(Control container, string where, List<Finding> findings)
+    {
+        foreach (Control kid in container.Controls)
+        {
+            if (kid is ThinScrollBar)
+            {
+                continue;
+            }
+
+            var takes = kid is ComboBox or NumericUpDown or TrackBar or DateTimePicker or ListBox or DataGridView
+                or SliderControl or FaderControl or TimePicker
+                || kid is TextBoxBase { Multiline: true };
+
+            if (takes && !WheelPassThrough.IsAttached(kid))
+            {
+                findings.Add(new Finding(where, TakesTheWheel,
+                    $"{Describe(kid)} takes the mouse wheel from the page{In(kid.Parent)} - it was added after the theme pass; "
+                    + "give it WheelPassThrough.Attach, or run AppTheme.ApplyRecursively over what it was added to"));
+            }
+
+            // Not inside a table, a spinner or a drop-down: their own edit
+            // boxes are part of how they are built.
+            if (kid.HasChildren && kid is not (DataGridView or ListView or ComboBox or UpDownBase or TextBoxBase or ToolStrip or DateTimePicker))
+            {
+                CheckWheel(kid, where, findings);
+            }
+        }
     }
 
     private static void Walk(Control container, string where, bool isPage, List<Finding> findings, Action? settle, Action<string>? eachView)

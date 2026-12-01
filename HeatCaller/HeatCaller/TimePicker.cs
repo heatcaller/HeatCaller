@@ -41,6 +41,11 @@ public sealed class TimePicker : Control
         Size = new Size(120, 26);
         Font = AppTheme.BodyFont;
         Cursor = Cursors.Hand;
+
+        // The wheel moves it only once it has been clicked, with the
+        // pointer over it; otherwise the page scrolls (30 Nov 2026,
+        // WheelRule).
+        WheelPassThrough.AttachValue(this);
     }
 
     /// <summary>The picked time, as a TimeSpan since midnight.</summary>
@@ -275,6 +280,21 @@ public sealed class TimePicker : Control
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
+
+        // WHY (30 Nov 2026, Asher): a time not clicked into left the turn
+        // alone, but a turn it did take scrolled the page as well. The rule
+        // (WheelRule, heard in base above) sends the page its turns; one
+        // taken here is marked taken.
+        if (e is HandledMouseEventArgs taken)
+        {
+            if (taken.Handled)
+            {
+                return;
+            }
+
+            taken.Handled = Enabled && Focused;
+        }
+
         if (Enabled && Focused)
         {
             Step(e.Delta > 0 ? 1 : -1);

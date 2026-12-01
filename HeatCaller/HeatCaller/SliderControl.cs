@@ -56,6 +56,11 @@ public sealed class SliderControl : Control
         TabStop = true;
         Size = new Size(200, 32);
         Cursor = Cursors.Hand;
+
+        // The wheel moves it only once it has been clicked, with the
+        // pointer over it; otherwise the page scrolls (30 Nov 2026,
+        // WheelRule).
+        WheelPassThrough.AttachValue(this);
     }
 
     public int Minimum
@@ -227,6 +232,21 @@ public sealed class SliderControl : Control
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
+
+        // WHY (30 Nov 2026, Asher): any turn over the slider moved it,
+        // clicked or not, and the page under it scrolled as well. The rule
+        // (WheelRule, heard in base above) has by now sent the turn to the
+        // page unless the slider was clicked; and a turn taken here is
+        // marked taken, so the page does not also move.
+        if (e is HandledMouseEventArgs taken)
+        {
+            if (taken.Handled)
+            {
+                return;
+            }
+
+            taken.Handled = true;
+        }
 
         if (Enabled)
         {
