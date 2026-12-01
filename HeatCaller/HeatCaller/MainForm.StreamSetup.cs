@@ -212,6 +212,16 @@ public sealed partial class MainForm
     // 30 Nov 2026 (Asher, with Elgato Studio holding the Facecam): an app that may be holding the camera, named on the light (StreamWiring.CameraAppOpen).
     private volatile string _cameraHeldBy = string.Empty;
 
+    // Bug hunt 28 #1 (30 Nov 2026): the last shot of the camera while OBS wasn't showing it, and when (StreamWiring.NotShownPicture). The camera watch's own.
+    private CameraFrame? _notShownFrame;
+    private DateTime? _notShownUtc;
+
+    // Bug hunt 28 #2 (30 Nov 2026): OBS's program scene read by the camera watch with the camera not shown, for the tick;
+    // whether Starting soon was decided on this connection; and whether this run has seen OBS streaming (StreamWiring.PreLiveShowsStartingSoon).
+    private volatile string? _notShownProgramScene;
+    private volatile bool _preLiveSceneDone;
+    private bool _streamSeenThisRun;
+
     // 30 Nov 2026 (Asher): Camera card pictures missed in a row (StreamWiring.CameraCardShowsPicture).
     private int _cameraCardFails;
 
@@ -871,6 +881,37 @@ public sealed partial class MainForm
                 _cameraBackNextUtc = DateTime.MinValue;
                 _cameraBackSaidOnAir = false;
                 _cameraInObs = string.Empty;
+
+                // Bug hunt 28 #2: the next connection gets its own look at OBS's scene.
+                _preLiveSceneDone = false;
+                _notShownProgramScene = null;
+            }
+
+            // WHY (30 Nov 2026, bug hunt 28 #2): OBS opened on last night's
+            // That's it for tonight, which has no camera, so nothing about
+            // the camera was checked before going live and the auto Restart
+            // camera never ran. Once a connection, before anything is
+            // streamed in this run, Starting soon goes up so the camera is
+            // checked (StreamWiring.PreLiveShowsStartingSoon).
+            if (status.Streaming)
+            {
+                _streamSeenThisRun = true;
+            }
+
+            if (obs is not null && status.Connected && _notShownProgramScene is { } seenScene && status.StreamAndRecordKnown)
+            {
+                _notShownProgramScene = null;
+                var startingSoon = StreamWiring.PreLiveShowsStartingSoon(_preLiveSceneDone, status.StreamAndRecordKnown, status.Streaming, status.Recording,
+                    seenScene, Flow.BeRightBack, _autoBrbOn, _streamSeenThisRun || Flow.TopTailWanted.Length > 0, _streamMainRunning);
+                _preLiveSceneDone = true;
+
+                if (startingSoon)
+                {
+                    obs.SwitchTo(ObsSetupPlan.StartingSoon);
+                    var words = StreamWiring.PreLiveStartingSoonWords(seenScene);
+                    _obsSays.Text = words;
+                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] {words}");
+                }
             }
 
             // WHY (30 Nov 2026, Asher: "I had to click find cameras for the
@@ -904,7 +945,8 @@ public sealed partial class MainForm
                 // Bug hunt 27 L4: an app here only holds the camera with OBS on this laptop.
                 // Bug hunt 27 L5: never under Go live, Set up OBS or Fix all.
                 if (StreamWiring.AutoRestartMayRun(_streamMainRunning)
-                    && StreamWiring.AutoRestartCameraDue(cameraLight, StreamWiring.AppHoldsCamera(cameraInput.ObsOnThisPc, _cameraHeldBy), _autoRestart.Tries, _autoRestart.LastUtc, now))
+                    // Bug hunt 28 #3: only an app on the known camera-app list holds the restart back.
+                    && StreamWiring.AutoRestartCameraDue(cameraLight, StreamWiring.AppBlocksAutoRestart(StreamWiring.AppHoldsCamera(cameraInput.ObsOnThisPc, _cameraHeldBy), _cameraHeldBy), _autoRestart.Tries, _autoRestart.LastUtc, now))
                 {
                     _autoRestart = _autoRestart with { Tries = _autoRestart.Tries + 1, LastUtc = now };
                     var tryNumber = _autoRestart.Tries;
@@ -1705,6 +1747,7 @@ public sealed partial class MainForm
         {
             _cameraWatchClear = false;
             _cameraWatch.Clear();
+            (_notShownFrame, _notShownUtc) = (null, null);
         }
 
         // Not known (OBS didn't say) keeps what was last known.
@@ -1765,11 +1808,38 @@ public sealed partial class MainForm
         // drawing can hand back an old picture, which isn't frozen.
         if (await ObsSetup.CameraActiveAsync(obs, token) == false)
         {
-            _cameraPicture = (int)StreamChain.Picture.Unknown;
             _cameraWatch.Clear();
             _cameraShotsFailed = 0;
+
+            // WHY (30 Nov 2026, bug hunt 28 #1, #2): no shot was taken here,
+            // so with Be right back or That's it for tonight up (neither has
+            // the camera) the picture could never read moving: HeatCaller's
+            // own Be right back never put the race back by itself. A shot is
+            // taken and only a picture that changed since the last one counts
+            // (StreamWiring.NotShownPicture); anything else stays not known.
+            var notShown = ObsFrameCheck.Decode(await ObsSetup.CameraScreenshotAsync(obs, token));
+            var takenUtc = DateTime.UtcNow;
+            var (earlier, earlierUtc) = (_notShownFrame, _notShownUtc);
+            _cameraPicture = (int)StreamWiring.NotShownPicture(earlier, earlierUtc, notShown, takenUtc);
+            _notShownFrame = notShown;
+            _notShownUtc = notShown is null ? null : takenUtc;
+
+            if ((StreamChain.Picture)_cameraPicture == StreamChain.Picture.Moving)
+            {
+                _cameraHeldBy = string.Empty;
+            }
+
+            // Bug hunt 28 #2: OBS's program scene, once a connection, for the tick to decide on Starting soon.
+            if (!_preLiveSceneDone)
+            {
+                _notShownProgramScene = await ProgramSceneAsync(obs, token);
+            }
+
             return;
         }
+
+        // Bug hunt 28 #1: shots of the camera while OBS wasn't showing it are never judged against one that it is.
+        (_notShownFrame, _notShownUtc) = (null, null);
 
         var shot = await ObsSetup.CameraScreenshotAsync(obs, token);
         var frame = ObsFrameCheck.Decode(shot);
@@ -1810,8 +1880,11 @@ public sealed partial class MainForm
     /// says which app has it now. Read only; when it can't be read, nothing
     /// is named (never a guess from what is running).
     /// </summary>
-    private static string CameraAppInUseNow()
+    private string CameraAppInUseNow()
     {
+        // Bug hunt 28 #3: no browser is blamed while HeatCaller's own finish camera page is open.
+        var finishPageOpen = StreamWiring.FinishCameraPageOpen(_webServer.CameraPageAskedUtc, DateTime.UtcNow);
+
         try
         {
             using var webcam = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(WebcamConsentKey, writable: false);
@@ -1832,7 +1905,7 @@ public sealed partial class MainForm
                 }
             }
 
-            return StreamWiring.CameraAppInUse(uses) ?? string.Empty;
+            return StreamWiring.CameraAppInUse(uses, finishPageOpen) ?? string.Empty;
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException or ObjectDisposedException)
         {
@@ -2791,14 +2864,24 @@ public sealed partial class MainForm
         }
 
         _obsLink?.TryNow();
-        var until = DateTime.UtcNow + OneClick.ObsWait;
+        var from = DateTime.UtcNow;
+        var until = from + OneClick.ObsWait;
 
+        // WHY (30 Nov 2026, bug hunt 28 #4): the wait ignored what the link
+        // found and always ended on "tick Enable WebSocket server"; a refused
+        // password or a too-old OBS now stops it in its own words (OneClick.ObsWaitStop).
         while (_obsLink?.Status.Connected != true && DateTime.UtcNow < until)
         {
+            if (_obsLink is { } waiting && OneClick.ObsWaitStop(waiting.Problem, waiting.Status.ObsVersion, DateTime.UtcNow - from, waitOver: false) is { } stop)
+            {
+                return stop;
+            }
+
             await Task.Delay(500, token);
         }
 
-        return _obsLink?.Status.Connected == true ? null : OneClick.ObsDidNotAnswer;
+        return _obsLink?.Status.Connected == true ? null
+            : OneClick.ObsWaitStop(_obsLink?.Problem ?? ObsProblem.None, _obsLink?.Status.ObsVersion, DateTime.UtcNow - from, waitOver: true);
     }
 
     /// <summary>Restart camera, pressed: what OBS answered is said.</summary>

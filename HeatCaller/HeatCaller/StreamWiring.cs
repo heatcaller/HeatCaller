@@ -575,6 +575,121 @@ internal static class StreamWiring
         return null;
     }
 
+    /// <summary>Web browsers by program name: HeatCaller's own finish camera page runs in one.</summary>
+    private static readonly string[] BrowserPrograms = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"];
+
+    /// <summary>
+    /// The app other than OBS using the camera right now, as
+    /// <see cref="CameraAppInUse(IEnumerable{CameraUse})"/>, but an app on
+    /// the known list first, and no browser while HeatCaller's own finish
+    /// camera page is open.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 #3): Windows's record says which apps
+    /// use a webcam, not which webcam. HeatCaller's own finish camera page
+    /// keeps the finish-line webcam open in the browser all night, so the
+    /// first record found was the browser: a black stream camera was
+    /// blamed on "another app (chrome)", and closing the browser only lost
+    /// the photo finish. With that page open, browsers are passed over.
+    /// And the first record found was named even with Elgato Studio further
+    /// down the list, so the app really holding the stream camera could be
+    /// missed: an app on the known list is named before any other.
+    /// </remarks>
+    internal static string? CameraAppInUse(IEnumerable<CameraUse> uses, bool finishCameraPageOpen)
+    {
+        var inUse = uses.Where(u => u.Start != 0 && u.Stop == 0 && ProgramOf(u) is { Length: > 0 } program
+            && !ObsPrograms.Any(o => string.Equals(o, program, StringComparison.OrdinalIgnoreCase))
+            && !(finishCameraPageOpen && BrowserPrograms.Any(b => string.Equals(b, program, StringComparison.OrdinalIgnoreCase)))).ToList();
+
+        return inUse.Select(u => CameraAppInUse([u])).FirstOrDefault(IsKnownCameraApp)
+            ?? CameraAppInUse(inUse);
+    }
+
+    /// <summary>Whether a name the camera check gave is an app on the known list (Elgato Studio, Teams, Zoom...), not "another app (...)".</summary>
+    internal static bool IsKnownCameraApp(string? heldBy) =>
+        heldBy is { Length: > 0 } && CameraApps.Any(a => a.Name == heldBy);
+
+    /// <summary>
+    /// Whether the app named as using the camera holds back HeatCaller's
+    /// own Restart camera: only an app on the known list.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 #3; narrows bug hunt 27 M7): any app
+    /// Windows recorded as using any webcam blocked the auto restart -
+    /// HeatCaller's own finish camera page in the browser, or a call on the
+    /// laptop's built-in webcam - though neither has the stream camera, so
+    /// a black stream camera was never restarted by itself. An app not on
+    /// the list is still named on the light as a hint; it no longer stops
+    /// the restart.
+    /// </remarks>
+    /// <param name="appHoldsCamera">AppHoldsCamera's answer (OBS on this laptop and an app named).</param>
+    internal static bool AppBlocksAutoRestart(bool appHoldsCamera, string heldBy) =>
+        appHoldsCamera && IsKnownCameraApp(heldBy);
+
+    /// <summary>How long after the finish camera page last asked for shots it still counts as open (it asks four times a second).</summary>
+    internal static readonly TimeSpan FinishCameraPageGoneAfter = TimeSpan.FromSeconds(10);
+
+    /// <summary>Whether HeatCaller's own finish camera page is open now, from when it last asked for shots (null: never). Pure.</summary>
+    internal static bool FinishCameraPageOpen(DateTime? lastAskedUtc, DateTime nowUtc) =>
+        lastAskedUtc is { } last && nowUtc - last <= FinishCameraPageGoneAfter;
+
+    /// <summary>How far apart two shots of a camera OBS isn't showing may be and still be compared.</summary>
+    internal static readonly TimeSpan NotShownShotsApart = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// What a camera OBS isn't showing (not in the program scene) is doing,
+    /// from two shots of it: Moving only when the picture changed between
+    /// them, else not known.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 #1 and #2): a camera not in the
+    /// program scene took no shot at all and read "not known". Be right
+    /// back and That's it for tonight are made without the camera, so with
+    /// HeatCaller's own Be right back up the picture could never read
+    /// moving again, and the race was never put back by itself; and before
+    /// going live, with OBS opened on last night's closing card, the camera
+    /// was never looked at. A camera OBS isn't showing can hand back an old
+    /// picture, which mustn't read frozen or black, so only a picture that
+    /// changes between shots counts here, and only from shots close
+    /// together (an old shot from a Be right back minutes ago proves
+    /// nothing). Black, the same picture twice, or no shot stay not known.
+    /// </remarks>
+    internal static StreamChain.Picture NotShownPicture(CameraFrame? earlier, DateTime? earlierUtc, CameraFrame? later, DateTime laterUtc) =>
+        earlier is not null && later is not null && earlierUtc is { } at
+        && laterUtc - at <= NotShownShotsApart && laterUtc > at
+        && ObsFrameCheck.Judge(earlier, later) == CameraPicture.Moving
+            ? StreamChain.Picture.Moving
+            : StreamChain.Picture.Unknown;
+
+    /// <summary>
+    /// Whether HeatCaller switches OBS to Starting soon once, before going
+    /// live, so the camera is in the program scene and its checks run.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 #2): OBS opens on the scene it last
+    /// showed, which after a streamed night is That's it for tonight. The
+    /// camera isn't in it, so a black or frozen camera, or one Elgato
+    /// Studio was holding, showed nothing wrong before going live and the
+    /// auto Restart camera never ran; the black picture was first seen on
+    /// Starting soon, in front of viewers. Now, once a connection, with OBS
+    /// neither streaming nor recording (and both answers heard), showing
+    /// That's it for tonight or a Be right back HeatCaller isn't holding,
+    /// and nothing streamed or asked of the night yet in this run (so a
+    /// closing card from tonight's own Stop is left up), HeatCaller puts
+    /// Starting soon up. Never while Go live, Set up OBS or Fix all runs.
+    /// </remarks>
+    /// <param name="programScene">OBS's program scene, read fresh; null when OBS didn't say.</param>
+    /// <param name="nightStartedThisRun">OBS was seen streaming in this run, or the night asked for an opening or closing card (Go live, Stop, Be right back).</param>
+    internal static bool PreLiveShowsStartingSoon(bool doneThisConnection, bool streamAndRecordKnown, bool streaming, bool recording,
+        string? programScene, bool beRightBackHeld, bool autoBeRightBackOn, bool nightStartedThisRun, bool longRunGoing) =>
+        !doneThisConnection && streamAndRecordKnown && !streaming && !recording
+        && !beRightBackHeld && !autoBeRightBackOn && !nightStartedThisRun && !longRunGoing
+        && (programScene == ObsSetupPlan.ThatsIt || programScene == ObsSetupPlan.BeRightBack);
+
+    /// <summary>What HeatCaller says when it puts Starting soon up before going live (bug hunt 28 #2).</summary>
+    internal static string PreLiveStartingSoonWords(string scene) =>
+        $"OBS opened on {scene}, which has no camera, so HeatCaller put Starting soon up to check the camera before you go live. Nobody is watching yet.";
+
     /// <summary>
     /// The program a record of camera use is for: the file name without
     /// .exe for a program ("C:#Program Files#Zoom#bin#Zoom.exe" is Zoom), or

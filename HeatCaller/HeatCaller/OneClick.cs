@@ -19,7 +19,11 @@ internal static class CameraPick
     // C270 saved, it was never swapped back in for the laptop's. Only words
     // that name a laptop's own camera now: HP's built-in names in full, and
     // a bare "HD Webcam" only with nothing else in the name (no brand, no model).
-    private static readonly string[] BuiltInWords = ["integrated", "built-in", "builtin", "hp truevision", "hp true vision", "hp wide vision", "hp hd camera", "facetime", " ir ", "ir camera", "front", "rear", "user facing", "world facing", "chicony", "realtek"];
+    // WHY (30 Nov 2026, bug hunt 28 #5): many Acer, Asus and Lenovo laptops call
+    // their own camera "USB2.0 HD UVC WebCam" (or VGA, or FHD), which matched
+    // none of these, so a laptop plus a Facecam stopped at "Pick the camera".
+    // Those exact module names only: a bare "uvc" would catch USB cameras too.
+    private static readonly string[] BuiltInWords = ["integrated", "built-in", "builtin", "hp truevision", "hp true vision", "hp wide vision", "hp hd camera", "facetime", " ir ", "ir camera", "front", "rear", "user facing", "world facing", "chicony", "realtek", "usb2.0 hd uvc webcam", "usb2.0 vga uvc webcam", "usb2.0 fhd uvc webcam"];
 
     /// <summary>A camera that only pretends (OBS Virtual Camera, NDI, Snap, ...), which is never the one to stream.</summary>
     public static bool IsVirtual(string name)
@@ -185,6 +189,40 @@ internal static class OneClick
     /// <summary>The stop when OBS opened but never answered (NE4, NE5).</summary>
     public const string ObsDidNotAnswer =
         "OBS opened, but HeatCaller can't reach it. In OBS, check Tools > WebSocket Server Settings > Enable WebSocket server is ticked, and answer Windows if it asks about OBS and the network. Then press Go live again.";
+
+    /// <summary>How long Go live's Start OBS wait gives the link before it trusts a refused password or a too-old OBS (one may be left from before OBS was started).</summary>
+    public static readonly TimeSpan ObsProblemTrustedAfter = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// What Go live's Start OBS wait says when OBS can't be reached, from
+    /// what the link last found; null for no stop yet.
+    /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 #4): the wait always ran its 45 s and
+    /// then said to tick Enable WebSocket server, whatever the link had
+    /// found. With a wrong saved password the link stops trying until the
+    /// password changes, so the wait could never work, and the director was
+    /// told to tick a box that was already ticked. A refused password, or an
+    /// OBS too old for HeatCaller, now stops the wait in the OBS card's own
+    /// words once the link has had <see cref="ObsProblemTrustedAfter"/>;
+    /// anything else at the end of the wait is still <see cref="ObsDidNotAnswer"/>.
+    /// </remarks>
+    /// <param name="waitOver">The full wait has run out.</param>
+    public static string? ObsWaitStop(ObsProblem problem, string? obsVersion, TimeSpan waited, bool waitOver)
+    {
+        if (waited >= ObsProblemTrustedAfter)
+        {
+            switch (problem)
+            {
+                case ObsProblem.PasswordRefused:
+                    return "OBS refused the password. In OBS, open Tools > WebSocket Server Settings > Show Connect Info and copy it again, then press Go live again.";
+                case ObsProblem.TooOld:
+                    return $"This OBS ({(obsVersion is { Length: > 0 } v ? v : "an old version")}) is too old. HeatCaller needs OBS 28 or later.";
+            }
+        }
+
+        return waitOver ? ObsDidNotAnswer : null;
+    }
 
     /// <summary>The stop when there's more than one camera and none chosen.</summary>
     public const string PickTheCamera =
