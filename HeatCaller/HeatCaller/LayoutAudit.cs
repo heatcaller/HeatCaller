@@ -762,6 +762,10 @@ internal static class LayoutAudit
 
     private static void CheckText(Control control, string where, List<Finding> findings)
     {
+        // What the text really needs, not what the app remembered it needing
+        // (RememberedSizes.Fresh).
+        using var fresh = RememberedSizes.Fresh();
+
         switch (control)
         {
             case Label label:

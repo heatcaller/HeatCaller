@@ -3212,6 +3212,7 @@ internal sealed class SteadyLabel : Label
     public SteadyLabel()
     {
         AutoSize = true;
+        RememberedSizes.TookFont(this);
     }
 
     private IReadOnlyList<string> _wordings = Array.Empty<string>();
@@ -3244,6 +3245,9 @@ internal sealed class SteadyLabel : Label
     {
         _measured.Clear();
         base.OnFontChanged(e);
+
+        // See RememberedSizes.HasTakenItsFont.
+        RememberedSizes.TookFont(this);
     }
 
     /// <summary>
