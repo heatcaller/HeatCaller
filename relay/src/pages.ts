@@ -2725,7 +2725,8 @@ function hcVideoRefused(answered, state, stillMs, waitedMs, blocked) {
 // refused to start it with sound, or it was put back by itself. That tap
 // stops Listen too. box: the player, which the button sits over;
 // o.startMuted: play without sound (a player put back by itself, with no
-// tap to allow sound - bug hunt 19 #39: it never stops Listen).
+// tap to allow sound - bug hunt 19 #39: it never stops Listen);
+// o.onSound: told when Tap for sound is tapped.
 function hcVideoAutoplay(frame, box, o) {
   o = o || {};
   const say = (func, args) => {
@@ -2756,6 +2757,10 @@ function hcVideoAutoplay(frame, box, o) {
     // The video's sound is this tap's sound: Listen stops.
     try { if (typeof hcHushListen === 'function') hcHushListen(); else if (typeof window.hcStopListen === 'function') window.hcStopListen(); } catch (e) { /* not listening */ }
     say('unMute'); say('setVolume', [100]); say('playVideo');
+    // WHY (30 Nov 2026, bug hunt 28 lookback): the live player could not
+    // tell this tap had given it its sound, so Home's Watch took it as still
+    // muted and reloaded it, often muted again on an iPhone.
+    try { if (typeof o.onSound === 'function') o.onSound(); } catch (e) { /* the page's own business */ }
   });
   box.appendChild(sound);
   const heard = (e) => {
@@ -10411,17 +10416,33 @@ const LIVE_VIDEO_JS = `
     try { return parent.matchMedia(SIDEWAYS).matches === true; } catch (e) { return false; }
   }
   // Turned while the small window shows: drawn again for the new way up.
+  // WHY (30 Nov 2026, bug hunt 28 lookback): the query belongs to the
+  // home-screen app's page, which stays open all night, and the listener
+  // was never taken off, so every Live page that was let go stayed in the
+  // phone's memory through it. It is taken off as this page goes, and put
+  // back if the page comes back from the browser's back-forward store.
+  const turned = () => { if (htmlHas('hcmini')) drawWide(); };
+  let turnQuery = null;
+  function hearTurns(on) {
+    try {
+      if (on && turnQuery === null && FRAMED) {
+        const q = parent.matchMedia(SIDEWAYS);
+        if (typeof q.addEventListener === 'function') q.addEventListener('change', turned);
+        else if (typeof q.addListener === 'function') q.addListener(turned);
+        else return;
+        turnQuery = q;
+      } else if (!on && turnQuery !== null) {
+        const q = turnQuery;
+        turnQuery = null;
+        if (typeof q.removeEventListener === 'function') q.removeEventListener('change', turned);
+        else if (typeof q.removeListener === 'function') q.removeListener(turned);
+      }
+    } catch (e) { /* no screen to ask */ }
+  }
+  hearTurns(true);
   try {
-    if (FRAMED) {
-      const q = parent.matchMedia(SIDEWAYS);
-      const turned = () => { if (htmlHas('hcmini')) drawWide(); };
-      if (typeof q.addEventListener === 'function') q.addEventListener('change', turned);
-      else if (typeof q.addListener === 'function') q.addListener(turned);
-    }
-  } catch (e) { /* no screen to ask */ }
-  try {
-    window.addEventListener('pagehide', () => drawWide(true));
-    window.addEventListener('pageshow', (e) => { if (e && e.persisted) drawWide(); });
+    window.addEventListener('pagehide', () => { hearTurns(false); drawWide(true); });
+    window.addEventListener('pageshow', (e) => { if (e && e.persisted) { hearTurns(true); drawWide(); } });
   } catch (e) { /* no page events here */ }
   function dockClass() {
     return 'hcdock' + (small ? ' small' : '') + (corner() ? ' left' : '');
@@ -10536,7 +10557,12 @@ const LIVE_VIDEO_JS = `
       // and left silence, under a note still saying Listen was on. It is
       // opened again as a tap: with its sound, and the note says Listen is
       // off. One already opened by a tap keeps playing as it is.
-      if (shownQuiet) {
+      // WHY (30 Nov 2026, bug hunt 28 lookback): only a player still muted
+      // and still showing tonight's live stream is opened again. One the
+      // driver gave its sound with Tap for sound was reloaded mid-race (on
+      // an iPhone, often muted again), and a stream that had stopped was
+      // put back as if live, over its "The stream has stopped." card.
+      if (shownQuiet && !gone && shown === liveId) {
         keep(small ? 'small' : 'open');
         open(shown, true);
         return;
@@ -10577,7 +10603,7 @@ const LIVE_VIDEO_JS = `
     f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     box.appendChild(f);
     dock.appendChild(box);
-    hcVideoAutoplay(f, box, { startMuted: quiet });
+    hcVideoAutoplay(f, box, { startMuted: quiet, onSound: () => { if (shown === id) shownQuiet = false; } });
     // On the video's own corner, so the note above it never sits under them.
     box.appendChild(controls());
     const notes = [lowLatency ? 'The video runs a few seconds behind the timing.' : 'The video runs about 20 s behind the timing.'];

@@ -281,3 +281,95 @@ describe("bug hunt 28: Home's Watch gives a muted, put-back video its sound", ()
     assert.match(note(), /Listen is off while you watch\./);
   });
 });
+
+// ------------------------------------------------- lookback
+
+describe("bug hunt 28 lookback: Home's Watch and the small video", () => {
+  /** Live with a stream on, the player put back by itself (muted), Listen not on. */
+  async function putBack(live: { id: string | null }) {
+    const { html, script } = pageParts(livePage("acme-rc", "Acme RC"));
+    const page = new FakePage(html, async (url) => (url.endsWith("/video/live")
+      ? { status: 200, body: { ok: true, live: live.id, open: live.id !== null } }
+      : { status: 404 }), {});
+    page.eval(`(function () {
+      const has = new Set();
+      document.documentElement.classList = {
+        contains: (c) => has.has(c), add: (c) => { has.add(c); }, remove: (c) => { has.delete(c); },
+        toggle: (c, on) => { if (on) has.add(c); else has.delete(c); },
+      };
+    })();`);
+    page.store.set("hc-video-dock:acme-rc", JSON.stringify({ day: new Date().toDateString(), state: "open" }));
+    page.run(script);
+    await page.settle();
+    const frame = (): (FakeNode & { src?: string }) | undefined => page.get("hcdock").find((n) => n.tagName === "IFRAME")[0];
+    assert.ok(frame(), "put back by itself");
+    assert.match(frame()!.src ?? "", /mute=1/, "muted");
+    return { page, frame };
+  }
+
+  it("Lookback_TapForSoundThenHomeWatch_LeavesThePlayingVideoAlone", async () => {
+    const t = await putBack({ id: VID });
+    const before = t.frame()!;
+    const tap = t.page.get("hcdock").find((n) => n.tagName === "BUTTON" && /Tap for sound/.test(n.textContent))[0];
+    assert.ok(tap, "Tap for sound");
+    tap.click();
+
+    t.page.eval("window.hcWatchAsked();");
+
+    assert.equal(t.frame(), before, "the same player, not reloaded");
+    assert.equal(t.frame()!.src, before.src);
+  });
+
+  it("Lookback_HomeWatch_StillGivesAMutedPutBackVideoItsSound", async () => {
+    const t = await putBack({ id: VID });
+    t.page.eval("window.hcWatchAsked();");
+    assert.doesNotMatch(t.frame()!.src ?? "", /mute=1/, "opened again with its sound");
+  });
+
+  it("Lookback_HomeWatchOnAStoppedStream_KeepsTheStoppedCard", async () => {
+    const live = { id: VID as string | null };
+    const t = await putBack(live);
+    live.id = null;
+    await t.page.advance(60000);
+    assert.equal(t.frame(), undefined, "the player is gone");
+    assert.match(t.page.get("hcdock").textContent, /The stream has stopped\./);
+
+    t.page.eval("window.hcWatchAsked();");
+
+    assert.equal(t.frame(), undefined, "the dead stream is not opened as live");
+    assert.match(t.page.get("hcdock").textContent, /The stream has stopped\./);
+  });
+
+  it("Lookback_LiveFrame_TakesItsTurnListenerOffAsItGoes", async () => {
+    const { html, script } = pageParts(livePage("acme-rc", "Acme RC"));
+    const page = new FakePage(html, async () => ({ status: 404 }), {});
+    page.eval(`(function (world) {
+      const has = new Set();
+      document.documentElement.classList = { contains: (c) => has.has(c), add: (c) => { has.add(c); }, remove: (c) => { has.delete(c); }, toggle: (c, on) => { if (on) has.add(c); else has.delete(c); } };
+      world.added = [];
+      world.removed = [];
+      world.pageEvents = {};
+      world.window.addEventListener = (k, f) => { (world.pageEvents[k] = world.pageEvents[k] || []).push(f); };
+      const q = {
+        matches: false,
+        addEventListener: (k, f) => { if (k === 'change') world.added.push(f); },
+        removeEventListener: (k, f) => { if (k === 'change') world.removed.push(f); },
+      };
+      world.parent = {
+        document: { documentElement: { classList: { toggle() {}, contains: (c) => c === 'hcshell' } }, getElementById: () => null },
+        matchMedia: () => q,
+      };
+    })(this);`);
+    page.run(script);
+    await page.settle();
+    assert.equal(page.eval("FRAMED"), true, "under the bar");
+    assert.equal(page.eval("added.length"), 1, "one listener for this page");
+
+    page.eval("pageEvents.pagehide.forEach((f) => f({ persisted: false }));");
+    assert.equal(page.eval("removed.length"), 1, "taken off as the page goes");
+    assert.equal(page.eval("removed[0] === added[0]"), true, "the same listener");
+
+    page.eval("pageEvents.pageshow.forEach((f) => f({ persisted: true }));");
+    assert.equal(page.eval("added.length"), 2, "back from the back-forward store: heard again");
+  });
+});
