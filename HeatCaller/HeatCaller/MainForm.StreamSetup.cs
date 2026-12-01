@@ -281,6 +281,11 @@ public sealed partial class MainForm
     // carried on with a pasted link. Cleared wherever _ytSignInLost is.
     private volatile string? _ytLostChannelId;
 
+    // WHY (30 Nov 2026, bug hunt 28 lookback): its name, so a sign-in to
+    // another channel can say which one to sign in with, rather than that
+    // HeatCaller "kept the channel it had" with nothing signed in.
+    private volatile string? _ytLostChannelTitle;
+
     // Bug hunt 26 #14: how many tries in a row YouTube didn't answer, and
     // when the next is due. Only touched on the window's thread.
     private int _ytResumeTries;
@@ -1354,8 +1359,14 @@ public sealed partial class MainForm
         var signedIn = _ytSignedIn;
         // Bug hunt 27 M6: say why it is signed out when Google dropped it.
         // Bug hunt 28: while the stream goes out, pasting the link isn't the way back.
+        // WHY (30 Nov 2026, bug hunt 28 lookback): this asked YouTubeBusy()
+        // while the row asked "live with a video", so about ten minutes after
+        // the drop (tonight's night failed, busy went false) the card said
+        // "paste tonight's link" beside a row saying to sign in, and while
+        // waiting for YouTube it said "the stream still plays" before
+        // anything played. Both now use StreamChain.SignInLostWhileLiveFor.
         SetText(_ytWho, signedIn is null && _ytSignInLost
-            ? YouTubeWords.SignInLostFor(YouTubeBusy())
+            ? YouTubeWords.SignInLostFor(SignInLostWhileLiveNow())
             : StreamWiring.SignInWords(signedIn, _ytAuth is null ? _ytProblem : null, Environment.MachineName));
         _btnSignIn.Visible = signedIn is null;
         _btnSwitchChannel.Visible = signedIn is not null;
@@ -2292,6 +2303,7 @@ public sealed partial class MainForm
             _ytSignedIn = auth.SignedIn;
             _ytSignInLost = false;
             _ytLostChannelId = null;
+            _ytLostChannelTitle = null;
 
             // Re-attached on the UI thread's next tick (NightFor is UI-only),
             // once Race video is on.
@@ -2320,6 +2332,7 @@ public sealed partial class MainForm
 
         // Bug hunt 28: kept, so the same channel signing in again goes back onto tonight's night.
         _ytLostChannelId = _ytSignedIn?.ChannelId ?? _ytLostChannelId;
+        _ytLostChannelTitle = _ytSignedIn?.ChannelTitle ?? _ytLostChannelTitle;
         _ytSignedIn = null;
         _ytSignInLost = true;
         _ytResumeDue = false;
@@ -2451,6 +2464,53 @@ public sealed partial class MainForm
 
     /// <summary>Pure (bug hunt 28): Schedule tonight's stream shows while signed in, and not while tonight's stream goes out.</summary>
     internal static bool ScheduleShows(bool signedIn, bool youTubeBusy) => signedIn && !youTubeBusy;
+    /// <summary>
+    /// Pure (bug hunt 28 lookback): tonight's YouTube night is one to get
+    /// back onto by signing in again: a broadcast HeatCaller made, on its
+    /// way, live, or failed (the viewers check fails once Google drops the
+    /// sign-in), and it is the open piece's video. Not a pasted link.
+    /// </summary>
+    internal static bool YouTubeNightOnFor(YouTubeNightState state, string? nightVideoId, string openPieceVideoId) =>
+        state is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live or YouTubeNightState.Failed
+        && !string.IsNullOrEmpty(nightVideoId)
+        && string.Equals(nightVideoId, openPieceVideoId, StringComparison.Ordinal);
+
+    private bool YouTubeNightOnNow(string openPieceVideoId) =>
+        _streamFlow?.Night is { } night
+        && YouTubeNightOnFor(night.State, night.VideoId ?? night.Broadcast?.Id, openPieceVideoId);
+
+    /// <summary>The row's "while live" rule, read for the YouTube card (bug hunt 28 lookback).</summary>
+    private bool SignInLostWhileLiveNow()
+    {
+        var open = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null);
+        var video = open?.VideoId ?? string.Empty;
+        var obs = StreamWiring.ObsStateFor(_obsLink?.State, _obsLink?.Problem ?? ObsProblem.None);
+        return StreamChain.SignInLostWhileLiveFor(StreamChain.LiveFor(open?.StartedUtc, obs), video, YouTubeNightOnNow(video));
+    }
+
+    /// <summary>
+    /// Pure (bug hunt 28 lookback): the channel a sign-in now is matched
+    /// against while the stream goes out: who is signed in, or else the
+    /// channel Google dropped, but only while tonight's YouTube night is
+    /// busy. With no YouTube night (Go live through the paste-the-link path)
+    /// there is no night to lose, so no channel before, as hunt 27's
+    /// lookback rule has it.
+    /// </summary>
+    internal static string? ChannelBeforeFor(string? signedInChannel, string? lostChannel, bool youTubeBusy) =>
+        signedInChannel ?? (youTubeBusy ? lostChannel : null);
+
+    /// <summary>
+    /// Pure (bug hunt 28 lookback): what the card says when a sign-in was
+    /// refused while the stream goes out. With the sign-in lost nothing was
+    /// kept, so it says which channel to sign in with instead.
+    /// </summary>
+    internal static string SignInRefusedWords(string? reason, bool signInWasLost, string? lostChannelTitle) =>
+        reason == "signInWhileStreaming" && signInWasLost
+            ? string.IsNullOrWhiteSpace(lostChannelTitle)
+                ? YouTubeWords.SignInLostOtherChannelUnnamed
+                : YouTubeWords.SignInLostOtherChannel(lostChannelTitle.Trim())
+            : YouTubeWords.For(reason);
+
     /// <summary>Go live is running, or tonight's broadcast is on its way or live.</summary>
     private bool StreamGoingOut() =>
         YouTubeBusy() || (_streamMainRunning && _streamLongRun == StreamPageLayout.LongRun.GoLive);
@@ -2544,7 +2604,15 @@ public sealed partial class MainForm
             return;
         }
 
-        var channelBefore = who?.ChannelId ?? _ytLostChannelId;
+        // WHY (30 Nov 2026, bug hunt 28 lookback): the lost channel counted
+        // whatever the state. A sign-in that died at start-up is remembered
+        // all night, so during Go live through the paste-the-link path (no
+        // YouTube night) another account was refused as "a different
+        // channel", and the same one was told the stream "carries on to" it
+        // while the link still had to be pasted. Only while busy now.
+        var channelBefore = ChannelBeforeFor(who?.ChannelId, _ytLostChannelId, YouTubeBusy());
+        var lostChannelTitle = who is null && channelBefore is not null ? _ytLostChannelTitle : null;
+        var signInWasLost = who is null && channelBefore is not null;
 
         if (AppDialog.Show(this, note + "Your browser opens at Google's sign-in; come back here when it says so.", "Sign in with YouTube", MessageBoxButtons.OKCancel) != DialogResult.OK)
         {
@@ -2581,6 +2649,7 @@ public sealed partial class MainForm
                 _ytSignedIn = await Task.Run(() => auth.SignedIn, token);
                 _ytSignInLost = false;
                 _ytLostChannelId = null;
+                _ytLostChannelTitle = null;
 
                 if (finish == SignInFinish.KeepTonightsNight)
                 {
@@ -2607,7 +2676,11 @@ public sealed partial class MainForm
             }
             catch (YouTubeException ex)
             {
-                _ytSays.Text = YouTubeWords.For(ex.Reason);
+                // WHY (30 Nov 2026, bug hunt 28 lookback): with Google's
+                // sign-in dropped, another channel was refused with "HeatCaller
+                // kept the channel it had... press Stop first", though nothing
+                // was kept and the way back is the right account, not Stop.
+                _ytSays.Text = SignInRefusedWords(ex.Reason, signInWasLost, lostChannelTitle);
                 return;
             }
             catch (OperationCanceledException) when (_signInAgain && !token.IsCancellationRequested)
@@ -2645,6 +2718,7 @@ public sealed partial class MainForm
         _ytSignedIn = null;
         _ytSignInLost = false;
         _ytLostChannelId = null;
+        _ytLostChannelTitle = null;
         Flow.ForgetNight();
 
         // Bug hunt 26 #1, #14: nobody is signed in, so nothing goes back onto a broadcast until the next sign-in asks.

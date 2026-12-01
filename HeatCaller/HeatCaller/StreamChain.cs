@@ -194,6 +194,14 @@ public static class StreamChain
         public bool YouTubeSignInLost { get; init; }
 
         /// <summary>
+        /// Tonight's YouTube night holds a broadcast HeatCaller made, on its
+        /// way, live or failed, and it is the open piece's video (bug hunt 28
+        /// lookback): a sign-in again goes back onto it. False for a stream
+        /// gone out through a pasted link.
+        /// </summary>
+        public bool YouTubeNightOn { get; init; }
+
+        /// <summary>
         /// Signed in, and YouTube is still live with a broadcast left on
         /// since yesterday that Go live would not take as tonight's
         /// (StreamNightFlow.YesterdaysStillLive). The YouTube light then
@@ -832,7 +840,7 @@ public static class StreamChain
         if (SignInLostRowShows(i))
         {
             return new(LinkId.YouTube, name, Light.Amber,
-                Live(i) ? YouTubeWords.SignInLostWhileLive : YouTubeWords.SignInLost, Fix.SignInToYouTube);
+                YouTubeWords.SignInLostFor(SignInLostWhileLive(i)), Fix.SignInToYouTube);
         }
 
         if (!Live(i) && i.OpenPieceVideoId.Length == 0)
@@ -864,9 +872,34 @@ public static class StreamChain
     /// Pure: whether the YouTube row says Google dropped the sign-in (bug
     /// hunts 27 and 28): before going live with no video, or live with one.
     /// </summary>
+    /// <remarks>
+    /// WHY (30 Nov 2026, bug hunt 28 lookback): "live with a video" took any
+    /// video, a pasted link too. A sign-in that died before the night then
+    /// left the row amber all night over a pasted stream phones played fine,
+    /// promising a viewer count, chapters and Stop on YouTube that signing in
+    /// never brings (there is no HeatCaller broadcast to go back onto). Now
+    /// only with tonight's YouTube night on that video (SignInLostWhileLive);
+    /// a pasted link stays green, as hunt 27's lookback kept it.
+    /// </remarks>
     internal static bool SignInLostRowShows(Input i) =>
         i.YouTubeSignInLost && !i.SignedInToYouTube
-        && (i.OpenPieceVideoId.Length == 0 ? !Live(i) : Live(i));
+        && (i.OpenPieceVideoId.Length == 0 ? !Live(i) : SignInLostWhileLive(i));
+
+    /// <summary>
+    /// Pure (bug hunt 28 lookback): the one "while live" rule for a dropped
+    /// sign-in, used by the YouTube row and the YouTube card alike: live,
+    /// with a video, and that video is tonight's YouTube night to get back
+    /// onto. Then signing in again is the way back, not pasting the link.
+    /// </summary>
+    internal static bool SignInLostWhileLiveFor(bool live, string openPieceVideoId, bool youTubeNightOn) =>
+        live && openPieceVideoId.Length > 0 && youTubeNightOn;
+
+    private static bool SignInLostWhileLive(Input i) =>
+        SignInLostWhileLiveFor(Live(i), i.OpenPieceVideoId, i.YouTubeNightOn);
+
+    /// <summary>The same "live" the rows use (Live), for the YouTube card's read (bug hunt 28 lookback).</summary>
+    internal static bool LiveFor(DateTime? openPieceSinceUtc, ObsState obs) =>
+        Live(new Input { OpenPieceSinceUtc = openPieceSinceUtc, Obs = obs });
 
     internal static Status HeatCallerLink(Input i)
     {

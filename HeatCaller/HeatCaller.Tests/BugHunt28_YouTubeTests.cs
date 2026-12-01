@@ -37,7 +37,8 @@ public sealed class BugHunt28_YouTubeTests
         Assert.Equal(MainForm.SignInFinish.Refuse, MainForm.SignInFinishFor(true, "UC-lost", "UC-other"));
 
         // Wired that way: who signed in now, or else the channel Google dropped.
-        Assert.Contains("var channelBefore = who?.ChannelId ?? _ytLostChannelId;", SignIn);
+        // CHANGED (bug hunt 28 lookback): the lost channel counts only while tonight's YouTube night is busy.
+        Assert.Contains("var channelBefore = ChannelBeforeFor(who?.ChannelId, _ytLostChannelId, YouTubeBusy());", SignIn);
         Assert.Contains("finish = SignInFinishNow(channelBefore, picked.Id);", SignIn);
         Assert.Contains("if (SignInPressRefusedFor(YouTubeBusy(), who is not null, _ytSignInLost))", SignIn);
 
@@ -59,7 +60,8 @@ public sealed class BugHunt28_YouTubeTests
 
     // --- The YouTube row: not green while live with the sign-in lost ---
 
-    private static StreamChain.Status Row(bool lost, bool live, string video) =>
+    // CHANGED (bug hunt 28 lookback): with tonight's YouTube night on that video unless told otherwise.
+    private static StreamChain.Status Row(bool lost, bool live, string video, bool nightOn = true) =>
         StreamChain.YouTube(new StreamChain.Input
         {
             NowUtc = Now,
@@ -68,6 +70,7 @@ public sealed class BugHunt28_YouTubeTests
             ObsSetUp = true,
             SignedInToYouTube = false,
             YouTubeSignInLost = lost,
+            YouTubeNightOn = nightOn,
             OpenPieceSinceUtc = live ? Now.AddMinutes(-60) : null,
             OpenPieceVideoId = video,
             BroadcastState = string.Empty,
@@ -136,6 +139,104 @@ public sealed class BugHunt28_YouTubeTests
         Assert.False(MainForm.ScheduleShows(signedIn: true, youTubeBusy: true));
         Assert.False(MainForm.ScheduleShows(signedIn: false, youTubeBusy: false));
         Assert.Contains("_btnSchedule.Visible = ScheduleShows(signedIn is not null, YouTubeBusy());", Setup);
+    }
+
+    // --- Lookback (30 Nov 2026) ---
+
+    [Fact]
+    public void Lookback_Live_through_a_pasted_link_with_the_sign_in_lost_and_no_youtube_night_the_row_stays_green()
+    {
+        // Before: amber all night, promising a viewer count, chapters and Stop that signing in never brings.
+        var row = Row(lost: true, live: true, video: "abcdefghijk", nightOn: false);
+        Assert.Equal(StreamChain.Light.Green, row.Light);
+        Assert.NotEqual(StreamChain.Fix.SignInToYouTube, row.Fix);
+        Assert.NotEqual(YouTubeWords.SignInLostWhileLive, row.Words);
+
+        // With tonight's YouTube night on that video: still asks for Sign in.
+        Assert.Equal(YouTubeWords.SignInLostWhileLive, Row(lost: true, live: true, video: "abcdefghijk", nightOn: true).Words);
+    }
+
+    [Fact]
+    public void Lookback_A_youtube_night_is_on_only_for_a_heatcaller_broadcast_on_the_open_video()
+    {
+        Assert.True(MainForm.YouTubeNightOnFor(YouTubeNightState.Live, "vid", "vid"));
+        Assert.True(MainForm.YouTubeNightOnFor(YouTubeNightState.WaitingForLive, "vid", "vid"));
+        Assert.True(MainForm.YouTubeNightOnFor(YouTubeNightState.Preparing, "vid", "vid"));
+
+        // The viewers check fails once Google drops the sign-in: still tonight's to get back onto.
+        Assert.True(MainForm.YouTubeNightOnFor(YouTubeNightState.Failed, "vid", "vid"));
+
+        // A pasted link: another video, or no broadcast at all.
+        Assert.False(MainForm.YouTubeNightOnFor(YouTubeNightState.Live, "vid", "pasted"));
+        Assert.False(MainForm.YouTubeNightOnFor(YouTubeNightState.Failed, null, "pasted"));
+        Assert.False(MainForm.YouTubeNightOnFor(YouTubeNightState.Off, null, "pasted"));
+
+        // Made in the afternoon, over, or out of quota: nothing a sign-in goes back onto mid-stream.
+        Assert.False(MainForm.YouTubeNightOnFor(YouTubeNightState.Scheduled, "vid", "vid"));
+        Assert.False(MainForm.YouTubeNightOnFor(YouTubeNightState.Ended, "vid", "vid"));
+        Assert.False(MainForm.YouTubeNightOnFor(YouTubeNightState.QuotaGone, "vid", "vid"));
+
+        // Fed to the row from the stream's input.
+        Assert.Contains("YouTubeNightOn = YouTubeNightOnNow(open?.VideoId ?? string.Empty),", Source("MainForm.Stream.cs"));
+    }
+
+    [Fact]
+    public void Lookback_The_lost_channel_counts_as_channel_before_only_while_a_youtube_night_is_busy()
+    {
+        // Go live through the paste-the-link path, sign-in lost at start-up: no channel before.
+        Assert.Null(MainForm.ChannelBeforeFor(null, "UC-lost", youTubeBusy: false));
+        Assert.Equal(MainForm.SignInFinish.KeepTonightsNight, MainForm.SignInFinishFor(true, MainForm.ChannelBeforeFor(null, "UC-lost", false), "UC-other"));
+        Assert.Contains("the link you paste", MainForm.SignInKeptWords(MainForm.ChannelBeforeFor(null, "UC-lost", false) is not null, "Club B"));
+
+        // Tonight's YouTube night busy: the lost channel is matched.
+        Assert.Equal("UC-lost", MainForm.ChannelBeforeFor(null, "UC-lost", youTubeBusy: true));
+        Assert.Equal(MainForm.SignInFinish.Refuse, MainForm.SignInFinishFor(true, MainForm.ChannelBeforeFor(null, "UC-lost", true), "UC-other"));
+
+        // Signed in: always that channel.
+        Assert.Equal("UC-A", MainForm.ChannelBeforeFor("UC-A", "UC-lost", youTubeBusy: false));
+    }
+
+    [Fact]
+    public void Lookback_A_refused_other_channel_after_the_sign_in_was_lost_says_which_channel_to_sign_in_with()
+    {
+        // Before: "HeatCaller kept the channel it had... press Stop first", with nothing signed in.
+        var words = MainForm.SignInRefusedWords("signInWhileStreaming", signInWasLost: true, lostChannelTitle: "Thunder Valley RC");
+        Assert.Equal("That sign-in was for a different channel from tonight's stream, so it wasn't used. Sign in again with Thunder Valley RC.", words);
+        Assert.DoesNotContain("kept the channel", words, StringComparison.Ordinal);
+        Assert.DoesNotContain("Stop", words, StringComparison.Ordinal);
+
+        Assert.Equal(YouTubeWords.SignInLostOtherChannelUnnamed, MainForm.SignInRefusedWords("signInWhileStreaming", true, null));
+
+        // Signed in: the hunt 27 words stand.
+        Assert.Equal(YouTubeWords.SignInWhileStreaming, MainForm.SignInRefusedWords("signInWhileStreaming", false, null));
+        Assert.Equal(YouTubeWords.For("invalid_grant"), MainForm.SignInRefusedWords("invalid_grant", true, "Club"));
+
+        Assert.Contains("_ytSays.Text = SignInRefusedWords(ex.Reason, signInWasLost, lostChannelTitle);", SignIn);
+        Assert.Equal(Count(Setup, "_ytLostChannelId = null;"), Count(Setup, "_ytLostChannelTitle = null;"));
+    }
+
+    [Fact]
+    public void Lookback_The_card_and_the_row_use_one_while_live_rule()
+    {
+        Assert.True(StreamChain.SignInLostWhileLiveFor(live: true, "vid", youTubeNightOn: true));
+
+        // Tonight's night failed but the stream is still live: still sign in, not paste the link (the night counts while Failed).
+        Assert.True(StreamChain.SignInLostWhileLiveFor(true, "vid", MainForm.YouTubeNightOnFor(YouTubeNightState.Failed, "vid", "vid")));
+
+        // Waiting for YouTube with nothing live: not "the stream still plays".
+        Assert.False(StreamChain.SignInLostWhileLiveFor(live: false, "vid", youTubeNightOn: true));
+        Assert.False(StreamChain.SignInLostWhileLiveFor(true, string.Empty, true));
+        Assert.False(StreamChain.SignInLostWhileLiveFor(true, "vid", false));
+
+        // The same "live" the rows use.
+        Assert.True(StreamChain.LiveFor(null, StreamChain.ObsState.Streaming));
+        Assert.True(StreamChain.LiveFor(Now, StreamChain.ObsState.Connected));
+        Assert.False(StreamChain.LiveFor(null, StreamChain.ObsState.Connected));
+
+        // The card reads it, not YouTubeBusy().
+        Assert.Contains("YouTubeWords.SignInLostFor(SignInLostWhileLiveNow())", Setup);
+        Assert.DoesNotContain("SignInLostFor(YouTubeBusy())", Setup);
+        Assert.Contains("StreamChain.SignInLostWhileLiveFor(", Between(Setup, "private bool SignInLostWhileLiveNow()", "internal static string? ChannelBeforeFor("));
     }
 
     // --- helpers ---

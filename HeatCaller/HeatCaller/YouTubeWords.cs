@@ -62,6 +62,18 @@ internal static class YouTubeWords
     internal const string SignInLostWhileLive =
         "YouTube signed HeatCaller out on this laptop. The stream still plays, but the viewer count, the chapters and Stop ending it on YouTube wait until you press Sign in with YouTube.";
 
+    /// <summary>
+    /// Google dropped the sign-in while tonight's stream went out, and the
+    /// director signed in with another channel (bug hunt 28 lookback): it
+    /// was not taken, and nothing else is signed in.
+    /// </summary>
+    internal static string SignInLostOtherChannel(string channelTitle) =>
+        $"That sign-in was for a different channel from tonight's stream, so it wasn't used. Sign in again with {channelTitle}.";
+
+    /// <summary>As SignInLostOtherChannel, when the dropped channel's name isn't known.</summary>
+    internal const string SignInLostOtherChannelUnnamed =
+        "That sign-in was for a different channel from tonight's stream, so it wasn't used. Sign in again with the channel tonight's stream is on.";
+
     /// <summary>Which of the two, by whether tonight's stream is going out (bug hunt 28).</summary>
     internal static string SignInLostFor(bool streamGoingOut) => streamGoingOut ? SignInLostWhileLive : SignInLost;
 
