@@ -1,6 +1,6 @@
 # Live co-announcer - plan
 
-> **For HeatCaller 2.0, after the beta.** Asher, 1 Dec 2026: this is a 2.0 change and must not mingle with the beta. The plan lives on the `claude/2.0-co-announcer` branch and is not merged into `main` while the beta runs. Nothing here is built, and no beta release should ship any part of it.
+> **For HeatCaller 2.0, after the beta.** Asher, 1 Dec 2026: this is a 2.0 change and must not mingle with the beta. The plan lives on the `claude/2.0-co-announcer` branch and is not merged into `main` while the beta runs. Nothing here is built, and no beta release should ship any part of it. How 2.0 is kept apart from the beta while it is built is in section 19.
 
 *1 Dec 2026. Plan only, nothing built. Asked for by Asher: "a live co-announcer that is reading out stats while the human announcer adds the colour. I should be able to ask the HeatCaller to comment or answer a question, but more importantly it should proactively give out little nudges to the human."*
 
@@ -606,3 +606,43 @@ Asher had the announcer look again after the fan's changes. The verdict was that
 - Nudge weights, the silent-phase edges (last minute or last two laps), the 2.5 s room-line limit and "a heat early" for the brief are starting values for the replay harness and the room's feedback.
 - Whether a fact-only follow-on sounds natural can only be judged by ear, in 0b and phase 1.
 - Cutting the PA mic for talkback when the mic goes straight into the mixer depends on the club's mixer. Phase 0b should try it on a real one.
+
+## 19. Keeping 2.0 apart from the beta while it is built (1 Dec 2026)
+
+Asked for by Asher: "this would be a 2.0 change. I don't want it mingling with [main] during the beta." This is how 2.0 work starts and runs without touching the beta, its clubs or their data. Nothing below is set up yet.
+
+### The branch: `next`
+
+- Cut a long-lived `next` branch from `main`. It is 2.0's `main`.
+- 2.0 work goes on `claude/2.0-<topic>` branches, with pull requests against `next`, never `main`. This plan's branch, `claude/2.0-co-announcer`, is the first.
+- `main` stays the beta: bug hunts, fixes and 0.x releases carry on there as now.
+- **One way only.** Merge `main` into `next` often (weekly, and after every bug hunt merge) so beta fixes reach 2.0. Never merge `next` into `main`. The cost is merge conflicts, kept small by merging often.
+- CI needs no change: `.github/workflows/check.yml` runs `check.cmd` on every push and pull request, whatever the branch.
+- `next`'s `CLAUDE.md` says that 2.0 sessions branch from `next`, and its release notes go in a 2.0 file of their own, not `website/docs/release-notes.md`.
+
+### What has to differ on `next`, so a 2.0 build can't reach a beta club
+
+| What | Today (shared) | On `next` | What goes wrong if it's left |
+|---|---|---|---|
+| Version | `<Version>` 0.65.0 in `HeatCaller.csproj` | `2.0.0-alpha.N` | Builds can't be told apart |
+| Installer id | `vpk pack -u HeatCallerApp`, channel `beta` (`pack.cmd:140`) | e.g. `HeatCallerNext`, title "HeatCaller 2.0 Preview", channel `next` | A 2.0 install replaces the beta on that PC |
+| Update feed | `heatcaller/HeatCaller-releases` (`AppUpdates.cs:60`) | A private releases repo of its own, or updates off | **Beta clubs auto-update into 2.0** |
+| Data folder | `%AppData%\HeatCaller` (`AppDataMigration.cs:39`) | e.g. `HeatCaller-Next`, with a one-time "copy my beta data" that only reads the beta folder | 2.0 changes a file's shape, the beta opens it, and a club's data is lost or garbled |
+| Relay | One Fly app, `heatcaller-relay`, hard-coded in `AppSettings.cs:3741` | A second Fly app, e.g. `heatcaller-relay-next`, deployed from `next`'s `relay/` | 2.0 relay changes reach every beta club's phones |
+| Keys and spend | The beta's ElevenLabs and Anthropic keys | Keys (or a workspace) of 2.0's own | 2.0 testing eats the beta's quota, and a night of co-announcing can't be costed |
+
+The update feed and the data folder are the two that can hurt a club. Both are changed in the first commit on `next`, before any 2.0 feature lands.
+
+### Day to day
+
+- A worktree for `next` (`.wt-next`) beside the main checkout. 2.0 feature worktrees are cut from `next`; beta ones from `main`.
+- The full app suite runs in each tree on its own. Green on `next` says nothing about the beta, and the other way round.
+- Relay deploys: the beta's go out from a clean `main` worktree as now; 2.0's go out from `next` to the second Fly app only.
+
+### Not chosen: a hidden switch on `main`
+
+Building 2.0 on `main` behind a switch avoids merge conflicts, but it ships 2.0 code, switched off, inside every beta installer: the mingling Asher ruled out.
+
+### The one thing that may belong on `main`
+
+The relay brain's move to Haiku 5.5 (section 3), with `temperature` removed from `relay/src/brain.ts`, is a fix to the beta's relay as much as 2.0 work. If Asher wants it sooner, it is built on `main` and reaches `next` through the normal merge. A timing test of the app's real prompts on Haiku 4.5 against 5.5 (thinking off, effort low, and out of the box) was written on 1 Dec 2026 and is waiting on a run. Its result decides whether 5.5 runs with thinking off or effort low; section 3 says effort low until then.
