@@ -593,11 +593,96 @@ public sealed partial class WebServerService
         // out on top of that, as it always did.
         const PARTS = (LAYOUT && LAYOUT.elements) || {};
         let PART = 'between';
-        function partOf(state){
+        // How long a finished race's result has on screen before it is
+        // between races, as on the Big Screen (AttractMode.ResultTime).
+        const RESULT_MS = {{(int)AttractMode.ResultTime.TotalMilliseconds}};
+        // The opening and closing card (Starting soon, Be right back and
+        // That's it for tonight all show this one page), and OBS's names
+        // for those three scenes.
+        const CARD = {{(layout.Id == OverlayLayouts.BetweenId ? "true" : "false")}};
+        const CARD_SCENES = {{System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { [ObsSetupPlan.StartingSoon] = "soon", [ObsSetupPlan.BeRightBack] = "brb", [ObsSetupPlan.ThatsIt] = "end" })}};
+        /* part rules: start */
+        // WHY (1 Dec 2026, bug hunt 30 O1): the part of the night came from
+        // the race's state alone, and a race stays Finished until the next
+        // one is staged - it only goes back to Idle on Reset. So "between"
+        // was only ever before the first heat: Up next, the basics, the
+        // club logo and That's it for tonight never showed again, and the
+        // result sat on the stream until the next grid. A result that has
+        // had its time on screen is between races now, as on the Big Screen.
+        // WHY (1 Dec 2026, bug hunt 30 O2): the card is always between races
+        // - its words were hidden during a race, which is just when Be right
+        // back goes on for a frozen camera, and viewers saw logos on black.
+        function partOf(state, finishedForMs, card){
+          if (card) return 'between';
           if (state === 'Racing') return 'racing';
-          if (state === 'Finished') return 'finished';
+          if (state === 'Finished') return finishedForMs >= RESULT_MS ? 'between' : 'finished';
           if (state === 'Staging' || state === 'Countdown') return 'staging';
           return 'between';
+        }
+        // Which card is on: 'soon', 'brb' or 'end' from the scene OBS says
+        // is on the program, or '' when it hasn't said.
+        // WHY (1 Dec 2026, bug hunt 30 lookback OL1): once a result had had
+        // its 45 s (O1), "That's it for tonight" went up whenever nothing was
+        // seeded next - but Up next only knows program rounds with
+        // transponders, so the break before the mains are seeded, and every
+        // heat at a club with no program, told viewers the night was over.
+        // The page has no word from the laptop that the night is done, and a
+        // race stays Finished until the next is staged, so the closing words
+        // only go up as before O1: no race on or just run (back to idle), at
+        // least one raced, nothing next. Otherwise it says nothing rather
+        // than say the stream is ending when it isn't.
+        function nightOver(state, raced, hasNext){
+          const quiet = state !== 'Finished' && state !== 'Racing' && state !== 'Staging' && state !== 'Countdown';
+          return quiet && raced > 0 && !hasNext;
+        }
+        function cardOf(scene){ return Object.prototype.hasOwnProperty.call(CARD_SCENES, scene || '') ? CARD_SCENES[scene] : ''; }
+        // WHY (1 Dec 2026, bug hunt 30 O2): the card's heading came from the
+        // race count alone, so Be right back never said it, and mid-race it
+        // said nothing. It follows the scene now; when OBS hasn't said which
+        // (an older Set up OBS, a source added by hand) it goes by the race:
+        // a race on means the picture has gone, so Be right back.
+        function cardWords(card, state, raced, hasNext){
+          const onTrack = state === 'Racing' || state === 'Staging' || state === 'Countdown';
+          let k = card;
+          // WHY (1 Dec 2026, bug hunt 30 lookback OL2): with no scene from
+          // OBS, a finished race with nothing seeded next was taken for the
+          // end of the night, so Be right back between rounds said "That's
+          // it for tonight". The guess keeps to nightOver now, and when it
+          // can't tell, the card says "Back shortly" and no more.
+          if (!k) k = onTrack ? 'brb' : !raced ? 'soon' : nightOver(state, raced, hasNext) ? 'end' : 'back';
+          if (k === 'soon') return { head: 'Starting soon', line: '', list: true, end: false };
+          if (k === 'brb') return { head: 'Be right back', line: 'Stay with us. The picture will be back in a moment.', list: !onTrack, end: false };
+          if (k === 'end') return { head: 'That\'s it for tonight', line: 'Thanks for watching. The results are on the club\'s page.', list: false, end: true };
+          return { head: hasNext ? 'Back shortly · up next' : 'Back shortly', line: '', list: hasNext, end: false };
+        }
+        // WHY (1 Dec 2026, bug hunt 30 O3): a milestone is posted once the
+        // race is over, and the looks show their banner only while racing,
+        // so first podiums and first wins were dropped on Race night (auto)
+        // and Lower third, and their sponsor never counted. A milestone is
+        // shown whenever the banner is on; a lead change still keeps to its
+        // part of the night.
+        // WHY (1 Dec 2026, bug hunt 30 lookback OL3): that also overrode a
+        // club's own look, where the director may have kept the Moment banner
+        // to some parts of the night on purpose, and the editor gave no sign
+        // the choice had stopped applying. Only the built-in looks show a
+        // milestone whatever their setting says; a club's own look keeps to it.
+        function momentWanted(kind, e, hidden, part, custom){
+          if (hidden || !e || !e.on) return false;
+          if (kind === 'milestone' && !custom) return true;
+          return !Array.isArray(e.during) || e.during.length === 0 || e.during.includes(part);
+        }
+        /* part rules: end */
+        // When this page first saw the race Finished (0: it isn't).
+        let finishedSince = 0;
+        // The card OBS says is on the program (cardOf), when it says. Needs
+        // the source's page permission to read OBS's scenes (Set up OBS).
+        let cardScene = '';
+        if (CARD) {
+          try {
+            if (window.obsstudio && typeof window.obsstudio.getCurrentScene === 'function')
+              window.obsstudio.getCurrentScene((s) => { cardScene = cardOf(s && s.name); });
+            window.addEventListener('obsSceneChanged', (e) => { cardScene = cardOf(e && e.detail && e.detail.name); });
+          } catch (e) { /* not in OBS */ }
         }
         function want(part){
           if (hide.includes(part)) return false;
@@ -828,7 +913,11 @@ public sealed partial class WebServerService
           SN = d.streamNames && typeof d.streamNames === 'object' ? d.streamNames : {};
           snKeepNames(d);
           showCaptions(d.captions);
-          PART = partOf(d.state);
+          // Timed here, not by the laptop: /api/state says only Finished.
+          // Not in a demo, where &hold=finished keeps the result up to place.
+          if (d.state !== 'Finished') finishedSince = 0;
+          else if (!finishedSince) finishedSince = Date.now();
+          PART = partOf(d.state, DEMO ? 0 : Date.now() - finishedSince, CARD);
           const racing = d.state === 'Racing', finished = d.state === 'Finished';
           const rows = (d.standings || []).filter(s => s.id);
           const cards = d.cards || {};
@@ -972,7 +1061,7 @@ public sealed partial class WebServerService
           for (const m of list){
             if (!m || !(Number(m.seq) > momentSeq)) continue;
             momentSeq = Number(m.seq);
-            if (!first && want('moment')) {
+            if (!first && momentWanted(m.kind, PARTS.moment, hide.includes('moment'), PART, !!(LAYOUT && LAYOUT.custom))) {
               // The moment's name on the Sponsors page, as d.presented has it.
               const key = { lead: 'LeadChange', milestone: 'Milestones' }[m.kind] || '';
               const named = key && (d.presented || {})[key] ? key : '';
@@ -1113,27 +1202,34 @@ public sealed partial class WebServerService
           const sched = document.getElementById('schedule');
           // The next three races (6.7): when, who drives, who marshals.
           const up = Array.isArray(d.upNext) ? d.upNext.filter(r => r && r.title) : [];
-          const over = want('schedule') && PART === 'between' && up.length === 0 && !d.onDeck && (Number(d.racedTonight) || 0) > 0;
-          if (over){
+          // On the card, the words follow the card on air (bug hunt 30 O2).
+          const words = CARD && want('schedule') ? cardWords(cardScene, d.state, Number(d.racedTonight) || 0, up.length > 0 || !!d.onDeck) : null;
+          const over = words ? words.end : want('schedule') && PART === 'between' && nightOver(d.state, Number(d.racedTonight) || 0, up.length > 0 || !!d.onDeck);
+          if (over && !words){
             const html = '<h2>That\'s it for tonight</h2><div class="line">Thanks for watching. The results are on the club\'s page.</div>';
             if (sched.innerHTML !== html) sched.innerHTML = html;
           }
-          const next = !over && want('schedule') && PART === 'between' && (up.length > 0 || d.onDeck);
-          if (next){
-            const raced = Number(d.racedTonight) || 0;
-            // Never looks broken (7.6): before the first race it is "starting
-            // soon", between races "back shortly", and after the last "that's it".
-            const head = raced === 0 ? 'Starting soon' : 'Back shortly · up next';
-            const html = '<h2>' + head + '</h2>' + (up.length ? up.map((r, i) => {
+          const upList = () => (up.length ? up.map((r, i) => {
               const drivers = Array.isArray(r.drivers) ? r.drivers : [];
               const marshals = Array.isArray(r.marshals) ? r.marshals.filter(m => m && m.name) : [];
               return '<div class="line"><b>' + (i + 1) + '</b>' + esc(r.title) + (r.eta ? '<span class="when">' + esc(r.eta) + '</span>' : '') + '</div>' +
                 (i === 0 && drivers.length ? '<div class="who">' + drivers.map(n => esc(sn(n))).join(', ') + '</div>' : '') +
                 (i === 0 && marshals.length ? '<div class="who mar">Marshals: ' + marshals.map(m => esc(sn(m.name)) + (m.post ? ' (' + esc(m.post) + ')' : '')).join(', ') + '</div>' : '');
-            }).join('') : '<div class="line">' + esc(d.onDeck) + '</div>');
+            }).join('') : d.onDeck ? '<div class="line">' + esc(d.onDeck) + '</div>' : '');
+          if (words){
+            const html = '<h2>' + words.head + '</h2>' + (words.line ? '<div class="line">' + words.line + '</div>' : '') + (words.list ? upList() : '');
             if (sched.innerHTML !== html) sched.innerHTML = html;
           }
-          if (sched) sched.classList.toggle('show', !!next || over);
+          const next = !words && !over && want('schedule') && PART === 'between' && (up.length > 0 || d.onDeck);
+          if (next){
+            const raced = Number(d.racedTonight) || 0;
+            // Never looks broken (7.6): before the first race it is "starting
+            // soon", between races "back shortly", and after the last "that's it".
+            const head = raced === 0 ? 'Starting soon' : 'Back shortly · up next';
+            const html = '<h2>' + head + '</h2>' + upList();
+            if (sched.innerHTML !== html) sched.innerHTML = html;
+          }
+          if (sched) sched.classList.toggle('show', !!next || over || !!words);
 
           // The basics, a card at a time (7.6), only with time to read them.
           // WHY (23 Nov 2026, bug hunt 24): the minutes used to be read back

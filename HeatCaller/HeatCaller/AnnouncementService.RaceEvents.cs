@@ -670,13 +670,41 @@ public sealed partial class AnnouncementService
     }
 
     /// <summary>
+    /// The stream's banner for a badge somebody just earned, and its line on
+    /// the between-races "Tonight's bests" card, without the voice. Not for a
+    /// ghost: a pace car does not reach milestones.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 O3): the banner only went up from
+    /// NotifyAchievement, and the badges kept back for the recap's
+    /// achievements segment never go through it - so with that segment on,
+    /// no milestone reached the stream at all: no banner on any look, nothing
+    /// in Tonight's bests, and a Milestones sponsor shown and counted never.
+    /// The banner is posted on its own now, when the badges are worked out.
+    /// </remarks>
+    public void PostMilestoneBanner(string transponderId, string badgeName)
+    {
+        if (string.IsNullOrWhiteSpace(transponderId) || string.IsNullOrWhiteSpace(badgeName) || GhostService.IsGhost(transponderId))
+        {
+            return;
+        }
+
+        PostMilestoneMoment(transponderId, badgeName);
+    }
+
+    /// <summary>
     /// Calls out a badge somebody just earned.
     ///
     /// Built the same way as a release call - from the transponder, not a
     /// standing - because by the time badges are worked out the race is over
     /// and the live standings have been cleared.
     /// </summary>
-    public void NotifyAchievement(string transponderId, string badgeName)
+    /// <param name="banner">
+    /// False when the stream's banner for this badge has already gone up
+    /// (PostMilestoneBanner, for the badges kept for the recap's achievements
+    /// segment), so it is only said here, not posted a second time.
+    /// </param>
+    public void NotifyAchievement(string transponderId, string badgeName, bool banner = true)
     {
         if (string.IsNullOrWhiteSpace(transponderId) || string.IsNullOrWhiteSpace(badgeName))
         {
@@ -684,11 +712,10 @@ public sealed partial class AnnouncementService
         }
 
         // The stream's milestone banner goes up whether or not the voice
-        // says it - a muted announcer still has graphics. Not for a ghost:
-        // a pace car does not reach milestones.
-        if (!GhostService.IsGhost(transponderId))
+        // says it - a muted announcer still has graphics.
+        if (banner)
         {
-            PostMilestoneMoment(transponderId, badgeName);
+            PostMilestoneBanner(transponderId, badgeName);
         }
 
         if (Muted)
