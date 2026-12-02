@@ -499,7 +499,8 @@ public sealed class BugHunt26_StreamNightFlowTests
         // And the note is let go in Go live, only once YouTube has the broadcast ready.
         var goLive = Between(source, "public async Task GoLiveAsync(", "internal const string ServerDidNotStart");
         // (Lookback, #19: Go live's one press is handed in, so the pinned call has it.)
-        var asked = goLive.IndexOf("night.GoLiveAsync(token, press)", StringComparison.Ordinal);
+        // (Bug hunt 30 N3: and whether a Stop has gone ahead since.)
+        var asked = goLive.IndexOf("night.GoLiveAsync(token, press, StopCame)", StringComparison.Ordinal);
         Assert.True(asked >= 0, "Go live hands its press to night.GoLiveAsync.");
         Assert.True(asked < goLive.IndexOf("StreamNightRules.StoppedVideoAfterGoLive(", StringComparison.Ordinal));
     }

@@ -651,7 +651,7 @@ public sealed class BugHunt29_YouTubeTests : IDisposable
 
         var flow = Source("StreamNightFlow.cs");
         var goLive = Between(flow, "public async Task GoLiveAsync(CancellationToken token)", "internal const string ServerDidNotStart");
-        Assert.True(goLive.IndexOf("await WriteOwedChaptersAsync(token);", StringComparison.Ordinal) < goLive.IndexOf("night.GoLiveAsync(token, press)", StringComparison.Ordinal));
+        Assert.True(goLive.IndexOf("await WriteOwedChaptersAsync(token);", StringComparison.Ordinal) < goLive.IndexOf("night.GoLiveAsync(token, press, StopCame)", StringComparison.Ordinal));
         Assert.Contains("await WriteOwedChaptersAsync(token);", Between(flow, "public async Task<bool> StopStreamAsync(", "internal sealed record ChapterVideo("));
     }
 
