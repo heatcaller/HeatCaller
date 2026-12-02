@@ -173,6 +173,32 @@ describe("bug hunt 30 R2: the live player's memory lasts the race night, 6am to 
     assert.equal(t.frame(), undefined, "the page's load-time day is no longer what it compares with");
   });
 
+  // WHY (1 Dec 2026, bug hunt 30 lookback RL1): the test above saves its
+  // memory by hand as yyyy-mm-dd, which the old toDateString() day never
+  // matched, so it passed on the old code too. Here the page writes "open"
+  // itself, through a Watch live tap, so the old code's load-time day would
+  // match it the next evening and dock the new night's stream by itself.
+  it("BugHunt30_R2_OpenTappedTonight_PageLeftOpen_NextEveningDoesNotDockByItself", async () => {
+    const t = await liveAt(at(22, 23), null);
+    assert.equal(t.frame(), undefined, "nothing kept yet");
+    const tap = t.page.get("hcwatch").find((n) => n.tagName === "BUTTON")[0];
+    assert.ok(tap, "Watch live");
+    tap.click();
+    assert.ok(t.frame(), "Watch live docks the player");
+    // A race video closes the player: closed is never written for that.
+    t.page.eval("window.hcCloseVideo();");
+    assert.equal(t.frame(), undefined);
+    // Later the same race night, the player comes back as before.
+    t.page.clock = at(23, 1);
+    t.page.eval("window.hcVideoBack();");
+    assert.ok(t.frame(), "1 AM is still the night it was opened");
+    t.page.eval("window.hcCloseVideo();");
+    // The next evening, the same page, never loaded again.
+    t.page.clock = at(23, 19);
+    t.page.eval("window.hcVideoBack();");
+    assert.equal(t.frame(), undefined, "last night's Watch live tap does not dock tonight's stream");
+  });
+
   it("BugHunt30_R2_TheMemoryIsWrittenUnderTheRaceNight", async () => {
     const t = await liveAt(at(23, 1), { day: "2026-10-22", state: "open" });
     assert.ok(t.frame());
