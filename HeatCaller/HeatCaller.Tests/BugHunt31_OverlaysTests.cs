@@ -8,8 +8,9 @@ namespace HeatCaller.Tests;
 ///  - O1: the hunt 30 release notes said Race night (auto) puts up "That's
 ///    it for tonight" by itself once the night is over. It can't tell the
 ///    last race from a break (a race stays Finished until the next is
-///    staged), so it never does; Stop on the Stream page does. The words
-///    are corrected and the page's rule is pinned as it is;
+///    staged), so a race left on its result never brings them up; a race
+///    reset to idle with nothing next does, and so does Stop on the Stream
+///    page. The words are corrected and the page's rule is pinned as it is;
 ///  - O2: the corner bug went by the race's state, so after the first heat
 ///    it showed the last race and "Won by" all break and never "Up next";
 ///  - O3: captions ignored the look's "shows in" setting.
@@ -112,8 +113,17 @@ public sealed class BugHunt31_OverlaysTests
 
         Assert.DoesNotContain("The night's last card waits until the night is really over", bullet, StringComparison.Ordinal);
         Assert.DoesNotContain("**That's it for tonight** never came. They now come back", bullet, StringComparison.Ordinal);
-        Assert.Contains("doesn't put up **That's it for tonight** by itself after the last race", bullet, StringComparison.Ordinal);
-        Assert.Contains("**Stop** on the **Stream** page puts it up", bullet, StringComparison.Ordinal);
+        // WHY (1 Dec 2026, bug hunt 31 lookback OL1): the first correction
+        // said only Stop puts the closing words up, but the page puts them up
+        // itself once a race is reset to idle with nothing seeded next
+        // (nightOver('Idle', raced, false), pinned below), so a director who
+        // pressed Reset after the last heat saw what the notes said couldn't
+        // happen. The notes name both ways now.
+        Assert.DoesNotContain("doesn't put up **That's it for tonight** by itself", bullet, StringComparison.Ordinal);
+        Assert.Contains("a last race left on its result doesn't bring up **That's it for tonight**", bullet, StringComparison.Ordinal);
+        Assert.Contains("put back with **Reset** in Race Control and nothing is seeded next", bullet, StringComparison.Ordinal);
+        Assert.Contains("a reset between rounds at a club with no program does the same", bullet, StringComparison.Ordinal);
+        Assert.Contains("press **Stop** on the **Stream** page", bullet, StringComparison.Ordinal);
     }
 
     [Fact]
