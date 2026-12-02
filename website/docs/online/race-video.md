@@ -27,7 +27,7 @@ With OBS on the timing laptop and the club signed in to YouTube, **Go live** doe
 
 A club that was streaming before this page changed starts with every step that already works ticked. **Change the setup** opens the guide again at its first step. While the guide is open the button reads **Close the setup**, and pressing it folds the guide again. Going live folds it too.
 
-The **Race video (YouTube)** settings used to be on the **Club Website** page. That page now has a short card in its place with **Open the Stream page**.
+The **Race video (YouTube)** settings used to be on the **Club Website** page. They are all on this page now.
 
 ## The page, top to bottom
 

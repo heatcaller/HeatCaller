@@ -37,7 +37,7 @@ public sealed class ObsOverlayRowRemovedTests
         {
             var settings = new AppSettings { RelayEnabled = false };
             using var relay = new RelayPublisher(settings);
-            using var page = new WebServerControl(Server(), settings, () => { }, relay, () => { });
+            using var page = new WebServerControl(Server(), settings, () => { }, relay);
 
             return All(page).OfType<Label>().Select(l => l.Text).ToList();
         }, TimeSpan.FromMinutes(2), () => "building the Local Screens page");

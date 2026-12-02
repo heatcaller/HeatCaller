@@ -485,16 +485,6 @@ public sealed class RecapBedTests : IDisposable
         Assert.True(club.IndexOf("(\"Website\"", StringComparison.Ordinal) < club.IndexOf("(\"Recording\"", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void A_button_that_sends_somebody_to_set_up_the_club_website_lands_on_its_website_tab()
-    {
-        var pages = Source("MainForm.Pages.cs");
-
-        Assert.Contains("GoToClubWebsiteSettings,", pages);
-        Assert.DoesNotContain("() => GoToPage(\"Club Website\"),", pages);
-        Assert.Contains("tabs.SelectedIndex = 0;", Between(pages, "private void GoToClubWebsiteSettings()", "private void BuildClubWebsitePage()"));
-    }
-
     // --- Helpers ---------------------------------------------------------------------
 
     private static byte[] Pcm(params short[] samples)

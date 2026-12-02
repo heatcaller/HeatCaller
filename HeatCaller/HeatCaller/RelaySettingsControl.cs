@@ -479,9 +479,12 @@ public sealed partial class RelaySettingsControl : UserControl
         // the 12th card down this page, far from Local Screens' overlay and
         // with nothing about YouTube or the sound. It is built here still -
         // its pieces, nudges and Hide work as they did - but hosted on the
-        // Stream page (MainForm.Stream), and this page keeps a pointer to it.
+        // Stream page (MainForm.Stream).
+        // WHY (1 Dec 2026, asked for by Asher): this page kept a "Race video
+        // (YouTube)" card pointing to the Stream page. The Stream page is in
+        // the sidebar and the move is three days old news, so the pointer was
+        // only a card to scroll past. Gone.
         VideoCard = BuildVideoCard();
-        page.Add(BuildStreamPointerCard());
 
         // ROOM & WEB (17 Oct 2026): what the room and the people at home can
         // send in or hear through the club's pages - from the Commentary

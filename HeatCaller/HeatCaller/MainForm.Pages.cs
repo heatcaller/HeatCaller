@@ -2760,7 +2760,6 @@ public partial class MainForm
             _settings,
             () => _raceControlControl.TriggerOpenBigScreen(),
             _relayPublisher,
-            GoToClubWebsiteSettings,
             _undo)
         {
             Dock = DockStyle.Fill,
@@ -2792,24 +2791,6 @@ public partial class MainForm
         // to act on what they asked. Shown handlers run in the order they
         // were added, so the one that marks the host ready has run first.
         Shown += (_, _) => webServer.AutoStartIfConfigured();
-    }
-
-    /// <summary>
-    /// The Club Website page on its Website tab - the relay's address, token
-    /// and switches - for a button elsewhere that sends somebody there to set
-    /// the relay up.
-    /// </summary>
-    // WHY (26 Oct 2026): the page has two tabs since Recording moved onto it,
-    // and a page keeps whichever tab was last open - so "set up the Club
-    // Website" could otherwise land on the race recordings.
-    private void GoToClubWebsiteSettings()
-    {
-        GoToPage("Club Website");
-
-        if (_tabClubWebsiteSubNav is { TabCount: > 0 } tabs && tabs.SelectedIndex != 0)
-        {
-            tabs.SelectedIndex = 0;
-        }
     }
 
     /// <summary>
@@ -2884,7 +2865,6 @@ public partial class MainForm
         // The Race video card is hosted on the Stream page (stream setup plan S1.1).
         _raceVideoCard = online.VideoCard;
         _clubWebsite = online;
-        online.OpenStreamPageRequested += () => GoToPage("Stream");
 
         // The HeatCaller voice speaks through this same relay unless Voice
         // Settings points it elsewhere: a new address, club or token here is
