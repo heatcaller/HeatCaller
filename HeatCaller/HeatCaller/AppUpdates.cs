@@ -57,13 +57,13 @@ internal static class AppUpdates
     /// The public releases repo the updater reads. Not the source repo -
     /// see the note at the top of this class.
     /// </summary>
-    internal const string FeedUrl = "https://github.com/heatcaller/HeatCaller-releases";
+    internal const string FeedUrl = Edition.UpdateFeedUrl;
 
     /// <summary>
     /// The channel clubs are on. `vpk pack -c beta` has to match it, or a
     /// club on the beta channel is told there is nothing new forever.
     /// </summary>
-    internal const string Channel = "beta";
+    internal const string Channel = Edition.UpdateChannel;
 
     /// <summary>How long after startup the first check waits, so it is never part of what makes the app slow to open.</summary>
     internal static readonly TimeSpan FirstCheckAfter = TimeSpan.FromMinutes(2);
@@ -233,6 +233,14 @@ internal static class AppUpdates
             if (_manager is not null)
             {
                 return _manager;
+            }
+
+            // WHY (2 Dec 2026, Asher: 2.0 kept apart from the beta): a 2.0
+            // preview has no feed (Edition.UpdateFeedUrl is blank), so it
+            // never updates itself, and never from the beta's.
+            if (string.IsNullOrWhiteSpace(FeedUrl))
+            {
+                return null;
             }
 
             try

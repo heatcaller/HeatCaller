@@ -120,7 +120,7 @@ internal sealed class OverlayPreview : Panel
 
         try
         {
-            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeatCaller", "WebView2");
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Edition.FolderName, "WebView2");
             var env = await CoreWebView2Environment.CreateAsync(null, folder);
 
             if (IsDisposed)

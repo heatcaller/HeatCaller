@@ -78,7 +78,7 @@ public sealed class BundledLlmClient : ICommentaryBrain, IDisposable
     /// </summary>
     private static string Folder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "HeatCaller",
+        Edition.FolderName,
         "LocalModel");
 
     /// <summary>Beside HeatCaller.exe - what the installer puts there.</summary>

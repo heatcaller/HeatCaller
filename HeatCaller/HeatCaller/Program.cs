@@ -316,7 +316,7 @@ internal static class Program
     {
         try
         {
-            var mutex = new Mutex(initiallyOwned: false, @"Local\HeatCaller");
+            var mutex = new Mutex(initiallyOwned: false, Edition.SingleInstanceName);
             bool acquired;
 
             try

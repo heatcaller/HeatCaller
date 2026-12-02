@@ -84,7 +84,7 @@ public sealed record ObsSetupInputs
 public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal, bool LookAgainAfterFirstStep)
 {
     /// <summary>HeatCaller's own scene collection. The club's own collections are never touched.</summary>
-    public const string Collection = "HeatCaller";
+    public const string Collection = Edition.ObsCollection;
 
     public const string StartingSoon = "Starting soon";
     public const string Grid = "Grid";

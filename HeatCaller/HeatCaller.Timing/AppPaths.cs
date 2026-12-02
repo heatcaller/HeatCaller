@@ -32,7 +32,7 @@ internal static class AppPaths
     /// the club paid ElevenLabs for. The package id is HeatCallerApp; see
     /// publish.cmd and InstallerTests.
     /// </summary>
-    internal const string FolderName = "HeatCaller";
+    internal const string FolderName = Edition.FolderName;
 
     private static readonly string RealRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

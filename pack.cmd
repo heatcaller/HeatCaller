@@ -1,4 +1,10 @@
 @echo off
+rem
+rem NEXT BRANCH (2 Dec 2026): this packs the 2.0 PREVIEW, never the beta.
+rem Its id (HeatCallerNext), title and channel (next) match Edition.cs, so
+rem it installs beside the beta and never over it, and it is never put in
+rem the beta's public feed, heatcaller/HeatCaller-releases. Never send it to
+rem a club.
 rem Packs the published folder into a Velopack release AND signs it, so what
 rem a club downloads is signed by "Asher Kent" instead of warning them off.
 rem
@@ -47,7 +53,7 @@ rem
 rem -i gives Setup.exe and the updater the app's own icon (the Sunset Grid,
 rem 24 Oct 2026), the same file the exe is built with.
 rem
-rem --msi also builds HeatCallerApp-beta.msi beside Setup.exe, and THE .MSI
+rem --msi also builds HeatCallerNext-next.msi beside Setup.exe, and THE .MSI
 rem IS WHAT A CLUB GETS. It opens on a license page with the beta license
 rem agreement and the privacy notice (--instLicense, the same file the app
 rem embeds and asks for at first launch - see Terms.cs), and Next stays
@@ -68,7 +74,7 @@ setlocal
 cd /d "%~dp0"
 
 set "PUBDIR=%USERPROFILE%\HeatCaller-publish"
-set "RELDIR=%USERPROFILE%\HeatCaller-releases"
+set "RELDIR=%USERPROFILE%\HeatCaller-next-releases"
 set "SIGNFILE=signing-metadata.json"
 set "SIGNLABEL=Public Trust - real, clubs will trust this"
 set "TERMS=%CD%\HeatCaller\HeatCaller\Assets\Legal\HeatCaller-Terms.md"
@@ -132,22 +138,22 @@ echo.
 echo === HeatCaller: pack %VER% ===
 echo   from:      %PUBDIR%
 echo   to:        %RELDIR%
-echo   channel:   beta
+echo   channel:   next
 echo   signing:   %SIGNLABEL%
 echo.
 
 if defined SIGNFILE (
-  vpk pack -u HeatCallerApp -v %VER% -r win-x64 -p "%PUBDIR%" -e HeatCaller.exe --packTitle "HeatCaller" --packAuthors "HeatCaller LLC" -i "%CD%\HeatCaller\HeatCaller\Assets\HeatCaller.ico" -c beta -o "%RELDIR%" --msi --instLocation PerUser --instLicense "%TERMS%" --azureTrustedSignFile "%CD%\%SIGNFILE%"
+  vpk pack -u HeatCallerNext -v %VER% -r win-x64 -p "%PUBDIR%" -e HeatCaller.exe --packTitle "HeatCaller 2.0 Preview" --packAuthors "HeatCaller LLC" -i "%CD%\HeatCaller\HeatCaller\Assets\HeatCaller.ico" -c next -o "%RELDIR%" --msi --instLocation PerUser --instLicense "%TERMS%" --azureTrustedSignFile "%CD%\%SIGNFILE%"
 ) else (
-  vpk pack -u HeatCallerApp -v %VER% -r win-x64 -p "%PUBDIR%" -e HeatCaller.exe --packTitle "HeatCaller" --packAuthors "HeatCaller LLC" -i "%CD%\HeatCaller\HeatCaller\Assets\HeatCaller.ico" -c beta -o "%RELDIR%" --msi --instLocation PerUser --instLicense "%TERMS%"
+  vpk pack -u HeatCallerNext -v %VER% -r win-x64 -p "%PUBDIR%" -e HeatCaller.exe --packTitle "HeatCaller 2.0 Preview" --packAuthors "HeatCaller LLC" -i "%CD%\HeatCaller\HeatCaller\Assets\HeatCaller.ico" -c next -o "%RELDIR%" --msi --instLocation PerUser --instLicense "%TERMS%"
 )
 if errorlevel 1 goto :fail
 
 echo.
 echo PACKED %VER% - %RELDIR%
 echo.
-echo Send clubs the .msi (HeatCallerApp-beta.msi), not Setup.exe: the .msi
-echo makes them accept the license and privacy notice before it installs.
+echo This is a 2.0 PREVIEW: never send it to a club. Install the .msi
+echo (HeatCallerNext-next.msi) on a test PC only; it sits beside the beta.
 echo.
 if not defined SIGNFILE goto :done
 echo Check the signature took. Right-click the Setup exe in %RELDIR%,
@@ -155,7 +161,7 @@ echo Properties, Digital Signatures - it should name Asher Kent. Or:
 echo.
 rem No caret before the pipe: inside the double quotes it is not an escape, so
 rem it would be printed as part of the command and break it when pasted.
-echo   powershell -NoProfile -Command "Get-AuthenticodeSignature '%RELDIR%\HeatCallerApp-beta-Setup.exe' | Format-List Status, SignerCertificate"
+echo   powershell -NoProfile -Command "Get-AuthenticodeSignature '%RELDIR%\HeatCallerNext-next-Setup.exe' | Format-List Status, SignerCertificate"
 echo.
 echo Status Valid is what you want. NotTrusted on a --test pack is correct
 echo and expected - that is the test root doing its job.

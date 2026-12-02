@@ -51,7 +51,7 @@ public class StreamSetupObsSetupTests
         Assert.Null(plan.Refusal);
         Assert.True(plan.LookAgainAfterFirstStep);
         Assert.Equal("CreateSceneCollection", steps[0].RequestType);
-        Assert.Contains("\"sceneCollectionName\":\"HeatCaller\"", Json(steps[0].Data));
+        Assert.Contains($"\"sceneCollectionName\":\"{ObsSetupPlan.Collection}\"", Json(steps[0].Data));
 
         var made = steps.Where(s => s.RequestType == "CreateScene").Select(s => JsonSerializer.SerializeToElement(s.Data).GetProperty("sceneName").GetString()).ToList();
         Assert.Equal(["Starting soon", "Grid", "Racing", "Result", "Between races", "Be right back", "That's it for tonight"], made);
@@ -98,8 +98,8 @@ public class StreamSetupObsSetupTests
 
         var lines = Lines(ObsSetupPlan.Build(Fresh() with
         {
-            CurrentCollection = "HeatCaller",
-            Collections = ["Untitled", "HeatCaller"],
+            CurrentCollection = ObsSetupPlan.Collection,
+            Collections = ["Untitled", ObsSetupPlan.Collection],
             Scenes = ObsSetupPlan.AllScenes.ToList(),
             Inputs = [ObsSetupPlan.CameraInput, ObsSetupPlan.OverlayInput, ObsSetupPlan.CardInput, ObsSetupPlan.SoundInput, "Desktop Audio", "Mic/Aux"],
             SceneItems = before,
@@ -188,7 +188,7 @@ public class StreamSetupObsSetupTests
     [Fact]
     public void An_earlier_heatcaller_collection_is_switched_to_then_looked_at()
     {
-        var plan = ObsSetupPlan.Build(Fresh() with { Collections = ["Untitled", "HeatCaller"] });
+        var plan = ObsSetupPlan.Build(Fresh() with { Collections = ["Untitled", ObsSetupPlan.Collection] });
 
         Assert.True(plan.LookAgainAfterFirstStep);
         Assert.Single(plan.Steps);
@@ -205,8 +205,8 @@ public class StreamSetupObsSetupTests
 
         var plan = ObsSetupPlan.Build(Fresh() with
         {
-            CurrentCollection = "HeatCaller",
-            Collections = ["Untitled", "HeatCaller"],
+            CurrentCollection = ObsSetupPlan.Collection,
+            Collections = ["Untitled", ObsSetupPlan.Collection],
             Scenes = ObsSetupPlan.AllScenes.ToList(),
             Inputs = [ObsSetupPlan.CameraInput, ObsSetupPlan.OverlayInput, ObsSetupPlan.SoundInput, "Desktop Audio", "Mic/Aux"],
             SceneItems = everything,

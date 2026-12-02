@@ -1,0 +1,92 @@
+namespace HeatCaller.Tests;
+
+/// <summary>
+/// The 2.0 preview, built on the next branch, kept apart from the beta
+/// (2 Dec 2026, Asher: "this would be a 2.0 change. I don't want it mingling
+/// with [main] during the beta."). Each check is a way a 2.0 build could
+/// otherwise reach a beta club or the beta on the same PC.
+/// </summary>
+public sealed class NextEditionTests
+{
+    private static string RepoRoot
+    {
+        get
+        {
+            var folder = new DirectoryInfo(AppContext.BaseDirectory);
+
+            while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "check.cmd")))
+            {
+                folder = folder.Parent;
+            }
+
+            return folder?.FullName ?? throw new InvalidOperationException("Couldn't find the repo root");
+        }
+    }
+
+    private static string PackScript => File.ReadAllText(Path.Combine(RepoRoot, "pack.cmd"));
+
+    [Fact]
+    public void This_build_is_the_2_0_preview() =>
+        Assert.True(Edition.IsNext);
+
+    [Fact]
+    public void It_never_updates_itself_and_never_from_the_betas_feed()
+    {
+        Assert.Empty(AppUpdates.FeedUrl);
+        Assert.NotEqual("beta", AppUpdates.Channel);
+    }
+
+    [Fact]
+    public void It_installs_beside_the_beta_never_over_it()
+    {
+        Assert.NotEqual("HeatCallerApp", Edition.PackId);
+        Assert.DoesNotContain("vpk pack -u HeatCallerApp ", PackScript, StringComparison.Ordinal);
+        Assert.Contains($"vpk pack -u {Edition.PackId} ", PackScript, StringComparison.Ordinal);
+        Assert.Contains($"--packTitle \"{Edition.PackTitle}\"", PackScript, StringComparison.Ordinal);
+        Assert.Contains($"-c {Edition.UpdateChannel} ", PackScript, StringComparison.Ordinal);
+        Assert.DoesNotContain(" -c beta ", PackScript, StringComparison.Ordinal);
+
+        // Never packed into the folder the beta's releases are cut from.
+        Assert.DoesNotContain("\\HeatCaller-releases\"", PackScript, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Its_folders_are_not_the_betas()
+    {
+        Assert.NotEqual("HeatCaller", AppPaths.FolderName);
+        Assert.NotEqual("HeatCaller", AppDataMigration.DataFolderName);
+        Assert.NotEqual("HeatCaller Results", AppDataMigration.ResultsFolderName);
+        Assert.NotEqual("HeatCaller Backups", AppDataMigration.BackupsFolderName);
+        Assert.NotEqual("HeatCaller Backups", CloudBackup.FolderName);
+
+        // The data folder and the app's own folder are the same name, as on the beta.
+        Assert.Equal(AppPaths.FolderName, AppDataMigration.DataFolderName);
+    }
+
+    [Fact]
+    public void It_can_run_while_the_beta_is_open_and_leaves_the_betas_obs_scenes_alone()
+    {
+        Assert.NotEqual(@"Local\HeatCaller", Edition.SingleInstanceName);
+        Assert.NotEqual("HeatCaller", ObsSetupPlan.Collection);
+    }
+
+    [Fact]
+    public void It_moves_no_old_data_into_its_own_folders() =>
+        // The move from the GridCaller-era folders is the beta's to make.
+        Assert.True(AppDataMigration.Run());
+
+    [Fact]
+    public void Every_place_that_named_the_beta_folder_now_reads_the_edition()
+    {
+        var app = Path.Combine(RepoRoot, "HeatCaller", "HeatCaller");
+
+        foreach (var file in new[] { "OverlayPreview.cs", "StreamViewersPlayer.cs", "BundledLlmClient.cs", "Program.cs" })
+        {
+            var source = File.ReadAllText(Path.Combine(app, file));
+
+            Assert.Contains("Edition.", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"HeatCaller\", \"WebView2\"", source, StringComparison.Ordinal);
+            Assert.DoesNotContain(@"@""Local\HeatCaller""", source, StringComparison.Ordinal);
+        }
+    }
+}

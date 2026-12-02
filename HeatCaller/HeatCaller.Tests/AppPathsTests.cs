@@ -9,10 +9,10 @@ public sealed class AppPathsTests : IDisposable
     private readonly TempAppData _data = new();
 
     private static readonly string RealRoot = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HeatCaller");
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppPaths.FolderName);
 
     private static readonly string RealLocalRoot = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeatCaller");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppPaths.FolderName);
 
     public void Dispose() => _data.Dispose();
 

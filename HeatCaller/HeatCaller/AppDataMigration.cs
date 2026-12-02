@@ -36,9 +36,9 @@ namespace HeatCaller;
 /// </summary>
 internal static class AppDataMigration
 {
-    public const string DataFolderName = "HeatCaller";
-    public const string ResultsFolderName = "HeatCaller Results";
-    public const string BackupsFolderName = "HeatCaller Backups";
+    public const string DataFolderName = Edition.FolderName;
+    public const string ResultsFolderName = Edition.ResultsFolderName;
+    public const string BackupsFolderName = Edition.BackupsFolderName;
 
     /// <summary>Written to the data folder once its JSON is up to date.</summary>
     public const string MarkerFileName = "heatcaller-migrated.txt";
@@ -58,6 +58,15 @@ internal static class AppDataMigration
     /// </summary>
     public static bool Run()
     {
+        // WHY (2 Dec 2026, Asher: 2.0 kept apart from the beta): this moves
+        // the old GridCaller-era folders into the app's own. A 2.0 preview
+        // has folders of its own (Edition), and moving old data into them
+        // would take it away from the beta on the same PC. Nothing to do.
+        if (Edition.IsNext)
+        {
+            return true;
+        }
+
         if (OlderCopyRunning())
         {
             AppDialog.Show(

@@ -2,6 +2,17 @@
 
 A Windows Forms (.NET 10) race-timing and announcing app for RC car clubs, plus a small Node/TypeScript relay that publishes a club's pages to phones. In beta.
 
+## This is the `next` branch: HeatCaller 2.0
+
+`next` is 2.0, built apart from the beta (Asher, 1 Dec 2026: "I don't want it mingling with [main] during the beta"). Plan: `plans/co-announcer-plan.md`, section 19.
+
+- 2.0 work goes on `claude/2.0-<topic>` branches cut from `next`, with pull requests against `next`. Never open a pull request from `next`, or from a 2.0 branch, against `main`.
+- Beta fixes reach 2.0 by merging `main` into `next`, often. Never merge `next` into `main` until Asher says 2.0 replaces the beta.
+- Every name that keeps the 2.0 preview apart from the beta (data and Documents folders, installer id, update channel and feed, single-instance lock, OBS scene collection) is in `HeatCaller/HeatCaller.Timing/Edition.cs`, and pack.cmd carries the installer's copy. `NextEditionTests` holds them. When a `main` merge brings a new place that names the beta's folders, point it at `Edition`.
+- The version is `2.0.0` while 2.0 is previewed. 2.0's release notes go in a file of their own, not `website/docs/release-notes.md`.
+- Never publish a 2.0 build to `heatcaller/HeatCaller-releases`, and never send one to a club.
+- The relay address is each club's own setting. A 2.0 preview starts with a blank one: point it at a 2.0 relay, never `heatcaller-relay`.
+
 ## Where things are
 
 | Path | What |

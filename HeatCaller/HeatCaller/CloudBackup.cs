@@ -29,7 +29,7 @@ internal enum CloudService
 /// </summary>
 internal static class CloudBackup
 {
-    public const string FolderName = "HeatCaller Backups";
+    public const string FolderName = Edition.BackupsFolderName;
 
     /// <summary>A service that is switched on, and where its copies go (null when its sync folder isn't on this PC).</summary>
     internal sealed record Target(CloudService Service, string Name, string? Folder);

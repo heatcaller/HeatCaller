@@ -191,7 +191,10 @@ public sealed class InstallerTests
         // This reads pack.cmd, not publish.cmd: pack.cmd is where the vpk
         // command is RUN. publish.cmd only prints a reminder to run it, and
         // a guard on printed text guards nothing.
-        Assert.Contains("vpk pack -u HeatCallerApp", PackScript, StringComparison.Ordinal);
+        //
+        // On next (2 Dec 2026, Asher: 2.0 kept apart from the beta) the id
+        // is the 2.0 preview's, HeatCallerNext - see NextEditionTests.
+        Assert.Contains($"vpk pack -u {Edition.PackId}", PackScript, StringComparison.Ordinal);
 
         // And never the bare name. Spelled out as its own check because the
         // failure it guards against is silent and irreversible: a club
@@ -202,8 +205,8 @@ public sealed class InstallerTests
         // AppPaths.RedirectForTests), so the clash cannot be shown from the
         // live path here. AppPaths.FolderName is the name it ends in on a
         // real PC, and the whole reason the package id is not that.
-        Assert.Equal("HeatCaller", AppPaths.FolderName);
-        Assert.NotEqual(AppPaths.FolderName, "HeatCallerApp");
+        Assert.Equal(Edition.FolderName, AppPaths.FolderName);
+        Assert.NotEqual(AppPaths.FolderName, Edition.PackId);
     }
 
     [Fact]
@@ -323,11 +326,12 @@ public sealed class InstallerTests
     [Fact]
     public void The_feed_is_a_public_repo_of_its_own()
     {
-        // Not the source repo: it is private, and reading a private feed
-        // would need a GitHub token shipped inside the app.
-        Assert.Equal("https://github.com/heatcaller/HeatCaller-releases", AppUpdates.FeedUrl);
-        Assert.DoesNotContain("/HeatCaller.git", AppUpdates.FeedUrl, StringComparison.Ordinal);
-        Assert.EndsWith("HeatCaller-releases", AppUpdates.FeedUrl, StringComparison.Ordinal);
+        // WHY (2 Dec 2026, Asher: 2.0 kept apart from the beta): on next
+        // there is no feed at all - a 2.0 preview never updates itself, and
+        // above all never from the beta's heatcaller/HeatCaller-releases.
+        // On main this test pins the beta's public feed.
+        Assert.Empty(AppUpdates.FeedUrl);
+        Assert.DoesNotContain("HeatCaller-releases", AppUpdates.FeedUrl, StringComparison.Ordinal);
     }
 
     [Fact]

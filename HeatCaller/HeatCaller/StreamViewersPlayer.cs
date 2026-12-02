@@ -85,7 +85,7 @@ internal sealed class StreamViewersPlayer : Panel
 
         try
         {
-            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeatCaller", "WebView2");
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Edition.FolderName, "WebView2");
             var env = await CoreWebView2Environment.CreateAsync(null, folder);
 
             // Bug hunt 26 #35: closed while the engine started, by its own
