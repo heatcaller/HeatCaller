@@ -84,6 +84,29 @@ internal sealed class YouTubeNightRecord
     /// before this was kept, or when the channel wasn't known.
     /// </summary>
     public string ChannelId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Stop left this broadcast Upcoming and YouTube wouldn't let go of its
+    /// stream (bug hunt 31 lookback NL3), so Test the stream stays held after
+    /// a restart. Not a night to go back to: Stop was pressed.
+    /// </summary>
+    public bool StoppedStillBound { get; set; }
+}
+
+/// <summary>Whether tonight's broadcast holds the club's stream, as YouTube answered just now (YouTubeNight.LetGoOfTheStreamAsync, bug hunt 31).</summary>
+internal enum YouTubeStreamHold
+{
+    /// <summary>Nothing holds it: a test may run.</summary>
+    Free,
+
+    /// <summary>YouTube says tonight's broadcast still waits for the stream, and wouldn't let go.</summary>
+    Held,
+
+    /// <summary>YouTube didn't answer (or said no), so it couldn't be checked.</summary>
+    NoAnswer,
+
+    /// <summary>YouTube's allowance for today is used up, so it can't be checked until YouTube's day starts over.</summary>
+    AllowanceGone,
 }
 
 /// <summary>How re-attaching to the saved broadcast went (YouTubeNight.TryResumeAsync).</summary>
@@ -580,6 +603,20 @@ internal sealed class YouTubeNight
 
             if (AnotherChannels(record.ChannelId, _plan.ChannelId))
             {
+                NothingToGoBackTo();
+                return YouTubeResume.NothingToResume;
+            }
+
+            // WHY (1 Dec 2026, bug hunt 31 lookback NL3): the hold from a Stop
+            // YouTube wouldn't let go of was kept only in memory, and Stop let
+            // the record go. Restarted, the night had nothing to hold, and
+            // Test the stream put tonight's broadcast on air, still bound to
+            // the club's key. Held again here before anything is asked, so no
+            // answer still holds it; the test asks YouTube first. Not taken
+            // back as tonight's night: Stop was pressed.
+            if (record.StoppedStillBound)
+            {
+                _stillBoundId = record.BroadcastId;
                 NothingToGoBackTo();
                 return YouTubeResume.NothingToResume;
             }
@@ -1313,6 +1350,10 @@ internal sealed class YouTubeNight
 
                 if (broadcast is null)
                 {
+                    // WHY (1 Dec 2026, bug hunt 31 lookback NL1): the copy
+                    // still read Upcoming and bound, so Test the stream was
+                    // held all night by a broadcast deleted in YouTube Studio.
+                    Broadcast = Broadcast with { BoundStreamId = string.Empty };
                     _store.Clear();
                     Set(YouTubeNightState.Failed, YouTubeLight.Red, YouTubeWords.BroadcastGone);
                     return;
@@ -1417,50 +1458,86 @@ internal sealed class YouTubeNight
     private volatile string? _stillBoundId;
 
     /// <summary>
-    /// Asks YouTube again to let go of the stream of the broadcast Stop left
-    /// Upcoming (bug hunt 31 N4), before Test the stream. True when nothing
-    /// is held any more: let go now, deleted in YouTube Studio, or over.
+    /// Asks YouTube, before Test the stream, whether tonight's broadcast
+    /// still holds the club's stream, and lets go of it if it does (bug hunt
+    /// 31 N4). Free when nothing is held: let go now, never bound, deleted
+    /// in YouTube Studio, or over. Nothing is asked, and nothing let go,
+    /// while Go live is on its way or live: that is the stream it is for.
     /// </summary>
-    public async Task<bool> LetGoOfTheStreamAsync(CancellationToken ct)
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 lookback NL1): only a hold from a
+    /// refused Stop was asked about again. A hold read off the night's own
+    /// copy of the broadcast (Failed or QuotaGone with it Upcoming and bound)
+    /// never was, and that copy is never let go: a broadcast deleted in
+    /// YouTube Studio while Go live waited, or one Stop found gone, over or
+    /// just ended, still read "ready" and bound, so the test was refused for
+    /// the rest of the night with nothing holding the stream. Every hold is
+    /// asked about now, and only YouTube's answer holds the test.
+    /// </remarks>
+    public async Task<YouTubeStreamHold> LetGoOfTheStreamAsync(CancellationToken ct)
     {
-        if (_stillBoundId is not { } id)
-        {
-            return true;
-        }
-
         await _busy.WaitAsync(ct).ConfigureAwait(false);
 
         try
         {
+            if (State is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live)
+            {
+                return YouTubeStreamHold.Free;
+            }
+
+            var id = _stillBoundId ?? (StreamNightRules.HoldsTheStream(Broadcast) ? Broadcast!.Id : null);
+
+            if (id is null)
+            {
+                return YouTubeStreamHold.Free;
+            }
+
             var press = new DirectorsPress();
             var now = await _api.GetBroadcastAsync(id, ct, press).ConfigureAwait(false);
 
             if (now is not null && !now.IsOver && !now.IsOnAir && now.BoundStreamId is { Length: > 0 })
             {
-                now = await _api.UnbindAsync(id, ct, press).ConfigureAwait(false);
-            }
-
-            if (!StillHeldAfterStop(now))
-            {
-                _stillBoundId = null;
-
-                // So the page's own copy no longer holds the test either (StreamNightRules.HoldsTheStream).
-                if (Broadcast is { } mine && mine.Id == id)
+                try
                 {
-                    Broadcast = mine with { BoundStreamId = now is { IsOver: false } ? now.BoundStreamId : string.Empty };
+                    now = await _api.UnbindAsync(id, ct, press).ConfigureAwait(false);
+                }
+                catch (YouTubeException)
+                {
+                    // YouTube answered that it holds the stream, and wouldn't let go.
+                    return YouTubeStreamHold.Held;
                 }
             }
+
+            if (StillHeldAfterStop(now))
+            {
+                return YouTubeStreamHold.Held;
+            }
+
+            _stillBoundId = null;
+
+            // So the night's own copy no longer holds the test either (StreamNightRules.HoldsTheStream).
+            if (Broadcast is { } mine && mine.Id == id)
+            {
+                Broadcast = mine with { BoundStreamId = string.Empty };
+            }
+
+            // Bug hunt 31 lookback NL3: the hold kept for a restart is let go too.
+            if (_store.Load() is { StoppedStillBound: true } record && record.BroadcastId == id)
+            {
+                _store.Clear();
+            }
+
+            return YouTubeStreamHold.Free;
         }
-        catch (YouTubeException)
+        catch (YouTubeException ex)
         {
-            // Still held: the test waits, and says so.
+            // Still held: the test waits, and says why (bug hunt 31 lookback NL2).
+            return ex.Failure == YouTubeFailure.Quota ? YouTubeStreamHold.AllowanceGone : YouTubeStreamHold.NoAnswer;
         }
         finally
         {
             _busy.Release();
         }
-
-        return _stillBoundId is null;
     }
 
     /// <summary>
@@ -1544,7 +1621,40 @@ internal sealed class YouTubeNight
                 }
             }
 
-            _store.Clear();
+            // WHY (1 Dec 2026, bug hunt 31 lookback NL1): found gone or over,
+            // or just ended (YouTube started it before the live check saw
+            // it), the night's copy still read Upcoming and bound, and held
+            // Test the stream all night with nothing holding the stream.
+            // Only a refused let-go holds it now (StillBound).
+            if (!yesterdays && Broadcast is { BoundStreamId.Length: > 0 } copy && _stillBoundId != copy.Id)
+            {
+                Broadcast = copy with { BoundStreamId = string.Empty };
+            }
+
+            // WHY (1 Dec 2026, bug hunt 31 lookback NL3): the record was let
+            // go even when YouTube wouldn't let go of the stream, so after a
+            // restart nothing held Test the stream. Kept, marked, until the
+            // test sees it let go (LetGoOfTheStreamAsync) or Go live takes it.
+            if (!yesterdays && _stillBoundId is { } stillBound)
+            {
+                _store.Save(new YouTubeNightRecord
+                {
+                    NightId = _plan.NightId,
+                    BroadcastId = stillBound,
+                    Title = now?.Title ?? string.Empty,
+                    StreamId = _plan.StreamId,
+                    Laptop = _plan.Laptop,
+                    GoLivePressed = false,
+                    SavedUtc = _api.Http.UtcNow,
+                    ChannelId = _plan.ChannelId,
+                    StoppedStillBound = true,
+                });
+            }
+            else
+            {
+                _store.Clear();
+            }
+
             Yesterdays = null;
             Set(YouTubeNightState.Ended, YouTubeLight.None, words);
             return true;
