@@ -440,6 +440,7 @@ public sealed partial class MainForm
         if (_stopAsked && StreamPageLayout.EndedAfterStop(streaming, _streamTonight?.Pieces.LastOrDefault()?.EndedUtc, DateTime.UtcNow) is { } endedUtc)
         {
             _stopAsked = false;
+            _streamEndedUtc = endedUtc;
             _streamEndedWords = StreamWiring.EndedWords(_stopAskedSince, endedUtc, _streamFlow?.PeakViewersTonight(DateTime.Now),
 
                 // WHY (30 Nov 2026, bug hunt 26 #26): this was "any chapters
@@ -450,9 +451,10 @@ public sealed partial class MainForm
                 // chapters of the stream that just ended.
                 CopyChaptersOffered);
         }
-        else if (streaming && !_stopAsked && _streamEndedWords.Length > 0)
+        else if (_streamEndedWords.Length > 0 && !StreamPageLayout.EndedWordsKept(streaming, _stopAsked, _streamEndedUtc, DateTime.UtcNow))
         {
             // A stream running again (Go live from any button) isn't the one that ended.
+            // Bug hunt 31 P2, P6: nor is the next race night's (6am to 6am).
             _streamEndedWords = string.Empty;
         }
 
@@ -483,6 +485,9 @@ public sealed partial class MainForm
 
     /// <summary>L15: what the Stream ended state says, set when Stop ends the night's stream.</summary>
     private string _streamEndedWords = string.Empty;
+
+    /// <summary>When the stream the Stream ended words are about ended (bug hunt 31 P2: they go with its race night).</summary>
+    private DateTime? _streamEndedUtc;
 
     /// <summary>Stop was pressed on the main button; the Stream ended line is written once the stream has ended (bug hunt 25 #39).</summary>
     private bool _stopAsked;
@@ -718,7 +723,12 @@ public sealed partial class MainForm
 
                 break;
             case StreamPageLayout.MainAction.Stop:
-                StreamStop(null);
+                // Bug hunt 31 P1: the second click of a double-click on Be right back, after the draw made the button Stop.
+                if (StreamPageLayout.MainStopPressCounts(_brbPressedUtc, DateTime.UtcNow))
+                {
+                    StreamStop(null);
+                }
+
                 break;
         }
     }
@@ -816,17 +826,8 @@ public sealed partial class MainForm
 
     private readonly StreamPageLayout.StopHold _streamStopHold = new();
 
-    /// <summary>The row a fix belongs to, for the night's list.</summary>
-    private static StreamPageLayout.Row RowOf(StreamChain.Fix fix) => fix switch
-    {
-        StreamChain.Fix.SignInToYouTube or StreamChain.Fix.UseClubStreamKey => StreamPageLayout.Row.YouTube,
-        StreamChain.Fix.LowerQuality => StreamPageLayout.Row.Upload,
-
-        // Bug hunt 26 #3: the Sound light's own fix belongs to the Sound row, not Camera and OBS.
-        StreamChain.Fix.TurnOnStreamSound => StreamPageLayout.Row.Sound,
-        StreamChain.Fix.PasteLink or StreamChain.Fix.CheckLinkAgain or StreamChain.Fix.TurnOnPublishing => StreamPageLayout.Row.Phones,
-        _ => StreamPageLayout.Row.CameraAndObs,
-    };
+    /// <summary>The row a fix belongs to, for the night's list: the row showing it (bug hunt 31 P4, StreamPageLayout.RowForFix).</summary>
+    private StreamPageLayout.Row RowOf(StreamChain.Fix fix) => StreamPageLayout.RowForFix(_streamPage?.RowsShown ?? [], fix);
 
     /// <summary>
     /// The scene buttons under What people see (L16). Be right back goes

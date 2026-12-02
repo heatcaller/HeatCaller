@@ -217,7 +217,8 @@ public sealed class BugHunt30_StreamPageTests
         // A double-click: two Clicks a fraction of a second apart.
         Assert.False(StreamPageLayout.BeRightBackPressCounts(At(0), At(0.3)));
 
-        // The main button still reads Be right back until the next once-a-second draw.
+        // Still inside the hold. Bug hunt 31 P1: by now the draw has usually made
+        // the main button Stop, so that second click is held by MainStopPressCounts.
         Assert.False(StreamPageLayout.BeRightBackPressCounts(At(0), At(1.2)));
 
         // A real second press, to come back to the race.

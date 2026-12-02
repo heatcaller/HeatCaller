@@ -164,7 +164,7 @@ public sealed class BugHunt25_StreamPageTests
     [Fact]
     public void Hunt25_15_The_main_buttons_go_live_and_fix_all_go_through_the_one_at_a_time_run()
     {
-        var main = Between(Source("MainForm.StreamPage.cs"), "private void OnStreamMain(", "private static StreamPageLayout.Row RowOf(");
+        var main = Between(Source("MainForm.StreamPage.cs"), "private void OnStreamMain(", "StreamPageLayout.Row RowOf(");
 
         Assert.Contains("if (StreamPageLayout.MainHeld(_streamMainRunning, main))", main);
         Assert.Contains("StreamRunMain(Flow.GoLiveAsync);", main);
@@ -290,7 +290,7 @@ public sealed class BugHunt25_StreamPageTests
     public void Hunt25_39_Stop_only_notes_the_press_and_the_page_writes_the_line_once_the_stream_has_ended()
     {
         var source = Source("MainForm.StreamPage.cs");
-        var stop = Between(source, "case StreamPageLayout.MainAction.Stop:", "private static StreamPageLayout.Row RowOf(");
+        var stop = Between(source, "case StreamPageLayout.MainAction.Stop:", "StreamPageLayout.Row RowOf(");
 
         Assert.DoesNotContain("EndedWords(", stop);
         Assert.Contains("_stopAsked = true;", stop);
@@ -489,7 +489,7 @@ public sealed class BugHunt25_StreamPageTests
         // Stop is never held: both ways to it stay on the plain run.
         // Bug hunt 29 #P4: the small Stop goes through StreamStop, the main button's Stop (this pinned it skipping that).
         Assert.Contains("page.StopButton.Click += (_, _) => StreamStop(page.StopButton);", setup);
-        var stop = Between(Source("MainForm.StreamPage.cs"), "case StreamPageLayout.MainAction.Stop:", "private static StreamPageLayout.Row RowOf(");
+        var stop = Between(Source("MainForm.StreamPage.cs"), "case StreamPageLayout.MainAction.Stop:", "StreamPageLayout.Row RowOf(");
         Assert.Contains("StreamRun(button, async ct => await _streamStopHold.RunAsync(", stop);
         Assert.DoesNotContain("StreamRunMain(", stop);
         Assert.DoesNotContain("StreamRunMain(", Between(Source("MainForm.StreamPage.cs"), "private void OnSceneRequested(", "obs.SwitchTo("));
