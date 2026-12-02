@@ -1706,7 +1706,10 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                     if (started) { _stream.Started(DateTime.UtcNow); State = "streaming"; }
                     else { _stream.Stopped(DateTime.UtcNow); State = "connected"; }
                     _lastStreaming = started;
-                    gaveUp = !started && Status.Reconnecting;
+                    // WHY (1 Dec 2026, bug hunt 30 lookback CL2): the log still
+                    // said "OBS ... gave up" for a Stop pressed mid-reconnect,
+                    // though the light knew it was meant (StopWanted).
+                    gaveUp = !started && Status.Reconnecting && !Status.StopWanted;
                     SetStatus(s => s.WithStreamEvent(started, DateTime.UtcNow) with { StreamKnown = true });
                 }
 

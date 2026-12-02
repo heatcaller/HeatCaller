@@ -206,6 +206,153 @@ public sealed class BugHunt30_ObsTests
         Assert.DoesNotContain(obs.Sent, s => s.Type == "SetSceneItemTransform");
     }
 
+    // --- Lookback: the flows that reach these fixes --------------------------
+
+    [Fact]
+    public async Task CL1_Go_live_with_OBS_on_a_second_PC_knocks_again_after_the_password_is_fixed_there()
+    {
+        using var obs = new FakeObs(password: "obs-side");
+        var settings = TestLinks.Settings(obs.Port, "heatcaller-side");
+        settings.VideoEnabled = true;
+        using var link = TestLinks.Make(settings, samePc: false);
+        link.Start();
+        Assert.True(await TestLinks.Within(Wait, () => link.Problem == ObsProblem.PasswordRefused), link.State);
+
+        // The director gives OBS HeatCaller's password, on the OBS PC.
+        obs.Password = "heatcaller-side";
+        await Task.Delay(800);
+        Assert.False(link.Status.Connected);
+
+        // Before: Go live stopped at "a second PC is started there" with no
+        // knock, so this stayed refused until HeatCaller was restarted.
+        var flow = Flow(settings, () => link, samePc: false);
+        await flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.True(await TestLinks.Within(Wait, () => link.Status.Connected), link.State);
+        Assert.Equal(ObsProblem.None, link.Problem);
+    }
+
+    [Fact]
+    public async Task CL1_Fix_all_with_OBS_on_a_second_PC_knocks_once()
+    {
+        var settings = new AppSettings { VideoEnabled = true };
+        var obs = new FlowObs(ObsStatus.Off);
+
+        Assert.True(await Flow(settings, () => obs, samePc: false).FixWhatItCanAsync(CancellationToken.None));
+        Assert.Equal(1, obs.Kicks);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CL2_The_log_says_OBS_gave_up_only_when_nobody_asked_for_the_stop(bool asked)
+    {
+        using var obs = new FakeObs(password: null) { Streaming = true };
+        obs.Answers["GetStreamStatus"] = (true, 100, "", new { outputActive = true, outputReconnecting = true, outputDuration = 60000 });
+        var log = new List<string>();
+        using var link = TestLinks.Make(TestLinks.Settings(obs.Port), log: log);
+        link.Start();
+        Assert.True(await TestLinks.Within(Wait, () => link.Status.Connected), link.State);
+
+        await obs.SendEventAsync("StreamStateChanged", new { outputActive = true, outputState = "OBS_WEBSOCKET_OUTPUT_RECONNECTING" });
+        Assert.True(await TestLinks.Within(Wait, () => link.Status.Reconnecting), link.State);
+
+        if (asked)
+        {
+            link.StopIsWanted();
+        }
+
+        await obs.StreamStateAsync(false);
+        Assert.True(await TestLinks.Within(Wait, () => { lock (log) { return log.Any(l => l.Contains("stream stopped", StringComparison.Ordinal)); } }), string.Join(" | ", log));
+
+        lock (log)
+        {
+            // Before: "OBS lost YouTube, tried again and gave up" for a Stop pressed on purpose.
+            Assert.Equal(!asked, log.Any(l => l.Contains("gave up", StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
+    public async Task CL3_Stop_marks_the_stop_wanted_even_when_OBS_is_stopped_by_hand()
+    {
+        // "Start and stop OBS's stream with Go live" off: HeatCaller sends no
+        // StopStream, so only Stop's own mark keeps the light from going red.
+        var settings = new AppSettings { VideoEnabled = true, ObsStartStopWithGoLive = false };
+        var obs = new FlowObs(ObsStatus.Off with { Connected = true, Streaming = true, Reconnecting = true });
+
+        await Flow(settings, () => obs, samePc: true).StopStreamAsync(CancellationToken.None);
+
+        Assert.Equal(1, obs.StopsWanted);
+        Assert.DoesNotContain(obs.Inner.Sent, s => s.Type == "StopStream");
+    }
+
+    [Fact]
+    public async Task CL3_Go_live_on_a_whole_collection_fills_the_picture()
+    {
+        var settings = new AppSettings { VideoEnabled = true };
+        var obs = new FlowObs(ObsStatus.Off with { Connected = true }, new ObsSetupPlan.Placement(0, 0, 1, 1, 0, "OBS_BOUNDS_NONE", 1280, 720));
+
+        Assert.True(await Flow(settings, () => obs, samePc: true, collectionCurrent: true, whole: true).FixWhatItCanAsync(CancellationToken.None));
+
+        // Before the wiring: a club set up before kept its small camera in a corner.
+        var cameraScenes = ObsSetupPlan.FillsThePicture.Single(f => f.Source == ObsSetupPlan.CameraInput).Scenes;
+        Assert.Equal(cameraScenes.Count, obs.Inner.Sent.Count(s => s.Type == "SetSceneItemTransform"));
+    }
+
+    private static StreamNightFlow Flow(AppSettings settings, Func<IStreamObs?> obs, bool samePc, bool collectionCurrent = false, bool? whole = null) =>
+        new(new StreamNightParts
+        {
+            Settings = settings,
+            Obs = obs,
+            Tonight = () => new StreamTonight(),
+            Plan = () => YouTubeNightPlan.For(settings, "Thunder Valley RC", DateTime.Now),
+            ObsOnThisPc = () => samePc,
+            LaptopAddress = _ => "http://192.168.1.20:8080/",
+            ServerRunning = () => true,
+            ObsCollectionCurrent = () => collectionCurrent,
+            ObsSetUpWhole = () => whole,
+            Delay = (_, _) => Task.CompletedTask,
+        }, new QuietScreen());
+
+    /// <summary>The flows' OBS: a fixed snapshot, ScenesObs's answers, and the TryNow and StopIsWanted calls counted.</summary>
+    private sealed class FlowObs(ObsStatus status, ObsSetupPlan.Placement? camera = null) : IStreamObs
+    {
+        public ScenesObs Inner { get; } = new((1920, 1080), camera ?? new ObsSetupPlan.Placement(0, 0, 1, 1, 0, "OBS_BOUNDS_SCALE_INNER", 1920, 1080));
+        public int Kicks { get; private set; }
+        public int StopsWanted { get; private set; }
+        public ObsStatus Status => status;
+        public bool ObsIsThisPc => true;
+        public void SwitchTo(string scene) { }
+        public void StopIsWanted() => StopsWanted++;
+        public void TryNow(TimeSpan? keenFor = null) => Kicks++;
+
+        public Task<JsonElement?> RequestAsync(string type, object? data, TimeSpan timeout, CancellationToken token) =>
+            Inner.RequestAsync(type, data, timeout, token);
+
+        public Task<JsonElement?> WaitForEventAsync(string eventType, Func<JsonElement, bool>? match, TimeSpan timeout, CancellationToken token) =>
+            Inner.WaitForEventAsync(eventType, match, timeout, token);
+    }
+
+    private sealed class QuietScreen : IStreamNightScreen
+    {
+        public void SayLive(string words) { }
+        public void SayObs(string words) { }
+        public void SayYouTube(string words) { }
+        public bool Confirm(string question, string title) => true;
+        public (string Server, string Key)? AskForClubStreamKey() => null;
+        public void ShowStreamKey(string server, string key) { }
+        public void HideStreamKey() { }
+        public void ShowBeRightBack(bool on) { }
+        public void SetChapters(string block, bool showCopyButton) { }
+        public void ShowTesting(bool on) { }
+        public bool YouTubeStudioShowsPicture => false;
+        public void ShowTestLines(string lines, string? phoneLink) { }
+        public void LookAtObsSoon() { }
+        public void VideoFieldsChanged() { }
+        public void CheckTheLinkSoon() { }
+        public void AskTheRelaySoon() { }
+    }
+
     /// <summary>A stand-in OBS: a canvas (or none said), and HeatCaller's camera (id 7) in every scene at one placement.</summary>
     private sealed class ScenesObs((int Width, int Height)? canvas, ObsSetupPlan.Placement camera) : IObsRequests
     {

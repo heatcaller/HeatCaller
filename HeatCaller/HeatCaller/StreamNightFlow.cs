@@ -14,6 +14,12 @@ internal interface IStreamObs : IObsRequests
 
     /// <summary>The director asked for the stream to stop, so the stop that follows isn't OBS giving up (bug hunt 30 C2).</summary>
     void StopIsWanted() { }
+
+    /// <summary>
+    /// Knocks on OBS again now, even after it refused the password (ObsLink.TryNow,
+    /// bug hunt 30 C1). Never waits and never throws.
+    /// </summary>
+    void TryNow(TimeSpan? keenFor = null) { }
 }
 
 /// <summary>
@@ -1578,6 +1584,16 @@ internal sealed class StreamNightFlow
         {
             if (!samePc)
             {
+                // WHY (1 Dec 2026, bug hunt 30 lookback CL1): the knock after a
+                // refused password came only with TryNow, and with OBS on a
+                // second PC nothing called it - Start OBS and the start-up
+                // launch only act on an OBS on this laptop. A director who
+                // unticked Enable Authentication on the OBS PC, or gave OBS
+                // HeatCaller's password, still got "OBS refused the password"
+                // on every Go live until HeatCaller was restarted. Go live (and
+                // Fix both / Fix all) knock once now.
+                obs?.TryNow();
+
                 // A second PC is started there, by a person; the key steps below say what to do.
                 return true;
             }
