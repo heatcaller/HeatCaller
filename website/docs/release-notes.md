@@ -4,6 +4,18 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Not released yet
 
+- **Bug hunt 30: the streaming work, a fifth time (1 December).** Another read of every part of streaming, and fixes for the 17 things it found and the 11 a check of those fixes found.
+  - **Between races on the stream.** After the first heat, Race night (auto) never showed **Up next**, the basics or the club logo again, and **That's it for tonight** never came. They now come back about 45 seconds after each result. The night's last card waits until the night is really over.
+  - **Words on Be right back.** **Be right back** put up during a race showed logos on black. The card now says "Be right back". Press **Set up OBS** once so it can tell its three scenes apart.
+  - **Every camera fills the picture.** A camera that was already 1920×1080 at **Set up OBS** was never fitted, so a camera changed later sat in the corner. **Go live** now also fits the picture on an OBS that was set up before.
+  - **No false problem on every Go live.** The normal "Waiting for YouTube to go live..." no longer shows as "1 thing needs you while live" and then "Fixed", or lands in the night's problems. The night's problem list starts fresh.
+  - **OBS.** After OBS refused the password, fixing it in OBS now connects on the next **Go live** or **Start OBS**, without restarting HeatCaller. A **Stop** pressed while OBS is reconnecting is no longer shown as OBS giving up.
+  - **The Stream page.** A double-click on **Be right back** no longer puts it on and straight off. **Stop trying** pressed in the last step stops. **Stop** pressed while **Go live** is still working stops Go live too. When YouTube ends the broadcast straight after **Go live**, **Go live** comes back within seconds, not a minute.
+  - **YouTube.** A live night that runs out of YouTube's daily allowance stays live, and comes back when YouTube's day turns.
+  - **Be right back over a restart.** After a HeatCaller restart, **Be right back** stays up until you press **Back to the race**. HeatCaller's own Be right back still comes off by itself.
+  - **Milestone banners.** First podium and first win banners now show on the built-in looks, and their sponsor is counted.
+  - **Phones.** Home's **Watch** no longer splits the club's "Coming up" preview. The live player remembers being open or closed for the whole race night, not just until midnight.
+  - Update HeatCaller on the race PC, and the phone fixes need the relay deployed.
 - **The filling Go live button stays to the end (1 December).** On the **Stream** page, the button that fills as **Go live** works vanished at about four-fifths of the way, once OBS started sending, and **Stop** took its place while Go live was still waiting on YouTube. It now stays until YouTube shows the stream, with **Stop** and **Be right back** beside it from the moment you're live.
 - **Two signpost cards gone (1 December).** The **Race video (YouTube)** card on **Club Website**, which only said race video had moved, with **Open the Stream page**, is gone: race video is on the **Stream** page in the sidebar. So is the **Off this Wi-Fi** card on **Local Screens**, a one-line copy of the relay status with **Club Website Settings**: the **Club Website** page's **Status** card says it in full.
 
