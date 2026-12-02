@@ -748,7 +748,7 @@ public sealed class BugHunt26_StreamPageTests
     public void Hunt26_12_Lookback_The_page_is_told_and_asks_the_rule()
     {
         var draw = Between(Source("StreamPageControl.cs"), "internal void Redraw(bool force = false)", "DrawGuide(");
-        Assert.Contains("Show(StopButton, StreamPageLayout.StopShown(live, input.YesterdaysStillLive, main.Action));", draw);
+        Assert.Contains("Show(StopButton, StreamPageLayout.StopShown(live, input.YesterdaysStillLive, main.Action, going));", draw);
         Assert.DoesNotContain("Show(StopButton, live &&", draw);
 
         // Stop is shown only on a full draw, so what shows it is part of what makes one.

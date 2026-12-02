@@ -169,7 +169,7 @@ With OBS on a second PC, start OBS there yourself; **Go live** then shows the st
 
 When it's your turn, nothing moves: the line and the light turn amber. In the middle of **Test the stream**, ticking "YouTube Studio shows the picture" is your turn, and the button says "YouTube Studio: your turn" until you do. When **Go live** stops for you, for example to pick the camera or to press **Start Streaming** in OBS, the line stays amber for a minute and the buttons are back; when something stops it, the line is red for a minute. Either way the strip says why, and a stop says it in a box too.
 
-After OBS starts sending, YouTube takes 10 to 30 seconds to show the stream. **Stop** and **Be right back** are back straight away, but the line and the **YouTube** light keep going until YouTube says the stream is live. If it hasn't after a minute, the words say "YouTube hasn't shown the stream yet. Check YouTube Studio."
+After OBS starts sending, YouTube takes 10 to 30 seconds to show the stream. **Stop** and **Be right back** show beside the button straight away, and the button, the line and the **YouTube** light keep going until YouTube says the stream is live. Then the button is **Stop** again. If it hasn't after a minute, the words say "YouTube hasn't shown the stream yet. Check YouTube Studio."
 
 **Stop trying**, beside the button while **Go live** or a **Fix both** works, stops it as its next step would start, never part-way through one, so OBS is never left half set up. The button says "Stopping after this step" until then. Everything done so far stays done: press **Go live** again to carry on. After **Fix both** or **Fix all**, the words say to press the Fix button again instead, since that doesn't go live.
 

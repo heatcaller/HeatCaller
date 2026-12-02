@@ -306,7 +306,7 @@ internal sealed class StreamRunTracker
 
     /// <summary>
     /// The work is over but YouTube hasn't shown the stream yet (W13): the
-    /// line and the lights keep going, the button is the button again.
+    /// line, the lights and the filling button keep going (1 Dec 2026).
     /// </summary>
     public bool Tail => !Working && Current is { Id: StreamRun.Id.YouTubeShows, State: StreamRun.State.Running };
 
@@ -851,15 +851,19 @@ internal static class StreamWaitLook
         var usual = StreamStepHistory.Usual(history, current.Id);
         var ladder = current.State == StreamRun.State.Running ? Ladder(info, elapsed, usual) : string.Empty;
 
+        // The filling button to the end of the run, the wait on YouTube
+        // included (StreamPageLayout.GoingShown, 1 Dec 2026).
+        var button = StreamPageLayout.GoingShown(run.Working, run.Tail);
+
         return new Look(
             turnNow,
             glow,
             info.Link,
             turnNow,
             dot,
-            run.Working,
-            run.Working ? Fill(run, now, history) : 0,
-            run.Working ? Caption(run, now, history) : string.Empty,
+            button,
+            button ? Fill(run, now, history) : 0,
+            button ? Caption(run, now, history) : string.Empty,
             ladder,
             moves);
     }

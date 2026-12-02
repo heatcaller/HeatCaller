@@ -4,6 +4,7 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Not released yet
 
+- **The filling Go live button stays to the end (1 December).** On the **Stream** page, the button that fills as **Go live** works vanished at about four-fifths of the way, once OBS started sending, and **Stop** took its place while Go live was still waiting on YouTube. It now stays until YouTube shows the stream, with **Stop** and **Be right back** beside it from the moment you're live.
 - **Two signpost cards gone (1 December).** The **Race video (YouTube)** card on **Club Website**, which only said race video had moved, with **Open the Stream page**, is gone: race video is on the **Stream** page in the sidebar. So is the **Off this Wi-Fi** card on **Local Screens**, a one-line copy of the relay status with **Club Website Settings**: the **Club Website** page's **Status** card says it in full.
 
 ## 0.65.0
