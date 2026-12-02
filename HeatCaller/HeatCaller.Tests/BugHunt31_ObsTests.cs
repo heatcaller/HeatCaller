@@ -179,4 +179,71 @@ public sealed class BugHunt31_ObsTests
         Assert.NotNull(plan.Refusal);
         Assert.DoesNotContain(plan.Steps, s => s.RequestType == "SetVideoSettings");
     }
+
+    // ================================================================ Lookback
+
+    [Theory]
+    [InlineData(2560, 1440)]
+    [InlineData(3840, 2160)]
+    public void CL1_A_16x9_output_only_too_big_is_not_called_stretched_with_the_virtual_camera_on(int width, int height)
+    {
+        var plan = ObsSetupPlan.Build(Inputs() with { ObsVirtualCamera = true, Canvas = (1920, 1080), Output = (width, height) });
+
+        var step = Assert.Single(plan.Steps, s => s.RequestType == ObsStep.Manual);
+        Assert.DoesNotContain("stretched", step.Words);
+        Assert.DoesNotContain("different shape", step.Words);
+        Assert.Contains($"{width}×{height}, bigger than the picture", step.Words);
+        Assert.Contains("Stop Virtual Camera", step.Words);
+    }
+
+    [Fact]
+    public void CL1_No_output_size_from_OBS_is_not_said_as_0x0_or_stretched()
+    {
+        var plan = ObsSetupPlan.Build(Inputs() with { ObsVirtualCamera = true, Canvas = (1920, 1080), Output = (0, 0) });
+
+        var step = Assert.Single(plan.Steps, s => s.RequestType == ObsStep.Manual);
+        Assert.DoesNotContain("0×0", step.Words);
+        Assert.DoesNotContain("stretched", step.Words);
+        Assert.Contains("Stop Virtual Camera", step.Words);
+    }
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(2560, 1600)]
+    public void CL1_An_output_off_16x9_is_still_called_a_different_shape(int width, int height)
+    {
+        Assert.Contains("a different shape from the picture, so the stream may look stretched", ObsSetupPlan.OutputLeftForVirtualCamera((width, height)));
+        Assert.True(ObsSetupPlan.IsSixteenByNine((1366, 768)));
+        Assert.False(ObsSetupPlan.IsSixteenByNine((0, 0)));
+    }
+
+    [Fact]
+    public void CL2_The_help_page_shows_the_off_light_words_the_app_says_now()
+    {
+        var docs = File.ReadAllText(Path.Combine(RepoRoot, "website", "docs", "online", "race-video.md"));
+        var light = StreamChain.CameraAndObs(new StreamChain.Input
+        {
+            NowUtc = DateTime.UtcNow, VideoOn = true, Obs = StreamChain.ObsState.Off, ObsHost = "localhost", ObsPort = 4455, ObsOnThisPc = true,
+        });
+
+        Assert.DoesNotContain("HeatCaller isn't watching OBS.", docs);
+        Assert.DoesNotContain("Say where OBS is under **Advanced**", docs);
+        Assert.StartsWith("Getting ready to look for OBS on ", light.Words);
+        Assert.Contains("| \"Getting ready to look for OBS on ...\" |", docs);
+    }
+
+    private static string RepoRoot
+    {
+        get
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+
+            while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "check.cmd")))
+            {
+                dir = dir.Parent;
+            }
+
+            return dir?.FullName ?? throw new InvalidOperationException("Couldn't find the repo root");
+        }
+    }
 }

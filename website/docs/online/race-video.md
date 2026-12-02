@@ -375,7 +375,7 @@ What each light says when it isn't green, and what to do.
 
 | It says | Do this |
 |---|---|
-| "HeatCaller isn't watching OBS." | Say where OBS is under **Advanced** in the **Camera and OBS** row. |
+| "Getting ready to look for OBS on ..." | Nothing: it turns to "Connecting to OBS on ..." by itself in a moment. |
 | "OBS refused the password." | In OBS, **Tools → WebSocket Server Settings → Show Connect Info**, copy the **Server Password**, and paste it into **Server Password:** under **Advanced** in the **Camera and OBS** row (**Paste the password** opens it with the keyboard there), then press **Use this OBS**. On this laptop, tick **Find OBS on this laptop by itself**. |
 | "OBS isn't open on this laptop." | Press **Start OBS**. |
 | "OBS isn't installed on this laptop." | Press **Get OBS**, install it, then press **Start OBS**. |

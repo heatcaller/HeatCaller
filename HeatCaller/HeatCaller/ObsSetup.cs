@@ -211,9 +211,33 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     public static string CanvasLeftForVirtualCamera((int Width, int Height) canvas) =>
         $"OBS's picture size was left at {canvas.Width}×{canvas.Height}, because OBS won't change it while its Virtual Camera is on. To make it {CanvasWidth}×{CanvasHeight}, press Stop Virtual Camera in OBS, then press Set up OBS again.";
 
-    /// <summary>What Set up OBS says when the Virtual Camera is on and only OBS's sent size is the wrong shape (bug hunt 31 C3).</summary>
-    public static string OutputLeftForVirtualCamera((int Width, int Height) output) =>
-        $"OBS sends the picture at {output.Width}×{output.Height}, a different shape from the picture, so the stream may look stretched. OBS won't change it while its Virtual Camera is on: press Stop Virtual Camera in OBS, then press Set up OBS again.";
+    /// <summary>What Set up OBS says when the Virtual Camera is on and only OBS's sent size needs changing (bug hunt 31 C3).</summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 lookback CL1): these words always said the
+    /// sent size was "a different shape from the picture, so the stream may
+    /// look stretched", but OutputToSet also asks for a change when a 16:9
+    /// output is only bigger than the picture (2560×1440), or when OBS gives
+    /// no size at all (0×0). Both were told about a stretch that isn't there.
+    /// Now "different shape" is only said when the shape is off 16:9.
+    /// </remarks>
+    public static string OutputLeftForVirtualCamera((int Width, int Height) output)
+    {
+        const string StopFirst = "OBS won't change it while its Virtual Camera is on: press Stop Virtual Camera in OBS, then press Set up OBS again.";
+
+        if (output.Width <= 0 || output.Height <= 0)
+        {
+            return $"OBS has no size set to send the picture at. {StopFirst}";
+        }
+
+        return IsSixteenByNine(output)
+            ? $"OBS sends the picture at {output.Width}×{output.Height}, bigger than the picture itself, so it is blown up on the way out. {StopFirst}"
+            : $"OBS sends the picture at {output.Width}×{output.Height}, a different shape from the picture, so the stream may look stretched. {StopFirst}";
+    }
+
+    /// <summary>True when a size is 16:9 to within 1% (so 1366×768 counts). Pure.</summary>
+    public static bool IsSixteenByNine((int Width, int Height) size) =>
+        size.Width > 0 && size.Height > 0
+        && Math.Abs((long)size.Width * 9 - (long)size.Height * 16) * 100 <= (long)size.Height * 16;
 
     /// <summary>The 16:9 sizes Set up OBS sends at, biggest first (bug hunt 31 C3).</summary>
     public static readonly IReadOnlyList<(int Width, int Height)> SendSizes = [(1920, 1080), (1600, 900), (1280, 720), (960, 540), (640, 360)];
@@ -242,7 +266,7 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
             return (CanvasWidth, CanvasHeight);
         }
 
-        if (Math.Abs((long)output.Width * 9 - (long)output.Height * 16) * 100 <= (long)output.Height * 16)
+        if (IsSixteenByNine(output))
         {
             return null;
         }
