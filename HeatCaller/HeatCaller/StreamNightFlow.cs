@@ -11,6 +11,9 @@ internal interface IStreamObs : IObsRequests
 
     /// <summary>Asks OBS to show a scene. Never waits and never throws.</summary>
     void SwitchTo(string scene);
+
+    /// <summary>The director asked for the stream to stop, so the stop that follows isn't OBS giving up (bug hunt 30 C2).</summary>
+    void StopIsWanted() { }
 }
 
 /// <summary>
@@ -1674,6 +1677,15 @@ internal sealed class StreamNightFlow
             }
         }
 
+        // WHY (1 Dec 2026, bug hunt 30 C4): the fill came only with a whole
+        // Set up OBS, which Go live skips on a whole collection, so a club
+        // set up before it went in kept a small camera in a corner with a
+        // green light. Quietly, and never a stop.
+        if (StreamNightRules.GoLiveFitsThePicture(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun, recording))
+        {
+            await Task.Run(() => ObsSetup.FitThePictureAsync(obs, token), token);
+        }
+
         Step(StreamRun.Id.FillCamera);
 
         if (await FillCameraAsync(obs, token) is { } doubt)
@@ -1826,6 +1838,13 @@ internal sealed class StreamNightFlow
 
         // Bug hunt 27 lookback: the night wants That's it for tonight now, reachable or not (TopTailWanted).
         TopTailWanted = ObsSetupPlan.ThatsIt;
+
+        // WHY (1 Dec 2026, bug hunt 30 C2): a Stop pressed while OBS was
+        // reconnecting was taken for OBS giving up, and the OBS to YouTube
+        // light offered Go live in red for half an hour. Said before the stop
+        // reaches OBS, so the stop it sends back - from HeatCaller or OBS's own
+        // Stop Streaming - is known to be meant.
+        obs?.StopIsWanted();
 
         // P8: the close first, so viewers see it before the picture goes.
         if (obs is not null && status.Connected && _p.ObsCollectionCurrent())
@@ -2835,6 +2854,16 @@ internal static class StreamNightRules
     /// <param name="whole">The platform's ObsSetUpWhole: true, false, or null for not known.</param>
     internal static bool GoLiveSetsUpObs(bool collectionCurrent, bool? whole, bool setUpJustNow) =>
         !setUpJustNow && (!collectionCurrent || whole == false);
+
+    /// <summary>
+    /// Whether Go live makes HeatCaller's camera, overlay and card fill the
+    /// picture on its own (ObsSetup.FitThePictureAsync, bug hunt 30 C4): only
+    /// when Set up OBS didn't just run (it does the fill itself), on
+    /// HeatCaller's collection in use and not missing anything, and not
+    /// while OBS records. OBS streaming never gets this far.
+    /// </summary>
+    internal static bool GoLiveFitsThePicture(bool collectionCurrent, bool? whole, bool setUpJustNow, bool recording) =>
+        !setUpJustNow && collectionCurrent && whole != false && !recording;
 
     /// <summary>
     /// The camera Set up OBS writes into HeatCaller's camera source (bug hunt
