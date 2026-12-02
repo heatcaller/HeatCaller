@@ -612,7 +612,7 @@ describe("bug hunt 26 #10: the announcer is never heard twice (one tap, one soun
     // longer leads here, since it keeps the video closed. The night's memory
     // is set to open by hand, as another window of the same browser could,
     // and the live video is put back by itself as when a race video shuts (#9).
-    p.page.store.set("hc-video-dock:acme-rc", JSON.stringify({ day: p.page.eval("new Date().toDateString()"), state: "open" }));
+    p.page.store.set("hc-video-dock:acme-rc", JSON.stringify({ day: p.page.eval("hcYmd(new Date(Date.now() - 6 * 3600000))"), state: "open" }));
     p.page.eval("window.hcVideoBack();");
     const f = p.frame()!;
     assert.ok(f, "docked by itself");
