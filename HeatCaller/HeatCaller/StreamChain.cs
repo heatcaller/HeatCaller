@@ -247,6 +247,33 @@ public static class StreamChain
         chain.Where(s => s.Light != Light.Off).OrderByDescending(s => s.Light).ThenBy(s => s.Link).FirstOrDefault()
         ?? chain[0];
 
+    /// <summary>
+    /// The light Race Control's STREAM block and Ready to race's stream line
+    /// read: the worst light, or YouTube's normal wait when nothing is worse.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 lookback PL1): P2 made YouTube's normal
+    /// wait an Off light so it stayed out of the night's problems and the
+    /// fix guide, and Worst skips Off lights. That also took the wait off
+    /// Race Control: for up to a minute after every Go live the STREAM block
+    /// read green "All good" (Drivers' phones can already be green) while
+    /// viewers could see nothing, so a director could start the heat thinking
+    /// it was on YouTube. Race Control is told again, amber, as it was before
+    /// P2; the Stream page, its alert strip and the night's list still treat
+    /// the wait as no problem.
+    /// </remarks>
+    public static Status WorstForRaceControl(IReadOnlyList<Status> chain)
+    {
+        var worst = Worst(chain);
+        if (worst.Light is Light.Red or Light.Amber)
+        {
+            return worst;
+        }
+
+        var starting = chain.FirstOrDefault(s => s.Link == LinkId.YouTube && s.Light == Light.Off && s.Words == WaitingForYouTubeWords);
+        return starting is null ? worst : starting with { Light = Light.Amber };
+    }
+
     /// <summary>Whether a piece is open, i.e. HeatCaller thinks the stream is on.</summary>
     private static bool Live(Input i) => i.OpenPieceSinceUtc is not null || i.Obs == ObsState.Streaming;
 
@@ -754,6 +781,19 @@ public static class StreamChain
     /// <summary>The same moment, give or take what saving a time to the second could round off.</summary>
     private static bool SameMoment(DateTime a, DateTime b) => (a - b).Duration() < TimeSpan.FromSeconds(1);
 
+    /// <summary>The YouTube light's words while OBS sends and YouTube hasn't shown the stream yet.</summary>
+    internal const string WaitingForYouTubeWords = "Waiting for YouTube to go live...";
+
+    /// <summary>
+    /// Pure (bug hunt 30 P2): OBS has sent for less time than YouTube ever
+    /// takes to show a new stream (StreamRun.YouTubeShowsLimit, the same
+    /// minute Go live waits), so YouTube not live yet is the normal wait,
+    /// not a problem. With no piece open to tell when sending began, it
+    /// can't be told, and counts as a problem as before.
+    /// </summary>
+    internal static bool YouTubeStillShowing(DateTime? sendingSinceUtc, DateTime nowUtc) =>
+        sendingSinceUtc is { } since && nowUtc - since < StreamRun.YouTubeShowsLimit;
+
     /// <summary>The first words of the YouTube light once YouTube's daily allowance is used up.</summary>
     internal const string QuotaGoneWords = "YouTube says HeatCaller has made too many requests today.";
 
@@ -860,7 +900,16 @@ public static class StreamChain
 
         if (i.BroadcastState is "created" or "ready" or "testStarting" or "liveStarting" && Live(i))
         {
-            return new(LinkId.YouTube, name, Light.Amber, "Waiting for YouTube to go live...");
+            // WHY (1 Dec 2026, bug hunt 30 P2): this was amber from the
+            // first second OBS sent. YouTube takes 10 to 30 seconds to show
+            // a new stream and is asked every 10, so on every signed-in Go
+            // live the wait outlasted the grace: the page unfolded its rows
+            // with "1 thing needs you while live", said "Fixed" when YouTube
+            // went live, and the Stream ended guide listed "1 problem
+            // tonight: YouTube 0:15" though nothing was wrong. The normal
+            // wait is not a problem now (YouTubeStillShowing); amber only
+            // once it has gone on longer than YouTube ever takes.
+            return new(LinkId.YouTube, name, YouTubeStillShowing(i.OpenPieceSinceUtc, i.NowUtc) ? Light.Off : Light.Amber, WaitingForYouTubeWords);
         }
 
         // WHY (30 Nov 2026, bug hunt 27 M6): with the sign-in dropped by

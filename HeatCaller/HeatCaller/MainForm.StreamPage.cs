@@ -681,13 +681,38 @@ public sealed partial class MainForm
                 StreamRunMain(async ct => await Flow.FixWhatItCanAsync(ct), what: StreamPageLayout.LongRun.FixAll);
                 break;
             case StreamPageLayout.MainAction.BeRightBack:
-                _autoBrbOn = false;
-                Flow.ToggleBeRightBack();
+                if (PressBeRightBack())
+                {
+                    _autoBrbOn = false;
+                }
+
                 break;
             case StreamPageLayout.MainAction.Stop:
                 StreamStop(null);
                 break;
         }
+    }
+
+    /// <summary>When a press of Be right back last did something (bug hunt 30 P3).</summary>
+    private DateTime? _brbPressedUtc;
+
+    /// <summary>
+    /// A press of Be right back, the main button's or the small one's: on or
+    /// off, unless the last press was inside the hold (a double-click,
+    /// StreamPageLayout.BeRightBackPressCounts). True when it did something.
+    /// </summary>
+    internal bool PressBeRightBack()
+    {
+        var now = DateTime.UtcNow;
+
+        if (!StreamPageLayout.BeRightBackPressCounts(_brbPressedUtc, now))
+        {
+            return false;
+        }
+
+        _brbPressedUtc = now;
+        Flow.ToggleBeRightBack();
+        return true;
     }
 
     /// <summary>

@@ -506,7 +506,7 @@ public sealed partial class MainForm
             return null;
         }
 
-        var worst = StreamChain.Worst(StreamChain.For(StreamInput()));
+        var worst = StreamChain.WorstForRaceControl(StreamChain.For(StreamInput()));
         return worst.Light is StreamChain.Light.Red or StreamChain.Light.Amber ? $"{worst.Name}: {worst.Words}" : string.Empty;
     }
 

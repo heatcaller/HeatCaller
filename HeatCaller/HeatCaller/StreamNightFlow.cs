@@ -1449,6 +1449,9 @@ internal sealed class StreamNightFlow
 
     private volatile bool _stopTryingAsked;
 
+    /// <summary>Said when Stop trying came while OBS was already starting the stream (bug hunt 30 P5).</summary>
+    internal const string TooLateToStopTryingWords = "Too late to stop trying: OBS had already started the stream, so it is live. Press Stop to end it.";
+
     /// <summary>
     /// Stop trying was pressed: Go live or Fix all stops as its next step
     /// would start. Each step is safe to run again (one-click NE6), so
@@ -1759,7 +1762,10 @@ internal sealed class StreamNightFlow
 
         if (status.Streaming)
         {
-            SayLive("OBS is already streaming. " + then);
+            // Bug hunt 30 P5: no step comes after this either, so a Stop trying not yet acted on is said to be too late.
+            var tooLateAlready = _stopTryingAsked;
+            _stopTryingAsked = false;
+            SayLive((tooLateAlready ? TooLateToStopTryingWords + " " : string.Empty) + "OBS is already streaming. " + then);
             return;
         }
 
@@ -1780,7 +1786,20 @@ internal sealed class StreamNightFlow
                 Step(StreamRun.Id.YouTubeShows);
             }
 
-            SayLive(started.Words + " " + then);
+            // WHY (1 Dec 2026, bug hunt 30 P5): Stop trying pressed while OBS
+            // was starting the stream said "Stopping after this step", but no
+            // step that stops comes after this one, so the stream went live
+            // with Go live's usual words and nothing said the stop came too
+            // late. It is said now, with what does end it. The stream itself
+            // is let be, as D1 decided.
+            var tooLate = started.Done && _stopTryingAsked;
+
+            if (tooLate)
+            {
+                _stopTryingAsked = false;
+            }
+
+            SayLive((tooLate ? TooLateToStopTryingWords + " " : string.Empty) + started.Words + " " + then);
             return;
         }
 

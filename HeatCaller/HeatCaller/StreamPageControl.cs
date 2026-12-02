@@ -1119,7 +1119,12 @@ internal sealed class StreamPageControl : UserControl
             // sending" and ended the wait as done while OBS kept sending.
             Run.TailWatchObs(input.Obs == StreamChain.ObsState.Streaming, facts.ObsSaidStreamStopped, UtcNow());
 
-            if (input.BroadcastState == "live")
+            // Bug hunt 30 P1: YouTube ended the broadcast; Go live again shows in its place.
+            if (StreamPageLayout.WaitGivesWayToGoLiveAgain(input.YouTubeEndedUtc))
+            {
+                Run.TailDropped(UtcNow());
+            }
+            else if (input.BroadcastState == "live")
             {
                 Run.TailOver(shown: true, UtcNow());
             }
@@ -1133,7 +1138,8 @@ internal sealed class StreamPageControl : UserControl
         var rows = StreamPageLayout.Rows(chain, facts.Graphics with { VideoOn = input.VideoOn, ServerRunning = input.WebServerRunning });
         RowsShown = rows;
         var live = input.VideoOn && (input.OpenPieceSinceUtc is not null || input.Obs == StreamChain.ObsState.Streaming);
-        Problems.Update(rows, now, live);
+        // Bug hunt 30 P4: not Test the stream's own stream (StreamPageLayout.CountsTowardsTheNight).
+        Problems.Update(rows, now, StreamPageLayout.CountsTowardsTheNight(live, Run.Kind, Run.Working, Run.EndedUtc, UtcNow()));
         var startingUp = now - _startedUtc < TimeSpan.FromMinutes(1);
         var steps = StreamPageLayout.FixSteps(rows, row => StreamPageLayout.ShouldOpen(Problems.BadSince(row), now, startingUp), StreamPageLayout.ObsItselfWrong(input));
 
