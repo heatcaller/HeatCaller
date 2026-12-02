@@ -1501,14 +1501,16 @@ internal sealed class StreamPageControl : UserControl
                 : StreamPageLayout.FixTitle(steps.Count, live));
             _guideTitle.ForeColor = steps.Any(s => rows.Single(x => x.Row == s.Row).Light == StreamChain.Light.Red) ? AppTheme.Danger : AppTheme.Warning;
             // Bug hunt 29 #P2: "does them in order" only under Fix both / Fix all, never under Stop or Be right back.
-            SetText(_guideSub, StreamPageLayout.FixGuideSub(live && viewersSeeIt && !facts.BeRightBackOn, _mainShown));
+            var fixGuideSub = StreamPageLayout.FixGuideSub(live && viewersSeeIt && !facts.BeRightBackOn, _mainShown);
+            SetText(_guideSub, fixGuideSub);
 
             // Bug hunt 31 P3: after the stream, Stream ended and the night's list stay on top, the steps under them.
+            // Bug hunt 31 lookback PL1: with the fix guide's own line (what Fix all does) kept under them.
             if (facts.EndedWords.Length > 0 && !live)
             {
                 SetText(_guideTitle, "Stream ended");
                 _guideTitle.ForeColor = AppTheme.TextDark;
-                SetText(_guideSub, StreamPageLayout.EndedGuideSub(facts.EndedWords, Problems.NightWords(), steps.Count));
+                SetText(_guideSub, StreamPageLayout.EndedGuideSub(facts.EndedWords, Problems.NightWords(), steps.Count, fixGuideSub));
             }
 
             for (var i = 0; i < 6; i++)

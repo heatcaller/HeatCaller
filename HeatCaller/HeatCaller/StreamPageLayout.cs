@@ -826,10 +826,18 @@ internal static class StreamPageLayout
     /// thing needs you before going live". The list the club fixes things
     /// from before next week then couldn't be seen at all. Stream ended stays
     /// on top now, with the fix steps under it.
+    /// WHY (1 Dec 2026, bug hunt 31 lookback PL1): putting Stream ended on
+    /// top replaced the fix guide's own line (FixGuideSub), so with two
+    /// lights wrong after Stop the main button read Fix all and nothing said
+    /// what it does, and with one, "Each step ticks off as it turns green."
+    /// was gone. That line now follows "N things need you before going live:".
     /// </remarks>
-    public static string EndedGuideSub(string endedWords, string nightWords, int fixCount) =>
+    public static string EndedGuideSub(string endedWords, string nightWords, int fixCount, string fixGuideSub) =>
         endedWords + Environment.NewLine + NightLine(nightWords)
-        + (fixCount > 0 ? Environment.NewLine + FixTitle(fixCount, live: false) + ":" : string.Empty);
+        + (fixCount > 0
+            ? Environment.NewLine + FixTitle(fixCount, live: false) + ":"
+              + (fixGuideSub.Length > 0 ? Environment.NewLine + fixGuideSub : string.Empty)
+            : string.Empty);
 
     /// <summary>
     /// The look to put on the stream when the Studio swaps one look for

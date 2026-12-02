@@ -148,9 +148,43 @@ public sealed class BugHunt31_StreamPageTests
     {
         var nl = Environment.NewLine;
         Assert.Equal("Ran 1:00:00" + nl + "No problems tonight." + nl + "2 things need you before going live:",
-            StreamPageLayout.EndedGuideSub("Ran 1:00:00", string.Empty, 2));
+            StreamPageLayout.EndedGuideSub("Ran 1:00:00", string.Empty, 2, string.Empty));
         Assert.Equal("Ran 1:00:00" + nl + "1 problem tonight: Upload 0:40",
-            StreamPageLayout.EndedGuideSub("Ran 1:00:00", "1 problem tonight: Upload 0:40", 0));
+            StreamPageLayout.EndedGuideSub("Ran 1:00:00", "1 problem tonight: Upload 0:40", 0, "Each step ticks off as it turns green."));
+    }
+
+    // ================================================================ lookback PL1
+
+    [Fact]
+    public void BugHunt31_PL1_under_stream_ended_the_fix_guides_own_line_still_says_what_fix_all_does()
+    {
+        var nl = Environment.NewLine;
+        var fixAll = new StreamPageLayout.MainButton("Fix all", StreamPageLayout.MainAction.FixAll);
+
+        // Before: "...2 things need you before going live:" and nothing about the Fix all button.
+        Assert.Equal("Ran 1:00:00" + nl + "No problems tonight." + nl + "2 things need you before going live:" + nl
+            + "Fix all does them in order and stops only if one needs you.",
+            StreamPageLayout.EndedGuideSub("Ran 1:00:00", string.Empty, 2, StreamPageLayout.FixGuideSub(false, fixAll)));
+    }
+
+    [Fact]
+    public void BugHunt31_PL1_on_the_page_after_stop_the_fix_guides_line_follows_stream_ended()
+    {
+        var ended = "Ran 2:14:05 · most watching 37";
+
+        OnPage((page, tick) =>
+        {
+            tick(TimeSpan.Zero);
+            tick(TimeSpan.FromSeconds(6));
+            tick(TimeSpan.FromSeconds(1));
+
+            Assert.Equal("Stream ended", Text(page, "_guideTitle"));
+            var sub = Text(page, "_guideSub");
+            Assert.EndsWith(":" + Environment.NewLine + StreamPageLayout.FixGuideSub(false, page.MainShown), sub);
+            Assert.Contains("Each step ticks off as it turns green.", sub);
+        },
+        now => Ready(now) with { Obs = StreamChain.ObsState.NotAnswering, ObsRunningHere = false },
+        () => Facts() with { EndedWords = ended });
     }
 
     // ================================================================ P4
