@@ -212,8 +212,12 @@ public sealed partial class MainForm
 
                 if (open.VideoId is { Length: > 0 } id)
                 {
-                    var due = id != _checkedVideo
-                              || (_checkedVerdict.Value != YouTubeVerdict.Playable && now - _checkedUtc >= TimeSpan.FromMinutes(2));
+                    // WHY (1 Dec 2026, bug hunt 31 N6): once Playable, never
+                    // due again, so one ask to the relay lost to a full upload
+                    // left phones without the fixed video for the night, and
+                    // Check again did nothing. Due also while the relay still
+                    // counts it refused, every two minutes, and so on Check again.
+                    var due = StreamWiring.LinkCheckDue(id, _checkedVideo, _checkedVerdict.Value, _relayPublisher.DeadVideos.Contains(id), now - _checkedUtc);
 
                     if (due)
                     {

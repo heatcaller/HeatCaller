@@ -103,6 +103,84 @@ internal static class StreamSound
         nowUtc - (lastSoundUtc ?? startedUtc) >= SilentAfter;
 
     /// <summary>
+    /// How long the stream mix and listening along hold the bus's copy (the
+    /// announcer, imaging and effects) before laying the music and the
+    /// crowd under it, in seconds: 0.35 with the app's own buffers.
+    ///
+    /// WHY (1 Dec 2026, bug hunt 31 S1): the music and the crowd are held
+    /// about <paramref name="bedLeadSeconds"/> behind their own outputs
+    /// (ListenStream.Run.Bed) and the bus copy went into the mix the moment
+    /// it was read, so on YouTube and on the phones the music and crowd ran
+    /// about 0.35 s behind the voice. The dip under the announcer (taken
+    /// from the music after it has dipped) came that much late: the first
+    /// words of a ready-made call went out over music at full level, and
+    /// the music came back up late at the end.
+    ///
+    /// How far behind, worked through: a bed plays its oldest sample once
+    /// it holds its lead, counting the read that has just come in, so the
+    /// sample it plays came in between its lead less one of the output's
+    /// reads and its lead ago - 0.4 to 0.5 s, 0.45 on average. And the
+    /// music's output reads further ahead of its speaker than the bus's
+    /// does (each reads its latency less the one buffer playing:
+    /// AudioLevels.Feeder, VoiceLineTiming.DeviceAheadMs) - 300 ms against
+    /// 200 ms - which takes 0.1 s back. Holding the voice 0.35 s puts the two
+    /// back together as the room hears them, to within half a read (0.05 s)
+    /// either way while the bed holds its lead (it can creep towards
+    /// BedMostSeconds if the music's sound card runs a touch fast, until a
+    /// trim brings it back). The room's own sound is not touched; on the
+    /// stream and the phones the voice is 0.35 s later than it was.
+    /// </summary>
+    internal static double VoiceHoldSeconds(double bedLeadSeconds, int bedLatencyMs, int bedBuffers, int busLatencyMs, int busBuffers)
+    {
+        static int ReadMs(int latencyMs, int buffers) => Math.Max(0, latencyMs) / Math.Max(1, buffers);
+
+        static int AheadMs(int latencyMs, int buffers) =>
+            Math.Max(0, latencyMs - ReadMs(latencyMs, buffers));
+
+        var bedLagSeconds = bedLeadSeconds - (ReadMs(bedLatencyMs, bedBuffers) / 2000.0);
+        var hold = bedLagSeconds - ((AheadMs(bedLatencyMs, bedBuffers) - AheadMs(busLatencyMs, busBuffers)) / 1000.0);
+        return double.IsNaN(hold) ? 0 : Math.Max(0, hold);
+    }
+
+    /// <summary><see cref="VoiceHoldSeconds"/> with the app's own buffers.</summary>
+    internal static readonly double VoiceHold = VoiceHoldSeconds(
+        ListenStream.BedLeadSeconds, MusicPlayer.BedLatencyMs, MusicPlayer.BedBuffers, AudioBus.OutputLatencyMs, AudioBus.OutputBuffers);
+
+    /// <summary>
+    /// A fixed delay, mono, in place - see <see cref="VoiceHold"/>. Each
+    /// sample out is the one that went in <see cref="Samples"/> before it;
+    /// silence first. One thread's (a mixer's).
+    /// </summary>
+    internal sealed class Hold
+    {
+        private readonly float[] _ring;
+        private int _at;
+
+        public Hold(double seconds, int sampleRate)
+        {
+            var samples = double.IsNaN(seconds) || seconds <= 0 ? 0 : (int)Math.Round(seconds * sampleRate);
+            _ring = new float[samples];
+        }
+
+        /// <summary>How far it holds, in samples.</summary>
+        public int Samples => _ring.Length;
+
+        public void Process(float[] mono)
+        {
+            if (_ring.Length == 0)
+            {
+                return;
+            }
+
+            for (var i = 0; i < mono.Length; i++)
+            {
+                (mono[i], _ring[_at]) = (_ring[_at], mono[i]);
+                _at = _at + 1 == _ring.Length ? 0 : _at + 1;
+            }
+        }
+    }
+
+    /// <summary>
     /// The loudness meter: BS.1770's K-weighting, in 100 ms blocks, over the
     /// last three seconds, counting only blocks above <see cref="GateLufs"/>
     /// so the quiet between calls does not drag it down. Mono in; read as

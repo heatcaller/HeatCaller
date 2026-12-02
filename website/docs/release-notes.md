@@ -4,8 +4,18 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Not released yet
 
+- **Bug hunt 31: the streaming work, a sixth time (2 December).** Another read of every part of streaming, and fixes for the 19 things it found and the 7 a check of those fixes found.
+  - **OBS on this laptop with nothing typed.** With no OBS address typed, which is how HeatCaller starts, it never connected to OBS, so **Go live** opened OBS and then said to tick a box that was already ticked. It now connects to OBS on this laptop with nothing to type.
+  - **Stream ended stays readable.** After **Stop**, closing OBS or an amber Sound light hid how long the stream ran and the night's problems behind the fix steps. "Stream ended" now stays on top, with the steps under it. On the next race night it is gone. A problem's time in the list counts only from going live, against the light that showed the fix.
+  - **Be right back and Stop.** A double-click on **Be right back** no longer brings up the Stop question.
+  - **Test the stream stays a test.** A **Stop** before YouTube went live left tonight's broadcast waiting on the club's stream, so **Test the stream** could put it on air under tonight's title. Stop now lets go of it, and the test waits, saying why, while YouTube still holds it. Ready to race no longer ticks last night's test.
+  - **YouTube.** Changing **Who can watch** while live keeps a title or description edited in YouTube Studio. A sign-in Google refuses after new sign-in details now signs the page out, so you can sign in again.
+  - **The picture's shape.** **Set up OBS** now also sends the picture at a 16:9 size, so a 16:10 laptop no longer streams it stretched.
+  - **On the stream.** The music and crowd dip with the announcer's words, not a third of a second after. The corner bug says Up next once the result has had its time. Captions keep to the parts of the night the look shows them in.
+  - **Phones.** If the relay misses the laptop's word that the stream is fixed, the laptop tells it again every two minutes, so the phones get the video back.
+  - Update HeatCaller on the race PC.
 - **Bug hunt 30: the streaming work, a fifth time (1 December).** Another read of every part of streaming, and fixes for the 17 things it found and the 11 a check of those fixes found.
-  - **Between races on the stream.** After the first heat, Race night (auto) never showed **Up next**, the basics or the club logo again, and **That's it for tonight** never came. They now come back about 45 seconds after each result. The night's last card waits until the night is really over.
+  - **Between races on the stream.** After the first heat, Race night (auto) never showed **Up next**, the basics or the club logo again. They now come back about 45 seconds after each result. Race night (auto) can't tell the last race from a break, so a last race left on its result doesn't bring up **That's it for tonight**. It comes up once a race is put back with **Reset** in Race Control and nothing is seeded next (a reset between rounds at a club with no program does the same), or when you press **Stop** on the **Stream** page, which puts it up for a few seconds before the stream ends on an OBS made ready with **Set up OBS**.
   - **Words on Be right back.** **Be right back** put up during a race showed logos on black. The card now says "Be right back". Press **Set up OBS** once so it can tell its three scenes apart.
   - **Every camera fills the picture.** A camera that was already 1920×1080 at **Set up OBS** was never fitted, so a camera changed later sat in the corner. **Go live** now also fits the picture on an OBS that was set up before.
   - **No false problem on every Go live.** The normal "Waiting for YouTube to go live..." no longer shows as "1 thing needs you while live" and then "Fixed", or lands in the night's problems. The night's problem list starts fresh.

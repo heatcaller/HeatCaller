@@ -443,6 +443,10 @@ internal sealed class ListenStream : IDisposable
         private readonly RecapBed.Resampler[] _resamplers = { new(SampleRate), new(SampleRate), new(SampleRate) };
         private readonly long[] _loud = new long[LoudRing];
         private readonly ConcurrentQueue<(long Sample, string Text)> _captions = new();
+
+        // WHY (1 Dec 2026, bug hunt 31 S1): the bus held to meet the music
+        // and crowd, which the beds hold - see StreamSound.VoiceHold.
+        private readonly StreamSound.Hold _voiceHold = new(StreamSound.VoiceHold, SampleRate);
         private readonly long _runTicks = DateTime.UtcNow.Ticks;
         private Thread? _mixer;
         private Thread? _encoder;
@@ -487,7 +491,10 @@ internal sealed class ListenStream : IDisposable
             _encoder?.Join(TimeSpan.FromSeconds(3));
         }
 
-        public void Caption(string text) => _captions.Enqueue((Interlocked.Read(ref _fed), text));
+        // WHY (1 Dec 2026, bug hunt 31 S1): a line's words leave the mix
+        // _voiceHold later than they go in, so its caption is stamped that
+        // much later too - or the phones would show it 0.35 s early.
+        public void Caption(string text) => _captions.Enqueue((Interlocked.Read(ref _fed) + _voiceHold.Samples, text));
 
         /// <summary>The counts since the last time this was asked, which starts them again. Any thread.</summary>
         public Health TakeHealth() =>
@@ -534,6 +541,10 @@ internal sealed class ListenStream : IDisposable
                         _beds[chunk.Source - 1].Add(mono, chunk.Rate);
                         continue;
                     }
+
+                    // WHY (1 Dec 2026, bug hunt 31 S1): held first, so the music's
+                    // dip under a call lands with the words, not 0.35 s after them.
+                    _voiceHold.Process(mono);
 
                     foreach (var bed in _beds)
                     {

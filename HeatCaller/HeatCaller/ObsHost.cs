@@ -64,6 +64,22 @@ internal static class ObsHost
     public static bool IsThisPc(string? host) => IsThisPc(host, Environment.MachineName, OwnAddresses());
 
     /// <summary>
+    /// The address the OBS link connects to for the "OBS on:" box: what was
+    /// typed, or "localhost" when nothing was. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 C1): a blank box was this laptop
+    /// everywhere (IsThisPc, the page's "localhost", Go live, Set up OBS,
+    /// Start OBS) except the OBS link, which treated it as "nowhere" and never
+    /// tried. A club with OBS on the race laptop, which the guide says types
+    /// nothing, pressed Go live or Start OBS, OBS opened, and HeatCaller
+    /// waited 45 seconds and then gave WebSocket advice that was wrong. The
+    /// setting is left blank; only the link reads it as localhost.
+    /// </remarks>
+    public static string ForLink(string? host) =>
+        (host ?? string.Empty).Trim() is { Length: > 0 } typed ? typed : "localhost";
+
+    /// <summary>
     /// The laptop's address to hand an OBS on ANOTHER PC (for the overlay,
     /// the card and the sound), or null when there is none worth handing
     /// over: first the laptop's own end of the connection that is talking to

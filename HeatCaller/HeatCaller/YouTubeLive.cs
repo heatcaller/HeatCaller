@@ -320,6 +320,18 @@ internal sealed class YouTubeLive
     }
 
     /// <summary>
+    /// Lets go of the broadcast's stream (liveBroadcasts.bind with no
+    /// streamId, which Google's reference says removes the binding), so a
+    /// stream sent on the club's key no longer starts it by itself (bug hunt 31 N4).
+    /// </summary>
+    public async Task<YouTubeBroadcast> UnbindAsync(string broadcastId, CancellationToken ct, DirectorsPress? press = null)
+    {
+        var path = $"liveBroadcasts/bind?id={Uri.EscapeDataString(broadcastId)}&part=id,snippet,status,contentDetails";
+        var json = await SendJsonAsync("liveBroadcasts.bind", HttpMethod.Post, path, null, mayRetry: true, ct, press).ConfigureAwait(false);
+        return ReadBroadcast(json as JsonObject) ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
+    }
+
+    /// <summary>
     /// Changes a broadcast already made: who can watch and/or its start
     /// (liveBroadcasts.update, part=snippet,status). Gives back the broadcast
     /// as it was with the new privacy and start, so the parts not asked for

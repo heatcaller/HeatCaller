@@ -604,10 +604,11 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         public override string ToString() => $"{Host}:{Port}";
     }
 
-    /// <summary>The OBS <paramref name="settings"/> say to connect to, or null when neither race video nor scene switching is on, or no host is set.</summary>
+    /// <summary>The OBS <paramref name="settings"/> say to connect to, or null when neither race video nor scene switching is on. No host typed is OBS on this laptop.</summary>
+    /// <remarks>Bug hunt 31 C1: a blank host gave null here, so the link stayed "off" with OBS on this laptop (see ObsHost.ForLink).</remarks>
     public static Target? TargetOf(AppSettings settings) =>
-        (settings.VideoEnabled || settings.ObsSwitchScenes) && !string.IsNullOrWhiteSpace(settings.VideoObsHost)
-            ? new Target(settings.VideoObsHost.Trim(), settings.VideoObsPort, settings.VideoObsPassword ?? string.Empty)
+        settings.VideoEnabled || settings.ObsSwitchScenes
+            ? new Target(ObsHost.ForLink(settings.VideoObsHost), settings.VideoObsPort, settings.VideoObsPassword ?? string.Empty)
             : null;
 
     /// <summary>
@@ -645,13 +646,22 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     {
         Problem = kind;
 
-        if (State != words)
+        // WHY (1 Dec 2026, bug hunt 31 C2): this compared against State, but
+        // every round of tries sets State to "connecting" first, so the same
+        // problem was logged on every retry: every 30 s all night with OBS
+        // closed (about 700 lines), and every second just after Start OBS.
+        // The last problem logged is kept until the link connects or goes off.
+        if (_loggedProblem != words)
         {
             _log?.Invoke($"[video] OBS link: {words}");
+            _loggedProblem = words;
         }
 
         State = words;
     }
+
+    /// <summary>The problem words last written to the log, or null since it connected or went off (bug hunt 31 C2).</summary>
+    private string? _loggedProblem;
 
     private void SetStatus(Func<ObsStatus, ObsStatus> change)
     {
@@ -677,6 +687,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             {
                 State = "off";
                 Problem = ObsProblem.None;
+                _loggedProblem = null;
                 refused = null;
                 failures = 0;
                 await Delay(TimeSpan.FromSeconds(5), token);
@@ -1030,6 +1041,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         _lastStreaming = null;
         AnsweredOnPort = target.Port;
         Problem = ObsProblem.None;
+        _loggedProblem = null;
         State = "connected";
         // Bug hunt 26 #22: ObsStatus.Off has heard neither answer, so
         // StreamAndRecordKnown is false until both arrive on this connection.
