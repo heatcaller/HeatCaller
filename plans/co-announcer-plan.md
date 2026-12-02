@@ -628,7 +628,7 @@ Asked for by Asher: "this would be a 2.0 change. I don't want it mingling with [
 | Installer id | `vpk pack -u HeatCallerApp`, channel `beta` (`pack.cmd:140`) | e.g. `HeatCallerNext`, title "HeatCaller 2.0 Preview", channel `next` | A 2.0 install replaces the beta on that PC |
 | Update feed | `heatcaller/HeatCaller-releases` (`AppUpdates.cs:60`) | A private releases repo of its own, or updates off | **Beta clubs auto-update into 2.0** |
 | Data folder | `%AppData%\HeatCaller` (`AppDataMigration.cs:39`) | e.g. `HeatCaller-Next`, with a one-time "copy my beta data" that only reads the beta folder | 2.0 changes a file's shape, the beta opens it, and a club's data is lost or garbled |
-| Relay | One Fly app, `heatcaller-relay`, hard-coded in `AppSettings.cs:3741` | A second Fly app, e.g. `heatcaller-relay-next`, deployed from `next`'s `relay/` | 2.0 relay changes reach every beta club's phones |
+| Relay | One Fly app, `heatcaller-relay`. The address is each club's own setting (`RelayBaseUrl`), kept in the data folder, so a preview with its own data folder starts with none | A second Fly app, e.g. `heatcaller-relay-next`, deployed from `next`'s `relay/` | 2.0 relay changes reach every beta club's phones |
 | Keys and spend | The beta's ElevenLabs and Anthropic keys | Keys (or a workspace) of 2.0's own | 2.0 testing eats the beta's quota, and a night of co-announcing can't be costed |
 
 The update feed and the data folder are the two that can hurt a club. Both are changed in the first commit on `next`, before any 2.0 feature lands.

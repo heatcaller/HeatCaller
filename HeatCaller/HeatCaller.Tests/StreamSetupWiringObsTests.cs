@@ -12,7 +12,7 @@ public class StreamSetupWiringObsTests
     private static FakeObs HeatCallerObs(bool desktopMuted)
     {
         var obs = new FakeObs();
-        obs.Answers["GetSceneCollectionList"] = (true, 100, "", new { currentSceneCollectionName = "HeatCaller", sceneCollections = new[] { "Untitled", "HeatCaller" } });
+        obs.Answers["GetSceneCollectionList"] = (true, 100, "", new { currentSceneCollectionName = ObsSetupPlan.Collection, sceneCollections = new[] { "Untitled", ObsSetupPlan.Collection } });
         obs.Answers["GetSpecialInputs"] = (true, 100, "", new { desktop1 = "Desktop Audio", desktop2 = (string?)null, mic1 = "Mic/Aux" });
         obs.Answers["GetInputMute"] = (true, 100, "", new { inputMuted = desktopMuted });
         obs.Answers["GetInputSettings"] = (true, 100, "", new { inputKind = "browser_source", inputSettings = new { url = "http://192.168.1.142:8080/overlay/auto", width = 1920 } });
