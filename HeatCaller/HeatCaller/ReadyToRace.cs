@@ -48,6 +48,10 @@ internal static class ReadyChecklist
 
     private const string OwnPrefix = "own:";
 
+    /// <summary>When Test the stream passed, only if that was this race night (6am to 6am), else null (bug hunt 31 N5).</summary>
+    internal static DateTime? TestedTonight(DateTime? testedUtc, DateTime nowUtc) =>
+        testedUtc is { } at && StreamTonight.NightOf(at) == StreamTonight.NightOf(nowUtc) ? at : null;
+
     /// <summary>Every line, in the order to do them: the app's checks first, then the drivers' meeting, then the club's own lines.</summary>
     internal static List<CloseNightChecklist.Item> Build(ReadyFacts facts, DateTime nowUtc, IEnumerable<string>? ownLines, IReadOnlySet<string> ticked)
     {
@@ -84,7 +88,10 @@ internal static class ReadyChecklist
         // page's lights are all right.
         if (facts.StreamProblem is { } streamProblem)
         {
-            var tested = facts.StreamTestedUtc is { } at ? AppTime.TimeOfDay(at.ToLocalTime()) : null;
+            // WHY (1 Dec 2026, bug hunt 31 N5): any test counted, so HeatCaller
+            // left open past 6am ticked the next race night's line with
+            // yesterday's test time, and the reminder to test was gone.
+            var tested = TestedTonight(facts.StreamTestedUtc, nowUtc) is { } at ? AppTime.TimeOfDay(at.ToLocalTime()) : null;
             Add("stream", CloseNightKind.Stream, tested is not null && streamProblem.Length == 0,
                 $"The stream was tested at {tested} and every link is working",
                 streamProblem.Length > 0 ? $"stream: {streamProblem}" : "test the stream (Stream page)");
