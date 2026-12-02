@@ -404,6 +404,12 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
                 ["width"] = 1920,
                 ["height"] = 1080,
                 ["shutdown"] = false,
+                // WHY (1 Dec 2026, bug hunt 30 O2): one card is in all three
+                // scenes, and it could not tell Be right back from Starting
+                // soon or That's it for tonight, so it never said "be right
+                // back". OBS's "Read access to user information" (2) lets the
+                // page ask which scene is on. Nothing more: it can't change OBS.
+                ["webpage_control_level"] = 2,
             };
             AddSource(steps, existingInputs, Has, CardInput, "browser_source", cardSettings, TopTailScenes, "the opening and closing card", updateExisting: true);
         }
