@@ -391,15 +391,17 @@ public class StreamPageControlTests
             page.RunReport(new StreamRun.Report(StreamRun.Id.YouTubeShows, StreamRun.State.Running));
             page.RunEnded();
 
-            // The work is over, so Go live (or Stop) is back; the line and the lights keep going.
+            // The work is over, but YouTube hasn't shown it yet: the filling
+            // button, the line and the lights keep going (1 Dec 2026).
             Assert.True(page.Run.Tail);
-            Assert.False(page.GoingLook.Shown);
+            Assert.True(page.GoingLook.Shown);
             Assert.Equal((StreamChain.LinkId.YouTube, StreamWaitLook.Turn.Waiting), page.LightsRun);
 
             state = "live";
             tick(TimeSpan.FromSeconds(1));
 
             Assert.False(page.Run.Tail);
+            Assert.False(page.GoingLook.Shown);
             Assert.Equal(StreamRun.State.Done, page.Run.Outcome);
             Assert.Equal(StreamWaitLook.Turn.None, page.LineTurn);
         }, now => Ready(now) with { BroadcastState = state });

@@ -366,8 +366,30 @@ internal static class StreamPageLayout
     /// for tonight's" and there was no Stop anywhere on the page. It shows
     /// now for as long as that is true, with race video on or off.
     /// </summary>
-    public static bool StopShown(bool live, bool yesterdaysStillLive, MainAction main) =>
-        (live || yesterdaysStillLive) && main != MainAction.Stop;
+    /// <remarks>
+    /// WHY (1 Dec 2026, Asher: "the moving go live button isn't visible
+    /// through the whole thing"): <paramref name="going"/> is the filling
+    /// button standing in for the main button. It now stays up to the end
+    /// of Go live, live or not, so when the main button would be Stop, Stop
+    /// shows here beside it instead.
+    /// </remarks>
+    public static bool StopShown(bool live, bool yesterdaysStillLive, MainAction main, bool going = false) =>
+        (live || yesterdaysStillLive) && (main != MainAction.Stop || going);
+
+    /// <summary>
+    /// Whether the filling button stands in for the main button: from the
+    /// press until YouTube shows the stream (the run's work and its tail),
+    /// whatever the main button would say.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, Asher: "the moving go live button isn't visible
+    /// through the whole thing. It disappeared."): it was never shown in
+    /// place of Stop, and not in the tail. Go live's last two steps start
+    /// OBS streaming, which makes the page live and the main button Stop,
+    /// so the filling button vanished at about 80%, with "OBS sends" and
+    /// "YouTube live" still to come, and Stop stood in its place.
+    /// </remarks>
+    public static bool GoingShown(bool working, bool tail) => working || tail;
 
     /// <summary>
     /// F5: a problem viewers are looking at right now - the picture black or

@@ -1275,7 +1275,7 @@ internal sealed class StreamPageControl : UserControl
                   + $"|{input.YesterdaysStillLive}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{_lead?.Row}|{_liveTitle is not null}"
                   + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}"
-                  + $"|{Run.Working}|{Run.Kind}";
+                  + $"|{Run.Working}|{Run.Tail}|{Run.Kind}";
 
         if (key == _drawn && !force)
         {
@@ -1297,19 +1297,21 @@ internal sealed class StreamPageControl : UserControl
         AppTheme.StyleButton(_main, main.Action == StreamPageLayout.MainAction.Stop ? AppTheme.ButtonKind.Danger : AppTheme.ButtonKind.Primary);
 
         // While the work goes on, the button that fills stands in its place
-        // (option C). Never in place of Stop: a run while live keeps Stop.
-        var going = Run.Working && main.Action != StreamPageLayout.MainAction.Stop;
+        // (option C), to the end of the run (StreamPageLayout.GoingShown):
+        // live, Stop and Be right back show beside it.
+        var going = StreamPageLayout.GoingShown(Run.Working, Run.Tail);
         Show(_main, !going);
         Show(_going, going);
 
-        // D1: only for Go live and Fix all, which run step after step.
-        Show(_stopTrying, going && Run.Kind is StreamPageLayout.LongRun.GoLive or StreamPageLayout.LongRun.FixAll);
+        // D1: only for Go live and Fix all, which run step after step - and
+        // only while there is work to stop (not in the wait on YouTube).
+        Show(_stopTrying, Run.Working && Run.Kind is StreamPageLayout.LongRun.GoLive or StreamPageLayout.LongRun.FixAll);
         // Bug hunt 29 #P7: not beside a main button that is Go live itself (StreamPageLayout.SmallGoLiveShown).
         Show(GoLiveButton, StreamPageLayout.SmallGoLiveShown(input.VideoOn, live, main));
         Show(TestButton, input.VideoOn && !live);
-        Show(BeRightBackButton, live && main.Action != StreamPageLayout.MainAction.BeRightBack);
+        Show(BeRightBackButton, live && (main.Action != StreamPageLayout.MainAction.BeRightBack || going));
         // Bug hunt 26 #12, lookback: and while yesterday's broadcast is still on YouTube, live or not (StopShown).
-        Show(StopButton, StreamPageLayout.StopShown(live, input.YesterdaysStillLive, main.Action));
+        Show(StopButton, StreamPageLayout.StopShown(live, input.YesterdaysStillLive, main.Action, going));
 
         SetText(_onAirScene, facts.OnAirScene.Length > 0
             ? (live ? "On air now: " : "OBS is showing: ") + facts.OnAirScene + (facts.OnAirScene == ObsSetupPlan.StartingSoon ? " (until the first heat is staged)" : string.Empty)
