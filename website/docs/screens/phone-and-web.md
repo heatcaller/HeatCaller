@@ -269,20 +269,17 @@ The overlay, the phone remote and the check-in page all use the crowd-screen loo
 
 ## Other settings on this page
 
-At the foot of the page are two smaller cards, side by side when there's room: **Big Screen** and **Off this Wi-Fi**.
+At the foot of the page is the **Big Screen** card.
 
 | Setting | What it does |
 |---|---|
 | **Choose Web Columns** | Picks the columns on the results table overlay and the remote's table. The live board on the club's website uses them too, until you choose its own with **Choose Live Board Columns** on the **Club Website** page (see [Choose the leaderboard columns](big-screen.md#choose-the-leaderboard-columns)). A transponder column never goes online. |
 | **Choose Big Screen Columns** | Picks the columns on the Big Screen window. |
 | **Open Big Screen** | Opens the Big Screen window. |
-| **Club Website Settings** | Opens the **Club Website** page. On the **Off this Wi-Fi** card. |
 
-The first three are on the **Big Screen** card. Column changes apply to the web pages immediately, and to the Big Screen the next time it's opened. See [The Big Screen and sponsors](big-screen.md).
+Column changes apply to the web pages immediately, and to the Big Screen the next time it's opened. See [The Big Screen and sponsors](big-screen.md).
 
 A note on the **Big Screen** card says the Big Screen and these pages use the crowd-screen look, which is set on the **Themes** page. The **Use the Synthwave palette on the Big Screen** checkbox of earlier versions has gone; choose **Synthwave** there instead.
-
-On the **Off this Wi-Fi** card, one line tells you whether the club's online relay is publishing. When it's off, it reads "Online publishing is off. These pages are reachable only from this Wi-Fi, and results stop being visible when this laptop closes." See [Setting up online publishing](../online/setup.md).
 
 ## Security
 

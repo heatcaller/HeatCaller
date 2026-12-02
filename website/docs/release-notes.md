@@ -2,6 +2,10 @@
 
 HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whole feature lands, *c* for fixes and smaller additions.
 
+## Not released yet
+
+- **Two signpost cards gone (1 December).** The **Race video (YouTube)** card on **Club Website**, which only said race video had moved, with **Open the Stream page**, is gone: race video is on the **Stream** page in the sidebar. So is the **Off this Wi-Fi** card on **Local Screens**, a one-line copy of the relay status with **Club Website Settings**: the **Club Website** page's **Status** card says it in full.
+
 ## 0.65.0
 
 Released 1 Dec 2026. Everything since 0.64.0, newest first.
