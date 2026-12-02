@@ -1,0 +1,608 @@
+# Live co-announcer - plan
+
+> **For HeatCaller 2.0, after the beta.** Asher, 1 Dec 2026: this is a 2.0 change and must not mingle with the beta. The plan lives on the `claude/2.0-co-announcer` branch and is not merged into `main` while the beta runs. Nothing here is built, and no beta release should ship any part of it.
+
+*1 Dec 2026. Plan only, nothing built. Asked for by Asher: "a live co-announcer that is reading out stats while the human announcer adds the colour. I should be able to ask the HeatCaller to comment or answer a question, but more importantly it should proactively give out little nudges to the human."*
+
+*Revised four times the same day:*
+- *After an AI-engineering review (section 15):* lookups instead of patterns, number and name checks, local speech to text, measuring, and a test with a person in the role.
+- *After a seasoned announcer's review (section 16):*
+  - The human owns the start and the finish.
+  - Nudges are about what the human can't see.
+  - Cards you can read at a glance.
+  - Numbers in spoken words.
+  - Names confirmed before the night.
+  - A pre-race brief.
+  - The throw by name.
+  - "You take it".
+  - Quiet and Correction.
+  - Every driver named in every race.
+  - The first nights ear-only.
+- *After a loyal fan's review (section 17):*
+  - No praise lines and no persona.
+  - Calm unless it counts.
+  - Lines short enough for a loud room.
+  - Lines that don't repeat.
+  - No "car seven" for a name.
+  - The storyline reaches the room before the start.
+  - Kids down the order get their moment after the flag.
+  - Facts on the cards, not scripts.
+  - "You take it" is for stepping away, not replacing the human.
+- *After the announcer's second look (section 18):*
+  - Questions asked off-air by talkback.
+  - The storyline never automatic.
+  - A time limit, not a word count.
+  - Moments down the order must be earned.
+  - Junior rules.
+  - The brief a heat early.
+  - Three controls under the hand.
+  - No race-director calls.
+  - A clean hand-back.
+  - A voice that contrasts with the human's.
+
+## 1. What is asked for, and the rules over all of it
+
+| # | Part | Who hears it |
+|---|---|---|
+| 1 | **Stats reads**: the co-announcer adds the numbers to the room in its own voice, so the human doesn't have to | The room (and the stream and Listen) |
+| 2 | **Ask and answer**: the human holds talkback and asks off-air ("what's the gap to third?", "what have you got on Jake?"), and gets an answer in a couple of seconds | Only the human by default, or the room when they ask for that |
+| 3 | **Nudges**: the co-announcer hands the human a story they can't see or haven't used ("Mia has never beaten Jake", "Tom's first A-Main") quietly | **Only the human**, never the room |
+
+Asher said part 3 matters most. A nudge said over the PA is the computer talking over its own announcer, so nudges and stats reads are **two separate streams** from top to bottom.
+
+**The rules every part follows:**
+1. **The human is in charge.**
+   - The human calls the start, the finish and anything big.
+   - The co-announcer is the spotter and the stats voice, not a second lead.
+   - One press makes it silent; one press makes it carry the race when the human has to step away (section 8).
+2. **Trust over chatter.** A wrong number or a wrong name said to the room is worse than nothing. Late counts as wrong on a 5-7 s track. When in doubt, it says nothing, or tells only the human.
+3. **Every driver hears their name in every race.** The room at a club is parents and pit crews, and the drivers are on the stand driving. Names matter more than gaps.
+4. **Earn trust before speaking to the room.** For the first nights the co-announcer speaks to the human only, by card and ear. The human switches room stats on when they trust it.
+5. **It helps the human; it doesn't replace them.**
+   - The person on the mic, their jokes and knowing everyone is why club nights are fun.
+   - The cards give them **things to talk about, not lines to read**. An announcer reading a screen sounds flat, and the room can hear it.
+   - "You take it" is for stepping away, not a way to run nights with nobody on the mic (section 8).
+6. **A tool, not a character.**
+   - No made-up person with a personality and introductions. A computer that acts like a person gets mocked at a club track.
+   - It never praises the human ("Good spot, Dave").
+   - When it speaks, it's useful.
+7. **Calm unless it counts.**
+   - Its room voice is level and plain most of the time. A 2-second gap for 7th isn't a battle, and not every lap is a record.
+   - The room believes a voice that only gets loud when something actually happens.
+   - The existing Energy settings (`AnnouncementService.Energy.cs`) give it a lower delivery than the main announcer's.
+8. **Short enough for a loud room.** Spectators stand next to a track full of screaming motors.
+   - The limit is time, not words, and it changes with the race phase: about **2.5 s mid-race**, more between races.
+   - "Fastest lap of the night, by a tenth, for Mia Torres" is ten words and a good PA line.
+   - When a line won't fit, **keep the context and drop the number**: "Mia's quickest of the night" beats "6.102 for Mia".
+9. **Juniors are spoken about the junior way.** Juniors' heats follow these rules:
+   - Encouraging, and a touch slower.
+   - Never "lapped", "a lap down" or a gap to the leader for a child at the back.
+   - Nothing about a child falling behind, crashing out or being slow.
+   - Nothing about pressure or disappointment (the rule the junior interview already follows, `CommentaryService.cs:772`).
+
+   This is a **new** rule set: the app today only makes the tone safe for juniors (`CommentaryTones.Effective` drops Sailor-mouth when juniors are around) and keeps junior names on the PC when the club asks (`AnnouncementService.Juniors.cs`, `OfflineVoicesForJuniors`). Both still apply. With the offline-voices switch on, any co-announcer line naming a junior is said by Kokoro, and junior names are left out of Scribe keyterms.
+10. **The race director's calls are not the co-announcer's.** Penalties, protests, disqualifications and jump-start rulings are said by the race director, worded with care. The co-announcer never says or hints at one: no "looks like a jump start" and no "that'll be a penalty". The existing Jump start call (`VoiceModels.cs:2147`) stays with the main announcer voice and the club's settings.
+
+## 2. What is already built (most of it)
+
+| Already built | Where | What the co-announcer uses it for |
+|---|---|---|
+| A window for whoever is on the mic, with talking points, a running feed, the order and a Spotlight | `AnnouncerForm.cs:39`, `AnnouncerControl.cs` (`RefreshTalkingPoints`, `GenerateObservations` :1106) | Where on-screen nudges and the pre-race brief go |
+| An LLM line on that window, shown and never spoken | `CommentaryService.BuildTalkingPointAsync` (:6956) | The writer for brief and nudge wording |
+| Story detectors as plain classes | `BattleWatch`, `RaceHorizon` ("catches him in N laps"), `RecordWatch`, `PaceWatch`, `LeadTracker` | Live triggers for nudges |
+| History, head-to-head, PBs, milestones | `AnnouncementService.DriverHistory.cs` (`CallTheLapAgainstHistory` :38, `CheckMilestones` :145), `RaceCoach.*.cs`, `CommentaryHistoryFacts`, `CommentaryStakesFacts` | **The nudges that matter most**: what the human can't see |
+| Spoken stat calls | `CheckCloseBattles` (`LapCalls.cs:1954`), `CheckFinalLapsGap` (`FinalLapsGap.cs:49`), splits, records | Stats reads (part 1), re-voiced and paced |
+| Gaps as pure functions, and gaps in car lengths | `RaceGaps` (`LeaderboardKpi.cs:82`), `RaceCoach.CarLengths` (`RaceCoach.cs:70`) | Answers, and gaps said the way the ear wants ("half a car length") |
+| A check that drops any AI line with a number not in its facts | `CommentaryNumberCheck.cs`, used at `CommentaryDirector.cs:2555` | Every spoken answer |
+| The name the voice says, and a window to hear every name | `DriverProfile.SpokenName` / Announcer name (`Models.cs:672`), `NameCheckForm.cs` | Names confirmed before the night (section 10) |
+| A second voice | `SecondVoice` (`VoiceModels.cs:572`), the Co-host seat (Alicia's voice by default), `CommentaryExchange` | The co-announcer's voice: a voice that sounds unlike the human's, not a character |
+| Delivery by stature | `AnnouncementService.Energy.cs` | A calmer delivery for the co-announcer than the main voice |
+| A director that plans segments and keeps a "said tonight" list of themes | `CommentaryDirector.cs:84`, `SaidTonight` (`CommentaryFacts.cs:163`), `SegmentKind` (`CommentaryBudget.cs:34`) | Not repeating a theme; the night's story |
+| A check that a line is still true when it's about to be heard | `RaceFactsStamp`, `WhyNoLongerTrue` (`AnnouncementService.Freshness.cs:33`, :305) | Every answer and nudge, plus a check per nudge |
+| Hold, for when the human takes the mic | `AnnouncerStrip.Holding` (:149) | What the mic switches on automatically |
+| Play Again: tonight's lines kept as audio | `AnnouncementService.PlayAgain.cs` | Replaying a co-announcer line; finding what to correct |
+| Music and crowd duck under the announcer | `MusicPlayer.SetDucked` (:735), `AmbienceService.SetDucked` | Duck under the human too |
+| The full AI race call HeatCaller already does | `AnnouncementService` and the voice queue | **"You take it"**: the co-announcer carries the race when the human steps away |
+| The brain: Claude Haiku 4.5 on the relay, a small local model offline | `relay/src/brain.ts:87`, `BundledLlmClient.cs:34`, `FallbackCommentaryBrain.cs:30` | Picks lookups and phrases answers; never supplies the facts |
+| ONNX Runtime and llama.cpp already ship in the app | `HeatCaller.csproj` (KokoroSharp.CPU, LLamaSharp) | Local talk detection and local speech to text |
+| ElevenLabs text to speech, v4 Turbo by default, plus streaming | `ElevenLabsClient.cs` (`/stream` at :680), `AnnouncementService.Streaming.cs` | The co-announcer's voice |
+
+**What is missing:**
+- No microphone input (no NAudio capture, no speech to text).
+- No question-and-answer loop.
+- No private way to reach the human: `AudioBus` opens one default output.
+- Nothing ducks or holds when the human talks.
+- Nothing knows what the human said.
+- No record of which names have been confirmed by ear.
+
+## 3. Which services, and a verdict on each
+
+Checked against ElevenLabs' docs and API pricing page, and Anthropic's model notes, on 1 Dec 2026. Anything marked *spike* still has to be proved on a real key.
+
+### ElevenLabs
+
+| Service | What it is | Verdict | Why |
+|---|---|---|---|
+| **Realtime speech to text** (Scribe v3 Live / v2 Realtime) | Live transcription over a websocket, about 150 ms. Partial and final transcripts, manual commit, turn prediction, up to 100 keyterms / 1000 characters | **Yes, for questions** | Accurate in noise, with keyterms for this heat's names. **$0.22 per hour** (keyterms +$0.05/hour), billed per second. Model name in doubt: the docs' code says `scribe_v3_live`, the overview says v2 (*spike*). Auth is a single-use token, valid 15 minutes. |
+| **Text to speech, v4 Turbo** | Already used | **Yes, keep it** | Already the live model. For brain-written answers, use the **streaming-input websocket** so speech starts before the reply is finished (*spike*: v4 Turbo over the input websocket). |
+| **Agents Platform** | ElevenLabs' voice agent: their STT, an LLM, TTS and turn-taking | **Not as the spine; maybe later for a chat mode between races** | 1) No "say this" message: a text `user_message` can prompt a turn, but whether it's spoken isn't documented (*spike*), and its LLM picks the words. 2) Its built-in LLM would "know" the race from pushed text, breaking the facts-only rule; our own LLM plus client tools rebuilds our chain inside theirs. 3) Built for one-to-one calls; it would take the PA and its own voice for the user. 4) Price unconfirmed ("Speech Engine" $0.08/minute ≈ $19 for a 4-hour open mic). |
+| **Realtime speech-to-speech models** | Voice in, voice out | **No** | "$0.08+ LLM usage" per minute; "a custom LLM can't be used with a Realtime model". |
+| **Voice Isolator** | Noise removal | **No** | Files only, not live; $0.12/minute. A headset mic is better and free. |
+| **Pronunciation dictionaries** | Alias/phoneme rules | **Later, *spike*** | Found only as an agent setting. Names are handled now by the Announcer name respelling and a confirmed-by-ear mark (section 10), which works on every voice engine. |
+| **Voice design** | A new voice from a description | **Optional** | A club could design a stats voice unlike the human's. The Co-host voice already does this. |
+
+### On the laptop (no cloud)
+
+| Piece | What | Verdict | Why |
+|---|---|---|---|
+| **Talk detection** | Silero VAD (small ONNX model) | **Yes, phase 2** | A loudness check fails against constant motor whine. Runs on the ONNX Runtime the app ships. Tuned on track recordings. |
+| **Local speech to text** | whisper.cpp, or Parakeet/Moonshine through ONNX, on the human's mic | **Yes, phase 2b, opt-in** | It's what lets nudges skip what the human just said. It also hears the throw by name and catches the human's own slips. Audio never leaves the PC and costs nothing. Only names and key words have to be right (*spike*: CPU load next to timing on a club laptop). |
+| **Kokoro** for ear nudges | The local voice the app has | **Yes** | Only the human hears it: speed, privacy and cost beat sound. Works offline. |
+
+### Anthropic (the relay brain)
+
+| Item | Verdict | Why |
+|---|---|---|
+| **Move the brain from Haiku 4.5 to Haiku 5.5** (`claude-haiku-5-5`) | **Yes, before phase 3** | $0.10 / $0.50 per million tokens against $1 / $5. The cache minimum is 512 tokens against Haiku 4.5's 4096, so the fixed instructions will actually cache. Breaking changes:<br>- `budget_tokens`, sampling settings and prefill return 400.<br>- Thinking is on by default and effort defaults to `medium`; set effort `low` for answers.<br>- **`brain.ts` sends `temperature` today (:768)**, which Haiku 5.5 rejects (and every model rejects from API version 2026-10-21), so it has to go.<br>A migration of its own, with its own tests. |
+| **Prompt caching** | **Yes** | `brain.ts` sends no cache markers. Cache the instructions, lookup definitions and tonight's entry list; check `cache_read_input_tokens` > 0. |
+| **Tool use for questions** | **Yes** | The model picks a lookup; HeatCaller returns the numbers (section 7). |
+
+**The pick: our own chain.** The steps:
+1. The question is heard: talkback (off-air), or, rarely, the throw word on air.
+2. Speech to text turns it into words.
+3. The brain picks a lookup.
+4. HeatCaller works out the facts.
+5. The brain, or a fixed sentence, phrases them.
+6. The number and name checks run.
+7. v4 Turbo speaks it through the existing voice queue.
+
+The facts-only rule holds, and HeatCaller decides when to speak.
+
+## 4. Run of show: who talks when
+
+A race has phases, and who talks changes with each one. This table drives the co-announcer's pacing, not a single density setting. It lives in a new pure static class, **`BoothRoles`**: it takes the race phase and returns what the co-announcer may do.
+
+| Phase | The human | The co-announcer, to the room | The co-announcer, to the human |
+|---|---|---|---|
+| **Call-up and grid** | Introductions, using the brief | Nothing of its own. **The storyline only if the human presses Say it** on the brief card | The brief again, as a reminder (it arrived a heat earlier, below) |
+| **Start and first lap** | Calls it | **Silent** | Silent |
+| **Settling (laps 2-3)** | Who got away, who's in trouble | One stat if there's a gap | Far-side spotter only |
+| **Mid-race** | Stories and names | Gaps and pace in the pauses, one number at a time | Nudges, the name guarantee, far-side spotter |
+| **Last minute / last 2 laps** | Calls it | **Silent** | Gap updates in the ear only ("under half a second") |
+| **Finish to the winner's name** | Calls it | **Silent** | Silent |
+| **After the flag** | The winner, the reaction | **One framing line**, said once the human has named the winner, and not after every race (below). Then the **moment down the order**: "PB for Lily, by two tenths." | The after-the-flag card: the winner's story, PBs down the order, the night's leader |
+| **Between races** (and the after-the-flag of the heat before) | Results, housekeeping | Existing between-race segments, if the club has them on | **The next heat's brief**: this is when it is read |
+
+**Lay out at the big moments.** From the last minute (or the last two laps) until the human has named the winner, the co-announcer says nothing to the room, at any density and for any call. Section 6 takes the final-laps gap calls off it for this reason. The same silence covers a lead change in the last lap, a crash involving the leader, and a red flag. The human's voice, the crowd and the cars carry those moments.
+
+**How it knows the human has named the winner.** With 2b, from hearing the winner's name. Without it, from 4 s of mic quiet after the finish. Without a mic, 5 s after the leader crosses the line.
+
+**Getting the storyline to the room, without stealing it.** Fans want the brief too: it's a reason to care about a heat they'd otherwise half-watch. But an announcer who hasn't used a story has often held it back on purpose ("she's never beaten him", saved for when she pulls alongside). A partner who tells it first has used up the announcer's best line. So the co-announcer **never says the storyline on its own**. The brief card's **Say it** sends the top story to the room in one short line, at the moment the human chooses.
+
+**After the flag: varied, and not only the winner.**
+- **Change the shape.** The framing line ("first win of the season, from sixth") is great once. By the eighth heat, the same shape every race is a catchphrase the regulars will say along with the speaker. A new `LineShapes` ledger, next to `SaidTonight`, keeps which shape of line was used. No shape repeats within three races.
+- **Sometimes say nothing.** If nothing stands out, there's no framing line; a plain "Jake Mason wins it" from the human is enough. Only something real gets a line: a first, a streak, a comeback, a PB that matters.
+- **The moment down the order, earned.** After the winner, one line for a driver further back who did something real:
+  - a PB;
+  - a first finish;
+  - two or more places gained;
+  - a first race without a crash (from the race's own record).
+
+  That's the line families screenshot. When two drivers earned one, the one who has had fewer tonight gets it. **If nobody earned one, there isn't one.** A consolation line ("a very consistent race" for a kid who finished last) is patronising, and parents can tell.
+
+### The pre-race brief
+
+The most useful nudge is the brief for the next heat. Call-up itself is busy (reading names, pointing kids to the stand), so the brief arrives **a heat early**: during the previous heat's after-the-flag and the break, when the human has a moment to read it. During the race they have the least attention to spare.
+
+The brief is one card on the Announcer window (and the phone), shown from the end of the heat before and again as a reminder at call-up, with **three stories for this heat**, chosen by `NudgeRules` from history and stakes:
+- **The favourite, and why**: "Jake: won 3 of the last 4 here."
+- **The fight**: "Mia has never beaten Jake. 0.08 apart in qualifying."
+- **The person**: "Tom: first A-Main", "Sam: back after six weeks", "Lily: 11 today".
+
+Mid-race nudges then mostly remind the human of stories they have already set up ("Mia's ahead of Jake, first time ever").
+
+### The night as a story
+
+Stories run from qualifying into the mains and across the season. Every nudge and brief line carries where it sits:
+- "third heat win tonight";
+- "needs to win this to make the A";
+- "two points behind in the series".
+
+`CommentaryStakesFacts` and the history readers already hold most of this.
+
+## 5. Nudges to the human (part 3)
+
+### What a nudge is about: what the human can't see
+
+An announcer can see a battle for 3rd. A spotter earns their seat with what the announcer **can't** see. `NudgeRules` (pure, static, next to `NightPlan` and `GapWords`) ranks in this order:
+
+| Rank | Kind | Comes from | Card |
+|---|---|---|---|
+| 1 | **Never named** (the name guarantee, below) | a new per-driver count of names said tonight, by HeatCaller and (with 2b) the human | **TOM — not named yet. Up 4, now 5th** |
+| 2 | **Firsts and history** | `DriverHistory`, milestones, head-to-head | **MIA — never beaten Jake. Ahead now** |
+| 3 | **Stakes** | `CommentaryStakesFacts`, run sheet | **SAM — must win for the A** |
+| 4 | **The far side**: what is happening away from where the human is looking | standings changes outside the top two, `LiveGridPlaces.PlacesGained`, a car stopped | **LILY — up to 3rd** |
+| 5 | **Coming up** (looks ahead) | `RaceHorizon`, lapped traffic, laps left | **SAM — catches leader last lap** |
+| 6 | **Record or PB coming** | `RecordWatch`, `PaceWatch` | **MIA — on record pace** |
+| 7 | **The human's own slip** (with 2b) | the human's words against the facts | **Not a record — 6.088 stands** |
+| 8 | **Housekeeping** | `NightPlan`, run sheet | **Heat 4 is 2 min late** |
+| last | **Live race state** the human can see (a battle up front) | `BattleWatch` | **Only when nothing above it is due** |
+
+**The name guarantee.** Every driver hears their name in every race. By the halfway point, any driver no one has named goes to the top of the card. If they're still unnamed with a minute left, the co-announcer names them to the room in a gap ("and Tom Reyes holding sixth"), in the mid-race pauses only, never in the silent phases. Anyone who still went unnamed is first in line for the after-the-flag moment down the order. This counts for juniors' heats most of all, and it's the part of the plan fans will thank the club for.
+
+**The human's slips are corrected privately, never on air.** If 2b hears the human say something the facts contradict ("that's a track record!"), a card and an ear note say so ("Not a record. 6.088 still stands"). The human fixes it themselves. The co-announcer never corrects the human to the room.
+
+### What a card looks like: readable at a glance
+
+- **The driver's name first, in capitals, then three to five words.** The name is what the human will say.
+- **Facts, not a script.** The short line is the fact ("never beaten Jake"), never a sentence to read out. The human puts it in their own words, so they sound like themselves and not like someone reading a screen.
+- Type big enough to read at arm's length from a standing position: one line, high contrast, a colour per kind.
+- The long version ("Mia is 0.08 behind Jake; she has never finished ahead of him in 14 races") sits under it in small type, for a pause or between races.
+- A countdown bar to when it goes stale. **Say it** sends the long version to the room in the Co-host voice. **Not now** puts it away.
+- The pre-race brief and the after-the-flag card follow the same rules: three lines, names first.
+
+### How nudges reach the human
+
+| Option | How | Good | Bad |
+|---|---|---|---|
+| **A. On the Announcer window** | The card above, at the top of `AnnouncerForm` | Silent; no hardware; works offline; the talking-points panel exists | The human has to look down |
+| **B. Phone or watch** | A relay page for the announcer with the same card, and a buzz | Goes to the fence; a wrist tap needs no looking | Needs internet and the relay |
+| **C. Earpiece** | A second sound output only the human hears. A tick, then the name and two to four words in Kokoro | Eyes stay on the track; how TV producers and spotters work | A second output in `AudioBus`; one more thing to set up |
+| **D. Said to the room** | - | - | Rejected: it's the computer interrupting its own announcer |
+
+**Pick: A first, then C, with B as an option.**
+- A is mostly built and always works.
+- C comes in phase 2, next to the mic.
+- B is a short add-on where the relay is used, and lets phase 0b show whether a buzz beats an earpiece.
+
+**Talking in the ear, the producer's way.** A producer in an announcer's ear:
+- speaks only at a breath;
+- uses as few words as possible;
+- always leads with the name;
+- never speaks in the silent phases (section 4).
+
+Ear nudges follow the same rules. With the mic, they wait for a pause of at least 0.7 s (Scribe's turn prediction or the talk detector) and are dropped if none comes before they go stale.
+
+**Say it plays at once.** A card's long version is rendered in the Co-host voice when the card appears, so **Say it** plays with no wait. It's still checked when pressed, and dropped if stale.
+
+**The ear output must reach nowhere else.** `AudioBus.PlayAsync` (:166) mixes every sound into the room. `offAir` keeps a sound off Listen (and off the stream unless `onStream` is set), and `streamOff` keeps it off the stream. Nothing keeps a sound out of the room. The ear needs a second device outside this mix, and a test that the room, phones and YouTube never hear the spotter.
+
+**The Bluetooth trap.** If one Bluetooth headset is both the ear and the mic, Windows drops it to "hands-free" (mono, phone quality), and it can grab the PA sound. The set-up recommends a wired or USB-dongle earpiece, and HeatCaller warns when the ear and mic are the same Bluetooth device. Bluetooth lag (about 200 ms, a guess) is measured in phase 0.
+
+### Choosing and timing
+
+Each candidate gets a score in `NudgeRules`:
+- its rank above;
+- **how soon it matters**: a look-ahead nudge must arrive before the moment, with time to say it;
+- **whether it's new**: not said tonight by either voice;
+- **how busy the human is**.
+
+The replay harness tunes the weights (section 12).
+
+**Rules:**
+- One card at a time; a better one replaces it.
+- No more than one ear nudge every 8 s, and none in the silent phases.
+- Each kind and pair rests once used.
+- **Not now** rests that kind for the race and lowers its weight for this announcer (kept per announcer profile).
+- Each nudge has a shelf life and two checks when shown or said:
+  - `WhyNoLongerTrue` catches a new race, a new fastest lap, a lead change, and leader laps going by.
+  - A check of the thing the nudge is about (the pair still close and in the same order, still on record pace). `WhyNoLongerTrue` doesn't watch the order further back.
+  - A fight further back isn't dropped just because the leader started a lap (`LeaderLapsAllowed`).
+- The words come from fixed sentences, so nudges work offline. The LLM may smooth the long version, which then goes through the number check.
+
+## 6. Stats reads to the room (part 1)
+
+- A **Co-announcer** switch on the Voice page moves the stat calls (gaps, close battles, splits, records, PBs, history) into the Co-host voice. The human does the stories and the co-announcer does the numbers.
+  - `SynthesizeAndPlayAsync` already takes a `SecondVoice` (`VoiceQueue.cs:572`).
+  - Lines rendered ahead (`PassAhead`, `PreparedLines`, the lap-clip cache) are in the announcer's voice. Any stat call among them has to be rendered in the Co-host voice or left as it is. Phase 1 lists which.
+- **Off by default for the room until the human turns it on** (rule 4). The first nights are ear and card only.
+- **Not the finish.** The final-laps gap calls (`CheckFinalLapsGap`) and anything in the silent phases of section 4 stay off the co-announcer. Gap updates in the last laps go to the ear only.
+- **Numbers in spoken words, one per sentence, with context:**
+  - "four tenths", not "0.412".
+  - Gaps under a second in **car lengths** where the layout has a car scale (`RaceCoach.CarLengths`): "half a car length".
+  - Lap times to two decimals ("six point one oh").
+  - Never two numbers in one sentence.
+  - Every stat says why it matters: "fastest lap of the night, **by a tenth**"; "his best ever, **beating last week's**".
+
+  These are rules in a pure `StatWords` class (next to `GapWords`), with tests.
+- **Waits for the human.** With the mic in, a stat read waits for a pause. If its time runs out, it's dropped, not said late.
+- **Building on the human, with facts only.** Two voices taking turns without ever connecting sound like a person and a PA. The connection comes from the facts, not from being friendly.
+  - When the co-announcer speaks right after the human about the same driver, it adds to what they said: "And that's his third straight win."
+  - **Never praise** ("Good spot, Dave", "Great call"), never laughter, never an opinion on the human's call, never the human's name as a show of friendship.
+  - A switch turns even the follow-on off.
+- **No repeats.** Room lines go through the `LineShapes` ledger (section 4), so a stat line doesn't keep the same wording all night.
+- **Calm and short.** The co-announcer has a lower Energy than the main voice, and mid-race room lines fit in about 2.5 s (rules 7 and 8). When a stat doesn't fit, its number goes first, then the whole line goes to the card.
+- **A voice that sounds unlike the human's.** Through a cheap PA, two low male voices can't be told apart. The Co-host voice picker suggests a voice that differs from the announcer's in pitch, from a "my voice is low / middle / high" setting on the announcer profile.
+- Lap-by-lap and flag calls stay where they are. Pacing comes from `BoothRoles` and `AnnouncerDensity` (a new sparser "announcer on" setting).
+
+## 7. Ask and answer (part 2)
+
+### How questions are asked
+
+| Way | How | When it fits |
+|---|---|---|
+| **A. Talkback** | Hold the talkback (a pedal, a key or a button): **the announcer's PA mic drops out**, they ask off-air, let go, and the answer comes back in the ear or on the card (or to the room, if they ask for that) | **How booths actually work.** Pros never ask the stats person on air; they press a talkback or cough button. The room only hears what the announcer decides to say. Nothing is sent to Scribe unless the button is held |
+| **B. Asked on air, by the throw word** | "HeatCaller, what's Mia got?" heard by local speech to text (2b) | A rare choice for show, when the announcer *wants* the room to hear the question. Not the main way to ask: on the PA it sounds like talking to a smart speaker, falls flat when misheard, and "HeatCaller" is said in welcomes and sponsor reads, so it's off by default and needs the throw word *plus* a question, with the mic ignored while HeatCaller plays |
+| **C. Always sent to Scribe** | - | Dropped: 2b does the always-listening job on the laptop |
+
+**Pick: A, talkback (phase 3). B is an opt-in later (phase 3b).**
+
+**Handing back.** Usually the answer just ends, and the human carries on. A plain "Back to you" only when the human threw to it with a pause that needs filling. It never uses the human's name for show, and a switch turns it off.
+
+**When it is really used.** An announcer rarely stops to ask mid-race; they'd lose the call. Expect most questions in call-ups, after the flag and between races. Phase 0b checks this. Answers to those times can be longer, and the brief and after-the-flag cards will answer many questions before they're asked.
+
+**Where the mic comes from, and how talkback cuts the PA.** Most clubs run the announcer's mic straight into a PA mixer, so the question mic has to be kept off the PA:
+- **A USB headset into the laptop, separate from the PA mic** (simplest). Its mic never reaches the PA, so talkback is free. The announcer turns their head from the PA mic, or uses the headset for both if the PA mic is fed from the laptop.
+- **The PA mic fed through the laptop** (mic → laptop → mixer). HeatCaller mutes its own feed to the mixer while talkback is held.
+- **The PA mic straight into the mixer.** The mixer needs a talkback or mute switch (most have a channel mute, or a foot-switch input). The set-up guide says to put it on the same pedal as talkback, or to use a headset for questions.
+
+The mixer's aux send (announcer mic only) is still the feed for talk detection and 2b.
+
+**Keep the connection warm.** Open the Scribe websocket on button-down at the latest (or keep one open and renew the 15-minute token). Send audio while held, and commit on release.
+
+### Answering
+
+1. **Words.** Scribe returns the transcript. Keyterms hold the drivers in this heat and the next, class names and race words.
+2. **Fast path.** A pure static `AskShortcuts` catches the five most common plain questions ("gap to second", "who's third", "fastest lap", "laps left", "time left") and answers them with a fixed sentence.
+3. **Everything else: the brain picks lookups.** The lookups are strict tool definitions: `gap(a, b)`, `position(n)` / `driver_position(name)`, `fastest_lap(scope)`, `driver_best(name, scope)`, `head_to_head(a, b)`, `laps_or_time_left()`, `pace_vs_leader(name)`, `whats_next()`, `story(name)`, `say_something()` and `cant_answer(reason)`. HeatCaller runs them and hands back the results. The brain writes one line from those only.
+4. **Names: matched, then trusted or not.** Each name is matched against tonight's entry list on spelling closeness, how it sounds, the car number and who's on track. It gets a confidence. If the confidence is low, or two drivers fit, the answer goes to the ear or card only ("Did you mean Mia, car 7?"), never to the room.
+5. **Follow-ups.** The last question's drivers, places and kind are kept for 30 seconds: "And fourth?", "What about him?".
+6. **Checked before spoken.** Every brain-written answer passes `CommentaryNumberCheck` and a name check. If either fails, the fixed sentence is said instead, and the failure is logged.
+7. **Fresh when heard.** Checked as in section 5. If stale, it's re-asked or replaced with "it's changed: two tenths now".
+8. **Spoken the booth's way.** The `StatWords` rules from section 6 apply: one number, with context. No answer goes to the room in the silent phases; it waits or goes to the ear.
+9. **Who hears it.** The room in the Co-host voice, or the ear only ("just me", or a long press). A low-confidence name always means the ear only.
+10. **When it fails, say so in the ear.** "Didn't catch that." "Can't reach the voice service." The card shows what was heard. Never silence.
+
+**Club words are data.** Driver names, liveries and club text reach the prompt as quoted facts, never as instructions. The tone, swear-dial and junior rules apply to answers.
+
+**Fitting the no-live-LLM rule.** `CommentaryService.cs:47` rules out an LLM line every lap. One asked-for line, built from lookups and checked, doesn't break that, and the common questions don't use the model.
+
+**Latency** (laps are 5-7 s; all estimates until phase 0 measures them on a phone hotspot):
+
+| Step | Fast path | Brain path |
+|---|---|---|
+| Final transcript after letting go (warm) | ~0.2-0.4 s | ~0.2-0.4 s |
+| Brain picks a lookup (Haiku 5.5, effort low, cached) | - | ~0.4-0.7 s |
+| Brain writes the line, streamed | - | ~0.3-0.5 s to the first sentence |
+| v4 Turbo first audio | ~0.3-0.7 s | ~0.3-0.7 s |
+| **First word** | **under 1 s** | **about 1.5-2 s** |
+
+Anything over 2.5 s goes to the card instead.
+
+**Offline:**
+- The fast path still works, on any voice.
+- Asking needs Scribe; with 2b, talkback falls back to local speech to text for the fast path.
+- The bundled small model is too weak to pick lookups, so beyond the fast path it says "I can only do the basics offline".
+- Phase 0 checks whether `RELAY_BRAIN_KEY` is live.
+
+## 8. The human always wins: turn-taking and control
+
+### Turn-taking (phase 2)
+
+- **Talk detection** (Silero, local) on the mic.
+- While the human talks:
+  - Music and crowd duck.
+  - Queued lines wait.
+  - Nothing new starts.
+- After 1.5 s of quiet, waiting lines that are still true play.
+- **Auto-Hold** is `AnnouncerStrip` Hold switched by the mic, with the manual button kept.
+
+| Mic set-up | Hears HeatCaller's voice? | Human can cut in? |
+|---|---|---|
+| Headset or lapel mic into the laptop | No | **Yes**: a playing line stops if the human talks for more than a second |
+| Mixer aux send, announcer mic only | No | **Yes** |
+| Mixer main mix | Yes | **No**: the mic is ignored while HeatCaller plays; the human takes over in the gaps. The set-up recommends an aux send |
+
+### Three controls under the hand, the rest on the screen
+
+Under pressure an announcer can find three buttons, not seven. So the controls are split:
+- **On a pedal or a three-button pad** (a cheap USB foot switch or macro pad types keys, so nothing new is needed), and as the three biggest buttons on the Announcer window: **Talkback**, **Quiet**, **You take it / I'm back**.
+- **On the screen, on the thing itself:**
+  - **Correction** is a tap on the wrong line in the Announcer window's feed.
+  - **Say it** and **Not now** are on the card.
+- **Hold** stays as a manual override on the Race Control strip only, once the mic holds automatically (phase 2).
+
+- **Quiet.** Stops the line that's playing, empties the co-announcer's queue, and silences it until pressed again. For a protest, an injury, or a parent at the stand. Stronger than Hold, which only pauses.
+- **Correction** (tap the line in the feed). A co-announcer room line was wrong, or has become wrong. It works the fact out again from now and says "Correction: ..." with the right figure. If it can't, it says nothing and the human handles it. Play Again's kept lines show what was said.
+  - **Corrections should be rare.** One a night is honest. Three, and the room stops trusting even the right numbers. A night with more than one is treated as a fault to fix in the checks before speaking (section 12). The answer is to say less when unsure, not to correct more.
+- **"You take it" / "I'm back."** The club announcer is often also the race director, the marshal caller, or the one fixing a transponder. One press (or "HeatCaller, you take it" with 3b) hands the race to HeatCaller's own full race call, which already exists, voiced by the co-announcer. That includes laps, the finish and the winner, until "I'm back".
+  - **No introduction.** The call just carries on, or at most one plain line: "HeatCaller's got this one while Dave's in race control." No made-up name or persona.
+  - **The human does the re-entry.** "I'm back" stops the co-announcer at the end of the word it's on, not the end of its sentence, so it never finishes over the human. The human says the return ("Thanks, I've got it from here"); the co-announcer says nothing.
+  - **For stepping away, not replacing.** The user guide and the switch's own words say so. If a night runs with "You take it" for most heats, the after-night questions ask whether the club needs help finding someone for the mic. HeatCaller never treats that as a mode to recommend.
+
+## 9. Things only Asher can decide
+
+1. **Licensing.** Scribe on HeatCaller's own ElevenLabs account for clubs hits the same Scale-plan-or-above rule that keeps the HeatCaller voice off. Own-key clubs are fine if their key has speech-to-text permission. Scribe through the relay waits for the voice licensing answers.
+2. **Privacy.**
+   - Talkback sends only what the announcer chooses to ElevenLabs, where `enable_logging=false` is ignored below Enterprise.
+   - 2b keeps the always-on mic on the laptop. Its transcript is used live and not kept (or kept for the night only, Asher's call), with a visible "listening" mark.
+   - Keyterms send this heat's and the next heat's names. Text to speech already sends them, but it should be written down. With the club's "Offline voices for juniors" switch on, junior names are left out of keyterms. A question that names a junior still goes to Scribe as audio, so with that switch on, asking about a junior uses local speech to text (2b) or isn't offered (Asher's call).
+   - The phone name check (section 10) collects a parent's confirmation, not a recording.
+   - Recording track audio for the test set needs the announcer's consent, and should avoid junior heats or be deleted after scoring.
+   - The beta terms need a line, checked against `plans/children-privacy-and-ip-plan.md`.
+3. **Cost.**
+   - Talkback: under a cent of Scribe a night.
+   - Brain answers on Haiku 5.5 with caching: a fraction of a cent each.
+   - Local speech to text: free.
+4. **The name and character.** After the fan review, the plan assumes **no character**: the Co-host voice (Alicia's voice by default, changeable by the club), with no name or personality, introduced as "HeatCaller" if at all. "HeatCaller" is also the throw word, as Asher first called it. A club can pick another word. Asher's call.
+5. ~~The storyline before the start.~~ Settled by the second announcer review: never on its own, only when the human presses **Say it** (section 4).
+
+## 10. Names, before the night
+
+Getting a child's name wrong in front of their family is the mistake a club announcer never lives down. A machine voice saying it wrong twice a heat is worse. Pronunciation can't wait for "later".
+
+The parts that exist:
+- The Announcer name box on a driver's profile takes a respelling ("Zhock" for Jacques), with Hear It.
+- `SpokenName` is what every voice reads.
+- `NameCheckForm` reads every name aloud.
+
+**What to add:**
+- **A "heard and right" mark per driver** (date, who checked), set from Name Check or the profile's Hear It.
+- **Before the first heat**, any driver tonight without the mark is listed on the Announcer window: "4 names not checked yet. Check them now."
+- **The co-announcer won't say an unchecked name to the room.** It doesn't say "car seven" either, which sounds like a machine reading a spreadsheet to a parent who wanted their kid's name. It leaves that driver's line out and puts the name on the card for the human to say. Lap calls and the human are unaffected.
+- **Families can confirm on their phone at sign-in**, on the relay's driver page. They hear the name in the co-announcer's voice and tap "That's right" or "Not quite", and can type how it sounds. "Not quite" puts it on the director's list. No audio is collected.
+- The mark is cleared when the respelling or the voice changes.
+
+## 11. A test before building: a person in the role
+
+Before ask-by-voice is built (phase 0b), run one race night with a person at a second laptop playing the co-announcer:
+- They hear the announcer's questions, type answers the Co-host voice speaks, and send cards by hand.
+- Record (with consent) what was asked, when, which cards were read or ignored, and what the announcer wished they'd had.
+- This decides from real use whether talkback, the on-air throw and the earpiece are worth building, and gives the first test set.
+
+## 12. Measuring it
+
+| What | How | Target (set in phase 0) |
+|---|---|---|
+| Names heard right | Recorded questions from a loud track, scored on the driver found | e.g. 95%; a wrong name in the room 0 times |
+| Names said right | Drivers tonight without the "heard and right" mark when their first heat starts | 0 |
+| Every driver named | Drivers in a race whose name no voice said | 0 |
+| Silence held | Co-announcer room lines in the silent phases | 0 |
+| Right lookup picked | The same recordings, scored on the lookup | e.g. 90% |
+| Wrong numbers said | Number-check drops, plus a hand check of what passed | 0 to the room |
+| Time to first word | Let go → first audio, typical and worst 1 in 20, on a hotspot | under 1 s / under 2 s |
+| Card usefulness | Say it, Not now and fades per kind, per night; brief cards read | Kinds mostly faded get re-weighted or cut |
+| Stale drops | Dropped as no longer true, by reason | Never said late |
+| Talking over the human | Co-announcer lines started while the human talked | 0 |
+| The human's view | After each night, three questions on the Announcer window: did it help, did it get in the way, what was missing | Read by Asher each week of the beta |
+| Corrections | "Correction" lines to the room per night | at most 1; more is a fault to fix |
+| Repeats | Room lines whose shape was used in the last three races | 0 |
+| Room line length | Mid-race co-announcer room lines over ~2.5 s | 0 |
+| Down the order | Earned moments (PB, first finish, 2+ places, first clean race) outside the top three that got their line | Every one; and no consolation lines |
+| Juniors | Junior-heat lines that say lapped, a lap down, a gap to the leader for a child at the back, or a fall-behind | 0 |
+| Race director's calls | Co-announcer lines about a penalty, protest, disqualification or jump start | 0 |
+| Talkback | Questions heard on the PA while talkback was held | 0 |
+| The room's view | Ask a few regulars and parents after a beta night: did it help, was anything corny | Asher reads it; anything called corny twice is cut |
+
+**The replay harness.** Record a race's journal and, with consent, the announcer's mic. Replay both through `BoothRoles`, `NudgeRules`, the talk detector and the ask chain as often as needed, to tune weights and timings without waiting for a race night. Test sets come from these recordings.
+
+## 13. Phases
+
+| Phase | What | New service? | Done when |
+|---|---|---|---|
+| **0. Spike and measure** (a day) | Scribe realtime model, URL, keyterms and latency from a USB mic in noise; v4 Turbo first audio over HTTP and the input websocket; Agent reply to a text `user_message`; pronunciation dictionary for TTS; `RELAY_BRAIN_KEY`; Bluetooth ear lag. Set section 12's targets | Yes (test only) | Every *spike* answered here; targets written in |
+| **0b. A person in the role** (one race night) | Section 11 | No | Asher decides what to build from real use; first test set exists |
+| **1. The booth, on screen** | `BoothRoles` (run of show, silent phases); `NudgeRules` with the new ranking, the name guarantee and scoring; glanceable cards with Say it (rendered ahead) and Not now; the **pre-race brief** (a heat early) and **after-the-flag** cards; Say it for the storyline (never automatic); the earned moment down the order; the `LineShapes` ledger; `StatWords` with the time limit by phase; a calmer Energy and a contrasting voice for the co-announcer; the junior rules; no race-director calls; the Co-announcer switch (room off by default), with finish calls kept off it; **Quiet**, **You take it / I'm back** (cutting at the word) on a three-button pad and the window, **Correction** on the line in the feed; names before the night (section 10) without the phone part; the replay harness. Optional: the phone card with a buzz | No | A replayed race and a demo heat: the brief is read, cards are true and in time, the co-announcer is silent in the silent phases, every driver is named, no unchecked name in the room |
+| **2. Mic, ear and auto-Hold** | Mic input picker, Silero talk detection, auto-Hold and ducking, lines that wait for the human, an earpiece output (Kokoro), ear nudges at breath pauses | No | Never talks over the human in a test heat; the ear never reaches the room, Listen or the stream |
+| **2b. Knowing what the human said** (opt-in) | Local speech to text: names said by the human into the count, "just covered", the human's slips to the card, winner named → after-the-flag stat; a listening mark | No | Nudges stop repeating the human (measured on replays); slips caught; CPU within budget |
+| **3. Ask by talkback** | First: the brain moved to Haiku 5.5 with caching, `temperature` removed (its own change and tests). Then talkback (the PA mic cut while held, by the laptop feed or the mixer switch) with a warm connection, Scribe with keyterms, `AskShortcuts`, the lookups, name confidence, follow-ups, number and name checks, `StatWords` on answers, streamed answers, failure lines in the ear | **Scribe realtime** | Section 12's targets met on the test set and in a live heat |
+| **3b. The on-air throw (opt-in)** | Asking by the throw word through 2b, handing back, "HeatCaller, you take it" by voice | No | Thrown questions answered as well as talkback ones, with no false wakes from the PA in a live heat |
+| **3c. Families confirm names** | The relay's driver page name check | No (relay change, deploy) | Families can confirm; "Not quite" reaches the director |
+| **4. Later** | An ElevenLabs Agent for a chat mode between races; pronunciation dictionaries | Maybe Agents | - |
+
+Every phase updates the user guide (`website/docs/`, after reading `website/STYLE.md`) and `website/docs/release-notes.md`. Every phase adds regression tests for its pure classes: `BoothRoles`, `NudgeRules`, `StatWords`, `AskShortcuts`, the name matcher, the follow-up memory.
+
+Phase 1 is worth having on its own: no new service, no hardware, and it delivers the nudges Asher said matter most, the brief, the silent finish, Quiet, Correction and "You take it". Phase 0b is the cheapest way to find out whether phase 3 is worth building.
+
+## 14. Lookback (1 Dec 2026, first draft)
+
+- Every file, class and line cited was looked up with `git grep`.
+- ElevenLabs facts were re-checked against the fetched pages, not search summaries:
+  - Keyterms do work in realtime; a search answer said they didn't.
+  - The Scribe v2/v3 name and the Agents price are unconfirmed.
+- **Corrected in that pass:**
+  - "Agents can't start a turn" was too strong.
+  - What `offAir` does.
+  - `WhyNoLongerTrue` doesn't watch the order further back.
+  - `SaidTonight` keeps themes, not names.
+  - The section on cutting in contradicted itself.
+  - The 1000-character keyterm limit.
+  - Speech-to-speech models.
+  - Rendered-ahead lines in the Co-host voice.
+- **Added in that pass:**
+  - The Bluetooth trap.
+  - Offline behaviour.
+  - Juniors' names as keyterms.
+  - Docs and tests in every phase.
+
+## 15. AI-engineering review (1 Dec 2026, second pass)
+
+| # | Found | Changed |
+|---|---|---|
+| 1 | Hand-written question patterns break on real speech | The brain picks typed lookups; a five-question fast path (7) |
+| 2 | Answers not checked, though `CommentaryNumberCheck` exists | Number and name checks, falling back to the fixed sentence (7.6) |
+| 3 | A misheard name could reach the room | Name confidence; low means ear or card only (7.4) |
+| 4 | Nudges couldn't know what the human said | Local speech to text, opt-in (2b) |
+| 5 | No follow-ups | 30-second memory (7.5) |
+| 6 | No measuring | Section 12 and the replay harness |
+| 7 | Nudges queued, not ranked, and only about now | A score, and look-ahead nudges that arrive in time (5) |
+| 8 | Latency gains missing | Warm connection, caching, streamed TTS input, Say it rendered ahead, Haiku 5.5 at low effort |
+| 9 | Ear voice not chosen | Kokoro |
+| 10 | A plain loudness check fails at a track | Silero VAD |
+| 11 | Phone or watch missing | Option B (5) |
+| 12 | No test before building | Phase 0b (11) |
+| - | Failures, injection, tone | Ear failure lines; club words as data; tone and junior rules |
+| - | Brain on Haiku 4.5, cache minimum 4096, `temperature` sent | Move to Haiku 5.5 first in phase 3 |
+
+## 16. Seasoned announcer's review (1 Dec 2026, third pass)
+
+Asher asked for the plan to be reviewed by a seasoned sportscaster. The review's view: the plan was well engineered, but written from the wiring cabinet, not the booth.
+
+| # | Found | Changed |
+|---|---|---|
+| 1 | It gave the co-announcer the finish (the final-laps gap calls) | Silent phases: the start, the last minute and the finish belong to the human; a framing stat after the winner is named (4, 6) |
+| 2 | Nudges were things the human can already see | A new ranking: never named, firsts and history, stakes, the far side, coming up; live state last (5) |
+| 3 | Cards too long to read while calling | Name first, three to five words, big type; the long version underneath (5) |
+| 4 | Numbers written for a screen | `StatWords`: spoken numbers, car lengths, one number per sentence, always with context (6) |
+| 5 | Names left to "later" | A "heard and right" mark, a pre-night list, unchecked names left to the human (the car number at first, dropped by the fan review), families confirm on their phone (10) |
+| 6 | No throw by name | Asking by name through 2b, and handing back (7, phase 3b) |
+| 7 | Nudges only mid-race | The pre-race brief and the after-the-flag card (4) |
+| 8 | Paced by density, not by the race | Run of show: `BoothRoles` (4) |
+| 9 | The human's own slips ignored | Corrected privately on the card, never on air (5) |
+| 10 | No way to step away | "You take it" / "I'm back", using HeatCaller's existing full call (8) |
+| 11 | No kill switch or way to fix a wrong line | Quiet and Correction (8) |
+| 12 | Two voices that never acknowledge each other | A light lead-in (6); later changed by the fan review to facts only, no praise (17) |
+| 13 | Wrong idea of the audience | Every driver named in every race: the name guarantee (1, 5) |
+| 14 | No story across the night | Stakes and the night's arc on every brief and nudge (4) |
+| 15 | Questions assumed mid-race | Expect call-ups, after the flag and between races; 0b checks it (7) |
+| 16 | Speaking to the room on night one | Room off by default; ear and card first (1, 6) |
+
+## 17. Loyal fan's review (1 Dec 2026, fourth pass)
+
+Asher asked what a regular in the stands (a parent with a kid in the 10-year-olds' heat, there every Friday) would find corny, and what would make their night better.
+
+**What was corny or would grate:**
+
+| # | Found | Changed |
+|---|---|---|
+| 1 | "That's right, Dave" / "Good spot, Dave": a computer patting the announcer on the back | No praise ever; a follow-on only adds a fact (rule 6, section 6) |
+| 2 | "Alicia with you for this one": a made-up person introducing herself | No character or persona; at most "HeatCaller's got this one while Dave's in race control"; the throw word is "HeatCaller" (rule 6, sections 7, 8, 9.4) |
+| 3 | The same framing line after every win becomes a catchphrase | `LineShapes` ledger: no shape repeats within three races; sometimes no line at all (4) |
+| 4 | Hype for things that don't matter | Calm unless it counts; a lower Energy than the main voice (rule 7) |
+| 5 | "Car seven" instead of a kid's name | Leaves the line out; the name goes on the card for the human (10) |
+| 6 | Corrections on air wear away trust | Corrections rare; more than one a night is a fault (8, 12) |
+| 7 | Stats the room can't hear over the motors | Mid-race room lines short (rule 8; made a 2.5 s time limit by the second announcer review) |
+| 8 | An announcer reading a screen sounds flat | Cards carry facts, not scripts (rule 5, section 5) |
+| 9 | A club leaning on "You take it" instead of a person on the mic | Written as stepping away, not replacing; a gentle question after nights that use it most (rule 5, section 8) |
+
+**What would make the night better, and is now stronger in the plan:**
+- **The kid's name, said right, every race:** the name guarantee, now also after the flag (5).
+- **Knowing what to watch before the start:** the storyline reaches the room at the grid (4).
+- **What only the regulars know** (firsts, comebacks): ranked near the top (5), so newcomers feel part of the club.
+- **A moment for kids down the order after the flag** ("PB for Lily, by two tenths"), spread across the field over the night (4).
+- **No dead air when the announcer steps away:** "You take it", as the exception (8).
+- **Asking the room:** a few regulars and parents asked after a beta night, and anything called corny twice is cut (12).
+
+## 18. Seasoned announcer, second look (1 Dec 2026, fifth pass)
+
+Asher had the announcer look again after the fan's changes. The verdict was that the plan was much closer to something they'd let into their booth. The fan was right about the praise, the persona and the catchphrases, but over-corrected in three places, and the throw had a new problem.
+
+| # | Found | Changed |
+|---|---|---|
+| 1 | "HeatCaller, what have you got?" over the PA sounds like talking to a smart speaker, and "HeatCaller" is said in welcomes and sponsor reads | **Talkback** is the main way to ask: holding it cuts the PA mic, the question is off-air, the answer comes to the ear or card. How the PA mic is cut for each mic set-up. The on-air throw is opt-in, for show (7, phase 3b) |
+| 2 | The automatic grid storyline steals stories the announcer is saving | Never automatic; only the brief card's **Say it** (4); section 9.5 settled |
+| 3 | A hard 8-word cap fights "every stat needs its context" | A time limit by race phase (about 2.5 s mid-race); keep the context, drop the number (rule 8, section 6) |
+| 4 | "Spread across the field" turns into box-ticking and consolation prizes | The moment down the order must be earned (PB, first finish, 2+ places, first clean race); if nobody earned one, nothing (4, 12) |
+| 5 | No junior rules | New rule 9: encouraging, no "lapped" or gaps for a child at the back, nothing about falling behind. **The announcer thought this already existed; it doesn't.** `AnnouncementService.Juniors.cs` is about privacy (junior names stay on the PC), and the app only makes the tone safe (`CommentaryTones.Effective`). Offline-voices clubs keep junior names out of keyterms and Scribe (rule 9, 9.2) |
+| 6 | The brief arrived at call-up, which is the busiest minute | Brief a heat early, during the previous after-the-flag and the break; call-up is a reminder (4) |
+| 7 | Seven controls; under pressure you find three | Talkback, Quiet and You take it on a three-button pad and the window; Correction on the line in the feed; Say it and Not now on the card; Hold only as an override (8) |
+| 8 | It mustn't announce penalties, protests or disqualifications | New rule 10: those are the race director's; the Jump start call stays with the main voice (1, 12) |
+| 9 | The return from "You take it" | "I'm back" cuts it at the end of the word; the human does the re-entry (8) |
+| 10 | Two similar voices can't be told apart through a cheap PA | The Co-host voice picker suggests a voice unlike the announcer's (6) |
+
+**Still open after all five passes:**
+- Latency figures are estimates until phase 0.
+- Whether local speech to text fits next to timing on a club laptop is a 2b spike.
+- Nudge weights, the silent-phase edges (last minute or last two laps), the 2.5 s room-line limit and "a heat early" for the brief are starting values for the replay harness and the room's feedback.
+- Whether a fact-only follow-on sounds natural can only be judged by ear, in 0b and phase 1.
+- Cutting the PA mic for talkback when the mic goes straight into the mixer depends on the club's mixer. Phase 0b should try it on a real one.
