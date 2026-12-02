@@ -178,7 +178,8 @@ public sealed class BugHunt30_OverlaysTests
         Assert.Contains("Thanks for watching", words[5].GetProperty("line").GetString(), StringComparison.Ordinal);
 
         Assert.Equal("Starting soon", Head(6));
-        Assert.Equal("That's it for tonight", Head(7));
+        // Lookback OL2: a finished race with nothing seeded is not the end.
+        Assert.Equal("Back shortly", Head(7));
         Assert.Equal("Back shortly · up next", Head(8));
     }
 
@@ -225,12 +226,13 @@ public sealed class BugHunt30_OverlaysTests
              momentWanted('lead', { on: true, during: ['racing'] }, false, 'racing'),
              momentWanted('milestone', { on: true, during: [] }, true, 'racing'),
              momentWanted('milestone', { on: false, during: [] }, false, 'racing'),
-             momentWanted('milestone', undefined, false, 'racing')]
+             momentWanted('milestone', undefined, false, 'racing'),
+             momentWanted('milestone', { on: true, during: ['racing'] }, false, 'finished', false)]
             """);
 
         if (result is { } r)
         {
-            Assert.Equal([true, true, false, true, false, false, false], r.EnumerateArray().Select(e => e.GetBoolean()).ToArray());
+            Assert.Equal([true, true, false, true, false, false, false, true], r.EnumerateArray().Select(e => e.GetBoolean()).ToArray());
         }
     }
 
@@ -239,8 +241,90 @@ public sealed class BugHunt30_OverlaysTests
     {
         var page = Page(OverlayLayouts.AutoId);
 
-        Assert.Contains("if (!first && momentWanted(m.kind, PARTS.moment, hide.includes('moment'), PART)) {", page, StringComparison.Ordinal);
+        Assert.Contains("if (!first && momentWanted(m.kind, PARTS.moment, hide.includes('moment'), PART, !!(LAYOUT && LAYOUT.custom))) {", page, StringComparison.Ordinal);
         Assert.DoesNotContain("if (!first && want('moment')) {", page, StringComparison.Ordinal);
+    }
+
+    // --- Lookback (1 Dec 2026): what the O fixes reached that they shouldn't ------------------------
+
+    [Fact]
+    public void BugHunt30_OL1_ANightWithNothingSeededNextIsNotOverWhileTheLastResultIsStillTheRace()
+    {
+        var page = Page(OverlayLayouts.AutoId);
+
+        // Always runs: the closing words keep to nightOver, not "nothing next".
+        Assert.Contains("PART === 'between' && nightOver(d.state, Number(d.racedTonight) || 0, up.length > 0 || !!d.onDeck);", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("PART === 'between' && up.length === 0 && !d.onDeck && (Number(d.racedTonight) || 0) > 0", page, StringComparison.Ordinal);
+
+        var result = RunRules(page, """
+            [nightOver('Finished', 4, false), nightOver('Idle', 4, false), nightOver('Idle', 4, true), nightOver('Idle', 0, false),
+             nightOver('Racing', 4, false), nightOver('Staging', 4, false), nightOver('Countdown', 4, false), nightOver(undefined, 4, false),
+             partOf('Finished', RESULT_MS, false)]
+            """);
+
+        if (result is { } r)
+        {
+            var got = r.EnumerateArray().ToList();
+            // The break before the mains are seeded: between races, but not the end of the night.
+            Assert.Equal("between", got[8].GetString());
+            Assert.Equal([false, true, false, false, false, false, false, true], got.Take(8).Select(e => e.GetBoolean()).ToArray());
+        }
+    }
+
+    [Fact]
+    public void BugHunt30_OL2_BeRightBackBetweenRoundsOnAnOlderSetUpIsNotTheClosingCard()
+    {
+        var page = Page(OverlayLayouts.BetweenId);
+
+        Assert.Contains("nightOver(state, raced, hasNext) ? 'end' : 'back'", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("!hasNext ? 'end' : 'back'", page, StringComparison.Ordinal);
+
+        var result = RunRules(page, """
+            [cardWords('', 'Finished', 3, false), cardWords('', 'Idle', 3, false), cardWords('brb', 'Finished', 3, false), cardWords('end', 'Finished', 3, false)]
+            """);
+
+        if (result is not { } r)
+        {
+            return;
+        }
+
+        var words = r.EnumerateArray().ToList();
+
+        // OBS hasn't said, a race just run and nothing seeded: not the closing card, and no empty "up next".
+        Assert.Equal("Back shortly", words[0].GetProperty("head").GetString());
+        Assert.False(words[0].GetProperty("end").GetBoolean());
+        Assert.False(words[0].GetProperty("list").GetBoolean());
+
+        // Reset to idle with nothing left: still the closing words.
+        Assert.Equal("That's it for tonight", words[1].GetProperty("head").GetString());
+
+        // When OBS says which card is on, the card follows it.
+        Assert.Equal("Be right back", words[2].GetProperty("head").GetString());
+        Assert.Equal("That's it for tonight", words[3].GetProperty("head").GetString());
+    }
+
+    [Fact]
+    public void BugHunt30_OL3_AClubsOwnLookKeepsItsMomentBannerToTheParts()
+    {
+        var custom = OverlayLayouts.BuiltIn(OverlayLayouts.AutoId)!.Copy();
+        custom.Id = "my-look";
+        var page = Server().BuildBroadcastPage(custom);
+
+        Assert.Contains("\"custom\":true", page, StringComparison.Ordinal);
+        Assert.Contains("if (kind === 'milestone' && !custom) return true;", page, StringComparison.Ordinal);
+
+        var result = RunRules(page, """
+            [momentWanted('milestone', { on: true, during: ['racing'] }, false, 'finished', true),
+             momentWanted('milestone', { on: true, during: ['racing'] }, false, 'between', true),
+             momentWanted('milestone', { on: true, during: ['racing'] }, false, 'racing', true),
+             momentWanted('milestone', { on: true, during: [] }, false, 'between', true),
+             momentWanted('milestone', { on: true, during: ['racing'] }, false, 'finished', false)]
+            """);
+
+        if (result is { } r)
+        {
+            Assert.Equal([false, false, true, true, true], r.EnumerateArray().Select(e => e.GetBoolean()).ToArray());
+        }
     }
 
     private static AnnouncementService Announcer()
