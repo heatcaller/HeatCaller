@@ -671,6 +671,29 @@ public sealed partial class WebServerService
           if (kind === 'milestone' && !custom) return true;
           return !Array.isArray(e.during) || e.during.length === 0 || e.during.includes(part);
         }
+        // What the corner bug shows: 'race' (the race, its clock and the
+        // leader), 'next' (Up next) or '' (nothing).
+        // WHY (1 Dec 2026, bug hunt 31 O2): the bug went by the race's state
+        // alone, and a race stays Finished until the next is staged, so after
+        // the first heat it kept the last race and "Won by" up all break and
+        // never said "Up next" again. It goes by the part of the night now,
+        // as everything else did from bug hunt 30 O1: once the result has had
+        // its time it is between races.
+        function bugShows(part, onDeck){
+          if (part === 'racing' || part === 'finished' || part === 'staging') return 'race';
+          return onDeck ? 'next' : '';
+        }
+        // Whether a caption may show now. e is the look's Captions, forced
+        // is ?captions=1 on the source's address.
+        // WHY (1 Dec 2026, bug hunt 31 O3): captions never looked at the
+        // look's "shows in" setting, so a club's look with Captions set to
+        // show only while racing still put the announcer's lines over the
+        // result and Up next. With Captions on in the look its parts of the
+        // night apply; ?captions=1 on a look without them still shows always.
+        function captionWanted(e, forced, part){
+          if (!e || !e.on) return !!forced;
+          return !Array.isArray(e.during) || e.during.length === 0 || e.during.includes(part);
+        }
         /* part rules: end */
         // When this page first saw the race Finished (0: it isn't).
         let finishedSince = 0;
@@ -735,12 +758,19 @@ public sealed partial class WebServerService
         let captionSeen = -1, captionTimer = 0;
         function showCaptions(list){
           if (!captionsOn) return;
+          const el = document.getElementById('captions');
+          // Kept to the look's parts of the night (bug hunt 31 O3): a line
+          // up when its part ends comes off, and a line said in a part it
+          // is not shown in is still counted as said, so it never comes up
+          // late when the part changes.
+          const wanted = captionWanted(PARTS.captions, params.get('captions') === '1', PART);
+          if (!wanted){ clearTimeout(captionTimer); el.classList.remove('show'); }
           const lines = Array.isArray(list) ? list : [];
           const newest = lines.length ? lines[lines.length - 1] : null;
           if (captionSeen < 0){ captionSeen = newest ? newest.n : 0; return; }
           if (!newest || newest.n === captionSeen) return;
           captionSeen = newest.n;
-          const el = document.getElementById('captions');
+          if (!wanted) return;
           el.textContent = snText(newest.t);
           el.classList.add('show');
           clearTimeout(captionTimer);
@@ -912,12 +942,13 @@ public sealed partial class WebServerService
           }
           SN = d.streamNames && typeof d.streamNames === 'object' ? d.streamNames : {};
           snKeepNames(d);
-          showCaptions(d.captions);
           // Timed here, not by the laptop: /api/state says only Finished.
           // Not in a demo, where &hold=finished keeps the result up to place.
           if (d.state !== 'Finished') finishedSince = 0;
           else if (!finishedSince) finishedSince = Date.now();
           PART = partOf(d.state, DEMO ? 0 : Date.now() - finishedSince, CARD);
+          // After PART, which the captions now keep to (bug hunt 31 O3).
+          showCaptions(d.captions);
           const racing = d.state === 'Racing', finished = d.state === 'Finished';
           const rows = (d.standings || []).filter(s => s.id);
           const cards = d.cards || {};
@@ -1180,9 +1211,11 @@ public sealed partial class WebServerService
 
           // The corner bug: the race, the clock and the leader - or, with
           // nothing on track, what is up next.
-          const bug = want('bug') && (onTrack || PART === 'staging' || d.onDeck);
+          // By the part of the night, not the race's state (bug hunt 31 O2).
+          const bugWhat = want('bug') ? bugShows(PART, d.onDeck) : '';
+          const bug = bugWhat !== '';
           if (bug){
-            if (onTrack || PART === 'staging'){
+            if (bugWhat === 'race'){
               setText('bg-race', d.race || 'Live');
               setText('bg-clock', d.finishing ? 'Final lap' : (d.countdown || ''));
               setText('bg-lead', leader ? (finished ? 'Won by ' : 'Leader ') + sn(leader.name) : '');
