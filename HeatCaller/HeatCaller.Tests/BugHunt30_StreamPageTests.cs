@@ -1,4 +1,4 @@
-﻿using HeatCaller;
+using HeatCaller;
 using Xunit;
 
 namespace HeatCaller.Tests;
@@ -282,6 +282,18 @@ public sealed class BugHunt30_StreamPageTests
             }
 
             Assert.Empty(page.Problems.Problems);
+
+            // The control: the same black camera on tonight's own stream (no
+            // test running, and long after the test) is listed.
+            page.RunEnded();
+
+            for (var s = 60; s <= 80; s++)
+            {
+                now = At(s);
+                page.Redraw();
+            }
+
+            Assert.NotEmpty(page.Problems.Problems);
         });
     }
 
