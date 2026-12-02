@@ -71,8 +71,9 @@ public sealed class StreamSetupSoundMixTests
         var run = new StreamMix.Run(() => DateTime.UtcNow);
 
         // No sink: the mixer still levels and meters (the Sound light needs
-        // it), and there is nothing to hand the sound to.
-        run.Process(StreamMix.Run.BusSource, Stereo(0.3f, BusRead), Rate, 2);
+        // it), and there is nothing to hand the sound to. Enough reads to
+        // come through the voice's hold (bug hunt 31 S1).
+        LoudReadsPastTheHold(run);
 
         Assert.Equal(0, run.Listeners);
         Assert.True(run.Reading(DateTime.UtcNow).PeakDb > -20);
@@ -92,7 +93,7 @@ public sealed class StreamSetupSoundMixTests
         Assert.True(reading.Silent);
         Assert.Equal(30, reading.SilentSeconds, 1);
 
-        run.Process(StreamMix.Run.BusSource, Stereo(0.3f, BusRead), Rate, 2);
+        LoudReadsPastTheHold(run);
         reading = run.Reading(clock.Now);
         Assert.False(reading.Silent);
         Assert.Equal(0.0, reading.SilentSeconds);
@@ -220,6 +221,21 @@ public sealed class StreamSetupSoundMixTests
     }
 
     private static float[] Stereo(float level, int count) => Enumerable.Repeat(level, count).ToArray();
+
+    /// <summary>
+    /// Loud bus reads until they have come out of the voice's hold
+    /// (StreamSound.VoiceHold, bug hunt 31 S1): one read used to be enough,
+    /// and now the bus comes out VoiceHold (0.35 s) after it goes in.
+    /// </summary>
+    private static void LoudReadsPastTheHold(StreamMix.Run run)
+    {
+        var reads = (int)Math.Ceiling(StreamSound.VoiceHold * 10) + 1;
+
+        for (var i = 0; i < reads; i++)
+        {
+            run.Process(StreamMix.Run.BusSource, Stereo(0.3f, BusRead), Rate, 2);
+        }
+    }
 
     private sealed class Clock
     {
