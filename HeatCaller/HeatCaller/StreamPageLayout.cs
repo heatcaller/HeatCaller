@@ -96,6 +96,33 @@ internal static class StreamPageLayout
         _ => Row.Phones,
     };
 
+    /// <summary>
+    /// Pure (bug hunt 31 P4): the row a fix pressed belongs to, for the
+    /// night's list - the amber or red row showing that fix, else the row it
+    /// usually belongs to.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 P4): this was a fixed table, but the same
+    /// fix shows on more than one row - Go live on YouTube (YouTube ended the
+    /// broadcast) and on Upload (OBS gave up), the club's stream key on
+    /// Upload, Lower the quality on Camera and OBS, YouTube and Drivers'
+    /// phones. So the row that had the problem closed with no "(fixed by)",
+    /// and the note waited on the wrong row to be pinned on its next problem,
+    /// whatever fixed that. The row showing the fix gets it now.
+    /// </remarks>
+    public static Row RowForFix(IReadOnlyList<RowLook> rows, StreamChain.Fix fix) =>
+        rows.FirstOrDefault(r => r.Fix == fix && r.Light is StreamChain.Light.Red or StreamChain.Light.Amber)?.Row
+        ?? fix switch
+        {
+            StreamChain.Fix.SignInToYouTube or StreamChain.Fix.UseClubStreamKey => Row.YouTube,
+            StreamChain.Fix.LowerQuality => Row.Upload,
+
+            // Bug hunt 26 #3: the Sound light's own fix belongs to the Sound row, not Camera and OBS.
+            StreamChain.Fix.TurnOnStreamSound => Row.Sound,
+            StreamChain.Fix.PasteLink or StreamChain.Fix.CheckLinkAgain or StreamChain.Fix.TurnOnPublishing => Row.Phones,
+            _ => Row.CameraAndObs,
+        };
+
     /// <summary>The Graphics row: the look's name and how much of it shows; amber when the phone pages server (where the graphics come from) is off.</summary>
     public static RowLook GraphicsRow(GraphicsFacts g)
     {
@@ -427,6 +454,22 @@ internal static class StreamPageLayout
         lastPressUtc is not { } last || nowUtc - last >= BeRightBackHold || nowUtc < last;
 
     /// <summary>
+    /// Pure (bug hunt 31 P1): whether a Stop on the main button counts, given
+    /// when a press of Be right back last did something.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 P1): with Be right back on, the main
+    /// button reads Stop from the next once-a-second draw (MainButtonFor), and
+    /// a press goes by what the button read at that draw. So when the draw
+    /// fell between the two clicks of a double-click on Be right back, the
+    /// second click was a Stop and the hold above never saw it: the director
+    /// got "Stop tonight's stream?" straight away, one Enter from ending it.
+    /// A main-button Stop inside the same hold is let be too.
+    /// </remarks>
+    public static bool MainStopPressCounts(DateTime? lastBeRightBackUtc, DateTime nowUtc) =>
+        BeRightBackPressCounts(lastBeRightBackUtc, nowUtc);
+
+    /// <summary>
     /// Pure (bug hunt 30 P4): whether what the rows say now counts towards
     /// the night's problem list - live, and not Test the stream's own
     /// stream (while it runs, or while it is still ending after).
@@ -748,6 +791,47 @@ internal static class StreamPageLayout
         tonightsPieceOpen || obsSending;
 
     /// <summary>
+    /// Pure (bug hunt 31 P2, P6): whether the Stream ended line written when
+    /// the stream ended at <paramref name="endedUtc"/> still stands - not
+    /// once something streams again, and not into the next race night.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 P2 and P6): the line was let go only when
+    /// something streamed again or Go live was pressed, never at 6am. With
+    /// HeatCaller left open, the next evening's guide said "Stream ended" with
+    /// last night's run time and most watching, and - its problems already
+    /// let go at 6am (bug hunt 30 P4) - "No problems tonight." under it,
+    /// though that stream had them. A race night runs 6am to 6am
+    /// (StreamTonight.NightOf); the line goes with the night it was written in.
+    /// </remarks>
+    public static bool EndedWordsKept(bool streaming, bool stopAsked, DateTime? endedUtc, DateTime nowUtc) =>
+        !(streaming && !stopAsked)
+        && endedUtc is { } ended
+        && StreamTonight.NightOf(nowUtc) <= StreamTonight.NightOf(ended);
+
+    /// <summary>The night's list under Stream ended, or that there were none.</summary>
+    public static string NightLine(string nightWords) => nightWords.Length > 0 ? nightWords : "No problems tonight.";
+
+    /// <summary>
+    /// Pure (bug hunt 31 P3): the line under "Stream ended" when a light is
+    /// still amber or red after the stream: how it went, the night's list,
+    /// and then what needs the director before going live again (the fix
+    /// steps follow it).
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 P3): the fix guide came before Stream
+    /// ended, so any light amber or red after Stop - OBS closed at the end of
+    /// the night, or a same-laptop club's amber Sound light - swapped how long
+    /// the stream ran, the most watching and the night's problem list for "1
+    /// thing needs you before going live". The list the club fixes things
+    /// from before next week then couldn't be seen at all. Stream ended stays
+    /// on top now, with the fix steps under it.
+    /// </remarks>
+    public static string EndedGuideSub(string endedWords, string nightWords, int fixCount) =>
+        endedWords + Environment.NewLine + NightLine(nightWords)
+        + (fixCount > 0 ? Environment.NewLine + FixTitle(fixCount, live: false) + ":" : string.Empty);
+
+    /// <summary>
     /// The look to put on the stream when the Studio swaps one look for
     /// another under it (a preset for the club's copy on its first change,
     /// or the copy for the preset again on Undo), or null when the stream is
@@ -813,6 +897,9 @@ internal sealed class StreamProblemLog
     private readonly List<Problem> _problems = new();
     private readonly Dictionary<StreamPageLayout.Row, string> _lastFix = new();
 
+    /// <summary>When the stream that counts towards the night went live, or null while it isn't (bug hunt 31 P5).</summary>
+    private DateTime? _liveSince;
+
     /// <summary>A problem counts towards the night's list only once it's lasted the grace (a blip isn't one).</summary>
     public IReadOnlyList<Problem> Problems => _problems;
 
@@ -837,6 +924,20 @@ internal sealed class StreamProblemLog
         // done in an earlier one go. One still going is kept.
         _problems.RemoveAll(p => p.EndUtc is not null && StreamTonight.NightOf(p.StartUtc) < StreamTonight.NightOf(nowUtc));
 
+        // WHY (1 Dec 2026, bug hunt 31 P5): a problem's start was when its
+        // row first went wrong, live or not, so an Upload light amber from
+        // setup at 5 PM and fixed a minute into a 7 PM stream was listed as
+        // "Upload 121:00". The night's list counts from going live: a
+        // problem from before starts when the stream did.
+        if (!live)
+        {
+            _liveSince = null;
+        }
+        else
+        {
+            _liveSince ??= nowUtc;
+        }
+
         foreach (var r in rows)
         {
             var bad = r.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
@@ -845,10 +946,11 @@ internal sealed class StreamProblemLog
             {
                 _badSince[r.Row] = nowUtc;
             }
-            else if (bad && live && _badSince.TryGetValue(r.Row, out var since) && nowUtc - since >= StreamPageLayout.Grace
+            else if (bad && live && _badSince.TryGetValue(r.Row, out var since) && OnAirSince(since) is var start && nowUtc - start >= StreamPageLayout.Grace
                      && !_problems.Any(p => p.Row == r.Row && p.EndUtc is null))
             {
-                _problems.Add(new Problem(r.Row, r.Words, since, null, string.Empty));
+                // Bug hunt 31 P5: from going live, and the grace from then too (a blip on air isn't one).
+                _problems.Add(new Problem(r.Row, r.Words, start, null, string.Empty));
             }
             else if (!bad && _badSince.Remove(r.Row))
             {
@@ -863,6 +965,9 @@ internal sealed class StreamProblemLog
             }
         }
     }
+
+    /// <summary>When a row's problem started on air: when it went wrong, or when the stream went live if that was later (bug hunt 31 P5).</summary>
+    private DateTime OnAirSince(DateTime badSince) => _liveSince is { } went && went > badSince ? went : badSince;
 
     /// <summary>F7: how many times a row went wrong in the last ten minutes.</summary>
     public int Drops(StreamPageLayout.Row row, DateTime nowUtc) =>

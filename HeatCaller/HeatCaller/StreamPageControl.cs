@@ -1503,6 +1503,14 @@ internal sealed class StreamPageControl : UserControl
             // Bug hunt 29 #P2: "does them in order" only under Fix both / Fix all, never under Stop or Be right back.
             SetText(_guideSub, StreamPageLayout.FixGuideSub(live && viewersSeeIt && !facts.BeRightBackOn, _mainShown));
 
+            // Bug hunt 31 P3: after the stream, Stream ended and the night's list stay on top, the steps under them.
+            if (facts.EndedWords.Length > 0 && !live)
+            {
+                SetText(_guideTitle, "Stream ended");
+                _guideTitle.ForeColor = AppTheme.TextDark;
+                SetText(_guideSub, StreamPageLayout.EndedGuideSub(facts.EndedWords, Problems.NightWords(), steps.Count));
+            }
+
             for (var i = 0; i < 6; i++)
             {
                 var shown = i < steps.Count;
@@ -1540,8 +1548,7 @@ internal sealed class StreamPageControl : UserControl
         {
             SetText(_guideTitle, "Stream ended");
             SetText(_guideSub, facts.EndedWords);
-            var night = Problems.NightWords();
-            SetText(_guideNow, night.Length > 0 ? night : "No problems tonight.");
+            SetText(_guideNow, StreamPageLayout.NightLine(Problems.NightWords()));
             return;
         }
 

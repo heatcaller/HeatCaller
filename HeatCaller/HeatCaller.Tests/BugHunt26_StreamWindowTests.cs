@@ -115,7 +115,7 @@ public sealed class BugHunt26_StreamWindowTests
         var page = Source("MainForm.StreamPage.cs");
         Assert.Contains("_ytEnded = YouTubeEndedRemembered();", Between(page, "private void StreamPageTick(", "private static void ClearPicture("));
 
-        var stop = Between(page, "case StreamPageLayout.MainAction.Stop:", "private static StreamPageLayout.Row RowOf(");
+        var stop = Between(page, "case StreamPageLayout.MainAction.Stop:", "StreamPageLayout.Row RowOf(");
         var wentAhead = stop.IndexOf("if (await Flow.StopStreamAsync(ct))", StringComparison.Ordinal);
         Assert.True(wentAhead >= 0 && stop.IndexOf("_ytEnded = null;", StringComparison.Ordinal) > wentAhead, "A Stop that went ahead forgets that YouTube ended the broadcast.");
     }
@@ -205,8 +205,8 @@ public sealed class BugHunt26_StreamWindowTests
         Assert.True(setup.IndexOf("_chkStreamSound.Checked = true;", pressed, StringComparison.Ordinal) > pressed);
 
         // The night's list files the fix under Sound, not Camera and OBS.
-        var rowOf = Between(Source("MainForm.StreamPage.cs"), "private static StreamPageLayout.Row RowOf(", "private void OnSceneRequested(");
-        Assert.Contains("StreamChain.Fix.TurnOnStreamSound => StreamPageLayout.Row.Sound,", rowOf);
+        // Bug hunt 31 P4: the table moved to StreamPageLayout.RowForFix (the row showing the fix comes first), so this asks it.
+        Assert.Equal(StreamPageLayout.Row.Sound, StreamPageLayout.RowForFix([], StreamChain.Fix.TurnOnStreamSound));
     }
 
     // ---------------------------------------------------------------- #26: the Stream ended line and Copy chapters
