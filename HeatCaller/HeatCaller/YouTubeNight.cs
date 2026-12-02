@@ -1443,6 +1443,12 @@ internal sealed class YouTubeNight
             if (!StillHeldAfterStop(now))
             {
                 _stillBoundId = null;
+
+                // So the page's own copy no longer holds the test either (StreamNightRules.HoldsTheStream).
+                if (Broadcast is { } mine && mine.Id == id)
+                {
+                    Broadcast = mine with { BoundStreamId = now is { IsOver: false } ? now.BoundStreamId : string.Empty };
+                }
             }
         }
         catch (YouTubeException)

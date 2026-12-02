@@ -2070,7 +2070,12 @@ public sealed partial class MainForm
         // blip later with Be right back picked in OBS's own window counted
         // as the first look, and the page said "from before HeatCaller
         // restarted" when it hadn't. The camera shown is a first look too.
-        _brbLookedAtStart = StreamWiring.BeRightBackLookedAfterWatch(_brbLookedAtStart, cameraShown);
+        // Only ever set here, never cleared: this runs off the window's
+        // thread, and must not undo the tick's own mark.
+        if (StreamWiring.BeRightBackLookedAfterWatch(false, cameraShown))
+        {
+            _brbLookedAtStart = true;
+        }
 
         if (cameraShown == false)
         {

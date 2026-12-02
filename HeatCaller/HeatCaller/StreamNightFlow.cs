@@ -2205,7 +2205,7 @@ internal sealed class StreamNightFlow
         // since, or deleted in YouTube Studio, doesn't hold the test all night.
         var stillBound = _night is { StillBound: true } bound && !await bound.LetGoOfTheStreamAsync(token);
 
-        if (StreamNightRules.TestHeldFor(_night?.State, stillBound) is { } held)
+        if (StreamNightRules.TestHeldFor(_night?.State, stillBound, StreamNightRules.HoldsTheStream(_night?.Broadcast)) is { } held)
         {
             SayLive(held);
             return;
@@ -3046,10 +3046,24 @@ internal static class StreamNightRules
     /// stream, or Stop couldn't get YouTube to let go of it. A test sends on
     /// that stream, and would put tonight's broadcast on air. Pure.
     /// </summary>
-    internal static string? TestHeldFor(YouTubeNightState? state, bool stillBound) =>
+    /// <remarks>
+    /// <paramref name="broadcastHolds"/>: the night's broadcast is Upcoming
+    /// and bound to the club's stream (HoldsTheStream), whatever the state:
+    /// a Stop refused for YouTube's allowance (QuotaGone) or a night that
+    /// failed after the bind leaves it so. A live night's test asks first (L23).
+    /// </remarks>
+    internal static string? TestHeldFor(YouTubeNightState? state, bool stillBound, bool broadcastHolds = false) =>
         state is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive ? TestWaitsForStop
-        : stillBound ? TestWaitsForStudio
+        : stillBound || (broadcastHolds && state != YouTubeNightState.Live) ? TestWaitsForStudio
         : null;
+
+    /// <summary>
+    /// Whether this broadcast, as HeatCaller last read it, is Upcoming and
+    /// bound to a stream, so a stream sent on the club's key would start it
+    /// by itself (bug hunt 31 N4). Pure.
+    /// </summary>
+    internal static bool HoldsTheStream(YouTubeBroadcast? broadcast) =>
+        broadcast is { IsOver: false, IsOnAir: false, BoundStreamId.Length: > 0 };
 
     internal const string TestWaitsForStop =
         "Tonight's broadcast on YouTube is waiting for the stream, so a test now would put it on air. Press Stop first, then Test the stream.";

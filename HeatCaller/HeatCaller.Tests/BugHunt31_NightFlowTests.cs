@@ -124,7 +124,10 @@ public sealed class BugHunt31_NightFlowTests : IDisposable
     public void BugHunt31_N1_The_camera_watch_marks_the_first_look()
     {
         var watch = Between(Source("MainForm.StreamSetup.cs"), "private async Task WatchCameraAsync(", "if (cameraShown == false)");
-        Assert.Contains("_brbLookedAtStart = StreamWiring.BeRightBackLookedAfterWatch(_brbLookedAtStart, cameraShown);", watch);
+        // Only ever set true there: it runs off the window's thread and must not undo the tick's mark.
+        Assert.Contains("if (StreamWiring.BeRightBackLookedAfterWatch(false, cameraShown))", watch);
+        Assert.Contains("_brbLookedAtStart = true;", watch);
+        Assert.DoesNotContain("_brbLookedAtStart = StreamWiring", watch);
     }
 
     // ================================================================ N2: Who can watch keeps Studio's edits
@@ -252,6 +255,17 @@ public sealed class BugHunt31_NightFlowTests : IDisposable
     public void BugHunt31_N4_When_the_test_is_held(int state, bool stillBound, string? held) =>
         Assert.Equal(held, StreamNightRules.TestHeldFor((YouTubeNightState)state, stillBound));
 
+    [Theory]
+    // A Stop refused for YouTube's allowance, or a night failed after the bind: still bound and Upcoming.
+    [InlineData((int)YouTubeNightState.QuotaGone, true, StreamNightRules.TestWaitsForStudio)]
+    [InlineData((int)YouTubeNightState.Failed, true, StreamNightRules.TestWaitsForStudio)]
+    [InlineData((int)YouTubeNightState.Ended, true, StreamNightRules.TestWaitsForStudio)]
+    [InlineData((int)YouTubeNightState.QuotaGone, false, null)]
+    // Live: the test asks first, as before (L23).
+    [InlineData((int)YouTubeNightState.Live, true, null)]
+    public void BugHunt31_N4_A_broadcast_still_bound_holds_the_test_whatever_the_state(int state, bool broadcastHolds, string? held) =>
+        Assert.Equal(held, StreamNightRules.TestHeldFor((YouTubeNightState)state, stillBound: false, broadcastHolds));
+
     [Fact]
     public void BugHunt31_N4_No_youtube_night_never_holds_the_test() =>
         Assert.Null(StreamNightRules.TestHeldFor(null, false));
@@ -292,7 +306,7 @@ public sealed class BugHunt31_NightFlowTests : IDisposable
         Assert.Equal(YouTubeNightState.Ended, night.State);
         Assert.Equal(YouTubeWords.NeverWentLive, night.Words);
         Assert.False(night.StillBound);
-        Assert.Null(StreamNightRules.TestHeldFor(night.State, night.StillBound));
+        Assert.Null(StreamNightRules.TestHeldFor(night.State, night.StillBound, StreamNightRules.HoldsTheStream(night.Broadcast)));
     }
 
     [Fact]
@@ -318,6 +332,20 @@ public sealed class BugHunt31_NightFlowTests : IDisposable
         _google.On(IsGetById, _ => FakeGoogle.Json(Items()));
         Assert.True(await night.LetGoOfTheStreamAsync(CancellationToken.None));
         Assert.False(night.StillBound);
+        Assert.Null(StreamNightRules.TestHeldFor(night.State, night.StillBound, StreamNightRules.HoldsTheStream(night.Broadcast)));
+    }
+
+    [Fact]
+    public async Task BugHunt31_N4_A_stop_refused_for_the_allowance_still_holds_the_test()
+    {
+        var night = await WaitingNightAsync();
+        _http.Guard.QuotaUsedUp();
+
+        Assert.False(await night.StopAsync(CancellationToken.None));
+        Assert.Equal(YouTubeNightState.QuotaGone, night.State);
+
+        // Before: QuotaGone wasn't held, and the test started the bound broadcast.
+        Assert.Equal(StreamNightRules.TestWaitsForStudio, StreamNightRules.TestHeldFor(night.State, night.StillBound, StreamNightRules.HoldsTheStream(night.Broadcast)));
     }
 
     [Fact]
@@ -328,6 +356,12 @@ public sealed class BugHunt31_NightFlowTests : IDisposable
         Assert.False(YouTubeNight.StillHeldAfterStop(Read(BroadcastJson("b1", "complete", Title, "stream-1"))));
         Assert.True(YouTubeNight.StillHeldAfterStop(Read(BroadcastJson("b1", "ready", Title, "stream-1"))));
         Assert.True(YouTubeNight.StillHeldAfterStop(Read(BroadcastJson("b1", "live", Title, ""))));
+
+        Assert.False(StreamNightRules.HoldsTheStream(null));
+        Assert.True(StreamNightRules.HoldsTheStream(Read(BroadcastJson("b1", "ready", Title, "stream-1"))));
+        Assert.False(StreamNightRules.HoldsTheStream(Read(BroadcastJson("b1", "ready", Title, ""))));
+        Assert.False(StreamNightRules.HoldsTheStream(Read(BroadcastJson("b1", "live", Title, "stream-1"))));
+        Assert.False(StreamNightRules.HoldsTheStream(Read(BroadcastJson("b1", "complete", Title, "stream-1"))));
 
         static YouTubeBroadcast Read(string json) =>
             YouTubeLive.ReadBroadcast(System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject)!;
