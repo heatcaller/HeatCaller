@@ -1029,6 +1029,21 @@ public sealed partial class MainForm
             if (obs is not null && status.Connected && _notShownProgramScene is { } seenScene && status.StreamAndRecordKnown)
             {
                 _notShownProgramScene = null;
+
+                // WHY (1 Dec 2026, bug hunt 30 N2): Be right back lived only in
+                // memory. HeatCaller restarted mid-stream with it on air came
+                // back with it off, and the next heat staged or started took
+                // OBS off Be right back by itself, showing viewers what the
+                // director was hiding. OBS still on Be right back while
+                // streaming, at the first look of this run, is held again; the
+                // director takes it off with Back to the race, as before.
+                if (BeRightBackTakenUpAtStart(seenScene, status.Streaming, Flow.BeRightBack, _brbLookedAtStart))
+                {
+                    Flow.SetBeRightBack(true);
+                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] OBS was still on Be right back, so HeatCaller holds it there until Back to the race is pressed.");
+                }
+
+                _brbLookedAtStart = true;
                 var preLiveDecided = PreLiveDecidedNow(nightNow);
                 var nightStarted = StreamWiring.NightStartedTonight(_streamStartedNight, nightNow,
                     _streamTonight?.PiecesTonight(now).Count(p => StreamTonight.NightOf(p.StartedUtc) == nightNow) ?? 0, _weStartedRecording);
@@ -1317,8 +1332,9 @@ public sealed partial class MainForm
             // under the words "HeatCaller will try again". It does now:
             // when YouTube didn't answer, again after a minute and a half,
             // then two minutes, then every five (YouTubeNight.ResumeAgainAfter).
-            // A refusal (sign in again, the day's allowance gone) is not
-            // asked again by the clock, only after the next sign-in.
+            // A refusal (sign in again) is not asked again by the clock, only
+            // after the next sign-in. The day's allowance gone is asked again
+            // every five minutes (bug hunt 30 N1, ResumeNext).
             if (_ytResumeDue && now >= _ytResumeNextUtc && _ytSignedIn is not null && Flow.NightFor() is { } resumed)
             {
                 _ytResumeDue = false;
@@ -1358,6 +1374,20 @@ public sealed partial class MainForm
     /// </summary>
     internal static bool AutoBeRightBackGoesOn(bool ruleSaysGo, bool onAlready) => ruleSaysGo && !onAlready;
 
+    // Bug hunt 30 N2 (1 Dec 2026): whether this run has had its first look at OBS's program scene. Window's thread only.
+    private bool _brbLookedAtStart;
+
+    /// <summary>
+    /// Whether Be right back already on air is taken up at the first look at
+    /// OBS's program scene in this run (bug hunt 30 N2): OBS shows Be right
+    /// back while streaming, HeatCaller isn't holding it, and this is the
+    /// first look. Only the first: a later reconnect in the same run keeps
+    /// what HeatCaller holds, so a Back to the race made up after a drop is
+    /// not undone. Pure.
+    /// </summary>
+    internal static bool BeRightBackTakenUpAtStart(string? programScene, bool streaming, bool held, bool lookedBefore) =>
+        !lookedBefore && streaming && !held && programScene == ObsSetupPlan.BeRightBack;
+
     /// <summary>
     /// When the once-a-minute look is next due (bug hunt 26 #2/#21,
     /// lookback): a minute on from a look that really started; unchanged
@@ -1374,15 +1404,29 @@ public sealed partial class MainForm
         return ObsJson.Succeeded(current) && ObsJson.Text(ObsJson.Data(current), "currentProgramSceneName") is { Length: > 0 } scene ? scene : null;
     }
 
+    /// <summary>How long after a try refused for the day's allowance the next is due (bug hunt 30 N1).</summary>
+    internal static readonly TimeSpan AllowanceGoneAskAgain = TimeSpan.FromMinutes(5);
+
     /// <summary>
     /// What to do after a try at going back onto tonight's broadcast (bug
     /// hunt 26 #14): ask again only when YouTube didn't answer, after
-    /// YouTubeNight.ResumeAgainAfter; any other answer ends the asking and
-    /// starts the count again. Pure.
+    /// YouTubeNight.ResumeAgainAfter, or when the day's allowance is gone,
+    /// after AllowanceGoneAskAgain (bug hunt 30 N1); any other answer ends
+    /// the asking and starts the count again. Pure.
     /// </summary>
     /// <param name="triesBefore">How many tries in a row had gone unanswered before this one.</param>
     internal static (bool Again, int Tries, TimeSpan Wait) ResumeNext(YouTubeResume how, int triesBefore)
     {
+        // WHY (1 Dec 2026, bug hunt 30 N1): the day's allowance gone was a
+        // refusal, never asked again by the clock, so a restart mid-stream
+        // while it was gone stayed off tonight's broadcast all night. It is
+        // asked again every five minutes now: the quota guard refuses unsent
+        // until YouTube's day turns, so nothing is spent asking.
+        if (how == YouTubeResume.AllowanceGone)
+        {
+            return (true, 0, AllowanceGoneAskAgain);
+        }
+
         if (how != YouTubeResume.NoAnswer)
         {
             return (false, 0, TimeSpan.Zero);
@@ -1400,8 +1444,8 @@ public sealed partial class MainForm
         // replaced it has asked (or will ask) for itself.
         if (_streamFlow is not { } flow || !ReferenceEquals(flow.Night, asked))
         {
-            // Unanswered, and nothing has asked for the new one yet: the next tick does, once.
-            if (how == YouTubeResume.NoAnswer)
+            // Unanswered (or the allowance gone, bug hunt 30 N1), and nothing has asked for the new one yet: the next tick does, once.
+            if (how is YouTubeResume.NoAnswer or YouTubeResume.AllowanceGone)
             {
                 _ytResumeDue = true;
             }

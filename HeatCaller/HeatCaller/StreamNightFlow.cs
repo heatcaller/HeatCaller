@@ -269,7 +269,14 @@ internal sealed class StreamNightFlow
     public bool TierTwo => _p.YouTube() is not null && _p.SignedIn();
 
     /// <summary>Tonight's broadcast is on its way or live: the channel and the sign-in mustn't change under it.</summary>
-    public bool YouTubeBusy => _night is { State: YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live };
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 N1): a night left saying the allowance is
+    /// gone (HeatCaller restarted mid-stream while it was) counted as not
+    /// busy, so Sign out, Switch channel and saving the Advanced sign-in
+    /// details were let through with the stream still going out, and each
+    /// dropped tonight's broadcast: Stop then never ended it on YouTube.
+    /// </remarks>
+    public bool YouTubeBusy => StreamNightRules.YouTubeBusyFor(_night?.State, _p.Tonight()?.Live == true);
 
     /// <summary>Waiting for live or live: the one-second tick asks YouTube what's owed.</summary>
     public bool YouTubeWatching => _night is { State: YouTubeNightState.WaitingForLive or YouTubeNightState.Live };
@@ -1192,15 +1199,46 @@ internal sealed class StreamNightFlow
     /// </summary>
     internal const string WithoutSigningIn = "You can still stream without HeatCaller signing in to YouTube: start OBS, and paste tonight's link from YouTube Studio below.";
 
+    // Bug hunt 30 N3 (1 Dec 2026): Stops that went ahead (StopStreamAsync), for a Go live still working to see.
+    private int _stopsGoneAhead;
+
+    /// <summary>What the run strip says when a Stop went ahead while Go live was still working (bug hunt 30 N3).</summary>
+    internal const string GoLiveStoppedByStop = "Stop was pressed, so Go live stopped here. Press Go live to start again.";
+
+    /// <summary>What Go live says when OBS stopped streaming while it worked (bug hunt 30 N3).</summary>
+    internal const string ObsStoppedDuringGoLive = "OBS stopped streaming while Go live was working. Press Go live again.";
+
     public async Task GoLiveAsync(CancellationToken token)
     {
+        // WHY (1 Dec 2026, bug hunt 30 N3): Stop pressed while Go live was
+        // still working (Go live again after YouTube ended the broadcast, on a
+        // slow venue line) never reached it. Go live carried on from what it
+        // read before the press: it made a new broadcast that sat Upcoming on
+        // the channel, and said "OBS is already streaming..." after Stop had
+        // stopped OBS. A Stop that went ahead now ends Go live at its next
+        // step, quietly: Stop's own words are the ones left.
+        var stops = Volatile.Read(ref _stopsGoneAhead);
+        bool StopCame() => StreamNightRules.StopCameDuringGoLive(stops, Volatile.Read(ref _stopsGoneAhead));
+
+        void EndForStop() => StepStopped(GoLiveStoppedByStop);
+
         if (!await GetReadyAsync(token, goingLive: true))
         {
             return;
         }
 
+        if (StopCame())
+        {
+            EndForStop();
+            return;
+        }
+
         var obs = _p.Obs();
         var status = obs?.Status ?? ObsStatus.Off;
+
+        // Bug hunt 30 N3: OBS read as streaming at the start (so its key was
+        // never checked) and not streaming now must not be started from here.
+        bool ObsStoppedSince() => status.Streaming && obs?.Status.Streaming != true;
 
         if (TierTwo && _p.YouTube() is { } api)
         {
@@ -1302,9 +1340,23 @@ internal sealed class StreamNightFlow
             // go in before Go live lets go of it for a new broadcast.
             await WriteOwedChaptersAsync(token);
 
+            // Bug hunt 30 N3: no broadcast is made after a Stop went ahead.
+            if (StopCame())
+            {
+                EndForStop();
+                return;
+            }
+
             Step(StreamRun.Id.Broadcast);
             SayLive("Making tonight's broadcast on YouTube...");
-            var ready = await Task.Run(() => night.GoLiveAsync(token, press), token);
+            var ready = await Task.Run(() => night.GoLiveAsync(token, press, StopCame), token);
+
+            // Bug hunt 30 N3: a Stop that went ahead meanwhile ends what was made (or is ending it now).
+            if (StopCame())
+            {
+                EndForStop();
+                return;
+            }
 
             if (!ready)
             {
@@ -1342,7 +1394,27 @@ internal sealed class StreamNightFlow
                 _screen.SayYouTube(note);
             }
 
+            if (ObsStoppedSince())
+            {
+                StepStopped(ObsStoppedDuringGoLive);
+                SayLive(ObsStoppedDuringGoLive);
+                return;
+            }
+
             await StartObsForGoLiveAsync(obs, status, token, Then(note ?? string.Empty, "YouTube goes live a few seconds after OBS starts sending; the piece takes the video by itself."));
+            return;
+        }
+
+        if (StopCame())
+        {
+            EndForStop();
+            return;
+        }
+
+        if (ObsStoppedSince())
+        {
+            StepStopped(ObsStoppedDuringGoLive);
+            SayLive(ObsStoppedDuringGoLive);
             return;
         }
 
@@ -1814,6 +1886,8 @@ internal sealed class StreamNightFlow
         {
             return false;
         }
+
+        Interlocked.Increment(ref _stopsGoneAhead); // Bug hunt 30 N3: a Go live still working stops where it is.
 
         // Bug hunt 29 #Y8: a test still running ends first, and its tidy-up
         // (OBS's test stream stopped, its piece marked a test) is done before
@@ -2876,6 +2950,22 @@ internal static class StreamNightRules
     /// </summary>
     internal static bool LetsGoOfTheNight(YouTubeNightState? state, bool guardSaysGone, bool pieceOpen) =>
         state == YouTubeNightState.QuotaGone && !guardSaysGone && !pieceOpen;
+
+    /// <summary>
+    /// Whether tonight's broadcast is on its way or live, so the channel and
+    /// the sign-in mustn't change under it (StreamNightFlow.YouTubeBusy): also
+    /// a night saying the allowance is gone while a piece of tonight's stream
+    /// is open (bug hunt 30 N1). Pure.
+    /// </summary>
+    internal static bool YouTubeBusyFor(YouTubeNightState? state, bool pieceOpen) =>
+        state is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live
+        || (state == YouTubeNightState.QuotaGone && pieceOpen);
+
+    /// <summary>
+    /// Whether a Stop went ahead since Go live began (bug hunt 30 N3):
+    /// <paramref name="stopsAtStart"/> is the count Go live began with. Pure.
+    /// </summary>
+    internal static bool StopCameDuringGoLive(int stopsAtStart, int stopsNow) => stopsNow != stopsAtStart;
 
     /// <summary>What the Stream page does when YouTube says the open piece's video has ended.</summary>
     internal enum EndedStep
