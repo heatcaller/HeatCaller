@@ -93,6 +93,17 @@ public sealed class NextEditionTests
     }
 
     [Fact]
+    public void The_relay_deploys_to_a_fly_app_of_its_own()
+    {
+        // WHY (2 Dec 2026, Asher: "let's spin up the new fly app"): a deploy
+        // from next to heatcaller-relay would put 2.0 on every beta club's phones.
+        var fly = File.ReadAllText(Path.Combine(RepoRoot, "relay", "fly.toml"));
+
+        Assert.Contains("app = 'heatcaller-relay-next'", fly, StringComparison.Ordinal);
+        Assert.DoesNotContain("app = 'heatcaller-relay'", fly, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void It_moves_no_old_data_into_its_own_folders() =>
         // The move from the GridCaller-era folders is the beta's to make.
         Assert.True(AppDataMigration.Run());

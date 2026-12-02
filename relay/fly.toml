@@ -4,7 +4,11 @@
 # See https://fly.io/docs/reference/configuration/ for information about how to use this file.
 #
 
-app = 'heatcaller-relay'
+# NEXT BRANCH (2 Dec 2026, Asher: "let's spin up the new fly app"): the 2.0
+# relay is a Fly app of its own, so nothing deployed from next ever reaches a
+# beta club's phones. Beta deploys go out from main to heatcaller-relay. Part
+# of the keep-apart set with HeatCaller.Timing/Edition.cs; reverted at cutover.
+app = 'heatcaller-relay-next'
 primary_region = 'ewr'
 
 [build]
