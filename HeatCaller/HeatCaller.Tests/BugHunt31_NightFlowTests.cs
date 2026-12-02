@@ -580,6 +580,24 @@ public sealed class BugHunt31_NightFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task BugHunt31_NL3_A_go_live_with_no_answer_after_a_restart_still_holds_the_test()
+    {
+        await StoppedStillBoundAsync();
+        var again = Night();
+        await again.ResumeAsync(CancellationToken.None);
+
+        // Go live clears the hold in memory, then YouTube doesn't answer.
+        _google.On(IsGetById, _ => FakeGoogle.Json(FakeGoogle.Error(503, "backendError"), HttpStatusCode.ServiceUnavailable));
+        _google.On(s => s.Method == HttpMethod.Get && s.Path.EndsWith("/liveBroadcasts"),
+            _ => FakeGoogle.Json(FakeGoogle.Error(503, "backendError"), HttpStatusCode.ServiceUnavailable));
+        await again.GoLiveAsync(CancellationToken.None);
+        Assert.False(again.StillBound);
+
+        // The marked record still holds it.
+        Assert.NotEqual(YouTubeStreamHold.Free, await HoldAsync(again));
+    }
+
+    [Fact]
     public async Task BugHunt31_NL3_After_a_restart_the_hold_goes_once_youtube_lets_go()
     {
         await StoppedStillBoundAsync();

@@ -1485,7 +1485,12 @@ internal sealed class YouTubeNight
                 return YouTubeStreamHold.Free;
             }
 
-            var id = _stillBoundId ?? (StreamNightRules.HoldsTheStream(Broadcast) ? Broadcast!.Id : null);
+            // Bug hunt 31 lookback NL3: the marked record too, so a Go live
+            // after a restart that cleared the hold in memory and then got no
+            // answer doesn't let the test start the broadcast still bound.
+            var id = _stillBoundId
+                ?? (StreamNightRules.HoldsTheStream(Broadcast) ? Broadcast!.Id : null)
+                ?? (_store.Load() is { StoppedStillBound: true, BroadcastId.Length: > 0 } marked && !AnotherChannels(marked.ChannelId, _plan.ChannelId) ? marked.BroadcastId : null);
 
             if (id is null)
             {
