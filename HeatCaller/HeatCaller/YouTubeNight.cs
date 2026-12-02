@@ -1441,7 +1441,7 @@ internal sealed class YouTubeNight
         }
         catch (YouTubeException ex)
         {
-            Said(ex);
+            Said(ex, stopPressed: true);
             return false;
         }
         finally
@@ -1559,7 +1559,8 @@ internal sealed class YouTubeNight
     /// HeatCaller's own wait said "waiting... before it asks again" after Go
     /// live, Stop and Schedule too, where nothing asks again.
     /// </param>
-    private void Said(YouTubeException ex, bool asksAgain = false)
+    /// <param name="stopPressed">The director's Stop was refused (bug hunt 30 lookback NL2).</param>
+    private void Said(YouTubeException ex, bool asksAgain = false, bool stopPressed = false)
     {
         switch (ex.Failure)
         {
@@ -1573,7 +1574,7 @@ internal sealed class YouTubeNight
                 // night on its way or on air keeps its state now, with the
                 // allowance words; the first answer after YouTube's day turns
                 // puts the light back (Recovered).
-                var after = StateAfterQuota(State, Broadcast is not null);
+                var after = StateAfterQuota(State, Broadcast is not null, stopPressed);
 
                 if (after != State || Light != YouTubeLight.Amber || Words != YouTubeWords.QuotaGone)
                 {
@@ -1630,8 +1631,19 @@ internal sealed class YouTubeNight
     /// hunt 30 N1): a broadcast waiting for live or live stays so, as it is
     /// still on its way or on air; anything else is QuotaGone. Pure.
     /// </summary>
-    internal static YouTubeNightState StateAfterQuota(YouTubeNightState state, bool holdsBroadcast) =>
-        holdsBroadcast && state is YouTubeNightState.WaitingForLive or YouTubeNightState.Live ? state : YouTubeNightState.QuotaGone;
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 lookback NL2): a Stop refused for the
+    /// allowance kept a Live night Live too. Stop still stopped OBS and the
+    /// piece ended, but a Live night is always busy and never let go, so
+    /// Sign out, Switch channel, the Advanced sign-in details and Schedule
+    /// were refused for the rest of the night with nothing going out. A Stop
+    /// refused for the allowance leaves the night saying the allowance is
+    /// gone, as before N1: busy only while a piece of tonight's stream is
+    /// open (StreamNightRules.YouTubeBusyFor), the record kept so a later
+    /// Stop can still end the broadcast.
+    /// </remarks>
+    internal static YouTubeNightState StateAfterQuota(YouTubeNightState state, bool holdsBroadcast, bool stopPressed = false) =>
+        !stopPressed && holdsBroadcast && state is YouTubeNightState.WaitingForLive or YouTubeNightState.Live ? state : YouTubeNightState.QuotaGone;
 
     private void Set(YouTubeNightState state, YouTubeLight light, string? words)
     {

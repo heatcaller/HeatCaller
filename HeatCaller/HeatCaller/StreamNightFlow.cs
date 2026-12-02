@@ -1238,7 +1238,7 @@ internal sealed class StreamNightFlow
 
         // Bug hunt 30 N3: OBS read as streaming at the start (so its key was
         // never checked) and not streaming now must not be started from here.
-        bool ObsStoppedSince() => status.Streaming && obs?.Status.Streaming != true;
+        bool ObsStoppedSince() => StreamNightRules.ObsStoppedDuringGoLive(status.Streaming, obs?.Status);
 
         if (TierTwo && _p.YouTube() is { } api)
         {
@@ -2966,6 +2966,23 @@ internal static class StreamNightRules
     /// <paramref name="stopsAtStart"/> is the count Go live began with. Pure.
     /// </summary>
     internal static bool StopCameDuringGoLive(int stopsAtStart, int stopsNow) => stopsNow != stopsAtStart;
+
+    /// <summary>
+    /// Whether OBS, streaming when Go live began, has since said it stopped
+    /// (bug hunt 30 N3): only OBS on a connection that is up, having said
+    /// whether it streams, saying no. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 lookback NL1): this read any snapshot
+    /// not streaming as stopped. A dropped link reads not streaming
+    /// (ObsStatus.LinkGone), and so does a new connection before OBS has
+    /// answered, so a Wi-Fi blip during the YouTube calls ended Go live with
+    /// "OBS stopped streaming while Go live was working" over an OBS that
+    /// was still sending to the new broadcast. With the link down Go live
+    /// goes on as before and says OBS is already streaming.
+    /// </remarks>
+    internal static bool ObsStoppedDuringGoLive(bool streamingAtStart, ObsStatus? now) =>
+        streamingAtStart && now is { Connected: true, StreamKnown: true, Streaming: false };
 
     /// <summary>What the Stream page does when YouTube says the open piece's video has ended.</summary>
     internal enum EndedStep

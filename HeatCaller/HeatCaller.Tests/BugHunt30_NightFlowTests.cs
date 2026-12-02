@@ -13,6 +13,10 @@ namespace HeatCaller.Tests;
 ///    the next race state doesn't take OBS off it;
 /// N3 a Stop that went ahead while Go live was still working ends Go live:
 ///    no new broadcast, no OBS started, no "OBS is already streaming".
+/// Lookback (NL1-NL3): an OBS link that drops during Go live is not OBS
+/// stopping; a Stop refused for the allowance lets go of Sign out and Switch
+/// channel once nothing goes out; HeatCaller's own Be right back stays its own
+/// over a restart, and the page says whose it is.
 /// </summary>
 public sealed class BugHunt30_NightFlowTests
 {
@@ -169,6 +173,52 @@ public sealed class BugHunt30_NightFlowTests
     public void BugHunt30_N1_No_night_is_not_busy() =>
         Assert.False(StreamNightRules.YouTubeBusyFor(null, pieceOpen: true));
 
+    // ================================================================ NL2: Stop refused for the allowance
+
+    [Fact]
+    public void BugHunt30_NL2_A_stop_refused_for_the_allowance_leaves_the_night_saying_so()
+    {
+        // Before: Live stayed Live, always busy and never let go.
+        Assert.Equal(YouTubeNightState.QuotaGone, YouTubeNight.StateAfterQuota(YouTubeNightState.Live, holdsBroadcast: true, stopPressed: true));
+        Assert.Equal(YouTubeNightState.QuotaGone, YouTubeNight.StateAfterQuota(YouTubeNightState.WaitingForLive, holdsBroadcast: true, stopPressed: true));
+
+        // The tick's own refusal still keeps a live night live (N1).
+        Assert.Equal(YouTubeNightState.Live, YouTubeNight.StateAfterQuota(YouTubeNightState.Live, holdsBroadcast: true));
+    }
+
+    [Fact]
+    public async Task BugHunt30_NL2_Stop_refused_for_the_allowance_is_not_busy_once_nothing_goes_out_and_a_later_stop_still_ends_it()
+    {
+        SavedTonight();
+        YouTubeHasB1Live();
+        var night = Night();
+        Assert.True(await night.ResumeAsync(CancellationToken.None));
+        Assert.Equal(YouTubeNightState.Live, night.State);
+
+        _http.Guard.QuotaUsedUp();
+
+        // The tick's refusal keeps it live and busy while the stream goes out.
+        await TickForAsync(night, TimeSpan.FromMinutes(11));
+        Assert.Equal(YouTubeNightState.Live, night.State);
+        Assert.True(StreamNightRules.YouTubeBusyFor(night.State, pieceOpen: true));
+
+        // The director presses Stop: YouTube's side is refused, OBS stops and the piece ends.
+        Assert.False(await night.StopAsync(CancellationToken.None));
+        Assert.Equal(YouTubeNightState.QuotaGone, night.State);
+        Assert.Equal(YouTubeWords.QuotaGone, night.Words);
+        Assert.True(StreamNightRules.YouTubeBusyFor(night.State, pieceOpen: true));
+        Assert.False(StreamNightRules.YouTubeBusyFor(night.State, pieceOpen: false));
+
+        // The record stays, so Stop after YouTube's day turns still ends the broadcast.
+        Assert.Equal("b1", _store.Record!.BroadcastId);
+        _http.Guard.Reset();
+        _google.On(s => s.Method == HttpMethod.Post && s.Path.EndsWith("/liveBroadcasts/transition"),
+            _ => FakeGoogle.Json(BroadcastJson("b1", "complete", Title, "stream-1")));
+        Assert.True(await night.StopAsync(CancellationToken.None));
+        Assert.Equal(YouTubeNightState.Ended, night.State);
+        Assert.Equal(1, _google.Count(HttpMethod.Post, "/liveBroadcasts/transition"));
+    }
+
     // ================================================================ N2: Be right back after a restart
 
     [Theory]
@@ -214,11 +264,74 @@ public sealed class BugHunt30_NightFlowTests
         var setup = File.ReadAllText(Path.Combine(RepoRoot, "HeatCaller", "HeatCaller", "MainForm.StreamSetup.cs"));
         var at = setup.IndexOf("_notShownProgramScene is { } seenScene && status.StreamAndRecordKnown", StringComparison.Ordinal);
         Assert.True(at > 0);
-        var block = setup.Substring(at, 2000);
+        var block = setup.Substring(at, 3500);
 
         Assert.Contains("if (BeRightBackTakenUpAtStart(seenScene, status.Streaming, Flow.BeRightBack, _brbLookedAtStart))", block);
         Assert.Contains("Flow.SetBeRightBack(true);", block);
         Assert.Contains("_brbLookedAtStart = true;", block);
+    }
+
+    // ================================================================ NL3: HeatCaller's own Be right back over a restart
+
+    private static readonly DateTime Now = new(2026, 11, 12, 20, 0, 0, DateTimeKind.Utc);
+
+    [Theory]
+    // HeatCaller put it on ten minutes into a stream that has run half an hour: its own.
+    [InlineData(-10.0, 30.0, true, true)]
+    // Before: every one was the director's.
+    [InlineData(-29.5, 30.0, true, true)]
+    // A note from before this stream began: an earlier stream's, the director's.
+    [InlineData(-45.0, 30.0, true, false)]
+    // Automatic Be right back turned off since: the director's.
+    [InlineData(-10.0, 30.0, false, false)]
+    // OBS not saying how long it has streamed: the director's.
+    [InlineData(-10.0, 0.0, true, false)]
+    public void BugHunt30_NL3_Be_right_back_on_air_after_a_restart_is_heatcallers_own_only_by_its_note_for_this_stream(
+        double noteMinutes, double streamingMinutes, bool autoOn, bool ours) =>
+        Assert.Equal(ours, MainForm.AutoBeRightBackOursAtStart(Now.AddMinutes(noteMinutes), Now, TimeSpan.FromMinutes(streamingMinutes), autoOn));
+
+    [Fact]
+    public void BugHunt30_NL3_No_note_is_the_directors() =>
+        Assert.False(MainForm.AutoBeRightBackOursAtStart(null, Now, TimeSpan.FromMinutes(30), autoRuleOn: true));
+
+    [Fact]
+    public void BugHunt30_NL3_Heatcallers_own_after_a_restart_comes_off_by_itself_when_the_picture_is_back() =>
+        Assert.True(StreamPageLayout.BackToTheRaceByItself(beRightBackOn: true,
+            heatCallerPutItOn: MainForm.AutoBeRightBackOursAtStart(Now.AddMinutes(-5), Now, TimeSpan.FromMinutes(20), autoRuleOn: true),
+            StreamChain.Picture.Moving));
+
+    [Fact]
+    public void BugHunt30_NL3_The_note_is_kept_with_the_flag_and_read_at_the_first_look_and_the_page_says_whose()
+    {
+        var page = File.ReadAllText(Path.Combine(RepoRoot, "HeatCaller", "HeatCaller", "MainForm.StreamPage.cs"));
+        Assert.Contains("ObsRecordingNote.Write(AutoBrbNotePath, value ? DateTime.UtcNow : null);", page);
+
+        var setup = File.ReadAllText(Path.Combine(RepoRoot, "HeatCaller", "HeatCaller", "MainForm.StreamSetup.cs"));
+        var at = setup.IndexOf("if (BeRightBackTakenUpAtStart(seenScene", StringComparison.Ordinal);
+        Assert.True(at > 0);
+        var block = setup.Substring(at, 1500);
+        Assert.Contains("AutoBeRightBackOursAtStart(ObsRecordingNote.Read(AutoBrbNotePath), DateTime.UtcNow, status.Duration, _settings.StreamAutoBeRightBack)", block);
+        Assert.Contains("_autoBrbOn = ours;", block);
+        Assert.Contains("SayLive(ours ? BeRightBackKeptOurs : BeRightBackKeptDirectors);", block);
+        Assert.Contains("Back to the race", MainForm.BeRightBackKeptDirectors);
+    }
+
+    [Fact]
+    public void BugHunt30_NL3_The_note_on_disk_reads_back_and_goes()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "hc-h30-nl3-" + Guid.NewGuid().ToString("N"), "obs-auto-brb.txt");
+
+        try
+        {
+            ObsRecordingNote.Write(path, Now);
+            Assert.Equal(Now, ObsRecordingNote.Read(path));
+            ObsRecordingNote.Write(path, null);
+            Assert.Null(ObsRecordingNote.Read(path));
+        }
+        finally
+        {
+            try { Directory.Delete(Path.GetDirectoryName(path)!, recursive: true); } catch (IOException) { }
+        }
     }
 
     private static string RepoRoot
@@ -242,6 +355,25 @@ public sealed class BugHunt30_NightFlowTests
     }
 
     // ================================================================ N3: Stop while Go live is still working
+
+    [Fact]
+    public void BugHunt30_NL1_Only_obs_saying_on_a_live_link_that_it_stopped_is_stopped()
+    {
+        var heardStopped = new ObsStatus { Connected = true, StreamKnown = true, Streaming = false };
+
+        Assert.True(StreamNightRules.ObsStoppedDuringGoLive(true, heardStopped));
+
+        // Before: the link dropping (LinkGone) read as OBS stopping.
+        Assert.False(StreamNightRules.ObsStoppedDuringGoLive(true, new ObsStatus { Connected = true, StreamKnown = true, Streaming = true }.LinkGone()));
+
+        // Reconnected, OBS not heard yet.
+        Assert.False(StreamNightRules.ObsStoppedDuringGoLive(true, new ObsStatus { Connected = true, StreamKnown = false, Streaming = false }));
+
+        // Still streaming, no OBS at all, or not streaming when Go live began.
+        Assert.False(StreamNightRules.ObsStoppedDuringGoLive(true, heardStopped with { Streaming = true }));
+        Assert.False(StreamNightRules.ObsStoppedDuringGoLive(true, null));
+        Assert.False(StreamNightRules.ObsStoppedDuringGoLive(false, heardStopped));
+    }
 
     [Theory]
     [InlineData(0, 0, false)]

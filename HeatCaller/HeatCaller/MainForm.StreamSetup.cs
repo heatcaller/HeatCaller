@@ -1039,8 +1039,21 @@ public sealed partial class MainForm
                 // director takes it off with Back to the race, as before.
                 if (BeRightBackTakenUpAtStart(seenScene, status.Streaming, Flow.BeRightBack, _brbLookedAtStart))
                 {
+                    // WHY (1 Dec 2026, bug hunt 30 lookback NL3): every one was
+                    // taken up as the director's, HeatCaller's own for a frozen
+                    // camera too, so the race never came back by itself when the
+                    // picture did, and only a log line said so. HeatCaller's own,
+                    // by its note, stays its own; either way the page says which.
+                    var ours = AutoBeRightBackOursAtStart(ObsRecordingNote.Read(AutoBrbNotePath), DateTime.UtcNow, status.Duration, _settings.StreamAutoBeRightBack);
+                    _autoBrbOn = ours;
+                    _autoBrbDone |= ours;
                     Flow.SetBeRightBack(true);
-                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] OBS was still on Be right back, so HeatCaller holds it there until Back to the race is pressed.");
+                    SayLive(ours ? BeRightBackKeptOurs : BeRightBackKeptDirectors);
+                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] OBS was still on Be right back: {(ours ? "HeatCaller's own" : "held until Back to the race")}.");
+                }
+                else if (!_brbLookedAtStart && !_autoBrbOn)
+                {
+                    ForgetAutoBrbNote(); // Bug hunt 30 lookback NL3: a note from an earlier stream goes.
                 }
 
                 _brbLookedAtStart = true;
@@ -1387,6 +1400,28 @@ public sealed partial class MainForm
     /// </summary>
     internal static bool BeRightBackTakenUpAtStart(string? programScene, bool streaming, bool held, bool lookedBefore) =>
         !lookedBefore && streaming && !held && programScene == ObsSetupPlan.BeRightBack;
+
+    /// <summary>What the page says when Be right back HeatCaller put on before a restart is still on air (bug hunt 30 lookback NL3).</summary>
+    internal const string BeRightBackKeptOurs = "OBS is still on Be right back from before HeatCaller restarted. HeatCaller puts the race back on when the camera picture's back.";
+
+    /// <summary>What the page says when the director's Be right back is still on air after a restart (bug hunt 30 lookback NL3).</summary>
+    internal const string BeRightBackKeptDirectors = "OBS is still on Be right back from before HeatCaller restarted. It stays on until you press Back to the race.";
+
+    /// <summary>How far a note's time may sit outside the stream OBS is sending and still be about it (bug hunt 30 lookback NL3).</summary>
+    internal static readonly TimeSpan AutoBrbNoteSlack = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Whether Be right back found on air at the first look is HeatCaller's
+    /// own, put on for a frozen camera before a restart (bug hunt 30 lookback
+    /// NL3): its note is there, written while the stream OBS is sending now
+    /// was going (now less OBS's outputDuration), and automatic Be right
+    /// back is still on. Anything else is the director's: only Back to the
+    /// race takes it off (bug hunt 26 #25). Not known how long OBS has been
+    /// streaming: the director's. Pure.
+    /// </summary>
+    internal static bool AutoBeRightBackOursAtStart(DateTime? noteUtc, DateTime nowUtc, TimeSpan obsStreamingFor, bool autoRuleOn) =>
+        autoRuleOn && noteUtc is { } at && obsStreamingFor > TimeSpan.Zero
+        && at >= nowUtc - obsStreamingFor - AutoBrbNoteSlack && at <= nowUtc + AutoBrbNoteSlack;
 
     /// <summary>
     /// When the once-a-minute look is next due (bug hunt 26 #2/#21,
