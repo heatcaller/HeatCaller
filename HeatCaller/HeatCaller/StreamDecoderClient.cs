@@ -103,7 +103,7 @@ public sealed class StreamDecoderClient : IDisposable
     /// </param>
     public StreamDecoderClient(string? captureFolder = null)
     {
-        _captureFolder = captureFolder ?? Path.Combine(Path.GetTempPath(), "HeatCaller", "decoder-capture");
+        _captureFolder = captureFolder ?? Path.Combine(Path.GetTempPath(), Edition.FolderName, "decoder-capture");
     }
 
     /// <summary>

@@ -315,7 +315,7 @@ public static class BackupService
     /// </summary>
     internal static string LocalOnlyBackupFolder => Path.Combine(
         Path.GetDirectoryName(Path.GetFullPath(DataDirectory).TrimEnd(Path.DirectorySeparatorChar))!,
-        "HeatCaller Backups (this PC only)");
+        Edition.DocumentsName("HeatCaller Backups (this PC only)"));
 
     /// <summary>
     /// Where each cloud service's sync folder is, for a test that must not

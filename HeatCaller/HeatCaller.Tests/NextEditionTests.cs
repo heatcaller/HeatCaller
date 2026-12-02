@@ -63,6 +63,28 @@ public sealed class NextEditionTests
         Assert.Equal(AppPaths.FolderName, AppDataMigration.DataFolderName);
     }
 
+    [Theory]
+    [InlineData("HeatCaller Backups", "HeatCaller Next Backups")]
+    [InlineData("HeatCaller Results", "HeatCaller Next Results")]
+    [InlineData("HeatCaller Race Audio", "HeatCaller Next Race Audio")]
+    [InlineData("HeatCaller Backups (this PC only)", "HeatCaller Next Backups (this PC only)")]
+    [InlineData("HeatCaller Next Backups", "HeatCaller Next Backups")]
+    [InlineData("Highlights", "Highlights")]
+    public void A_folder_the_beta_names_in_Documents_gets_the_previews_own_name(string beta, string next) =>
+        Assert.Equal(next, Edition.DocumentsName(beta));
+
+    [Fact]
+    public void Backups_results_and_race_audio_never_land_in_the_betas_Documents_folders()
+    {
+        // WHY (2 Dec 2026, setting up next): these are typed where they are
+        // used, and a preview first backed up into the beta's own folder.
+        Assert.EndsWith("HeatCaller Next Backups", BackupService.DefaultBackupFolder, StringComparison.Ordinal);
+        Assert.EndsWith("HeatCaller Next Race Audio", RaceAudioStore.DefaultFolder, StringComparison.Ordinal);
+        Assert.EndsWith("HeatCaller Next Backups (this PC only)", BackupService.LocalOnlyBackupFolder, StringComparison.Ordinal);
+        Assert.Equal(AppDataMigration.BackupsFolderName, Edition.DocumentsName("HeatCaller Backups"));
+        Assert.Equal(AppDataMigration.ResultsFolderName, Edition.DocumentsName("HeatCaller Results"));
+    }
+
     [Fact]
     public void It_can_run_while_the_beta_is_open_and_leaves_the_betas_obs_scenes_alone()
     {

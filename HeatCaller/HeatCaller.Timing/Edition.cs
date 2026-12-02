@@ -59,4 +59,28 @@ public static class Edition
 
     /// <summary>HeatCaller's own OBS scene collection. The beta's is "HeatCaller".</summary>
     public const string ObsCollection = "HeatCaller Next";
+
+    /// <summary>
+    /// The 2.0 preview's name for a folder the beta calls "HeatCaller ..." in
+    /// Documents or beside the data folder: "HeatCaller Backups" becomes
+    /// "HeatCaller Next Backups", "HeatCaller Race Audio" becomes "HeatCaller
+    /// Next Race Audio". Any other name is left as it is.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, setting up next): the backups, results, previews and
+    /// race-audio folders are each typed into the code where they are used
+    /// (BackupService, RaceControlControl, MainForm.Commentary, RaceAudioStore),
+    /// so a 2.0 preview backed up into the beta's own backups folder, where
+    /// pruning would delete the beta's backups to make room. They all pass
+    /// through Rehearsal.DocumentsFolder, which now passes them through this,
+    /// so a folder a future main merge adds is covered without a change here.
+    /// </remarks>
+    public static string DocumentsName(string betaName) =>
+        betaName.StartsWith(BetaPrefix, StringComparison.Ordinal) && !betaName.StartsWith(NextPrefix, StringComparison.Ordinal)
+            ? NextPrefix + betaName[BetaPrefix.Length..]
+            : betaName;
+
+    private const string BetaPrefix = "HeatCaller ";
+
+    private const string NextPrefix = "HeatCaller Next ";
 }

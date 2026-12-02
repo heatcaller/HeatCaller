@@ -75,7 +75,9 @@ internal static class Rehearsal
     /// Backups", "HeatCaller Results" - or, in a rehearsal, the same name
     /// under the rehearsal's own folder.
     /// </summary>
-    public static string DocumentsFolder(string name) => AppPaths.IsRehearsal
+    public static string DocumentsFolder(string name) => DocumentsFolderFor(Edition.DocumentsName(name));
+
+    private static string DocumentsFolderFor(string name) => AppPaths.IsRehearsal
         ? Path.Combine(Folder, name)
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), name);
 

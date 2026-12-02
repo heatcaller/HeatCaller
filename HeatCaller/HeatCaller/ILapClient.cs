@@ -191,7 +191,7 @@ public sealed class ILapClient : IDisposable
     /// </summary>
     public ILapClient(string? captureFolder = null)
     {
-        _captureFolder = captureFolder ?? Path.Combine(Path.GetTempPath(), "HeatCaller", "ilap-capture");
+        _captureFolder = captureFolder ?? Path.Combine(Path.GetTempPath(), Edition.FolderName, "ilap-capture");
     }
 
     private string CapturePath => Path.Combine(

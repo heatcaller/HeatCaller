@@ -119,7 +119,7 @@ public sealed class RehearsalTests : IDisposable
         Assert.False(AppPaths.IsRehearsal);
 
         Assert.Equal(
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HeatCaller Backups"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Edition.DocumentsName("HeatCaller Backups")),
             BackupService.DefaultBackupFolder);
     }
 }
