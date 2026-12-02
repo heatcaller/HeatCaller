@@ -800,6 +800,7 @@ internal sealed class YouTubeNight
         // one. The caller's is used now, so the whole of one Go live is one
         // press: still one fresh send for each call name, and no more.
         press ??= new DirectorsPress();
+        _stillBoundId = null; // Bug hunt 31 N4: Go live means to put it on air.
 
         // WHY (1 Dec 2026, bug hunt 29 lookback): only FindOrMake cleared the
         // note, and Go live pressed again on a night already Live returns
@@ -1054,8 +1055,28 @@ internal sealed class YouTubeNight
 
             try
             {
-                Broadcast = await _api.UpdateBroadcastAsync(broadcast, wanted, UpdateStartFor(broadcast, null, googleNow), ct, new DirectorsPress()).ConfigureAwait(false);
-                return YouTubeWords.PrivacyChanged(broadcast.PrivacyStatus, wanted);
+                // WHY (1 Dec 2026, bug hunt 31 N2): the update sent back the
+                // title and description HeatCaller last read, maybe at going
+                // live hours before, and an update wipes what it isn't given:
+                // sponsor links or a new title typed in YouTube Studio since
+                // were undone without a word. Read fresh just before, and
+                // sent only if the fresh copy still needs the change.
+                var press = new DirectorsPress();
+
+                if (await _api.GetBroadcastAsync(broadcast.Id, ct, press).ConfigureAwait(false) is not { IsOver: false } fresh)
+                {
+                    return null;
+                }
+
+                if (!MatchAgainstPlan(fresh, _plan, null, LatencyNotTaken).SendPrivacy)
+                {
+                    Broadcast = fresh;
+                    return null;
+                }
+
+                broadcast = fresh;
+                Broadcast = await _api.UpdateBroadcastAsync(fresh, wanted, UpdateStartFor(fresh, null, googleNow), ct, press).ConfigureAwait(false);
+                return YouTubeWords.PrivacyChanged(fresh.PrivacyStatus, wanted);
             }
             catch (YouTubeException)
             {
@@ -1386,6 +1407,65 @@ internal sealed class YouTubeNight
     // ---- Stop (S5.7) ----
 
     /// <summary>
+    /// Stop left tonight's broadcast Upcoming and YouTube wouldn't let go of
+    /// its stream, so anything sent on the club's key would put it on air
+    /// (bug hunt 31 N4). Test the stream is held while it is (asking YouTube
+    /// again first, LetGoOfTheStreamAsync); Go live clears it.
+    /// </summary>
+    public bool StillBound => _stillBoundId is not null;
+
+    private volatile string? _stillBoundId;
+
+    /// <summary>
+    /// Asks YouTube again to let go of the stream of the broadcast Stop left
+    /// Upcoming (bug hunt 31 N4), before Test the stream. True when nothing
+    /// is held any more: let go now, deleted in YouTube Studio, or over.
+    /// </summary>
+    public async Task<bool> LetGoOfTheStreamAsync(CancellationToken ct)
+    {
+        if (_stillBoundId is not { } id)
+        {
+            return true;
+        }
+
+        await _busy.WaitAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            var press = new DirectorsPress();
+            var now = await _api.GetBroadcastAsync(id, ct, press).ConfigureAwait(false);
+
+            if (now is not null && !now.IsOver && !now.IsOnAir && now.BoundStreamId is { Length: > 0 })
+            {
+                now = await _api.UnbindAsync(id, ct, press).ConfigureAwait(false);
+            }
+
+            if (!StillHeldAfterStop(now))
+            {
+                _stillBoundId = null;
+            }
+        }
+        catch (YouTubeException)
+        {
+            // Still held: the test waits, and says so.
+        }
+        finally
+        {
+            _busy.Release();
+        }
+
+        return _stillBoundId is null;
+    }
+
+    /// <summary>
+    /// Whether a broadcast YouTube gave back still holds the club's stream,
+    /// so a stream sent on the club's key would start it (bug hunt 31 N4).
+    /// Gone or over holds nothing. Pure.
+    /// </summary>
+    internal static bool StillHeldAfterStop(YouTubeBroadcast? now) =>
+        now is { IsOver: false } && (now.IsOnAir || now.BoundStreamId is { Length: > 0 });
+
+    /// <summary>
     /// Ends tonight's broadcast. One that never went live is left on the
     /// channel as Upcoming, and the page says so. True when nothing is left
     /// on air. The caller stops OBS too when ObsStartStopWithGoLive is on.
@@ -1431,6 +1511,30 @@ internal sealed class YouTubeNight
                 else
                 {
                     words = YouTubeWords.NeverWentLive;
+
+                    // WHY (1 Dec 2026, bug hunt 31 N4): left bound to the
+                    // club's stream, set to start and stop by itself, so a
+                    // Test the stream after Stop put tonight's broadcast on
+                    // air under tonight's title and YouTube ended it when the
+                    // test stopped. Let go of its stream; Go live binds it
+                    // again. If YouTube won't, the test is held (StillBound).
+                    if (now.BoundStreamId is { Length: > 0 })
+                    {
+                        try
+                        {
+                            var unbound = await _api.UnbindAsync(now.Id, ct, press).ConfigureAwait(false);
+                            _stillBoundId = StillHeldAfterStop(unbound) ? now.Id : null;
+
+                            if (!yesterdays && Broadcast is { } mine && mine.Id == now.Id)
+                            {
+                                Broadcast = mine with { BoundStreamId = unbound.BoundStreamId };
+                            }
+                        }
+                        catch (YouTubeException)
+                        {
+                            _stillBoundId = now.Id;
+                        }
+                    }
                 }
             }
 

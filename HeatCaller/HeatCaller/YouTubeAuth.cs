@@ -245,6 +245,22 @@ internal sealed class YouTubeAuth : IYouTubeAccess
     internal static bool StillTheSavedSignIn(string? savedNow, string askedWith) =>
         savedNow is { Length: > 0 } && string.Equals(savedNow, askedWith, StringComparison.Ordinal);
 
+    /// <summary>
+    /// Whether Google's refusal of a refresh means the saved sign-in can
+    /// never work again, so it is deleted and the page signed out (bug hunt
+    /// 27 M6): dropped by Google (invalid_grant), or made for other sign-in
+    /// details than the ones saved under Advanced now (unauthorized_client).
+    /// Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 N3): only invalid_grant signed out. A
+    /// club that saved its own Google sign-in details (or cleared them)
+    /// while signed in kept a sign-in Google refuses for the new details:
+    /// the card still said "Signed in as ...", Sign in with YouTube stayed
+    /// hidden, and every Go live said "Sign in to YouTube again".
+    /// </remarks>
+    internal static bool RefusalDropsTheSignIn(string reason) => reason is "invalid_grant" or "unauthorized_client";
+
     // A current access token, or null when the sign-in changed while Google was asked.
     private async Task<string?> TryRefreshAsync(CancellationToken ct, DirectorsPress? press)
     {
@@ -269,7 +285,7 @@ internal sealed class YouTubeAuth : IYouTubeAccess
                 ["grant_type"] = "refresh_token",
             }, mayRetry: true, ct, press).ConfigureAwait(false);
         }
-        catch (YouTubeException ex) when (ex.Reason == "invalid_grant")
+        catch (YouTubeException ex) when (RefusalDropsTheSignIn(ex.Reason))
         {
             // Google has dropped it: keeping it would only fail again.
             // WHY (30 Nov 2026, bug hunt 27 M6): deleted only if it is still

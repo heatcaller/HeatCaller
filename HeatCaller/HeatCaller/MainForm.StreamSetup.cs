@@ -1388,8 +1388,8 @@ public sealed partial class MainForm
     /// </summary>
     internal static bool AutoBeRightBackGoesOn(bool ruleSaysGo, bool onAlready) => ruleSaysGo && !onAlready;
 
-    // Bug hunt 30 N2 (1 Dec 2026): whether this run has had its first look at OBS's program scene. Window's thread only.
-    private bool _brbLookedAtStart;
+    // Bug hunt 30 N2 (1 Dec 2026): whether this run has had its first look at OBS's program scene. Set on the window's thread and by the camera watch (bug hunt 31 N1).
+    private volatile bool _brbLookedAtStart;
 
     /// <summary>
     /// Whether Be right back already on air is taken up at the first look at
@@ -2063,6 +2063,14 @@ public sealed partial class MainForm
         var watchNight = StreamTonight.NightOf(DateTime.UtcNow);
         var (preLiveDone, readScene) = StreamWiring.PreLiveAfterWatch(PreLiveDecidedNow(watchNight), cameraShown);
         PreLiveDecidedNight = StreamWiring.PreLiveNightAfter(preLiveDone, watchNight);
+
+        // WHY (1 Dec 2026, bug hunt 31 N1): the first look was marked only
+        // where OBS's scene was read, which is only with the camera not
+        // shown. Started on a race scene, it was never marked, so a Wi-Fi
+        // blip later with Be right back picked in OBS's own window counted
+        // as the first look, and the page said "from before HeatCaller
+        // restarted" when it hadn't. The camera shown is a first look too.
+        _brbLookedAtStart = StreamWiring.BeRightBackLookedAfterWatch(_brbLookedAtStart, cameraShown);
 
         if (cameraShown == false)
         {

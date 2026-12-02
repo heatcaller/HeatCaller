@@ -2196,6 +2196,21 @@ internal sealed class StreamNightFlow
             return;
         }
 
+        // WHY (1 Dec 2026, bug hunt 31 N4): the test never looked at tonight's
+        // broadcast. Go live had bound it to the club's key, set to start and
+        // stop by itself, so a test with it still waiting (OBS failed to
+        // start, or Stop before it went live) put it on air under tonight's
+        // title, and YouTube ended it when the test stopped.
+        // Held by Stop: YouTube is asked again first, so one it let go of
+        // since, or deleted in YouTube Studio, doesn't hold the test all night.
+        var stillBound = _night is { StillBound: true } bound && !await bound.LetGoOfTheStreamAsync(token);
+
+        if (StreamNightRules.TestHeldFor(_night?.State, stillBound) is { } held)
+        {
+            SayLive(held);
+            return;
+        }
+
         // L23: the test hides the open piece from phones while it runs.
         if (tonight.Pieces.LastOrDefault() is { EndedUtc: null, Test: false, VideoId.Length: > 0 }
             && !_screen.Confirm(
@@ -3024,6 +3039,23 @@ internal static class StreamNightRules
     internal static bool YouTubeBusyFor(YouTubeNightState? state, bool pieceOpen) =>
         state is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live
         || (state == YouTubeNightState.QuotaGone && pieceOpen);
+
+    /// <summary>
+    /// Why Test the stream is held, or null when it may run (bug hunt 31 N4):
+    /// tonight's broadcast is being made or waits on YouTube for the club's
+    /// stream, or Stop couldn't get YouTube to let go of it. A test sends on
+    /// that stream, and would put tonight's broadcast on air. Pure.
+    /// </summary>
+    internal static string? TestHeldFor(YouTubeNightState? state, bool stillBound) =>
+        state is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive ? TestWaitsForStop
+        : stillBound ? TestWaitsForStudio
+        : null;
+
+    internal const string TestWaitsForStop =
+        "Tonight's broadcast on YouTube is waiting for the stream, so a test now would put it on air. Press Stop first, then Test the stream.";
+
+    internal const string TestWaitsForStudio =
+        "YouTube is still holding tonight's broadcast ready for the stream, so a test now would put it on air. Try again in a minute, delete tonight's broadcast in YouTube Studio, or press Go live.";
 
     /// <summary>
     /// Whether a Stop went ahead since Go live began (bug hunt 30 N3):
