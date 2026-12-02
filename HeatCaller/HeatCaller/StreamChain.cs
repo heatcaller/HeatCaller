@@ -754,6 +754,19 @@ public static class StreamChain
     /// <summary>The same moment, give or take what saving a time to the second could round off.</summary>
     private static bool SameMoment(DateTime a, DateTime b) => (a - b).Duration() < TimeSpan.FromSeconds(1);
 
+    /// <summary>The YouTube light's words while OBS sends and YouTube hasn't shown the stream yet.</summary>
+    internal const string WaitingForYouTubeWords = "Waiting for YouTube to go live...";
+
+    /// <summary>
+    /// Pure (bug hunt 30 P2): OBS has sent for less time than YouTube ever
+    /// takes to show a new stream (StreamRun.YouTubeShowsLimit, the same
+    /// minute Go live waits), so YouTube not live yet is the normal wait,
+    /// not a problem. With no piece open to tell when sending began, it
+    /// can't be told, and counts as a problem as before.
+    /// </summary>
+    internal static bool YouTubeStillShowing(DateTime? sendingSinceUtc, DateTime nowUtc) =>
+        sendingSinceUtc is { } since && nowUtc - since < StreamRun.YouTubeShowsLimit;
+
     /// <summary>The first words of the YouTube light once YouTube's daily allowance is used up.</summary>
     internal const string QuotaGoneWords = "YouTube says HeatCaller has made too many requests today.";
 
@@ -860,7 +873,16 @@ public static class StreamChain
 
         if (i.BroadcastState is "created" or "ready" or "testStarting" or "liveStarting" && Live(i))
         {
-            return new(LinkId.YouTube, name, Light.Amber, "Waiting for YouTube to go live...");
+            // WHY (1 Dec 2026, bug hunt 30 P2): this was amber from the
+            // first second OBS sent. YouTube takes 10 to 30 seconds to show
+            // a new stream and is asked every 10, so on every signed-in Go
+            // live the wait outlasted the grace: the page unfolded its rows
+            // with "1 thing needs you while live", said "Fixed" when YouTube
+            // went live, and the Stream ended guide listed "1 problem
+            // tonight: YouTube 0:15" though nothing was wrong. The normal
+            // wait is not a problem now (YouTubeStillShowing); amber only
+            // once it has gone on longer than YouTube ever takes.
+            return new(LinkId.YouTube, name, YouTubeStillShowing(i.OpenPieceSinceUtc, i.NowUtc) ? Light.Off : Light.Amber, WaitingForYouTubeWords);
         }
 
         // WHY (30 Nov 2026, bug hunt 27 M6): with the sign-in dropped by

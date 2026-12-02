@@ -469,7 +469,8 @@ public sealed partial class MainForm
         page.StopButton.Click += (_, _) => StreamStop(page.StopButton);
         page.BeRightBackButton.Click += (_, _) =>
         {
-            Flow.ToggleBeRightBack();
+            // Bug hunt 30 P3: held against a double-click, with the main button's (PressBeRightBack).
+            PressBeRightBack();
             page.BeRightBackButton.Focus();
         };
         // WHY (30 Nov 2026, bug hunt 25 #15, open items): Test the stream
