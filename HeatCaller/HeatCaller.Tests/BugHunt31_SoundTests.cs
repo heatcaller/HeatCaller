@@ -225,6 +225,61 @@ public sealed class BugHunt31_SoundTests
         Assert.InRange(caption.AtSeconds, StreamSound.VoiceHold - 0.06, StreamSound.VoiceHold + 0.06);
     }
 
+    /// <summary>
+    /// Listening along holds the voice too. A call from 2.0 s to 2.7 s on
+    /// the bus, then quiet: held, it runs on past the 3 s cut into the
+    /// second segment, which is sent; not held, that segment is quiet and
+    /// thrown away. A last call at 10 s marks the end.
+    /// </summary>
+    [Fact]
+    public void S1_listening_along_holds_the_voice_as_the_stream_does()
+    {
+        var sent = new List<ListenSegment>();
+        var run = new ListenStream.Run(segment =>
+        {
+            lock (sent)
+            {
+                sent.Add(segment);
+            }
+        });
+
+        run.Start();
+
+        try
+        {
+            for (var i = 0; i < 140; i++)
+            {
+                var calling = (i >= 20 && i < 27) || (i >= 100 && i < 105);
+                run.Mixed(Stereo(calling ? 0.4f * (i % 2 == 0 ? 1 : -1) : 0f), 0, Tenth * 2);
+            }
+
+            var until = DateTime.UtcNow.AddSeconds(30);
+
+            while (DateTime.UtcNow < until)
+            {
+                lock (sent)
+                {
+                    if (sent.Any(s => s.Number >= 3))
+                    {
+                        break;
+                    }
+                }
+
+                Thread.Sleep(50);
+            }
+        }
+        finally
+        {
+            run.Stop();
+        }
+
+        lock (sent)
+        {
+            Assert.Contains(sent, s => s.Number >= 3);
+            Assert.True(sent.Count(s => s.Number < 3) >= 2, $"only segments {string.Join(", ", sent.Select(s => s.Number))} were sent: the call was not held");
+        }
+    }
+
     private static float[] Stereo(float level) => Enumerable.Repeat(level, Tenth * 2).ToArray();
 
     private sealed class Sink : StreamMix.ISink
