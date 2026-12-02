@@ -454,6 +454,15 @@ public sealed partial class RaceControlControl
                         ? $" - the read names {Plural.Of(_honours.Badges, "achievement")}."
                         : "."));
 
+                // WHY (1 Dec 2026, bug hunt 30 O3): held back for the
+                // segment, the badges never reached the stream - the banner
+                // only went up with the call one at a time. The voice waits
+                // for the segment; the stream's banners go up now.
+                foreach (var unlock in unlocks.Take(MaxSpokenAchievements))
+                {
+                    _announcer.PostMilestoneBanner(unlock.Transponder, unlock.Badge.Name);
+                }
+
                 return;
             }
 
@@ -2556,13 +2565,17 @@ public sealed partial class RaceControlControl
                 // WHY (22 Oct 2026): "the next race" is NextRaceCalled, not a
                 // null StoppedBy - On Air sets StoppedBy too, and the badges
                 // were read over the next race's opening.
+                // WHY (1 Dec 2026, bug hunt 30 O3): banner: false - the
+                // stream's banners for these went up when they were held
+                // back (AwardAchievements), and a second would show each
+                // badge twice and count its sponsor twice.
                 try
                 {
                     if (honours is { Started: false, Unlocks: { Count: > 0 } held } && recapShow.StoppedBy is not null && !recapShow.NextRaceCalled)
                     {
                         foreach (var unlock in held.Take(MaxSpokenAchievements))
                         {
-                            _announcer.NotifyAchievement(unlock.Transponder, unlock.Badge.Name);
+                            _announcer.NotifyAchievement(unlock.Transponder, unlock.Badge.Name, banner: false);
                         }
 
                         StatusMessage?.Invoke(
@@ -2575,7 +2588,7 @@ public sealed partial class RaceControlControl
                         // badges kept for the segment were never said at all.
                         foreach (var unlock in unheard.Take(MaxSpokenAchievements))
                         {
-                            _announcer.NotifyAchievement(unlock.Transponder, unlock.Badge.Name);
+                            _announcer.NotifyAchievement(unlock.Transponder, unlock.Badge.Name, banner: false);
                         }
 
                         StatusMessage?.Invoke(

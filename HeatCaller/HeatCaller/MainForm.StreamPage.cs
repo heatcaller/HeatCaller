@@ -26,7 +26,37 @@ public sealed partial class MainForm
     private volatile byte[]? _cameraStill;
 
     // F5: Be right back that HeatCaller put on by itself, so it may take it off again.
-    private bool _autoBrbOn;
+    private bool _autoBrbOnNow;
+
+    /// <summary>
+    /// F5's flag, kept on disk too (AutoBrbNotePath, the time it went on).
+    /// WHY (1 Dec 2026, bug hunt 30 lookback NL3): it lived only in memory, so
+    /// after a restart HeatCaller's own Be right back, put on because the
+    /// camera froze, was taken up as the director's (bug hunt 30 N2) and only
+    /// Back to the race took it off: viewers sat on Be right back after the
+    /// picture came back, though HeatCaller had said it would put the race
+    /// back. The note is written and removed only when the flag changes.
+    /// </summary>
+    private bool _autoBrbOn
+    {
+        get => _autoBrbOnNow;
+        set
+        {
+            if (value == _autoBrbOnNow)
+            {
+                return;
+            }
+
+            _autoBrbOnNow = value;
+            ObsRecordingNote.Write(AutoBrbNotePath, value ? DateTime.UtcNow : null);
+        }
+    }
+
+    /// <summary>Removes a note left from an earlier stream (bug hunt 30 lookback NL3).</summary>
+    private void ForgetAutoBrbNote() => ObsRecordingNote.Write(AutoBrbNotePath, null);
+
+    /// <summary>Where the note that HeatCaller put Be right back on by itself is kept (bug hunt 30 lookback NL3; tests point it elsewhere).</summary>
+    internal string AutoBrbNotePath { get; set; } = Path.Combine(AppPaths.Root, "obs-auto-brb.txt");
 
     /// <summary>The layouts a club can put on the stream: every one but the opening and closing card's own.</summary>
     private IEnumerable<OverlayLayout> StreamLooks() =>
@@ -681,13 +711,38 @@ public sealed partial class MainForm
                 StreamRunMain(async ct => await Flow.FixWhatItCanAsync(ct), what: StreamPageLayout.LongRun.FixAll);
                 break;
             case StreamPageLayout.MainAction.BeRightBack:
-                _autoBrbOn = false;
-                Flow.ToggleBeRightBack();
+                if (PressBeRightBack())
+                {
+                    _autoBrbOn = false;
+                }
+
                 break;
             case StreamPageLayout.MainAction.Stop:
                 StreamStop(null);
                 break;
         }
+    }
+
+    /// <summary>When a press of Be right back last did something (bug hunt 30 P3).</summary>
+    private DateTime? _brbPressedUtc;
+
+    /// <summary>
+    /// A press of Be right back, the main button's or the small one's: on or
+    /// off, unless the last press was inside the hold (a double-click,
+    /// StreamPageLayout.BeRightBackPressCounts). True when it did something.
+    /// </summary>
+    internal bool PressBeRightBack()
+    {
+        var now = DateTime.UtcNow;
+
+        if (!StreamPageLayout.BeRightBackPressCounts(_brbPressedUtc, now))
+        {
+            return false;
+        }
+
+        _brbPressedUtc = now;
+        Flow.ToggleBeRightBack();
+        return true;
     }
 
     /// <summary>

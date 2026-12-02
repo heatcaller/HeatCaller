@@ -298,7 +298,7 @@ describe("bug hunt 28 lookback: Home's Watch and the small video", () => {
         toggle: (c, on) => { if (on) has.add(c); else has.delete(c); },
       };
     })();`);
-    page.store.set("hc-video-dock:acme-rc", JSON.stringify({ day: new Date().toDateString(), state: "open" }));
+    page.store.set("hc-video-dock:acme-rc", JSON.stringify({ day: new Date(page.clock - 6 * 3600000).toLocaleDateString("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }), state: "open" }));
     page.run(script);
     await page.settle();
     const frame = (): (FakeNode & { src?: string }) | undefined => page.get("hcdock").find((n) => n.tagName === "IFRAME")[0];

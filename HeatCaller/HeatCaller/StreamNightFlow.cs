@@ -11,6 +11,15 @@ internal interface IStreamObs : IObsRequests
 
     /// <summary>Asks OBS to show a scene. Never waits and never throws.</summary>
     void SwitchTo(string scene);
+
+    /// <summary>The director asked for the stream to stop, so the stop that follows isn't OBS giving up (bug hunt 30 C2).</summary>
+    void StopIsWanted() { }
+
+    /// <summary>
+    /// Knocks on OBS again now, even after it refused the password (ObsLink.TryNow,
+    /// bug hunt 30 C1). Never waits and never throws.
+    /// </summary>
+    void TryNow(TimeSpan? keenFor = null) { }
 }
 
 /// <summary>
@@ -269,7 +278,14 @@ internal sealed class StreamNightFlow
     public bool TierTwo => _p.YouTube() is not null && _p.SignedIn();
 
     /// <summary>Tonight's broadcast is on its way or live: the channel and the sign-in mustn't change under it.</summary>
-    public bool YouTubeBusy => _night is { State: YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live };
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 N1): a night left saying the allowance is
+    /// gone (HeatCaller restarted mid-stream while it was) counted as not
+    /// busy, so Sign out, Switch channel and saving the Advanced sign-in
+    /// details were let through with the stream still going out, and each
+    /// dropped tonight's broadcast: Stop then never ended it on YouTube.
+    /// </remarks>
+    public bool YouTubeBusy => StreamNightRules.YouTubeBusyFor(_night?.State, _p.Tonight()?.Live == true);
 
     /// <summary>Waiting for live or live: the one-second tick asks YouTube what's owed.</summary>
     public bool YouTubeWatching => _night is { State: YouTubeNightState.WaitingForLive or YouTubeNightState.Live };
@@ -1192,15 +1208,46 @@ internal sealed class StreamNightFlow
     /// </summary>
     internal const string WithoutSigningIn = "You can still stream without HeatCaller signing in to YouTube: start OBS, and paste tonight's link from YouTube Studio below.";
 
+    // Bug hunt 30 N3 (1 Dec 2026): Stops that went ahead (StopStreamAsync), for a Go live still working to see.
+    private int _stopsGoneAhead;
+
+    /// <summary>What the run strip says when a Stop went ahead while Go live was still working (bug hunt 30 N3).</summary>
+    internal const string GoLiveStoppedByStop = "Stop was pressed, so Go live stopped here. Press Go live to start again.";
+
+    /// <summary>What Go live says when OBS stopped streaming while it worked (bug hunt 30 N3).</summary>
+    internal const string ObsStoppedDuringGoLive = "OBS stopped streaming while Go live was working. Press Go live again.";
+
     public async Task GoLiveAsync(CancellationToken token)
     {
+        // WHY (1 Dec 2026, bug hunt 30 N3): Stop pressed while Go live was
+        // still working (Go live again after YouTube ended the broadcast, on a
+        // slow venue line) never reached it. Go live carried on from what it
+        // read before the press: it made a new broadcast that sat Upcoming on
+        // the channel, and said "OBS is already streaming..." after Stop had
+        // stopped OBS. A Stop that went ahead now ends Go live at its next
+        // step, quietly: Stop's own words are the ones left.
+        var stops = Volatile.Read(ref _stopsGoneAhead);
+        bool StopCame() => StreamNightRules.StopCameDuringGoLive(stops, Volatile.Read(ref _stopsGoneAhead));
+
+        void EndForStop() => StepStopped(GoLiveStoppedByStop);
+
         if (!await GetReadyAsync(token, goingLive: true))
         {
             return;
         }
 
+        if (StopCame())
+        {
+            EndForStop();
+            return;
+        }
+
         var obs = _p.Obs();
         var status = obs?.Status ?? ObsStatus.Off;
+
+        // Bug hunt 30 N3: OBS read as streaming at the start (so its key was
+        // never checked) and not streaming now must not be started from here.
+        bool ObsStoppedSince() => StreamNightRules.ObsStoppedDuringGoLive(status.Streaming, obs?.Status);
 
         if (TierTwo && _p.YouTube() is { } api)
         {
@@ -1302,9 +1349,23 @@ internal sealed class StreamNightFlow
             // go in before Go live lets go of it for a new broadcast.
             await WriteOwedChaptersAsync(token);
 
+            // Bug hunt 30 N3: no broadcast is made after a Stop went ahead.
+            if (StopCame())
+            {
+                EndForStop();
+                return;
+            }
+
             Step(StreamRun.Id.Broadcast);
             SayLive("Making tonight's broadcast on YouTube...");
-            var ready = await Task.Run(() => night.GoLiveAsync(token, press), token);
+            var ready = await Task.Run(() => night.GoLiveAsync(token, press, StopCame), token);
+
+            // Bug hunt 30 N3: a Stop that went ahead meanwhile ends what was made (or is ending it now).
+            if (StopCame())
+            {
+                EndForStop();
+                return;
+            }
 
             if (!ready)
             {
@@ -1342,7 +1403,27 @@ internal sealed class StreamNightFlow
                 _screen.SayYouTube(note);
             }
 
+            if (ObsStoppedSince())
+            {
+                StepStopped(ObsStoppedDuringGoLive);
+                SayLive(ObsStoppedDuringGoLive);
+                return;
+            }
+
             await StartObsForGoLiveAsync(obs, status, token, Then(note ?? string.Empty, "YouTube goes live a few seconds after OBS starts sending; the piece takes the video by itself."));
+            return;
+        }
+
+        if (StopCame())
+        {
+            EndForStop();
+            return;
+        }
+
+        if (ObsStoppedSince())
+        {
+            StepStopped(ObsStoppedDuringGoLive);
+            SayLive(ObsStoppedDuringGoLive);
             return;
         }
 
@@ -1439,6 +1520,9 @@ internal sealed class StreamNightFlow
     }
 
     private volatile bool _stopTryingAsked;
+
+    /// <summary>Said when Stop trying came while OBS was already starting the stream (bug hunt 30 P5).</summary>
+    internal const string TooLateToStopTryingWords = "Too late to stop trying: OBS had already started the stream, so it is live. Press Stop to end it.";
 
     /// <summary>
     /// Stop trying was pressed: Go live or Fix all stops as its next step
@@ -1575,6 +1659,16 @@ internal sealed class StreamNightFlow
         {
             if (!samePc)
             {
+                // WHY (1 Dec 2026, bug hunt 30 lookback CL1): the knock after a
+                // refused password came only with TryNow, and with OBS on a
+                // second PC nothing called it - Start OBS and the start-up
+                // launch only act on an OBS on this laptop. A director who
+                // unticked Enable Authentication on the OBS PC, or gave OBS
+                // HeatCaller's password, still got "OBS refused the password"
+                // on every Go live until HeatCaller was restarted. Go live (and
+                // Fix both / Fix all) knock once now.
+                obs?.TryNow();
+
                 // A second PC is started there, by a person; the key steps below say what to do.
                 return true;
             }
@@ -1674,6 +1768,15 @@ internal sealed class StreamNightFlow
             }
         }
 
+        // WHY (1 Dec 2026, bug hunt 30 C4): the fill came only with a whole
+        // Set up OBS, which Go live skips on a whole collection, so a club
+        // set up before it went in kept a small camera in a corner with a
+        // green light. Quietly, and never a stop.
+        if (StreamNightRules.GoLiveFitsThePicture(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun, recording))
+        {
+            await Task.Run(() => ObsSetup.FitThePictureAsync(obs, token), token);
+        }
+
         Step(StreamRun.Id.FillCamera);
 
         if (await FillCameraAsync(obs, token) is { } doubt)
@@ -1731,7 +1834,10 @@ internal sealed class StreamNightFlow
 
         if (status.Streaming)
         {
-            SayLive("OBS is already streaming. " + then);
+            // Bug hunt 30 P5: no step comes after this either, so a Stop trying not yet acted on is said to be too late.
+            var tooLateAlready = _stopTryingAsked;
+            _stopTryingAsked = false;
+            SayLive((tooLateAlready ? TooLateToStopTryingWords + " " : string.Empty) + "OBS is already streaming. " + then);
             return;
         }
 
@@ -1752,7 +1858,20 @@ internal sealed class StreamNightFlow
                 Step(StreamRun.Id.YouTubeShows);
             }
 
-            SayLive(started.Words + " " + then);
+            // WHY (1 Dec 2026, bug hunt 30 P5): Stop trying pressed while OBS
+            // was starting the stream said "Stopping after this step", but no
+            // step that stops comes after this one, so the stream went live
+            // with Go live's usual words and nothing said the stop came too
+            // late. It is said now, with what does end it. The stream itself
+            // is let be, as D1 decided.
+            var tooLate = started.Done && _stopTryingAsked;
+
+            if (tooLate)
+            {
+                _stopTryingAsked = false;
+            }
+
+            SayLive((tooLate ? TooLateToStopTryingWords + " " : string.Empty) + started.Words + " " + then);
             return;
         }
 
@@ -1815,6 +1934,8 @@ internal sealed class StreamNightFlow
             return false;
         }
 
+        Interlocked.Increment(ref _stopsGoneAhead); // Bug hunt 30 N3: a Go live still working stops where it is.
+
         // Bug hunt 29 #Y8: a test still running ends first, and its tidy-up
         // (OBS's test stream stopped, its piece marked a test) is done before
         // OBS and the pieces are read below.
@@ -1826,6 +1947,13 @@ internal sealed class StreamNightFlow
 
         // Bug hunt 27 lookback: the night wants That's it for tonight now, reachable or not (TopTailWanted).
         TopTailWanted = ObsSetupPlan.ThatsIt;
+
+        // WHY (1 Dec 2026, bug hunt 30 C2): a Stop pressed while OBS was
+        // reconnecting was taken for OBS giving up, and the OBS to YouTube
+        // light offered Go live in red for half an hour. Said before the stop
+        // reaches OBS, so the stop it sends back - from HeatCaller or OBS's own
+        // Stop Streaming - is known to be meant.
+        obs?.StopIsWanted();
 
         // P8: the close first, so viewers see it before the picture goes.
         if (obs is not null && status.Connected && _p.ObsCollectionCurrent())
@@ -2837,6 +2965,16 @@ internal static class StreamNightRules
         !setUpJustNow && (!collectionCurrent || whole == false);
 
     /// <summary>
+    /// Whether Go live makes HeatCaller's camera, overlay and card fill the
+    /// picture on its own (ObsSetup.FitThePictureAsync, bug hunt 30 C4): only
+    /// when Set up OBS didn't just run (it does the fill itself), on
+    /// HeatCaller's collection in use and not missing anything, and not
+    /// while OBS records. OBS streaming never gets this far.
+    /// </summary>
+    internal static bool GoLiveFitsThePicture(bool collectionCurrent, bool? whole, bool setUpJustNow, bool recording) =>
+        !setUpJustNow && collectionCurrent && whole != false && !recording;
+
+    /// <summary>
     /// The camera Set up OBS writes into HeatCaller's camera source (bug hunt
     /// 26 #4): the one in the Camera box, else the saved one - but never one
     /// that OBS's camera list, when it was read, does not hold or holds
@@ -2876,6 +3014,39 @@ internal static class StreamNightRules
     /// </summary>
     internal static bool LetsGoOfTheNight(YouTubeNightState? state, bool guardSaysGone, bool pieceOpen) =>
         state == YouTubeNightState.QuotaGone && !guardSaysGone && !pieceOpen;
+
+    /// <summary>
+    /// Whether tonight's broadcast is on its way or live, so the channel and
+    /// the sign-in mustn't change under it (StreamNightFlow.YouTubeBusy): also
+    /// a night saying the allowance is gone while a piece of tonight's stream
+    /// is open (bug hunt 30 N1). Pure.
+    /// </summary>
+    internal static bool YouTubeBusyFor(YouTubeNightState? state, bool pieceOpen) =>
+        state is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live
+        || (state == YouTubeNightState.QuotaGone && pieceOpen);
+
+    /// <summary>
+    /// Whether a Stop went ahead since Go live began (bug hunt 30 N3):
+    /// <paramref name="stopsAtStart"/> is the count Go live began with. Pure.
+    /// </summary>
+    internal static bool StopCameDuringGoLive(int stopsAtStart, int stopsNow) => stopsNow != stopsAtStart;
+
+    /// <summary>
+    /// Whether OBS, streaming when Go live began, has since said it stopped
+    /// (bug hunt 30 N3): only OBS on a connection that is up, having said
+    /// whether it streams, saying no. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 lookback NL1): this read any snapshot
+    /// not streaming as stopped. A dropped link reads not streaming
+    /// (ObsStatus.LinkGone), and so does a new connection before OBS has
+    /// answered, so a Wi-Fi blip during the YouTube calls ended Go live with
+    /// "OBS stopped streaming while Go live was working" over an OBS that
+    /// was still sending to the new broadcast. With the link down Go live
+    /// goes on as before and says OBS is already streaming.
+    /// </remarks>
+    internal static bool ObsStoppedDuringGoLive(bool streamingAtStart, ObsStatus? now) =>
+        streamingAtStart && now is { Connected: true, StreamKnown: true, Streaming: false };
 
     /// <summary>What the Stream page does when YouTube says the open piece's video has ended.</summary>
     internal enum EndedStep

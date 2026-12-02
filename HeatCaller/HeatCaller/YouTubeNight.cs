@@ -99,11 +99,19 @@ internal enum YouTubeResume
     NoAnswer,
 
     /// <summary>
-    /// YouTube said no (sign in again, the day's allowance is gone, something
-    /// else) and the record is kept. Asking again by the clock won't help;
-    /// ask again after the next sign-in.
+    /// YouTube said no (sign in again, something else) and the record is
+    /// kept. Asking again by the clock won't help; ask again after the next
+    /// sign-in.
     /// </summary>
     Refused,
+
+    /// <summary>
+    /// The day's allowance is gone and the record is kept: ask again by the
+    /// clock. Nothing is sent while the allowance is gone (the quota guard
+    /// refuses unsent), so the first try that reaches YouTube is the one
+    /// after YouTube's day turns (bug hunt 30 N1).
+    /// </summary>
+    AllowanceGone,
 }
 
 /// <summary>Where the night's record is kept. YouTubeNightFile in the app; a fake in tests.</summary>
@@ -631,8 +639,19 @@ internal sealed class YouTubeNight
         catch (YouTubeException ex)
         {
             // The record stays, so a later try can still re-attach.
+            // WHY (1 Dec 2026, bug hunt 30 N1): the day's allowance gone was
+            // answered Refused, which is never asked again by the clock, only
+            // after the next sign-in. HeatCaller restarted mid-stream while
+            // the allowance was gone never went back onto tonight's broadcast
+            // once YouTube's day turned: no viewer count, Stop never ended the
+            // broadcast on YouTube, and no chapters in the description.
             Said(ex, asksAgain: true);
-            return ex.Failure == YouTubeFailure.TryLater ? YouTubeResume.NoAnswer : YouTubeResume.Refused;
+            return ex.Failure switch
+            {
+                YouTubeFailure.TryLater => YouTubeResume.NoAnswer,
+                YouTubeFailure.Quota => YouTubeResume.AllowanceGone,
+                _ => YouTubeResume.Refused,
+            };
         }
         finally
         {
@@ -750,7 +769,11 @@ internal sealed class YouTubeNight
     /// calls of its own before this (the Stream page's Go live asks for the
     /// club's stream first); null makes one here.
     /// </param>
-    public async Task<bool> GoLiveAsync(CancellationToken ct, DirectorsPress? press = null)
+    /// <param name="stopped">
+    /// True once a Stop has gone ahead since the caller's Go live began (bug
+    /// hunt 30 N3); null for none.
+    /// </param>
+    public async Task<bool> GoLiveAsync(CancellationToken ct, DirectorsPress? press = null, Func<bool>? stopped = null)
     {
         if (string.IsNullOrWhiteSpace(_plan.StreamId))
         {
@@ -758,6 +781,16 @@ internal sealed class YouTubeNight
         }
 
         await _busy.WaitAsync(ct).ConfigureAwait(false);
+
+        // WHY (1 Dec 2026, bug hunt 30 N3): a Stop that took this night first
+        // (Go live waited here behind it) was never seen, so Go live then
+        // found or made a new broadcast and bound it, which sat Upcoming on
+        // the channel with OBS stopped. Nothing is asked or changed now.
+        if (stopped?.Invoke() == true)
+        {
+            _busy.Release();
+            return false;
+        }
 
         // WHY (30 Nov 2026, bug hunt 26 #19): the director's own press. After
         // an outage the calls below were refused unsent for up to five
@@ -1229,6 +1262,9 @@ internal sealed class YouTubeNight
             return;
         }
 
+        // Bug hunt 30 N1: when the viewers ask last went, and whether it went this tick.
+        (TimeSpan? At, bool Asked) viewersBefore = (null, false);
+
         try
         {
             var now = _api.Http.Monotonic;
@@ -1307,6 +1343,7 @@ internal sealed class YouTubeNight
 
             if (due.HasFlag(YouTubeDue.Viewers) && VideoId is { } video)
             {
+                viewersBefore = (_lastViewers, true);
                 _lastViewers = now;
                 var status = await _api.GetVideoStatusAsync(video, ct).ConfigureAwait(false);
                 Recovered();
@@ -1328,6 +1365,16 @@ internal sealed class YouTubeNight
         }
         catch (YouTubeException ex)
         {
+            // WHY (1 Dec 2026, bug hunt 30 N1): a viewers ask refused for the
+            // day's allowance still counted as asked, so once YouTube's day
+            // turned the count and the light waited up to ten minutes more.
+            // It stays due: while the allowance is gone the quota guard
+            // refuses it unsent, and the first tick after it is back asks.
+            if (ex.Failure == YouTubeFailure.Quota && viewersBefore.Asked)
+            {
+                _lastViewers = viewersBefore.At;
+            }
+
             Said(ex, asksAgain: true);
         }
         finally
@@ -1394,7 +1441,7 @@ internal sealed class YouTubeNight
         }
         catch (YouTubeException ex)
         {
-            Said(ex);
+            Said(ex, stopPressed: true);
             return false;
         }
         finally
@@ -1512,12 +1559,29 @@ internal sealed class YouTubeNight
     /// HeatCaller's own wait said "waiting... before it asks again" after Go
     /// live, Stop and Schedule too, where nothing asks again.
     /// </param>
-    private void Said(YouTubeException ex, bool asksAgain = false)
+    /// <param name="stopPressed">The director's Stop was refused (bug hunt 30 lookback NL2).</param>
+    private void Said(YouTubeException ex, bool asksAgain = false, bool stopPressed = false)
     {
         switch (ex.Failure)
         {
             case YouTubeFailure.Quota:
-                Set(YouTubeNightState.QuotaGone, YouTubeLight.Amber, YouTubeWords.QuotaGone);
+                // WHY (1 Dec 2026, bug hunt 30 N1): this set QuotaGone whatever
+                // the night was, a Live one included, and nothing ever set it
+                // back: the tick only asks a night waiting for live or live,
+                // so the viewer count froze and the YouTube row stayed amber
+                // for the rest of the night after YouTube's day turned, and
+                // Sign out and Switch channel were let through mid-stream. A
+                // night on its way or on air keeps its state now, with the
+                // allowance words; the first answer after YouTube's day turns
+                // puts the light back (Recovered).
+                var after = StateAfterQuota(State, Broadcast is not null, stopPressed);
+
+                if (after != State || Light != YouTubeLight.Amber || Words != YouTubeWords.QuotaGone)
+                {
+                    Set(after, YouTubeLight.Amber, YouTubeWords.QuotaGone);
+                }
+
+                _saidTryLater = after != YouTubeNightState.QuotaGone;
                 break;
 
             case YouTubeFailure.TryLater:
@@ -1561,6 +1625,25 @@ internal sealed class YouTubeNight
             Set(State, YouTubeLight.Amber, null);
         }
     }
+
+    /// <summary>
+    /// The night's state once YouTube says the day's allowance is gone (bug
+    /// hunt 30 N1): a broadcast waiting for live or live stays so, as it is
+    /// still on its way or on air; anything else is QuotaGone. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 lookback NL2): a Stop refused for the
+    /// allowance kept a Live night Live too. Stop still stopped OBS and the
+    /// piece ended, but a Live night is always busy and never let go, so
+    /// Sign out, Switch channel, the Advanced sign-in details and Schedule
+    /// were refused for the rest of the night with nothing going out. A Stop
+    /// refused for the allowance leaves the night saying the allowance is
+    /// gone, as before N1: busy only while a piece of tonight's stream is
+    /// open (StreamNightRules.YouTubeBusyFor), the record kept so a later
+    /// Stop can still end the broadcast.
+    /// </remarks>
+    internal static YouTubeNightState StateAfterQuota(YouTubeNightState state, bool holdsBroadcast, bool stopPressed = false) =>
+        !stopPressed && holdsBroadcast && state is YouTubeNightState.WaitingForLive or YouTubeNightState.Live ? state : YouTubeNightState.QuotaGone;
 
     private void Set(YouTubeNightState state, YouTubeLight light, string? words)
     {

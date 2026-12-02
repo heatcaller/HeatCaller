@@ -132,6 +132,10 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     public static bool CanvasNeedsSetting((int Width, int Height)? canvas) =>
         canvas is { } c && (c.Width != CanvasWidth || c.Height != CanvasHeight);
 
+    /// <summary>Whether OBS said its canvas is 1920×1080: never when it didn't say (bug hunt 30 C4, Go live's fit).</summary>
+    public static bool CanvasIsReady((int Width, int Height)? canvas) =>
+        canvas is { } c && !CanvasNeedsSetting(c);
+
     /// <summary>
     /// Whether Set up OBS sizes its sources to fill a 1920×1080 picture
     /// after its steps: the canvas was 1920×1080, OBS didn't say, or a
@@ -157,10 +161,19 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
 
     /// <summary>
     /// Whether HeatCaller sizes a source to fill the picture: only one sitting
-    /// where OBS put it (top left, its own size, no bounds, not turned) that
-    /// isn't already the canvas's size. A camera OBS hasn't opened yet says
-    /// its size is 0, so it is sized too.
+    /// where OBS put it (top left, its own size, no bounds, not turned),
+    /// whatever its size now. A camera OBS hasn't opened yet says its size
+    /// is 0, so it is sized too.
     /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 C3): a source already 1920×1080 was
+    /// skipped and left with no bounds. That only looked right for the
+    /// camera OBS had open then. A later camera - Go live's stand-in, a pick
+    /// in the Camera box, Find cameras - only changes the device, so a 720p
+    /// one sat small in the top-left corner and a 4K one showed its top-left
+    /// quarter. The bounds fit any camera, and on a 1920×1080 source they
+    /// change nothing on screen.
+    /// </remarks>
     /// <remarks>
     /// WHY (1 Dec 2026, bug hunt 29 #C3): Set up OBS added the camera and the
     /// overlay but never said where they go, so OBS left each at its own
@@ -170,8 +183,7 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     /// </remarks>
     public static bool NeedsSizing(Placement p) =>
         p.X == 0 && p.Y == 0 && p.ScaleX == 1 && p.ScaleY == 1 && p.Rotation == 0
-        && p.BoundsType == "OBS_BOUNDS_NONE"
-        && (p.SourceWidth != CanvasWidth || p.SourceHeight != CanvasHeight);
+        && p.BoundsType == "OBS_BOUNDS_NONE";
 
     /// <summary>The scene item transform that fills the canvas, keeping the source's shape (alignment 5 is top left).</summary>
     public static object FillTransform => new
@@ -404,6 +416,12 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
                 ["width"] = 1920,
                 ["height"] = 1080,
                 ["shutdown"] = false,
+                // WHY (1 Dec 2026, bug hunt 30 O2): one card is in all three
+                // scenes, and it could not tell Be right back from Starting
+                // soon or That's it for tonight, so it never said "be right
+                // back". OBS's "Read access to user information" (2) lets the
+                // page ask which scene is on. Nothing more: it can't change OBS.
+                ["webpage_control_level"] = 2,
             };
             AddSource(steps, existingInputs, Has, CardInput, "browser_source", cardSettings, TopTailScenes, "the opening and closing card", updateExisting: true);
         }
@@ -873,6 +891,39 @@ public static class ObsSetup
             var step = new ObsStep("SetSceneItemTransform", new { sceneName = scene, sceneItemId = id.GetInt32(), sceneItemTransform = ObsSetupPlan.FillTransform },
                 $"Make {what} fill the picture in {scene}", Optional: true);
             done.Add(await RunStepAsync(obs, step, StepWait, token));
+        }
+
+        return done;
+    }
+
+    /// <summary>
+    /// Go live on an OBS that is set up already: HeatCaller's camera,
+    /// overlay and card fill the picture in every scene, as Set up OBS does
+    /// it (FillThePictureAsync) - but only on a canvas OBS says is 1920×1080
+    /// now (ObsSetupPlan.CanvasIsReady). Nothing when it isn't, or OBS
+    /// didn't say; never stops Go live.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 C4): the fill came only with a whole Set
+    /// up OBS, and Go live skips that on a collection that is whole. A club
+    /// set up before the fill went in kept its small camera in a corner
+    /// night after night with a green light, unless someone pressed Set up
+    /// OBS by hand. A canvas of another size still needs Set up OBS pressed.
+    /// </remarks>
+    public static async Task<IReadOnlyList<ObsStepResult>> FitThePictureAsync(IObsRequests obs, CancellationToken token)
+    {
+        var video = ObsJson.Data(await obs.RequestAsync("GetVideoSettings", null, StepWait, token));
+
+        if (!ObsSetupPlan.CanvasIsReady(SizeOf(video, "baseWidth", "baseHeight")))
+        {
+            return [];
+        }
+
+        var done = new List<ObsStepResult>();
+
+        foreach (var scene in ObsSetupPlan.AllScenes)
+        {
+            done.AddRange(await FillThePictureAsync(obs, scene, token));
         }
 
         return done;

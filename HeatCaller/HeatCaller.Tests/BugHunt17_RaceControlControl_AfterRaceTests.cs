@@ -86,7 +86,7 @@ public sealed class BugHunt17_RaceControlControl_AfterRaceTests
             "else if (honours is { Started: false, Unlocks: { Count: > 0 } unheard } && sequenceFailed && !recapShow.NextRaceCalled)",
             "Interlocked.CompareExchange(ref _recapShow, null, recapShow);");
 
-        Assert.Contains("_announcer.NotifyAchievement(unlock.Transponder, unlock.Badge.Name);", badges, StringComparison.Ordinal);
+        Assert.Contains("_announcer.NotifyAchievement(unlock.Transponder, unlock.Badge.Name, banner: false);", badges, StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -392,6 +392,55 @@ internal static class StreamPageLayout
     public static bool GoingShown(bool working, bool tail) => working || tail;
 
     /// <summary>
+    /// Pure (bug hunt 30 P1): Go live's wait on YouTube ends, quietly, when
+    /// YouTube has ended the broadcast while OBS sends: there is nothing
+    /// left for YouTube to show, and Go live (a new broadcast) is the fix.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 P1): the wait ended only on "live", on
+    /// OBS stopping or after its minute. A broadcast YouTube ended inside
+    /// that minute left the filling button counting down to "YouTube live"
+    /// in place of the main button, so the Go live that makes a new
+    /// broadcast stayed hidden for up to a minute while viewers saw
+    /// nothing, and then the line said to check YouTube Studio.
+    /// </remarks>
+    public static bool WaitGivesWayToGoLiveAgain(DateTime? youTubeEndedUtc) => youTubeEndedUtc is not null;
+
+    /// <summary>How long a press of Be right back holds off the next one (bug hunt 30 P3).</summary>
+    public static readonly TimeSpan BeRightBackHold = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>
+    /// Pure (bug hunt 30 P3): whether a press of Be right back (the main
+    /// button's or the small one's) does anything, given when the last one
+    /// that did was.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 P3): each Click turned Be right back
+    /// on or off, and a double-click is two Clicks (the main button still
+    /// reads Be right back until the next once-a-second draw). So a
+    /// director who double-clicked it on a black camera had OBS flash Be
+    /// right back and put viewers straight back on the broken picture,
+    /// with "Back to the race." on the line. A second press inside the
+    /// hold, longer than a double-click and the draw, is let be.
+    /// </remarks>
+    public static bool BeRightBackPressCounts(DateTime? lastPressUtc, DateTime nowUtc) =>
+        lastPressUtc is not { } last || nowUtc - last >= BeRightBackHold || nowUtc < last;
+
+    /// <summary>
+    /// Pure (bug hunt 30 P4): whether what the rows say now counts towards
+    /// the night's problem list - live, and not Test the stream's own
+    /// stream (while it runs, or while it is still ending after).
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 P4): the page counts OBS sending as
+    /// live, so a test in the afternoon put its problems into the Stream
+    /// ended guide's "problems tonight" after the night's real stream.
+    /// </remarks>
+    public static bool CountsTowardsTheNight(bool live, LongRun runKind, bool runWorking, DateTime? runEndedUtc, DateTime nowUtc) =>
+        live && !(runKind == LongRun.TestTheStream
+                  && (runWorking || runEndedUtc is not { } ended || nowUtc - ended < StreamNightFlow.TestEndsWithin));
+
+    /// <summary>
     /// F5: a problem viewers are looking at right now - the picture black or
     /// frozen, or the stream to YouTube in trouble. WHY (29 Nov 2026, Asher's
     /// screen): any Camera and OBS problem counted, so "OBS skipped 10% of
@@ -781,6 +830,13 @@ internal sealed class StreamProblemLog
     /// </summary>
     public void Update(IReadOnlyList<StreamPageLayout.RowLook> rows, DateTime nowUtc, bool live = true)
     {
+        // WHY (1 Dec 2026, bug hunt 30 P4): nothing was ever let go of, so
+        // with HeatCaller left open into the next race night the Stream
+        // ended guide listed last night's problems as tonight's. A race
+        // night runs 6am to 6am (StreamTonight.NightOf); problems over and
+        // done in an earlier one go. One still going is kept.
+        _problems.RemoveAll(p => p.EndUtc is not null && StreamTonight.NightOf(p.StartUtc) < StreamTonight.NightOf(nowUtc));
+
         foreach (var r in rows)
         {
             var bad = r.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
