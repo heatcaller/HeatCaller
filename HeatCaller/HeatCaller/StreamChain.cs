@@ -247,6 +247,33 @@ public static class StreamChain
         chain.Where(s => s.Light != Light.Off).OrderByDescending(s => s.Light).ThenBy(s => s.Link).FirstOrDefault()
         ?? chain[0];
 
+    /// <summary>
+    /// The light Race Control's STREAM block and Ready to race's stream line
+    /// read: the worst light, or YouTube's normal wait when nothing is worse.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 lookback PL1): P2 made YouTube's normal
+    /// wait an Off light so it stayed out of the night's problems and the
+    /// fix guide, and Worst skips Off lights. That also took the wait off
+    /// Race Control: for up to a minute after every Go live the STREAM block
+    /// read green "All good" (Drivers' phones can already be green) while
+    /// viewers could see nothing, so a director could start the heat thinking
+    /// it was on YouTube. Race Control is told again, amber, as it was before
+    /// P2; the Stream page, its alert strip and the night's list still treat
+    /// the wait as no problem.
+    /// </remarks>
+    public static Status WorstForRaceControl(IReadOnlyList<Status> chain)
+    {
+        var worst = Worst(chain);
+        if (worst.Light is Light.Red or Light.Amber)
+        {
+            return worst;
+        }
+
+        var starting = chain.FirstOrDefault(s => s.Link == LinkId.YouTube && s.Light == Light.Off && s.Words == WaitingForYouTubeWords);
+        return starting is null ? worst : starting with { Light = Light.Amber };
+    }
+
     /// <summary>Whether a piece is open, i.e. HeatCaller thinks the stream is on.</summary>
     private static bool Live(Input i) => i.OpenPieceSinceUtc is not null || i.Obs == ObsState.Streaming;
 

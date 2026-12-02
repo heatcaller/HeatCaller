@@ -13,6 +13,7 @@ namespace HeatCaller.Tests;
 /// P4 the night's problem list lets go of earlier race nights and leaves
 ///    out Test the stream's own stream;
 /// P5 Stop trying pressed while OBS starts the stream says it came too late.
+/// PL1 (lookback) Race Control still reads YouTube's normal wait, amber.
 /// </summary>
 public sealed class BugHunt30_StreamPageTests
 {
@@ -160,6 +161,50 @@ public sealed class BugHunt30_StreamPageTests
             Assert.Empty(page.Problems.Problems);
             Assert.Equal(string.Empty, page.Problems.NightWords());
         });
+    }
+
+
+    // ================================================================ PL1
+
+    [Fact]
+    public void BugHunt30_PL1_race_control_still_says_youtube_isnt_live_yet_during_the_normal_wait()
+    {
+        var sending = Ready(At(20)) with
+        {
+            Obs = StreamChain.ObsState.Streaming,
+            OpenPieceSinceUtc = At(0),
+            BroadcastState = "liveStarting",
+        };
+        var chain = StreamChain.For(sending);
+
+        // Still no problem for the Stream page and the night's list...
+        Assert.Equal(StreamChain.Light.Off, YouTube(sending).Light);
+        Assert.NotEqual(StreamChain.LinkId.YouTube, StreamChain.Worst(chain).Link);
+
+        // ...but Race Control's STREAM block reads the wait, amber, not "All good".
+        var bar = MainForm.StreamBarWords(StreamChain.WorstForRaceControl(chain));
+        Assert.Equal(StreamChain.Light.Amber, bar.Light);
+        Assert.Equal("YouTube: " + StreamChain.WaitingForYouTubeWords, bar.Words);
+
+        // A real problem elsewhere still comes first.
+        var red = new StreamChain.Status(StreamChain.LinkId.CameraAndObs, "Camera and OBS", StreamChain.Light.Red, "OBS stopped.");
+        Assert.Same(red, StreamChain.WorstForRaceControl([red, .. chain.Skip(1)]));
+
+        // Once YouTube is live, the block goes back to the worst light as before.
+        var live = StreamChain.For(sending with { BroadcastState = "live" });
+        Assert.Equal(StreamChain.Worst(live), StreamChain.WorstForRaceControl(live));
+    }
+
+    [Fact]
+    public void BugHunt30_PL1_the_stream_block_and_ready_to_race_read_the_race_control_light()
+    {
+        var pages = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "MainForm.Pages.cs"));
+        var stream = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "MainForm.Stream.cs"));
+
+        Assert.Contains("StreamBarWords(StreamChain.WorstForRaceControl(page.Shown))", pages);
+        var ready = stream[stream.IndexOf("private string? StreamProblemForReady()", StringComparison.Ordinal)..];
+        ready = ready[..ready.IndexOf("return worst.Light", StringComparison.Ordinal)];
+        Assert.Contains("StreamChain.WorstForRaceControl(", ready);
     }
 
     // ================================================================ P3

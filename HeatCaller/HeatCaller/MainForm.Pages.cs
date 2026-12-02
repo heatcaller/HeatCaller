@@ -252,7 +252,7 @@ public partial class MainForm
         // The STREAM block (stream setup plan S7.1): what the Stream page last
         // drew, so the bar never works the chain out itself four times a second.
         raceControl.StreamStatus = () => _settings.VideoEnabled && _streamPage is { Shown.Count: > 0 } page
-            ? StreamBarWords(StreamChain.Worst(page.Shown))
+            ? StreamBarWords(StreamChain.WorstForRaceControl(page.Shown))
             : null;
         raceControl.StreamPageRequested += () => GoToPage("Stream");
 
