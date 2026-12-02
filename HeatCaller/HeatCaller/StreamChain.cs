@@ -311,8 +311,11 @@ public static class StreamChain
         switch (i.Obs)
         {
             case ObsState.Off:
-                return new(LinkId.CameraAndObs, name, Light.Amber,
-                    "HeatCaller isn't watching OBS. Say where OBS is under Advanced in the Camera and OBS row.", Fix.OpenObsHelp);
+                // WHY (1 Dec 2026, bug hunt 31 C1): with race video on, the
+                // link is only off for a moment now (a blank "OBS on:" is this
+                // laptop), and the old words sent the director to Advanced,
+                // which starts closed for OBS on this laptop and needs nothing typed.
+                return new(LinkId.CameraAndObs, name, Light.Amber, $"Getting ready to look for OBS on {where}...");
             case ObsState.Connecting:
                 return new(LinkId.CameraAndObs, name, Light.Amber, $"Connecting to OBS on {where}...");
             case ObsState.PasswordRefused:
