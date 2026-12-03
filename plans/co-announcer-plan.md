@@ -503,6 +503,17 @@ Before ask-by-voice is built (phase 0b), run one race night with a person at a s
 | **3c. Families confirm names** | The relay's driver page name check | No (relay change, deploy) | Families can confirm; "Not quite" reaches the director |
 | **4. Later** | An ElevenLabs Agent for a chat mode between races; pronunciation dictionaries | Maybe Agents | - |
 
+**Phase 1, in the order it is built** (2 Dec 2026, Asher: "start phase 1"). Each step is its own pull request into `next`, with its tests:
+
+1. **`BoothRoles`**: the run of show (section 4) as a pure rule. *Built on `claude/2.0-booth`.*
+2. **Names before the night** (section 10, without the phone part): the "heard and right" mark, set from Name Check and Hear It and cleared when the respelling or the voice changes; the "names not checked yet" list on the Announcer window.
+3. **`NudgeRules`, `LineShapes` and `StatWords`**: the ranking, the name guarantee, the earned moment down the order, the junior rules and no race-director calls, as pure rules.
+4. **Cards on the Announcer window**: Say it (rendered ahead) and Not now, the pre-race brief a heat early, and the after-the-flag card.
+5. **The co-announcer's voice and switch**: room lines off by default, finish calls kept off it, a calmer Energy and a contrasting voice, introduced as "HeatCaller".
+6. **Quiet, You take it / I'm back, and Correction**, on the window and a three-button pad.
+7. **The replay harness**, and the phase's "done when" checked on a replayed race and a demo heat.
+8. The user guide and the release notes.
+
 Every phase updates the user guide (`website/docs/`, after reading `website/STYLE.md`) and `website/docs/release-notes.md`. Every phase adds regression tests for its pure classes: `BoothRoles`, `NudgeRules`, `StatWords`, `AskShortcuts`, the name matcher, the follow-up memory.
 
 Phase 1 is worth having on its own: no new service, no hardware, and it delivers the nudges Asher said matter most, the brief, the silent finish, Quiet, Correction and "You take it". Phase 0b is the cheapest way to find out whether phase 3 is worth building.
