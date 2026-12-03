@@ -818,6 +818,28 @@ internal static class StreamPageLayout
     public static string ChangeButtonWords(bool changing) => changing ? "Close the setup" : "Change the setup";
 
     /// <summary>
+    /// Pure (3 Dec 2026, Asher: "sign out of everything. this is a tempoary
+    /// button I want to use to see the onboarding experience. once I'm done
+    /// updating the UI I will remove it."): what Start the setup again
+    /// forgets, so the guide is back where a club's first run starts. The
+    /// caller signs out of YouTube as well.
+    /// </summary>
+    /// <remarks>
+    /// The reusable stream goes too: while it is saved, Test the stream
+    /// counts as done (a club streaming before the guide existed), so the
+    /// guide could never show step 6 to do. Go live makes a new one and
+    /// gives OBS its key, as on a first night.
+    /// </remarks>
+    public static void ForgetSetup(AppSettings settings)
+    {
+        settings.VideoEnabled = false;
+        settings.StreamSetupSteps = new();
+        settings.StreamTestPassed = false;
+        settings.StreamPasteLinks = false;
+        settings.YouTubeReusableStreamId = string.Empty;
+    }
+
+    /// <summary>
     /// When the stream that Stop was pressed on ended, or null while it's
     /// still running.
     /// WHY (29 Nov 2026, bug hunt 25 #39): the Stream ended line was written

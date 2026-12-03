@@ -1,0 +1,120 @@
+using HeatCaller;
+using Xunit;
+
+namespace HeatCaller.Tests;
+
+/// <summary>
+/// The temporary Start the setup again button (3 Dec 2026, Asher: "sign out
+/// of everything. this is a tempoary button I want to use to see the
+/// onboarding experience"). Remove with the button.
+/// </summary>
+public sealed class StreamSetupStartAgainTests
+{
+    [Fact]
+    public void Forgetting_the_setup_leaves_nothing_that_ticks_a_step()
+    {
+        var settings = new AppSettings
+        {
+            VideoEnabled = true,
+            StreamSetupSteps = StreamPageLayout.AllSteps.Select(s => s.ToString()).ToList(),
+            StreamTestPassed = true,
+            StreamPasteLinks = true,
+            YouTubeReusableStreamId = "abc123",
+        };
+
+        StreamPageLayout.ForgetSetup(settings);
+
+        Assert.False(settings.VideoEnabled);
+        Assert.Empty(settings.StreamSetupSteps);
+        Assert.False(settings.StreamTestPassed);
+        Assert.False(settings.StreamPasteLinks);
+        Assert.Equal(string.Empty, settings.YouTubeReusableStreamId);
+
+        // What MainForm feeds the guide from those settings, signed out, with OBS's lights still green.
+        var now = new StreamPageLayout.GuideFacts
+        {
+            VideoOn = settings.VideoEnabled,
+            YouTubeChosen = settings.StreamPasteLinks,
+            ServerRunning = true,
+            Camera = StreamChain.Light.Green,
+            Sound = StreamChain.Light.Green,
+            Tested = settings.StreamTestPassed || settings.YouTubeReusableStreamId.Length > 0,
+        };
+
+        var done = StreamPageLayout.Done(settings.StreamSetupSteps, now);
+        Assert.Empty(done);
+        Assert.Equal(StreamPageLayout.Step.TurnOn, StreamPageLayout.FirstToDo(done));
+    }
+
+    [Fact]
+    public void The_button_shows_off_air_and_a_press_asks_MainForm()
+    {
+        Exception? failed = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var now = DateTime.UtcNow.AddMinutes(5);
+                using var page = new StreamPageControl();
+                page.UtcNow = () => now;
+                page.InputSource = () => new StreamChain.Input { NowUtc = now };
+                page.FactsSource = () => new StreamPageControl.PageFacts();
+
+                foreach (var row in StreamPageLayout.AllRows)
+                {
+                    page.HostRow(row, new Label { Text = row.ToString() });
+                }
+
+                page.HostGraphics(new Label());
+                page.HostCamera(new Panel(), new Label());
+                page.Finish();
+
+                Assert.True(page.StartAgainShown);
+
+                var asked = 0;
+                page.StartAgainRequested += () => asked++;
+                page.PressStartAgain();
+                Assert.Equal(1, asked);
+            }
+            catch (Exception e)
+            {
+                failed = e;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (failed is not null)
+        {
+            throw new Xunit.Sdk.XunitException(failed.ToString());
+        }
+    }
+
+    [Fact]
+    public void MainForm_signs_out_before_it_forgets_and_refuses_while_streaming()
+    {
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "MainForm.StreamPage.cs"));
+        var at = source.IndexOf("private void OnStreamStartAgain()", StringComparison.Ordinal);
+        Assert.True(at >= 0);
+        var body = source[at..source.IndexOf("private void OnStreamMain(", at, StringComparison.Ordinal)];
+
+        Assert.Contains("if (_streamMainRunning || YouTubeBusy())", body, StringComparison.Ordinal);
+        var signOut = body.IndexOf("await SignOutOfYouTubeAsync(token);", StringComparison.Ordinal);
+        var forget = body.IndexOf("StreamPageLayout.ForgetSetup(_settings);", StringComparison.Ordinal);
+        Assert.True(signOut >= 0 && forget > signOut);
+        Assert.Contains("_settings.Save();", body, StringComparison.Ordinal);
+    }
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "check.cmd")))
+        {
+            dir = dir.Parent;
+        }
+
+        return dir?.FullName ?? throw new InvalidOperationException("Couldn't find the repo root");
+    }
+}

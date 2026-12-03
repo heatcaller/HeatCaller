@@ -66,6 +66,23 @@ internal sealed class StreamPageControl : UserControl
     private readonly Button _guideSkip = new() { Text = "Done, next step", AutoSize = true };
     private readonly Button _guidePaste = new() { Text = "Paste a link each night instead", AutoSize = true, Visible = false };
     private readonly Button _guideChange = new() { Text = "Change the setup", AutoSize = true };
+
+    // TEMPORARY (3 Dec 2026, Asher: "this is a tempoary button I want to use
+    // to see the onboarding experience. once I'm done updating the UI I will
+    // remove it."): signs out and forgets the setup (StreamPageLayout.ForgetSetup).
+    private readonly Button _guideStartAgain = new() { Text = StartAgainText, AutoSize = true };
+
+    /// <summary>The temporary button's words.</summary>
+    internal const string StartAgainText = "Start the setup again";
+
+    /// <summary>Start the setup again was pressed: MainForm asks, signs out and forgets the setup.</summary>
+    public event Action? StartAgainRequested;
+
+    /// <summary>Presses Start the setup again (the tests).</summary>
+    internal void PressStartAgain() => _guideStartAgain.PerformClick();
+
+    /// <summary>Whether Start the setup again shows (the tests).</summary>
+    internal bool StartAgainShown => _shownNow.TryGetValue(_guideStartAgain, out var on) && on;
     private readonly TableLayoutPanel _fixList = new()
     {
         AutoSize = true,
@@ -321,9 +338,10 @@ internal sealed class StreamPageControl : UserControl
             _changing = true;
             Redraw(force: true);
         };
+        _guideStartAgain.Click += (_, _) => StartAgainRequested?.Invoke();
         AppTheme.StyleButton(_guideDo, AppTheme.ButtonKind.Secondary);
 
-        foreach (var b in new[] { _guideBack, _guideSkip, _guidePaste, _guideChange })
+        foreach (var b in new[] { _guideBack, _guideSkip, _guidePaste, _guideChange, _guideStartAgain })
         {
             AppTheme.StyleButton(b, AppTheme.ButtonKind.Secondary);
         }
@@ -356,7 +374,7 @@ internal sealed class StreamPageControl : UserControl
         _textSize.Wear(_notice, () => AppTheme.SmallFont);
         _guide.Add(_stillFine, gapBelow: UiLayout.HintGap);
         _guide.Add(_flaky, gapBelow: UiLayout.HintGap);
-        _guide.Add(_guideButtons.With(_guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange), gapBelow: 0);
+        _guide.Add(_guideButtons.With(_guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange, _guideStartAgain), gapBelow: 0);
 
         AppTheme.StyleButton(_eachPart, AppTheme.ButtonKind.Secondary);
         _eachPart.Click += (_, _) =>
@@ -1341,7 +1359,9 @@ internal sealed class StreamPageControl : UserControl
         }
 
         DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture, viewersSeeIt, input.Racing, input.CameraUnplugged);
-        Show(_guideButtons, new Control[] { _guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange }.Any(c => _next.TryGetValue(c, out var on) && on));
+        // The temporary Start the setup again: on the guide whenever it isn't live.
+        Show(_guideStartAgain, !live);
+        Show(_guideButtons, new Control[] { _guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange, _guideStartAgain }.Any(c => _next.TryGetValue(c, out var on) && on));
 
         // While live, the rows fold into the line of lights, unless one is wrong (it opens with its fix).
         _rowsVisible = !live || steps.Count > 0 || _openedByPerson || _rowsAsked;
@@ -1583,6 +1603,16 @@ internal sealed class StreamPageControl : UserControl
     public void SetUpFinished()
     {
         _changing = false;
+        Redraw(force: true);
+    }
+
+    /// <summary>The setup was forgotten (Start the setup again): the guide opens at its first step.</summary>
+    public void SetUpForgotten()
+    {
+        _changing = false;
+        _guideHidden = false;
+        _done = new HashSet<StreamPageLayout.Step>();
+        _focus = StreamPageLayout.AllSteps[0];
         Redraw(force: true);
     }
 }

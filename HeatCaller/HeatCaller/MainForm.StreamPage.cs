@@ -409,6 +409,7 @@ public sealed partial class MainForm
             _settings.StreamSetupSteps = steps.Select(s => s.ToString()).ToList();
             _settings.Save();
         };
+        page.StartAgainRequested += OnStreamStartAgain;
         page.PasteLinksChosen += () =>
         {
             _settings.StreamPasteLinks = true;
@@ -703,6 +704,38 @@ public sealed partial class MainForm
         _streamWaitLine = null;
         _streamWaitWas = string.Empty;
         _streamWaitWords = string.Empty;
+    }
+
+    /// <summary>
+    /// TEMPORARY (3 Dec 2026, Asher: "sign out of everything. this is a
+    /// tempoary button I want to use to see the onboarding experience"):
+    /// Start the setup again signs out of YouTube, turns race video off and
+    /// forgets every step (StreamPageLayout.ForgetSetup). Never while a
+    /// stream or Go live is under way.
+    /// </summary>
+    private void OnStreamStartAgain()
+    {
+        if (_streamMainRunning || YouTubeBusy())
+        {
+            AppDialog.Show(this, "Stop tonight's stream before starting the setup again.", StreamPageControl.StartAgainText, MessageBoxButtons.OK);
+            return;
+        }
+
+        if (AppDialog.Show(this,
+                "Start the stream setup again? This signs out of YouTube, turns race video off and unticks all six steps, as on a first run.",
+                StreamPageControl.StartAgainText, MessageBoxButtons.YesNo) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        StreamRun(null, async token =>
+        {
+            await SignOutOfYouTubeAsync(token);
+            StreamPageLayout.ForgetSetup(_settings);
+            _settings.Save();
+            _clubWebsite?.ReloadVideoFields();
+            _streamPage?.SetUpForgotten();
+        });
     }
 
     /// <summary>The one main button (StreamPageLayout.MainButtonFor).</summary>
