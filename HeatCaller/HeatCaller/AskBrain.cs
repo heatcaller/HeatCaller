@@ -102,6 +102,7 @@ internal static class AskBrain
             .Concat(race.Night?.Names() ?? Enumerable.Empty<string>())
             .Where(n => !string.IsNullOrWhiteSpace(n) && n != JuniorStandIn)
             .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(MaxNames) // the relay refuses more (lookback of the phase 4 build); tonight's grids come first
             .ToList();
 
         // WHY (3 Dec 2026, review of phase 3): the relay refuses a question
@@ -204,6 +205,9 @@ internal static class AskBrain
             }
         }
     }
+
+    /// <summary>The most names the relay takes with a question (ASK_MAX_NAMES).</summary>
+    internal const int MaxNames = 80;
 
     /// <summary>The longest question the relay takes.</summary>
     internal const int MaxQuestionChars = 300;

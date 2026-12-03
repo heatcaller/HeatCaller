@@ -100,6 +100,13 @@ public sealed partial class AnnouncerControl
             return false;
         }
 
+        // Talkback still capturing would send what's said to ElevenLabs (lookback of the phase 4 build).
+        if (Talk?.Held == true)
+        {
+            SetText(_lblAskAnswer, ChatRules.LetGoOfHoldToAsk);
+            return false;
+        }
+
         var mic = Mic!;
         var session = ChatSessionFactory?.Invoke(this) ?? new ChatSession(
             (samples, names, cancel) => WhisperEngine.HearAsync(samples, names, talkback: true, TimeSpan.FromSeconds(5), cancel),
@@ -117,6 +124,7 @@ public sealed partial class AnnouncerControl
         SetText(_lblAskAnswer, ChatRules.OnLine);
         _announcer.SayToConsole($"{AppTime.LogStampNow()}  [chat] Chat started.");
         RefreshHearingMark();
+        ChatDuckAgain();
         return true;
     }
 
@@ -137,6 +145,7 @@ public sealed partial class AnnouncerControl
         session.Dispose();
         Earpiece?.Stop();
         ChatEndedBecause = why;
+        ChatDuckAgain();
 
         if (IsDisposed)
         {
@@ -212,6 +221,13 @@ public sealed partial class AnnouncerControl
         });
         return done.Task;
     }
+
+    /// <summary>
+    /// Works the human's turn out again when a chat starts or ends: chat talk
+    /// isn't on air, and the duck was only worked out when the mic's turn
+    /// changed (lookback of the phase 4 build).
+    /// </summary>
+    private void ChatDuckAgain() => _announcer.SetHumanTalking(!Chatting && Mic?.Talking == true);
 
     /// <summary>Makes the chat session instead of the one on this PC, for tests.</summary>
     internal Func<AnnouncerControl, ChatSession>? ChatSessionFactory { get; init; }

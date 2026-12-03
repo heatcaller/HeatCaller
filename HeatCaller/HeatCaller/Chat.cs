@@ -48,6 +48,8 @@ internal static class ChatRules
     public const string EndedQuietPressed = "Chat ended - Quiet is on.";
     public const string EndedYouTakeIt = "Chat ended - You Take It is on.";
     public const string EndedMicGone = "Chat ended - the mic stopped.";
+    public const string EndedSileroStopped = "Chat ended - the Silero model stopped, so talk can't be told from engine noise.";
+    public const string LetGoOfHoldToAsk = "Let go of Hold to ask first.";
     public const string EndedEarGone = "Chat ended - the earpiece stopped.";
     public const string EndedLongest = "Chat ended - 5 minutes is the longest a chat runs.";
     public const string EndedNotQuestions = "Chat ended - nothing sounded like a question.";
@@ -72,7 +74,8 @@ internal static class ChatRules
         phase != BoothPhase.BetweenRaces || racing ? EndedRaceComing
         : quiet ? EndedQuietPressed
         : youTakeIt ? EndedYouTakeIt
-        : !micListening || mode != MicMode.Headset || !hearsWithSilero ? EndedMicGone
+        : !micListening || mode != MicMode.Headset ? EndedMicGone
+        : !hearsWithSilero ? EndedSileroStopped
         : !earpieceOk ? EndedEarGone
         : droppedInARow >= DroppedInARowEnds ? EndedNotQuestions
         : asked >= MostQuestions ? EndedMostQuestions
@@ -382,10 +385,10 @@ internal sealed class ChatSession : IDisposable
             }
         }
 
-        lock (_gate)
-        {
-            _working = false;
-        }
+        // WHY (3 Dec 2026, lookback of the phase 4 build): the flag is cleared
+        // only above, under the same lock that hands the next turn over. A
+        // second clear here could clear a worker Feed had just started, and
+        // two would run at once. A stopped chat keeps the flag: nothing more runs.
     }
 
     private async Task HearAndAskAsync(ChatTurn turn)

@@ -917,23 +917,24 @@ A chat needs:
 - A mic coming in as **Headset or desk mic**. Not **Mixer aux send (announcer only)** or **Mixer main mix**: those carry the PA mic, so the room would hear every question.
 - The Silero model hearing the mic, so engine noise isn't taken for a question.
 - An earpiece picked. A chat answer never goes to the room, even if you say "tell the room".
-- No race staged or on, and neither **Quiet** nor **You Take It** on.
+- A gap between races: not from when a race is staged until the winner has been called and the after-the-flag card has had its time.
+- Neither **Quiet** nor **You Take It** on, and **Hold to ask** not held.
 
 If one of these is missing, pressing **Chat** says which on the card.
 
-Only what sounds like a question is asked, so reading out results or calling a marshal in between doesn't set it off. Talk longer than ten seconds isn't taken as a question. While a chat is on, what you say isn't counted as commentary or kept with the night's words, the music isn't turned down for you, and HeatCaller says nothing to the room. **Hold to ask** and "HeatCaller, ..." wait until the chat ends.
+Only what sounds like a question is asked, so reading out results or calling a marshal in between doesn't set it off. Talk longer than ten seconds isn't taken as a question. Wait for an answer to finish before asking the next one: nothing is heard while HeatCaller is speaking in your ear, so it doesn't take its own answer for a question. While a chat is on, what you say isn't counted as commentary or kept with the night's words, the music isn't turned down for you, and HeatCaller says nothing to the room. **Hold to ask** and "HeatCaller, ..." don't work during a chat; you can just ask.
 
 A chat ends by itself, and the card says why, when:
 
 - nothing has been said for 30 seconds
 - the next race is staged
 - **Quiet** or **You Take It** is pressed
-- the mic or the earpiece stops
+- the mic or the earpiece stops, or the Silero model stops
 - four things in a row didn't sound like a question
 - it has asked 20 questions
 - it has run for 5 minutes.
 
-An answer still being said in your ear stops when the chat ends.
+An answer still being said in your ear stops when the chat ends, and one still being worked out is dropped.
 
 The sound never leaves the PC: Whisper hears each question on this PC (or Windows' own speech recognition, on a PC Whisper can't run on or is too slow on). A question that needs more than the timing goes to the relay's commentary brain, the same as a typed one. Juniors are handled as for a typed question. Open practice counts as racing, so there's no chat during it.
 

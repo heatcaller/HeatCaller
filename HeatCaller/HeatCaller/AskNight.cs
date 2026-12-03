@@ -39,8 +39,16 @@ internal sealed record AskNight(AskNextRace? Next, IReadOnlyList<AskRaceRun> Ton
     /// <param name="nameFor">The name the room hears for a transponder; empty when unknown, and the saved name is used.</param>
     public static AskNight Of(IReadOnlyList<UpcomingRace>? coming, IReadOnlyList<SessionRecord>? tonight, Func<string, string> nameFor)
     {
-        string Name(string transponder, string saved) =>
-            nameFor(transponder) is { Length: > 0 } heard ? heard : saved;
+        // WHY (3 Dec 2026, lookback of the phase 4 build): NameFor gives the
+        // transponder number for a driver with no profile, never empty, so
+        // the saved name was never used and "1234567" went to the brain.
+        string Name(string transponder, string saved)
+        {
+            var heard = nameFor(transponder);
+            return heard.Length > 0 && !string.Equals(heard, transponder, StringComparison.OrdinalIgnoreCase) ? heard
+                : saved.Length > 0 ? saved
+                : heard;
+        }
 
         var next = (coming ?? Array.Empty<UpcomingRace>()).FirstOrDefault(r => !r.OnTrack && r.Grid.Count > 0) is { } r
             ? new AskNextRace(r.Title, r.Grid.Select(t => new AskEntry(t, Name(t, string.Empty), null, false)).Where(e => e.Name.Length > 0).ToList())

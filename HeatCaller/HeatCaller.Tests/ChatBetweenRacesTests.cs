@@ -55,7 +55,7 @@ public class ChatBetweenRacesTests
         Assert.Equal(ChatRules.EndedQuietPressed, End(quiet: true));
         Assert.Equal(ChatRules.EndedYouTakeIt, End(takeIt: true));
         Assert.Equal(ChatRules.EndedMicGone, End(listening: false));
-        Assert.Equal(ChatRules.EndedMicGone, End(silero: false));
+        Assert.Equal(ChatRules.EndedSileroStopped, End(silero: false));
         Assert.Equal(ChatRules.EndedMicGone, End(mode: MicMode.MixerAux));
         Assert.Equal(ChatRules.EndedEarGone, End(ear: false));
         Assert.Equal(ChatRules.EndedNotQuestions, End(dropped: 4));
@@ -704,17 +704,27 @@ public class ChatBetweenRacesTests
     [Fact]
     public void A_chat_answer_never_goes_to_the_room_even_when_asked_to()
     {
+        if (SileroModel.Shared() is not { } model)
+        {
+            Assert.Fail(SileroModel.LoadProblem ?? "Silero didn't load");
+            return;
+        }
+
         var said = new List<string>();
         var (ear, started, _) = EarThatWaits();
+        var source = new StillMic();
         int brainAsked = 0;
         var (chatResult, saidAfterChat) = StaThread.Run(() =>
         {
-            using var card = Card(said, ear, mic: null, (_, _, _, _) =>
+            using var mic = new BoothMic(_ => source, () => new SileroTalkDetector(model));
+            mic.Use(MicMode.Headset, "mic");
+            using var card = BuiltLikeMainForm(ear, mic, (_, _, _, _) =>
             {
                 brainAsked++;
                 return Task.FromResult(new AskBrainAnswer("Jake Lee won it.", "Jake Lee won.", Failed: false, RoomSafe: true));
-            });
+            }, said);
             card.RefreshBooth();
+            Assert.True(card.StartChat(), card.ChatWhyNot() ?? "started");
             var chat = card.AskAsync("tell the room has Jake ever beaten Tom", chat: true).GetAwaiter().GetResult();
             return (chat, said.Count);
         }, TimeSpan.FromMinutes(2), () => "a chat answer to the room");
@@ -780,6 +790,134 @@ public class ChatBetweenRacesTests
 
         Assert.False(started);
         Assert.Equal(ChatRules.HeadsetOnly, why);
+    }
+
+    private static AnnouncerControl BuiltLikeMainForm(BoothEar ear, BoothMic mic, Func<string, AskRace, IReadOnlyList<AskEntry>, CancellationToken, Task<AskBrainAnswer>>? brain = null, List<string>? said = null)
+    {
+        var profiles = ProfileStore.Load();
+        return new AnnouncerControl(
+            new RaceTiming(new RaceControlSession()),
+            profiles,
+            SessionHistoryStore.FromSessions(new List<SessionRecord>()),
+            DayScheduleStore.Load(),
+            new AnnouncementService(profiles, VoiceSettingsStore.Load(), SoundEffectsStore.Load()),
+            commentary: null,
+            // The rows pick the mic and earpiece from the settings, as on a club PC.
+            settings: new AppSettings { CoAnnouncerEarId = EarDevice.Id, CoAnnouncerMicMode = MicMode.Headset, CoAnnouncerMicId = "mic" },
+            undo: new UndoService())
+        {
+            NextRaces = () => new[] { new UpcomingRace("Heat 4", new[] { "A", "B" }, OnTrack: false) },
+            SayToRoom = line => { said?.Add(line); return true; },
+            Earpiece = ear,
+            Mic = mic,
+            AskTheBrain = brain,
+        };
+    }
+
+    [Fact]
+    public void The_mic_and_chat_rows_are_on_the_card_when_built_the_way_MainForm_builds_it()
+    {
+        // WHY (3 Dec 2026, lookback of the phase 4 build): the rows used to be
+        // built in the constructor, before Mic and Earpiece were set, so the
+        // real app never showed them.
+        var (ear, _, _) = EarThatWaits();
+        var source = new StillMic();
+        var (before, after) = StaThread.Run(() =>
+        {
+            using var mic = new BoothMic(_ => source, () => new EnergyTalkDetector());
+            using var card = BuiltLikeMainForm(ear, mic);
+            var was = card.ChatButtonOnCard;
+            card.RefreshBooth();
+            return (was, card.ChatButtonOnCard);
+        }, TimeSpan.FromMinutes(2), () => "rows on the card");
+
+        Assert.False(before);
+        Assert.True(after);
+    }
+
+    [Fact]
+    public void The_once_a_second_check_ends_a_chat_when_the_mic_goes()
+    {
+        if (SileroModel.Shared() is not { } model)
+        {
+            Assert.Fail(SileroModel.LoadProblem ?? "Silero didn't load");
+            return;
+        }
+
+        var (ear, _, _) = EarThatWaits();
+        var source = new StillMic();
+        var ended = StaThread.Run(() =>
+        {
+            using var mic = new BoothMic(_ => source, () => new SileroTalkDetector(model));
+            mic.Use(MicMode.Headset, "mic");
+            using var card = BuiltLikeMainForm(ear, mic);
+            card.RefreshBooth();
+            Assert.True(card.StartChat(), card.ChatWhyNot() ?? "started");
+            card.ChatTick();
+            Assert.True(card.Chatting);
+            source.Gone();
+            card.ChatTick();
+            return card.ChatEndedBecause;
+        }, TimeSpan.FromMinutes(2), () => "the chat check");
+
+        Assert.Equal(ChatRules.EndedMicGone, ended);
+    }
+
+    [Fact]
+    public void An_answer_that_comes_back_after_the_chat_ended_is_dropped()
+    {
+        if (SileroModel.Shared() is not { } model)
+        {
+            Assert.Fail(SileroModel.LoadProblem ?? "Silero didn't load");
+            return;
+        }
+
+        var (ear, started, _) = EarThatWaits();
+        var source = new StillMic();
+        var gate = new TaskCompletionSource<AskBrainAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (result, reason) = StaThread.Run(() =>
+        {
+            using var mic = new BoothMic(_ => source, () => new SileroTalkDetector(model));
+            mic.Use(MicMode.Headset, "mic");
+            AnnouncerControl? made = null;
+            using var card = made = BuiltLikeMainForm(ear, mic, (_, _, _, _) =>
+            {
+                made!.EndChat(ChatRules.EndedRaceComing);
+                return Task.FromResult(new AskBrainAnswer("Jake Lee won it.", "Jake Lee won.", Failed: false, RoomSafe: true));
+            });
+            card.RefreshBooth();
+            Assert.True(card.StartChat(), card.ChatWhyNot() ?? "started");
+            var r = card.AskAsync("has Jake ever beaten Tom", chat: true).GetAwaiter().GetResult();
+            return (r, card.ChatEndedBecause);
+        }, TimeSpan.FromMinutes(2), () => "a late chat answer");
+
+        Assert.Equal(AskTo.Card, result.To);
+        Assert.Equal(ChatRules.EndedRaceComing, reason);
+        Thread.Sleep(200);
+        Assert.DoesNotContain("Jake Lee won it.", started);
+    }
+
+    [Fact]
+    public void A_driver_with_no_profile_goes_by_the_saved_name_not_the_transponder()
+    {
+        var night = AskNight.Of(null, new[] { Raced("Heat 1", Eight, ("9876543", "Ava Price", 1, 10, 15_000)) }, t => t);
+        Assert.Equal("Ava Price", night.Tonight[0].Finish[0].Name);
+    }
+
+    [Fact]
+    public async Task At_most_80_names_go_to_the_relay()
+    {
+        var entries = Enumerable.Range(1, 120).Select(i => new AskEntry($"T{i}", $"Driver {i}", null, false)).ToList();
+        int sent = 0;
+        await AskBrain.AnswerAsync("who's in the next race", new AskRace(Array.Empty<AskCar>(), null, null), entries, Array.Empty<SessionRecord>(),
+            (_, names, _) =>
+            {
+                sent = names.Count;
+                return Task.FromResult(AskPicked.Of(AskPickOutcome.CantAnswer));
+            },
+            (_, _, _) => Task.FromResult<string?>(null),
+            CancellationToken.None);
+        Assert.Equal(AskBrain.MaxNames, sent);
     }
 
     [Fact]

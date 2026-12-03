@@ -73,6 +73,7 @@ public sealed partial class AnnouncerControl
         // WHY (3 Dec 2026, lookback of the phase 4 plan): a chat question
         // heard while a typed one is being answered waits for it, rather
         // than being turned away with "still working".
+        var askedInChat = chat ? _chat : null;
         if (chat)
         {
             var waitUntil = DateTime.UtcNow + ChatSession.FreshFor;
@@ -99,7 +100,12 @@ public sealed partial class AnnouncerControl
         try
         {
             var nowUtc = DateTime.UtcNow;
-            var race = AskRaceNow();
+            // WHY (3 Dec 2026, lookback of the phase 4 build): after the flag
+            // the finished race's order is still the standings, and a chat
+            // question like "who's third in the next one?" was answered from
+            // it as if it were live. In a chat a finished race is the last
+            // race, which last_result answers, labelled so.
+            var race = chat && _race.State is RaceState.Finished or RaceState.Idle ? null : AskRaceNow();
             var entries = AskEntriesNow();
             var memory = _askMemory is { } m && m.StillFresh(nowUtc) ? m : null;
 
@@ -131,6 +137,16 @@ public sealed partial class AnnouncerControl
             }
 
             _lastQuestion = (question, nowUtc);
+
+            // WHY (3 Dec 2026, lookback of the phase 4 build): the brain can
+            // take seconds. An answer that comes back after its chat ended
+            // (the next race staged, Quiet) is dropped: said then, it cut
+            // into the call-up and wrote over why the chat ended.
+            if (chat && (askedInChat is null || !ReferenceEquals(_chat, askedInChat)))
+            {
+                LastAsk = result with { To = AskTo.Card };
+                return LastAsk;
+            }
 
             // WHY (3 Dec 2026, co-announcer plan phase 4): a chat answer never
             // goes to the room, whatever it says - the chat isn't on air. An
