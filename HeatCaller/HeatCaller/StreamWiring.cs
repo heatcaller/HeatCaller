@@ -187,6 +187,8 @@ internal static class StreamWiring
         PushKey,
         /// <summary>OBS is on another PC: show the key and stop there, so OBS isn't started before it has it.</summary>
         ShowKeyAndWait,
+        /// <summary>OBS on this laptop is streaming to another key: stop it, give it the club's key, start again (stream reliability phase 2).</summary>
+        RestartWithKey,
     }
 
     /// <summary>
@@ -197,11 +199,25 @@ internal static class StreamWiring
     /// once the key is shown, and the next Go live (key shown already for
     /// this stream) carries on.
     /// </summary>
-    internal static GoLiveObsStep GoLiveObsStepFor(bool obsStreaming, bool obsConnectedHere, bool keyAlreadyInObs, bool keyShownForThisStream)
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 2, finding F3):
+    /// with OBS already streaming, the key was never checked. OBS streaming
+    /// to an old stream, a key typed by hand or a stream from before a new
+    /// sign-in meant tonight's broadcast never got the picture, and Go live
+    /// waited on YouTube. When OBS on this laptop is streaming and its key
+    /// could be read (<paramref name="keyRead"/>) and isn't the club's, it is
+    /// restarted with the club's key.
+    /// </remarks>
+    internal static GoLiveObsStep GoLiveObsStepFor(bool obsStreaming, bool obsConnectedHere, bool keyAlreadyInObs, bool keyShownForThisStream, bool keyRead = false)
     {
-        if (obsStreaming || keyAlreadyInObs)
+        if (keyAlreadyInObs)
         {
             return GoLiveObsStep.Go;
+        }
+
+        if (obsStreaming)
+        {
+            return obsConnectedHere && keyRead ? GoLiveObsStep.RestartWithKey : GoLiveObsStep.Go;
         }
 
         if (obsConnectedHere)

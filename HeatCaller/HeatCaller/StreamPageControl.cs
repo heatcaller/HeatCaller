@@ -1179,7 +1179,7 @@ internal sealed class StreamPageControl : UserControl
             }
             else if (UtcNow() - tail.StartUtc >= StreamRun.YouTubeShowsLimit)
             {
-                Run.TailOver(shown: false, UtcNow());
+                Run.TailOver(shown: false, UtcNow(), input.TierTwoWords);
             }
         }
         Shown = chain;

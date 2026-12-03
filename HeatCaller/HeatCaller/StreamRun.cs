@@ -100,7 +100,15 @@ internal static class StreamRun
     public static readonly TimeSpan YouTubeShowsLimit = TimeSpan.FromSeconds(60);
 
     /// <summary>W13's words once <see cref="YouTubeShowsLimit"/> has passed.</summary>
-    public const string YouTubeNotShownYet = "YouTube hasn't shown the stream yet. Check YouTube Studio.";
+    public const string YouTubeNotShownYet = "YouTube hasn't gone live yet. HeatCaller keeps asking, and moves it live itself once YouTube gets the picture.";
+
+    /// <summary>
+    /// The tail's words once the limit passed: what YouTube itself says is
+    /// wrong when it says anything, else that HeatCaller keeps asking.
+    /// WHY (3 Dec 2026, stream reliability phase 2): it said "Check YouTube
+    /// Studio" with no reason and nothing to press.
+    /// </summary>
+    public static string TailWords(string? youTubeSays) => youTubeSays is { Length: > 0 } says ? says : YouTubeNotShownYet;
 
     private const string WhyObsStarts = "OBS loads its plugins and browser sources on a first start, and Windows may be asking about OBS and the network.";
     private const string WhyYouTube = "YouTube is slow to answer tonight.";
@@ -477,7 +485,7 @@ internal sealed class StreamRunTracker
     }
 
     /// <summary>The tail's end: YouTube shows the stream, or the limit passed (it says to check YouTube Studio).</summary>
-    public void TailOver(bool shown, DateTime now)
+    public void TailOver(bool shown, DateTime now, string? why = null)
     {
         if (!Tail)
         {
@@ -493,7 +501,7 @@ internal sealed class StreamRunTracker
         }
         else
         {
-            _steps[^1] = tail with { State = StreamRun.State.Person, EndUtc = now, Words = StreamRun.YouTubeNotShownYet };
+            _steps[^1] = tail with { State = StreamRun.State.Person, EndUtc = now, Words = StreamRun.TailWords(why) };
         }
 
         Finish(now);

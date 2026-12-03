@@ -131,6 +131,10 @@ internal static class YouTubeWords
 
     internal const string PoorPicture = "YouTube is getting a poor picture; lower the quality.";
 
+    /// <summary>Phase 2 (3 Dec 2026): OBS sends while YouTube waits for live, and YouTube says it isn't getting anything.</summary>
+    internal const string NoPictureFromObs =
+        "YouTube isn't getting the picture from OBS. OBS may have another stream key: press Go live again and HeatCaller puts the club's in. A VPN can also stop it.";
+
     internal const string NotLiveYet =
         "YouTube hasn't gone live yet. Check OBS is streaming.";
 

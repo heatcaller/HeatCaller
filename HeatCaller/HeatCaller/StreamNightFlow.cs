@@ -729,7 +729,12 @@ internal sealed class StreamNightFlow
         {
             _obsWasSending = false;
         }
-        else if (!_obsWasSending)
+        // WHY (3 Dec 2026, stream reliability phase 2): with OBS already
+        // streaming when Go live was pressed (the night it hung), OBS was
+        // never seen to "begin", so the night never knew it was sending and
+        // never looked at the club's stream. A wait that isn't watching it yet
+        // is told too.
+        else if (!_obsWasSending || (night.State == YouTubeNightState.WaitingForLive && !night.WatchesTheStream))
         {
             _obsWasSending = night.State != YouTubeNightState.WaitingForLive || await night.ObsStartedSendingAsync(token);
         }
@@ -1356,7 +1361,8 @@ internal sealed class StreamNightFlow
             // S5.2, N4: the key goes to OBS only over loopback; a second PC
             // gets it shown, and OBS isn't started until it has it.
             var here = obs is { Status.Connected: true, ObsIsThisPc: true };
-            var has = here && !status.Streaming ? await Task.Run(() => ObsSetup.ServiceAsync(obs!, token), token) : null;
+            // Phase 2 (3 Dec 2026): read while OBS streams too (a read changes nothing), so a wrong key is caught (GoLiveObsStepFor).
+            var has = here ? await Task.Run(() => ObsSetup.ServiceAsync(obs!, token), token) : null;
             // WHY (1 Dec 2026, bug hunt 29 #Y7): "key shown for this stream"
             // lived only in memory. With OBS on a second PC, the first Go live
             // of every HeatCaller run showed the key again and stopped with
@@ -1366,7 +1372,8 @@ internal sealed class StreamNightFlow
             // on past it; a new stream (a new key) is still shown.
             var step = StreamWiring.GoLiveObsStepFor(
                 status.Streaming, here, StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey),
-                StreamNightRules.KeyShownBefore(_keyShownForStream, S.YouTubeKeyShownForStreamId, stream.Id, S.VideoObsHost));
+                StreamNightRules.KeyShownBefore(_keyShownForStream, S.YouTubeKeyShownForStreamId, stream.Id, S.VideoObsHost),
+                keyRead: has is not null);
 
             // Phase 0 (3 Dec 2026): what Go live found in OBS, and what it does next - the key masked.
             StreamJournal.Note(StreamJournal.KeyCheckLine(
@@ -1381,7 +1388,33 @@ internal sealed class StreamNightFlow
                 S.Save();
             }
 
-            if (step == StreamWiring.GoLiveObsStep.PushKey)
+            if (step == StreamWiring.GoLiveObsStep.RestartWithKey)
+            {
+                // Phase 2: a piece of tonight's stream already out on YouTube
+                // means people may be watching what OBS sends now: ask first.
+                if (_p.Tonight()?.Pieces.LastOrDefault() is { EndedUtc: null, Test: false, VideoId.Length: > 0 }
+                    && !_screen.Confirm(RestartWithKeyQuestion, "Go live"))
+                {
+                    StepStopped(RestartWithKeyRefused, person: true);
+                    SayLive(RestartWithKeyRefused);
+                    return;
+                }
+
+                Step(StreamRun.Id.KeyIntoObs);
+                SayLive(RestartWithKeyWords);
+
+                if (!await RestartObsWithKeyAsync(obs!, stream, token))
+                {
+                    StepStopped(RestartWithKeyFailed);
+                    SayLive(RestartWithKeyFailed);
+                    return;
+                }
+
+                // OBS isn't streaming now: from here Go live goes on as for an
+                // OBS that wasn't, and starts it again further down.
+                status = obs!.Status;
+            }
+            else if (step == StreamWiring.GoLiveObsStep.PushKey)
             {
                 Step(StreamRun.Id.KeyIntoObs);
                 var pushed = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs!, stream.RtmpsAddress, stream.StreamKey, token), token);
@@ -2307,6 +2340,41 @@ internal sealed class StreamNightFlow
     }
 
     // ---------------------------------------------------------------- Test the stream (S6, L23)
+
+    /// <summary>Asked before OBS is restarted with the club's key while a piece of tonight's stream is out (phase 2).</summary>
+    internal const string RestartWithKeyQuestion =
+        "OBS is streaming to a different stream key, so tonight's YouTube broadcast isn't getting the picture. Stop OBS's stream for a few seconds, put the club's key in and start it again?";
+
+    /// <summary>Said when the director says no to that.</summary>
+    internal const string RestartWithKeyRefused =
+        "OBS is still streaming to a different stream key, so tonight's broadcast won't get the picture. Press Go live again when it can be restarted.";
+
+    /// <summary>Said as Go live restarts OBS with the club's key (phase 2).</summary>
+    internal const string RestartWithKeyWords =
+        "OBS was streaming to a different stream key. Stopping it for a few seconds to put the club's key in, then starting it again...";
+
+    /// <summary>Said when OBS didn't stop, or didn't take the key.</summary>
+    internal const string RestartWithKeyFailed =
+        "OBS is streaming to a different stream key and HeatCaller couldn't change it. In OBS press Stop Streaming, then press Go live again.";
+
+    /// <summary>Stops OBS's stream, waits up to 10 s for it to stop, and puts the club's key in. True when OBS has the key and isn't streaming (phase 2).</summary>
+    private async Task<bool> RestartObsWithKeyAsync(IStreamObs obs, YouTubeStream stream, CancellationToken token)
+    {
+        await Task.Run(() => ObsSetup.StopStreamAsync(obs, token), token);
+
+        for (var i = 0; i < 20 && obs.Status.Streaming; i++)
+        {
+            await _p.Delay(TimeSpan.FromMilliseconds(500), token);
+        }
+
+        if (obs.Status.Streaming)
+        {
+            return false;
+        }
+
+        var pushed = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs, stream.RtmpsAddress, stream.StreamKey, token), token);
+        return pushed.Done;
+    }
 
     /// <summary>
     /// The club's YouTube stream for a signed-in test, with its key put in

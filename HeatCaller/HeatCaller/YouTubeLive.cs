@@ -426,6 +426,19 @@ internal sealed class YouTubeLive
     }
 
     /// <summary>
+    /// Moves the broadcast live (stream reliability phase 2), for when YouTube
+    /// is getting the picture but its auto start hasn't. The broadcast as
+    /// YouTube answers, or null. Not retried: a second ask could be refused
+    /// as redundant after the first worked.
+    /// </summary>
+    public async Task<YouTubeBroadcast?> TransitionLiveAsync(string broadcastId, CancellationToken ct, DirectorsPress? press = null)
+    {
+        var path = $"liveBroadcasts/transition?broadcastStatus=live&id={Uri.EscapeDataString(broadcastId)}&part=id,snippet,status,contentDetails";
+        var json = await SendJsonAsync("liveBroadcasts.transition", HttpMethod.Post, path, null, mayRetry: false, ct, press).ConfigureAwait(false);
+        return ReadBroadcast(json as JsonObject);
+    }
+
+    /// <summary>
     /// Ends the broadcast (S5.7). True when it is now over - including when
     /// YouTube had already ended it (enableAutoStop), which it reports as a
     /// redundant or invalid transition.
