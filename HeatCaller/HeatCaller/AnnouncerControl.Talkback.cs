@@ -74,10 +74,16 @@ public sealed partial class AnnouncerControl
         var entries = AskEntriesNow();
         bool juniorsHere = _settings.OfflineVoicesForJuniors;
         bool IsJunior(string t) => _profiles.Get(t)?.IsJunior == true;
+
+        // WHY (2 Dec 2026, review of phase 3): a junior racing tonight, not
+        // just in this race or the next two grids - checked in, or anywhere
+        // on the grids to come.
+        bool juniorTonight = entries.Any(e => IsJunior(e.Transponder))
+                             || (DriversTonight?.Invoke() ?? Array.Empty<DriverProfile?>()).Any(p => p?.IsJunior == true);
         talk.Press(
             ScribeWords.Keyterms(entries, IsJunior, juniorsHere),
             entries.Select(e => e.Name).ToList(),
-            ScribeWords.CloudAllowed(juniorsHere, entries.Any(e => IsJunior(e.Transponder))));
+            ScribeWords.CloudAllowed(juniorsHere, juniorTonight));
         SetText(_lblAskAnswer, "Listening... let go to ask.");
     }
 
@@ -121,8 +127,15 @@ internal sealed class TalkbackKeyFilter : IMessageFilter
 {
     private const int WmKeyDown = 0x0100, WmKeyUp = 0x0101, WmSysKeyDown = 0x0104, WmSysKeyUp = 0x0105;
     private readonly AnnouncerControl _announcer;
+    private readonly Func<bool> _blocked;
 
-    public TalkbackKeyFilter(AnnouncerControl announcer) => _announcer = announcer;
+    /// <param name="announcer">The Announcer window.</param>
+    /// <param name="blocked">True while the laptop is locked to Desk View, which F13 and F14 obey too.</param>
+    public TalkbackKeyFilter(AnnouncerControl announcer, Func<bool> blocked)
+    {
+        _announcer = announcer;
+        _blocked = blocked;
+    }
 
     /// <summary>Which edge of F15 a message is: true down, false up, null not F15.</summary>
     internal static bool? Edge(int message, IntPtr key) =>
@@ -133,6 +146,11 @@ internal sealed class TalkbackKeyFilter : IMessageFilter
 
     public bool PreFilterMessage(ref Message m)
     {
+        if (_blocked())
+        {
+            return false;
+        }
+
         switch (Edge(m.Msg, m.WParam))
         {
             case true:

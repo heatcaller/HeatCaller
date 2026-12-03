@@ -218,6 +218,9 @@ export type WriteFn = (
 ) => Promise<string | WrittenLine>;
 
 /** What asking came to: the lookups picked, or a refusal like a line's. */
+/** The most talkback presses one club may make in a day. */
+export const LISTENS_PER_CLUB_PER_DAY = 300;
+
 /** What minting a talkback token came to. */
 export type ListenOutcome =
   | { readonly ok: true; readonly token: string }
@@ -285,6 +288,7 @@ export class BrainService {
 
   /** Lines being written right now, by club. */
   private readonly inFlight = new Map<string, number>();
+  private readonly listensToday = new Map<string, { day: string; count: number }>();
 
   /**
    * One write of a club's count at a time.
@@ -589,6 +593,21 @@ export class BrainService {
     if (!plan.enabled) {
       return { ok: false, refusal: "not-included", status: 403, message: "Commentary isn't included for this club yet." };
     }
+
+    // WHY (2 Dec 2026, review of phase 3): each token is up to
+    // LISTEN_MAX_SECONDS on HeatCaller's own speech-to-text bill, and the
+    // traffic limit alone would let a stuck macro pad mint all night. A
+    // race night asks a few dozen questions; past the cap the laptop hears
+    // them itself. Counted per UTC day, in memory: a restart only forgives.
+    const day = this.now().toISOString().slice(0, 10);
+    const seen = this.listensToday.get(club);
+    const count = seen?.day === day ? seen.count : 0;
+
+    if (count >= LISTENS_PER_CLUB_PER_DAY) {
+      return { ok: false, refusal: "allowance", status: 429, message: "That's today's talkback for this club; the laptop hears questions itself until tomorrow." };
+    }
+
+    this.listensToday.set(club, { day, count: count + 1 });
 
     try {
       return { ok: true, token: await this.listenFn() };

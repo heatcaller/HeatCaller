@@ -36,6 +36,9 @@ internal static class AskFailures
     public const string DontKnowWho = "I don't know who that is.";
 
     public const string DontKnowThat = "I don't know that one.";
+
+    /// <summary>The club's relay lines for the month are used up.</summary>
+    public const string MonthUsedUp = "This month's relay lines are used up.";
 }
 
 /// <summary>

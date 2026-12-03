@@ -287,3 +287,35 @@ public class TalkbackTests
     public void Other_keys_pass_through() =>
         Assert.Null(TalkbackKeyFilter.Edge(0x0100, (IntPtr)(int)Keys.F14));
 }
+
+/// <summary>The review of phase 3 (2 Dec 2026): a key-up talkback never saw.</summary>
+public class TalkbackStuckKeyTests
+{
+    [Fact]
+    public void A_press_held_past_its_limit_is_dropped_and_never_asked()
+    {
+        var asked = 0;
+        using var talk = new Talkback(
+            _ => Task.FromResult<(string, string)?>(null),
+            () => throw new InvalidOperationException("no cloud"),
+            (_, _) => { asked++; return "half a minute of commentary"; },
+            longestPress: TimeSpan.FromMilliseconds(200));
+
+        talk.Press(Array.Empty<string>(), Array.Empty<string>(), cloudAllowed: false);
+        talk.Feed(Enumerable.Repeat(0.1f, 16_000).ToArray(), 16_000);
+        Thread.Sleep(400);
+
+        Assert.False(talk.Held);
+        Assert.Null(talk.ReleaseAsync().GetAwaiter().GetResult());
+        Assert.Equal(0, asked);
+    }
+
+    [Fact]
+    public void F15_does_nothing_while_the_laptop_is_in_Desk_View()
+    {
+        var filter = new TalkbackKeyFilter(null!, () => true);
+        var message = Message.Create(IntPtr.Zero, 0x0100, (IntPtr)(int)Keys.F15, IntPtr.Zero);
+
+        Assert.False(filter.PreFilterMessage(ref message));
+    }
+}

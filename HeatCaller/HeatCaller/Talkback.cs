@@ -29,7 +29,10 @@ internal sealed class Talkback : IDisposable
     public static readonly TimeSpan CommitWait = TimeSpan.FromSeconds(3);
 
     /// <summary>The longest press kept. A question is a sentence; a stuck pedal stops here.</summary>
-    public static readonly TimeSpan LongestPress = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan DefaultLongestPress = TimeSpan.FromSeconds(30);
+
+    /// <summary>This talkback's longest press.</summary>
+    public TimeSpan LongestPress { get; }
 
     private const int Rate = 16_000;
     private const int MaxBytes = Rate * 2 * 30;
@@ -43,24 +46,30 @@ internal sealed class Talkback : IDisposable
     private Task<IScribeSocket?>? _opening;
     private CancellationTokenSource? _press;
     private long _sent;
+    private System.Diagnostics.Stopwatch _heldFor = new();
     private IReadOnlyList<string> _names = Array.Empty<string>();
 
     /// <param name="token">The relay's single-use token and the model to open, or null when the relay has no talkback.</param>
     /// <param name="socket">A new connection to ElevenLabs (a fake in tests).</param>
     /// <param name="local">This PC's own recognition of 16 kHz 16-bit mono audio, given tonight's names.</param>
+    /// <param name="longestPress">How long a press may be held before it's dropped; tests shorten it.</param>
     public Talkback(
         Func<CancellationToken, Task<(string Token, string Model)?>> token,
         Func<IScribeSocket> socket,
-        Func<byte[], IReadOnlyList<string>, string?> local)
+        Func<byte[], IReadOnlyList<string>, string?> local,
+        TimeSpan? longestPress = null)
     {
         _token = token;
         _socket = socket;
         _local = local;
+        LongestPress = longestPress ?? DefaultLongestPress;
     }
 
     /// <summary>Talkback on this PC: the relay's token, ElevenLabs' socket, Windows speech.</summary>
-    public static Talkback ForThisPc(RelayCommentaryClient relay) =>
-        new(relay.ListenTokenAsync, () => new ScribeSocket(), WindowsTranscriber.RecogniseOnce);
+    /// <param name="relay">The club's relay.</param>
+    /// <param name="relayAllowed">False when the club keeps commentary off the relay (CommentaryUseRelay).</param>
+    public static Talkback ForThisPc(RelayCommentaryClient relay, Func<bool> relayAllowed) =>
+        new(ct => relayAllowed() ? relay.ListenTokenAsync(ct) : Task.FromResult<(string, string)?>(null), () => new ScribeSocket(), WindowsTranscriber.RecogniseOnce);
 
     /// <summary>Whether the key is held now.</summary>
     public bool Held
@@ -69,8 +78,29 @@ internal sealed class Talkback : IDisposable
         {
             lock (_gate)
             {
+                AbandonIfStuck();
                 return _held is not null;
             }
+        }
+    }
+
+    /// <summary>
+    /// A press held past LongestPress is dropped, never asked.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, review of phase 3): F15 coming up is only seen while
+    /// HeatCaller has the focus, so alt-tabbing mid-press lost it. Talkback
+    /// then stayed held, the room-hearing stayed off, and the next release
+    /// would have asked half a minute of commentary as a question. Called
+    /// under the lock.
+    /// </remarks>
+    private void AbandonIfStuck()
+    {
+        if (_held is not null && _heldFor.Elapsed > LongestPress)
+        {
+            _press?.Cancel();
+            _press?.Dispose();
+            (_held, _opening, _press) = (null, null, null);
         }
     }
 
@@ -92,6 +122,7 @@ internal sealed class Talkback : IDisposable
             }
 
             _held = new MemoryStream();
+            _heldFor = System.Diagnostics.Stopwatch.StartNew();
             _sent = 0;
             _names = names;
             _press = new CancellationTokenSource(LongestPress + CommitWait);
@@ -106,6 +137,7 @@ internal sealed class Talkback : IDisposable
         IScribeSocket? open = null;
         lock (_gate)
         {
+            AbandonIfStuck();
             if (_held is null || _held.Length >= MaxBytes)
             {
                 return;
@@ -142,6 +174,7 @@ internal sealed class Talkback : IDisposable
         IReadOnlyList<string> names;
         lock (_gate)
         {
+            AbandonIfStuck();
             (held, opening, press, names) = (_held, _opening, _press, _names);
             (_held, _opening, _press) = (null, null, null);
         }

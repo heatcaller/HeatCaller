@@ -21,6 +21,9 @@ internal enum AskPickOutcome
 
     /// <summary>The relay or the model couldn't be reached or failed.</summary>
     Failed,
+
+    /// <summary>The club's lines for the month are used up, so no line could be written.</summary>
+    MonthSpent,
 }
 
 /// <summary>The first leg's answer.</summary>
@@ -105,6 +108,8 @@ internal static class AskBrain
                 return Failure(AskFailures.CantReachTheVoiceService);
             case AskPickOutcome.CantAnswer:
                 return Failure(AskFailures.DontKnowThat);
+            case AskPickOutcome.MonthSpent:
+                return Failure(AskFailures.MonthUsedUp);
         }
 
         var facts = Facts(picked.Picks, race, entries, history);
@@ -136,7 +141,12 @@ internal static class AskBrain
             return Failure(AskFailures.DontKnowThat);
         }
 
-        var roomSafe = CommentaryNumberCheck.Unsupported(line, facts) is null && UnknownName(line, facts, names) is null;
+        // WHY (2 Dec 2026, review of phase 3): "a junior driver" is how a
+        // junior is sent with their name kept on this PC - true, but not a
+        // line for the room, which knows who it is.
+        var roomSafe = CommentaryNumberCheck.Unsupported(line, facts) is null
+                       && UnknownName(line, facts, names) is null
+                       && !line.Contains(JuniorStandIn, StringComparison.OrdinalIgnoreCase);
         return new AskBrainAnswer(line, facts, Failed: false, RoomSafe: roomSafe);
 
         AskBrainAnswer Failure(string words) => new(words, string.Empty, Failed: true, RoomSafe: false);
@@ -162,9 +172,25 @@ internal static class AskBrain
         return null;
     }
 
-    /// <summary>Whether a question names one of these juniors, by their full name or any part of it.</summary>
-    internal static bool NamesAJunior(string question, IEnumerable<string> juniorNames) =>
-        juniorNames.Any(n => n.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(part => part.Length > 1 && WholeWord(question, part)));
+    /// <summary>
+    /// Whether a question names one of these juniors, by any part of their
+    /// name - or a word that sounds like one, as speech to text may have
+    /// written it ("Mya" for Mia).
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, review of phase 3): a whole-word match let a
+    /// misheard junior's name go to the relay as it was heard.
+    /// </remarks>
+    internal static bool NamesAJunior(string question, IEnumerable<string> juniorNames)
+    {
+        var words = AskNames.Clean(question).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return juniorNames
+            .SelectMany(n => AskNames.Clean(n).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Where(part => part.Length > 1)
+            .Any(part => words.Any(w => w == part
+                                        || (part.Length >= 3 && AskNames.Sound(w) == AskNames.Sound(part))
+                                        || (part.Length >= 5 && AskNames.Closeness(w, part) >= 0.8)));
+    }
 
     /// <summary>
     /// The race and the names with every junior taken out: their entries

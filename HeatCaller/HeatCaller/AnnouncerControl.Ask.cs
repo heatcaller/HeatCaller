@@ -102,7 +102,10 @@ public sealed partial class AnnouncerControl
         if (_settings.OfflineVoicesForJuniors)
         {
             bool IsJunior(string transponder) => _profiles.Get(transponder)?.IsJunior == true;
-            if (AskBrain.NamesAJunior(question, entries.Where(e => IsJunior(e.Transponder)).Select(e => e.Name)))
+            // Every junior on file, not just tonight's grids (review of phase 3):
+            // a question can name any driver.
+            var juniors = _profiles.All.Where(p => p.IsJunior).Select(p => p.DriverName).Concat(entries.Where(e => IsJunior(e.Transponder)).Select(e => e.Name));
+            if (AskBrain.NamesAJunior(question, juniors))
             {
                 return new AskResult(AskFailures.BasicsOffline, Private(), null);
             }
