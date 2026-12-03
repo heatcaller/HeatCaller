@@ -59,6 +59,17 @@ internal sealed class HumanHearing : IDisposable
     /// <summary>Words heard. Raised on any thread.</summary>
     public event Action<string>? Heard;
 
+    /// <summary>
+    /// True while what's heard isn't the human's commentary (a talkback
+    /// question): those words are neither kept nor raised.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, review of phase 3): a talkback question was dropped
+    /// by the Announcer window, but only after it had been kept with the
+    /// night's words, so "Keep what's heard" stored the questions too.
+    /// </remarks>
+    public Func<bool>? Ignoring { get; set; }
+
     /// <summary>Tonight's kept words, oldest first. Empty unless kept.</summary>
     public IReadOnlyList<(DateTime AtUtc, string Words)> KeptTonight
     {
@@ -108,7 +119,7 @@ internal sealed class HumanHearing : IDisposable
 
     private void OnHeard(string words)
     {
-        if (string.IsNullOrWhiteSpace(words))
+        if (string.IsNullOrWhiteSpace(words) || Ignoring?.Invoke() == true)
         {
             return;
         }
@@ -186,22 +197,39 @@ internal sealed class WindowsTranscriber : ITranscriber
                 return null;
             }
 
+            // WHY (3 Dec 2026, review of phase 3): a grammar of "anything,
+            // a name, anything" matches its wildcards as garbage, so the words
+            // around the name were lost ("where's Mia" came back as "Mia"),
+            // and one Recognize stops at the first pause, so "how far back
+            // is Mia ... from the lead" lost its end. Dictation alone, with
+            // tonight's names as a grammar of their own for a name said on
+            // its own, heard phrase by phrase to the end of the audio.
             using var engine = new SpeechRecognitionEngine(info);
             engine.LoadGrammar(new DictationGrammar());
             if (names.Count > 0)
             {
-                var anything = new GrammarBuilder { Culture = info.Culture };
-                anything.AppendWildcard();
-                var builder = new GrammarBuilder { Culture = info.Culture };
-                builder.Append(anything, 0, 1);
-                builder.Append(new Choices(names.ToArray()));
-                builder.Append(anything, 0, 1);
-                engine.LoadGrammar(new Grammar(builder) { Weight = 1.0f, Name = "tonight's names" });
+                engine.LoadGrammar(new Grammar(new GrammarBuilder(new Choices(names.ToArray())) { Culture = info.Culture }) { Name = "tonight's names" });
             }
 
             using var audio = new MemoryStream(pcm16k);
             engine.SetInputToAudioStream(audio, new SpeechAudioFormatInfo(Rate, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
-            return engine.Recognize(TimeSpan.FromSeconds(5)) is { Confidence: >= 0.3f } r ? r.Text : null;
+            var phrases = new List<string>();
+            var took = System.Diagnostics.Stopwatch.StartNew();
+            while (took.Elapsed < TimeSpan.FromSeconds(10) && audio.Position < audio.Length)
+            {
+                var r = engine.Recognize(TimeSpan.FromSeconds(5));
+                if (r is null)
+                {
+                    break;
+                }
+
+                if (r.Confidence >= 0.3f && !string.IsNullOrWhiteSpace(r.Text))
+                {
+                    phrases.Add(r.Text.Trim());
+                }
+            }
+
+            return phrases.Count == 0 ? null : string.Join(" ", phrases);
         }
         catch
         {

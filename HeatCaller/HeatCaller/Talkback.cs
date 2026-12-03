@@ -29,38 +29,112 @@ internal sealed class Talkback : IDisposable
     public static readonly TimeSpan CommitWait = TimeSpan.FromSeconds(3);
 
     /// <summary>The longest press kept. A question is a sentence; a stuck pedal stops here.</summary>
-    public static readonly TimeSpan LongestPress = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan DefaultLongestPress = TimeSpan.FromSeconds(30);
+
+    /// <summary>This talkback's longest press.</summary>
+    public TimeSpan LongestPress { get; }
 
     private const int Rate = 16_000;
     private const int MaxBytes = Rate * 2 * 30;
+
+    /// <summary>Under this much audio is a tap, not a question: a fifth of a second (16-bit, so two bytes a sample).</summary>
+    internal const int TapBytes = Rate * 2 / 5;
 
     private readonly Func<CancellationToken, Task<(string Token, string Model)?>> _token;
     private readonly Func<IScribeSocket> _socket;
     private readonly Func<byte[], IReadOnlyList<string>, string?> _local;
     private readonly object _gate = new();
 
-    private MemoryStream? _held;
-    private Task<IScribeSocket?>? _opening;
-    private CancellationTokenSource? _press;
-    private long _sent;
-    private IReadOnlyList<string> _names = Array.Empty<string>();
+    private OnePress? _held;
+
+    /// <summary>
+    /// One press of the key: its own audio, how much of it the socket has
+    /// had, its connection and its time limit.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, review of phase 3): these were fields of Talkback,
+    /// so a slow connection from a dropped press could read the next
+    /// press's audio, and a socket opened for a tap, a timeout or a stuck
+    /// key was never closed. Each press now owns its own, and whatever
+    /// ends a press closes its socket once it has opened.
+    /// </remarks>
+    private sealed class OnePress
+    {
+        public readonly MemoryStream Audio = new();
+        public readonly System.Diagnostics.Stopwatch For = System.Diagnostics.Stopwatch.StartNew();
+        public readonly CancellationTokenSource Cancel;
+        public readonly IReadOnlyList<string> Names;
+        public Task<IScribeSocket?>? Opening;
+        public long Sent;
+
+        public OnePress(TimeSpan limit, IReadOnlyList<string> names)
+        {
+            Cancel = new CancellationTokenSource(limit);
+            Names = names;
+        }
+
+        /// <summary>The audio not yet sent, marked as sent. Called under the gate.</summary>
+        public byte[] TakeUnsent()
+        {
+            var unsent = Audio.GetBuffer().AsSpan((int)Sent, (int)(Audio.Length - Sent)).ToArray();
+            Sent = Audio.Length;
+            return unsent;
+        }
+
+        /// <summary>Ends the press: stops the connection and closes it once it has opened.</summary>
+        public void End()
+        {
+            try
+            {
+                Cancel.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            if (Opening is null)
+            {
+                Cancel.Dispose();
+                return;
+            }
+
+            Opening.ContinueWith(
+                t =>
+                {
+                    if (t.IsCompletedSuccessfully)
+                    {
+                        t.Result?.Dispose();
+                    }
+
+                    Cancel.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+    }
 
     /// <param name="token">The relay's single-use token and the model to open, or null when the relay has no talkback.</param>
     /// <param name="socket">A new connection to ElevenLabs (a fake in tests).</param>
     /// <param name="local">This PC's own recognition of 16 kHz 16-bit mono audio, given tonight's names.</param>
+    /// <param name="longestPress">How long a press may be held before it's dropped; tests shorten it.</param>
     public Talkback(
         Func<CancellationToken, Task<(string Token, string Model)?>> token,
         Func<IScribeSocket> socket,
-        Func<byte[], IReadOnlyList<string>, string?> local)
+        Func<byte[], IReadOnlyList<string>, string?> local,
+        TimeSpan? longestPress = null)
     {
         _token = token;
         _socket = socket;
         _local = local;
+        LongestPress = longestPress ?? DefaultLongestPress;
     }
 
     /// <summary>Talkback on this PC: the relay's token, ElevenLabs' socket, Windows speech.</summary>
-    public static Talkback ForThisPc(RelayCommentaryClient relay) =>
-        new(relay.ListenTokenAsync, () => new ScribeSocket(), WindowsTranscriber.RecogniseOnce);
+    /// <param name="relay">The club's relay.</param>
+    /// <param name="relayAllowed">False when the club keeps commentary off the relay (CommentaryUseRelay).</param>
+    public static Talkback ForThisPc(RelayCommentaryClient relay, Func<bool> relayAllowed) =>
+        new(ct => relayAllowed() ? relay.ListenTokenAsync(ct) : Task.FromResult<(string, string)?>(null), () => new ScribeSocket(), WindowsTranscriber.RecogniseOnce);
 
     /// <summary>Whether the key is held now.</summary>
     public bool Held
@@ -69,8 +143,32 @@ internal sealed class Talkback : IDisposable
         {
             lock (_gate)
             {
+                AbandonIfStuck();
                 return _held is not null;
             }
+        }
+    }
+
+    /// <summary>Whether the last press was dropped for being held too long (so the button can say so).</summary>
+    public bool LastPressDropped { get; private set; }
+
+    /// <summary>
+    /// A press held past LongestPress is dropped, never asked.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, review of phase 3): F15 coming up is only seen while
+    /// HeatCaller has the focus, so alt-tabbing mid-press lost it. Talkback
+    /// then stayed held, the room-hearing stayed off, and the next release
+    /// would have asked half a minute of commentary as a question. Called
+    /// under the lock.
+    /// </remarks>
+    private void AbandonIfStuck()
+    {
+        if (_held is not null && _held.For.Elapsed > LongestPress)
+        {
+            _held.End();
+            _held = null;
+            LastPressDropped = true;
         }
     }
 
@@ -86,16 +184,16 @@ internal sealed class Talkback : IDisposable
     {
         lock (_gate)
         {
+            AbandonIfStuck();
             if (_held is not null)
             {
                 return;
             }
 
-            _held = new MemoryStream();
-            _sent = 0;
-            _names = names;
-            _press = new CancellationTokenSource(LongestPress + CommitWait);
-            _opening = cloudAllowed ? OpenAsync(keyterms, _press.Token) : null;
+            LastPressDropped = false;
+            var press = new OnePress(LongestPress + CommitWait, names);
+            _held = press;
+            press.Opening = cloudAllowed ? OpenAsync(press, keyterms) : null;
         }
     }
 
@@ -106,27 +204,39 @@ internal sealed class Talkback : IDisposable
         IScribeSocket? open = null;
         lock (_gate)
         {
-            if (_held is null || _held.Length >= MaxBytes)
+            AbandonIfStuck();
+            if (_held is not { } press || press.Audio.Length >= MaxBytes)
             {
                 return;
             }
 
-            _held.Write(WindowsTranscriber.To16k(frame, sampleRate));
+            press.Audio.Write(WindowsTranscriber.To16k(frame, sampleRate));
 
             // Sent as it comes once the socket is open: everything not sent
             // yet, so audio from before it opened (OpenAsync sends what there
             // was) and from while it was opening isn't lost.
-            if (_opening is { IsCompletedSuccessfully: true, Result: { } socket })
+            if (press.Opening is { IsCompletedSuccessfully: true, Result: { } socket })
             {
                 open = socket;
-                unsent = _held.ToArray()[(int)_sent..];
-                _sent = _held.Length;
+                unsent = press.TakeUnsent();
             }
         }
 
         if (open is not null && unsent is { Length: > 0 })
         {
-            _ = open.SendAsync(ScribeWords.Chunk(unsent, commit: false), CancellationToken.None);
+            _ = SendQuietly(open, ScribeWords.Chunk(unsent, commit: false));
+        }
+    }
+
+    private static async Task SendQuietly(IScribeSocket socket, string message)
+    {
+        try
+        {
+            await socket.SendAsync(message, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // A closed socket: the release falls back to this PC's ears.
         }
     }
 
@@ -136,32 +246,35 @@ internal sealed class Talkback : IDisposable
     /// </summary>
     public async Task<string?> ReleaseAsync()
     {
-        MemoryStream? held;
-        Task<IScribeSocket?>? opening;
-        CancellationTokenSource? press;
-        IReadOnlyList<string> names;
+        OnePress? press;
         lock (_gate)
         {
-            (held, opening, press, names) = (_held, _opening, _press, _names);
-            (_held, _opening, _press) = (null, null, null);
+            AbandonIfStuck();
+            press = _held;
+            _held = null;
         }
 
-        if (held is null)
+        if (press is null)
         {
             return null;
         }
 
-        using (press)
+        try
         {
-            var audio = held.ToArray();
-            if (audio.Length < Rate / 5)
+            byte[] audio;
+            lock (_gate)
             {
-                // A tap, not a question: under a fifth of a second.
+                audio = press.Audio.ToArray();
+            }
+
+            if (audio.Length < TapBytes)
+            {
+                // A tap, not a question.
                 LastHeardBy = null;
                 return null;
             }
 
-            var cloud = opening is null ? null : await CloudWordsAsync(opening, press!.Token).ConfigureAwait(false);
+            var cloud = press.Opening is null ? null : await CloudWordsAsync(press).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(cloud))
             {
                 LastHeardBy = "cloud";
@@ -171,7 +284,7 @@ internal sealed class Talkback : IDisposable
             string? local;
             try
             {
-                local = _local(audio, names);
+                local = _local(audio, press.Names);
             }
             catch (Exception)
             {
@@ -181,13 +294,18 @@ internal sealed class Talkback : IDisposable
             LastHeardBy = string.IsNullOrWhiteSpace(local) ? null : "this PC";
             return string.IsNullOrWhiteSpace(local) ? null : local.Trim();
         }
+        finally
+        {
+            press.End();
+        }
     }
 
-    private async Task<IScribeSocket?> OpenAsync(IReadOnlyList<string> keyterms, CancellationToken cancel)
+    private async Task<IScribeSocket?> OpenAsync(OnePress press, IReadOnlyList<string> keyterms)
     {
         IScribeSocket? socket = null;
         try
         {
+            var cancel = press.Cancel.Token;
             if (await _token(cancel).ConfigureAwait(false) is not { } ticket)
             {
                 return null;
@@ -199,8 +317,7 @@ internal sealed class Talkback : IDisposable
             byte[] sofar;
             lock (_gate)
             {
-                sofar = _held?.ToArray() ?? Array.Empty<byte>();
-                _sent = sofar.Length;
+                sofar = press.TakeUnsent();
             }
 
             if (sofar.Length > 0)
@@ -217,14 +334,13 @@ internal sealed class Talkback : IDisposable
         }
     }
 
-    private static async Task<string?> CloudWordsAsync(Task<IScribeSocket?> opening, CancellationToken press)
+    private static async Task<string?> CloudWordsAsync(OnePress press)
     {
-        using var wait = CancellationTokenSource.CreateLinkedTokenSource(press);
-        wait.CancelAfter(CommitWait);
-        IScribeSocket? socket = null;
         try
         {
-            socket = await opening.WaitAsync(wait.Token).ConfigureAwait(false);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(press.Cancel.Token);
+            wait.CancelAfter(CommitWait);
+            var socket = await press.Opening!.WaitAsync(wait.Token).ConfigureAwait(false);
             if (socket is null)
             {
                 return null;
@@ -252,19 +368,14 @@ internal sealed class Talkback : IDisposable
         {
             return null;
         }
-        finally
-        {
-            socket?.Dispose();
-        }
     }
 
     public void Dispose()
     {
         lock (_gate)
         {
-            _press?.Cancel();
-            _press?.Dispose();
-            (_held, _opening, _press) = (null, null, null);
+            _held?.End();
+            _held = null;
         }
     }
 }

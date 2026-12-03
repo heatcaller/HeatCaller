@@ -21,6 +21,15 @@ internal enum AskPickOutcome
 
     /// <summary>The relay or the model couldn't be reached or failed.</summary>
     Failed,
+
+    /// <summary>The club's lines for the month are used up, so no line could be written.</summary>
+    MonthSpent,
+
+    /// <summary>The club has asked the day's questions; the month is untouched.</summary>
+    DaySpent,
+
+    /// <summary>The relay was already working on two things for the club; worth one more try.</summary>
+    Busy,
 }
 
 /// <summary>The first leg's answer.</summary>
@@ -74,6 +83,7 @@ internal static class AskBrain
     /// <param name="pick">The first leg: the question and the names, to the lookups picked.</param>
     /// <param name="write">The second leg: the rules and the facts, to one line (null when nothing came back).</param>
     /// <param name="cancel">Stops both.</param>
+    /// <param name="monthSpent">Whether the month's lines ran out, asked when the second leg brings nothing back.</param>
     public static async Task<AskBrainAnswer> AnswerAsync(
         string question,
         AskRace race,
@@ -81,30 +91,55 @@ internal static class AskBrain
         IReadOnlyList<SessionRecord> history,
         Func<string, IReadOnlyList<string>, CancellationToken, Task<AskPicked>> pick,
         Func<string, string, CancellationToken, Task<string?>> write,
-        CancellationToken cancel)
+        CancellationToken cancel,
+        Func<bool>? monthSpent = null)
     {
         var names = entries.Select(e => e.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-        AskPicked picked;
-        try
+        // WHY (3 Dec 2026, review of phase 3): the relay refuses a question
+        // with no names in it, and one past 300 characters, and the human
+        // was told "can't reach". Both are answered here instead.
+        if (question.Length > MaxQuestionChars)
         {
-            using var leg = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-            leg.CancelAfter(LegLimit);
-            picked = await pick(question, names, leg.Token).ConfigureAwait(false);
+            return Failure(AskFailures.TooLong);
         }
-        catch (Exception)
+
+        if (names.Count == 0)
         {
-            picked = AskPicked.Of(AskPickOutcome.Failed);
+            return Failure(race.Order.Count > 0 && race.Order.All(c => c.Name == JuniorStandIn) ? AskFailures.JuniorsStayHere : AskFailures.DontKnowThat);
+        }
+
+        var started = DateTime.UtcNow;
+        AskPicked picked = await PickAsync().ConfigureAwait(false);
+
+        // WHY (3 Dec 2026, review of phase 3): "busy" means the relay was
+        // already doing two things for the club - a moment later it usually
+        // isn't. One more try, if there's time left in the leg.
+        if (picked.Outcome == AskPickOutcome.Busy && DateTime.UtcNow - started < LegLimit / 2)
+        {
+            try
+            {
+                await Task.Delay(BusyRetryAfter, cancel).ConfigureAwait(false);
+                picked = await PickAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                picked = AskPicked.Of(AskPickOutcome.Failed);
+            }
         }
 
         switch (picked.Outcome)
         {
             case AskPickOutcome.NotOn:
                 return Failure(AskFailures.BasicsOffline);
-            case AskPickOutcome.Failed:
+            case AskPickOutcome.Failed or AskPickOutcome.Busy:
                 return Failure(AskFailures.CantReachTheVoiceService);
+            case AskPickOutcome.DaySpent:
+                return Failure(AskFailures.DayUsedUp);
             case AskPickOutcome.CantAnswer:
                 return Failure(AskFailures.DontKnowThat);
+            case AskPickOutcome.MonthSpent:
+                return Failure(AskFailures.MonthUsedUp);
         }
 
         var facts = Facts(picked.Picks, race, entries, history);
@@ -127,20 +162,46 @@ internal static class AskBrain
 
         if (string.IsNullOrWhiteSpace(line))
         {
-            return Failure(AskFailures.CantReachTheVoiceService);
+            // The month ran out between the legs (review of phase 3): say so, not "can't reach".
+            return Failure(monthSpent?.Invoke() == true ? AskFailures.MonthUsedUp : AskFailures.CantReachTheVoiceService);
         }
 
         line = line.Trim();
-        if (line.Contains("don't know that one", StringComparison.OrdinalIgnoreCase))
+        if (line.Replace('’', '\'').Contains("don't know that one", StringComparison.OrdinalIgnoreCase))
         {
             return Failure(AskFailures.DontKnowThat);
         }
 
-        var roomSafe = CommentaryNumberCheck.Unsupported(line, facts) is null && UnknownName(line, facts, names) is null;
+        // WHY (2 Dec 2026, review of phase 3): "a junior driver" is how a
+        // junior is sent with their name kept on this PC - true, but not a
+        // line for the room, which knows who it is.
+        var roomSafe = CommentaryNumberCheck.Unsupported(line, facts) is null
+                       && UnknownName(line, facts, names) is null
+                       && !line.Contains(JuniorStandIn, StringComparison.OrdinalIgnoreCase);
         return new AskBrainAnswer(line, facts, Failed: false, RoomSafe: roomSafe);
 
         AskBrainAnswer Failure(string words) => new(words, string.Empty, Failed: true, RoomSafe: false);
+
+        async Task<AskPicked> PickAsync()
+        {
+            try
+            {
+                using var leg = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                leg.CancelAfter(LegLimit);
+                return await pick(question, names, leg.Token).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                return AskPicked.Of(AskPickOutcome.Failed);
+            }
+        }
     }
+
+    /// <summary>The longest question the relay takes.</summary>
+    internal const int MaxQuestionChars = 300;
+
+    /// <summary>How long to wait before asking again when the relay was busy.</summary>
+    internal static readonly TimeSpan BusyRetryAfter = TimeSpan.FromMilliseconds(400);
 
     /// <summary>
     /// A driver's name in the line that isn't in the facts - one of tonight's
@@ -162,9 +223,17 @@ internal static class AskBrain
         return null;
     }
 
-    /// <summary>Whether a question names one of these juniors, by their full name or any part of it.</summary>
+    /// <summary>
+    /// Whether a question names one of these juniors, by any part of their
+    /// name - or a word that sounds like one, as speech to text may have
+    /// written it ("Mya" for Mia).
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, review of phase 3): a whole-word match let a
+    /// misheard junior's name go to the relay as it was heard.
+    /// </remarks>
     internal static bool NamesAJunior(string question, IEnumerable<string> juniorNames) =>
-        juniorNames.Any(n => n.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(part => part.Length > 1 && WholeWord(question, part)));
+        AskNames.Mentions(question, juniorNames);
 
     /// <summary>
     /// The race and the names with every junior taken out: their entries

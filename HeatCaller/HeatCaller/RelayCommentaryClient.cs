@@ -421,6 +421,21 @@ public sealed class RelayCommentaryClient : ICommentaryBrain
     }
 
     /// <summary>
+    /// The second leg of asking (co-announcer plan, phase 3 step 3): one
+    /// answer line from the lookups' facts, through brain/write.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, review of phase 3): not GenerateAsync. Its cut-off
+    /// rule drops a line without a full stop, so a short right answer
+    /// ("Mia leads") came back as nothing and the announcer was told the
+    /// relay couldn't be reached. AskBrain checks the answer itself. And
+    /// juniors' names are already taken out before asking, so the
+    /// commentary's junior rule isn't needed here.
+    /// </remarks>
+    internal Task<string?> WriteAnswerAsync(string systemPrompt, string userPrompt, CancellationToken ct) =>
+        GenerateCoreAsync(systemPrompt, userPrompt, 120, 0.2, ct, AskBrain.LegLimit, trimCutOff: false, askEvenIfSpent: false);
+
+    /// <summary>
     /// The write itself. <paramref name="trimCutOff"/> is false only for the
     /// Test button: its answer is a bare "OK", which has no full stop and is
     /// under the twenty characters a kept sentence needs, so the cut-off
@@ -839,6 +854,19 @@ public sealed class RelayCommentaryClient : ICommentaryBrain
             if (refusal is "off" or "not-included")
             {
                 return AskPicked.Of(AskPickOutcome.NotOn);
+            }
+
+            // WHY (3 Dec 2026, review of phase 3): each of these was shown as
+            // "can't reach the voice service", which sends a director to
+            // check the network when the club had simply used its lines.
+            switch (refusal)
+            {
+                case "allowance":
+                    return AskPicked.Of(AskPickOutcome.MonthSpent);
+                case "day-cap":
+                    return AskPicked.Of(AskPickOutcome.DaySpent);
+                case "busy":
+                    return AskPicked.Of(AskPickOutcome.Busy);
             }
 
             if (status is < 200 or > 299 || refusal is not null)

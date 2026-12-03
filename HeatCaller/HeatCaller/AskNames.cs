@@ -187,6 +187,52 @@ internal static class AskNames
         return sb.ToString().Trim();
     }
 
+    /// <summary>
+    /// Everyday words and racing words that are never taken for a name, even
+    /// when they sound like one ("the" and Theo, "in" and Ian, "race" and Grace).
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, review of phase 3): the junior check matched by sound
+    /// alone, so "who's in the lead" sounded like Ian and Theo and a club with
+    /// those juniors got "basics only" for every question.
+    /// </remarks>
+    internal static readonly HashSet<string> CommonWords = new(StringComparer.Ordinal)
+    {
+        "a", "an", "the", "and", "or", "but", "in", "on", "at", "to", "of", "for", "by", "up", "out", "off", "over", "under",
+        "from", "with", "about", "into", "than", "then", "now", "so", "me", "my", "mine", "i", "im", "you", "your", "he", "she",
+        "his", "her", "him", "they", "them", "their", "there", "we", "us", "our", "it", "its", "is", "are", "was", "were", "be",
+        "been", "has", "have", "had", "do", "does", "did", "can", "could", "will", "would", "who", "whos", "what", "whats",
+        "where", "wheres", "when", "how", "hows", "why", "which", "this", "that", "these", "those", "s", "ever", "never", "not",
+        "no", "yes", "much", "many", "long", "far", "just", "only", "please", "tell", "say", "said", "mean", "ok", "okay",
+        "race", "races", "lap", "laps", "best", "fast", "faster", "fastest", "quick", "quickest", "lead", "leads", "leader",
+        "leading", "time", "left", "car", "cars", "first", "second", "third", "fourth", "fifth", "last", "ahead", "behind",
+        "back", "front", "place", "heat", "heats", "main", "mains", "final", "track", "gap", "gaps", "between", "doing",
+        "beat", "beaten", "beats", "win", "won", "wins", "room", "ear", "air", "number", "go", "going", "get", "got", "more",
+        "less", "next", "after", "before", "tonight", "night", "minute", "minutes", "seconds", "heatcaller", "hey",
+    };
+
+    /// <summary>
+    /// Whether a question names one of these people: a word that is one of
+    /// their names, or sounds like one, or (for a long name) is spelt nearly
+    /// the same. An everyday word only counts when it is the name itself
+    /// (a driver called Will), never for sounding like one.
+    /// </summary>
+    internal static bool Mentions(string question, IEnumerable<string> names)
+    {
+        var words = Clean(question).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0)
+        {
+            return false;
+        }
+
+        return names
+            .SelectMany(n => Clean(n).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Where(part => part.Length > 1)
+            .Any(part => words.Any(w => w == part
+                                        || (!CommonWords.Contains(w) && part.Length >= 3 && w.Length >= 3 && Sound(w) == Sound(part))
+                                        || (!CommonWords.Contains(w) && part.Length >= 5 && Closeness(w, part) >= 0.8)));
+    }
+
     /// <summary>Lower case letters, digits and single spaces.</summary>
     internal static string Clean(string s) =>
         Regex.Replace(Regex.Replace(s.ToLowerInvariant(), @"[^a-z0-9 ]", " "), @"\s+", " ").Trim();

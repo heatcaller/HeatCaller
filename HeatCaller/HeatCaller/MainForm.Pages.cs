@@ -2247,6 +2247,11 @@ public partial class MainForm
         // window opens would start every race with an empty page and lose
         // the lot each time the window was closed.
         // WHY (23 Oct 2026, bug hunt 10): the director's personal-best check honours the club's resets.
+        // The relay that asking and talkback go through (co-announcer plan
+        // phase 3), its refusals said in the console like commentary's.
+        var askRelay = new RelayCommentaryClient(_settings);
+        askRelay.StatusMessage += OnClientRawMessage;
+
         _announcerControl = new AnnouncerControl(_race, _profiles, _sessionHistory, _daySchedule, _announcer, _commentary, _settings, _undo)
         {
             Dock = DockStyle.Fill,
@@ -2273,30 +2278,31 @@ public partial class MainForm
             // co-host's Kokoro voice - see BoothEar.
             Earpiece = BoothEar.ForThisPc(() => _settings.CoHostVoice.KokoroStandInVoiceName),
 
+            // Talkback (phase 3 step 4): hold "Hold to ask" or F15. A club
+            // that keeps commentary off the relay is heard on this PC only.
+            Talk = Talkback.ForThisPc(askRelay, () => _settings.CommentaryUseRelay),
+
             // A question the fixed answers don't cover (2 Dec 2026, phase 3
             // step 3): the club relay's model picks lookups, this PC runs
             // them, and the line it writes is checked - see AskBrain. A club
-            // with no relay, or no brain on its plan, hears "the basics".
-            // Talkback (phase 3 step 4): hold "Hold to ask" or F15.
-            Talk = Talkback.ForThisPc(new RelayCommentaryClient(_settings)),
-
-            AskTheBrain = (question, race, entries, cancel) =>
-            {
-                var relay = new RelayCommentaryClient(_settings);
-                return AskBrain.AnswerAsync(
-                    question,
-                    race,
-                    entries,
-                    _sessionHistory.All,
-                    relay.AskPicksAsync,
-                    (system, user, ct) => relay.GenerateAsync(system, user, 120, 0.2, ct, AskBrain.LegLimit),
-                    cancel);
-            },
+            // with no relay, no brain on its plan, or commentary kept off the
+            // relay hears "the basics".
+            AskTheBrain = (question, race, entries, cancel) => AskBrain.AnswerAsync(
+                question,
+                race,
+                entries,
+                _sessionHistory.All,
+                (q, names, ct) => !_settings.CommentaryUseRelay ? Task.FromResult(AskPicked.Of(AskPickOutcome.NotOn))
+                    : askRelay.MonthSpent ? Task.FromResult(AskPicked.Of(AskPickOutcome.MonthSpent))
+                    : askRelay.AskPicksAsync(q, names, ct),
+                askRelay.WriteAnswerAsync,
+                cancel,
+                () => askRelay.MonthSpent),
         };
         var announcer = _announcerControl;
 
         // F15 held for talkback, from any page (phase 3 step 4).
-        Application.AddMessageFilter(new TalkbackKeyFilter(announcer));
+        Application.AddMessageFilter(new TalkbackKeyFilter(announcer, () => _deskOnly));
 
         // The broadcast segments' own console lines. Every refusal says
         // why, which is the only thing that makes a quiet race night

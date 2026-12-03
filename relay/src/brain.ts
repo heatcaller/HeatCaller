@@ -162,6 +162,8 @@ export type BrainRefusal =
   | "not-included"
   /** The club has written its allowance of lines for the month. */
   | "allowance"
+  /** The club has used the day's questions or talkback presses (CAP_WINDOW_MS); the month is untouched. */
+  | "day-cap"
   /** The prompt was empty, or longer than the brain will take at once. */
   | "text"
   /** The brain or the model was busy. Worth trying again later. */
@@ -217,12 +219,29 @@ export type WriteFn = (
   temperature: number,
 ) => Promise<string | WrittenLine>;
 
-/** What asking came to: the lookups picked, or a refusal like a line's. */
+/** The most talkback presses one club may make in a day (CAP_WINDOW_MS). */
+export const LISTENS_PER_CLUB_PER_DAY = 300;
+
+/** The most questions one club may ask in a day (CAP_WINDOW_MS). */
+export const ASKS_PER_CLUB_PER_DAY = 600;
+
+/**
+ * The window the day's caps are counted over: the last 20 hours, not the
+ * calendar day.
+ *
+ * WHY (3 Dec 2026, review of phase 3): counted per UTC day, a US club's
+ * cap reset mid race night (UTC midnight is 7pm in New York), so the cap
+ * could be spent twice in one evening. A rolling window has no reset to
+ * land in the middle of anything.
+ */
+export const CAP_WINDOW_MS = 20 * 60 * 60 * 1000;
+
 /** What minting a talkback token came to. */
 export type ListenOutcome =
   | { readonly ok: true; readonly token: string }
   | { readonly ok: false; readonly refusal: BrainRefusal; readonly status: number; readonly message: string; readonly fromModel?: true };
 
+/** What asking came to: the lookups picked, or a refusal like a line's. */
 export type AskOutcome =
   | { readonly ok: true; readonly picked: AskPicked }
   | { readonly ok: false; readonly refusal: BrainRefusal; readonly status: number; readonly message: string; readonly fromModel?: true };
@@ -285,6 +304,10 @@ export class BrainService {
 
   /** Lines being written right now, by club. */
   private readonly inFlight = new Map<string, number>();
+  /** Asks being picked right now, by club - kept apart from lines, so a question isn't "busy" because two lines are being written. */
+  private readonly askInFlight = new Map<string, number>();
+  /** When each recent talkback token and ask was given, by "kind|club", for the day's caps. */
+  private readonly recent = new Map<string, number[]>();
 
   /**
    * One write of a club's count at a time.
@@ -543,16 +566,32 @@ export class BrainService {
       return { ok: false, refusal: "not-included", status: 403, message: "Commentary isn't included for this club yet." };
     }
 
-    const running = this.inFlight.get(club) ?? 0;
+    // WHY (3 Dec 2026, review of phase 3): the pick costs HeatCaller a
+    // model call, and with the month's lines spent the second leg can't
+    // write anything anyway - so it is refused up front, and capped per
+    // club for the day like talkback.
+    const usage = await this.usageFor(club, plan);
+
+    if (usage.known !== false && usage.used >= usage.allowance) {
+      return { ok: false, refusal: "allowance", status: 429, message: "This month's lines are used up." };
+    }
+
+    if (this.recentCount(`ask|${club}`) >= ASKS_PER_CLUB_PER_DAY) {
+      return { ok: false, refusal: "day-cap", status: 429, message: "That's today's questions for this club." };
+    }
+
+    const running = this.askInFlight.get(club) ?? 0;
 
     if (running >= MAX_IN_FLIGHT_PER_CLUB) {
       return { ok: false, refusal: "busy", status: 429, message: "Already working for this club." };
     }
 
-    this.inFlight.set(club, running + 1);
+    this.askInFlight.set(club, running + 1);
 
     try {
-      return { ok: true, picked: await this.pickFn(question, names) };
+      const picked = await this.pickFn(question, names);
+      this.noteRecent(`ask|${club}`);
+      return { ok: true, picked };
     } catch (error) {
       const upstream = error instanceof BrainUpstreamError;
       const retryable = upstream && error.retryable;
@@ -566,14 +605,34 @@ export class BrainService {
         message: retryable ? "The brain is busy." : "The brain couldn't pick that one.",
       };
     } finally {
-      const left = (this.inFlight.get(club) ?? 1) - 1;
+      const left = (this.askInFlight.get(club) ?? 1) - 1;
 
       if (left <= 0) {
-        this.inFlight.delete(club);
+        this.askInFlight.delete(club);
       } else {
-        this.inFlight.set(club, left);
+        this.askInFlight.set(club, left);
       }
     }
+  }
+
+  /** How many talkback tokens or asks this key had in the cap window. */
+  private recentCount(key: string): number {
+    const since = this.now().getTime() - CAP_WINDOW_MS;
+    const kept = (this.recent.get(key) ?? []).filter((at) => at > since);
+
+    if (kept.length === 0) {
+      this.recent.delete(key);
+    } else {
+      this.recent.set(key, kept);
+    }
+
+    return kept.length;
+  }
+
+  private noteRecent(key: string): void {
+    const list = this.recent.get(key) ?? [];
+    list.push(this.now().getTime());
+    this.recent.set(key, list);
   }
 
   /**
@@ -590,8 +649,21 @@ export class BrainService {
       return { ok: false, refusal: "not-included", status: 403, message: "Commentary isn't included for this club yet." };
     }
 
+    // WHY (2 Dec 2026, review of phase 3): each token is up to
+    // LISTEN_MAX_SECONDS on HeatCaller's own speech-to-text bill, and the
+    // traffic limit alone would let a stuck macro pad mint all night. A
+    // race night asks a few dozen questions; past the cap the laptop hears
+    // them itself. Counted over the last 20 hours, in memory: a restart
+    // only forgives. Only tokens actually given count (3 Dec 2026, review
+    // of phase 3): a run of failed mints used to spend the cap.
+    if (this.recentCount(`listen|${club}`) >= LISTENS_PER_CLUB_PER_DAY) {
+      return { ok: false, refusal: "day-cap", status: 429, message: "That's today's talkback for this club; the laptop hears questions itself until tomorrow." };
+    }
+
     try {
-      return { ok: true, token: await this.listenFn() };
+      const token = await this.listenFn();
+      this.noteRecent(`listen|${club}`);
+      return { ok: true, token };
     } catch (error) {
       const upstream = error instanceof BrainUpstreamError;
       const retryable = upstream && error.retryable;

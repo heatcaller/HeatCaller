@@ -18,6 +18,21 @@ internal static class EarRules
     /// <summary>The least time between two nudges in the ear.</summary>
     public static readonly TimeSpan LeastGap = TimeSpan.FromSeconds(8);
 
+    /// <summary>
+    /// Whether a race card may be offered to the ear now: only in the parts
+    /// of the race that are for nudges, and not while Quiet is on or
+    /// HeatCaller has the race.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the co-announcer phases): Quiet is for
+    /// a protest, an injury or a parent at the stand (plan section 8) and
+    /// silences the co-announcer until pressed again, but the earpiece kept
+    /// saying cards through it. With You Take It the human isn't calling
+    /// the race, so a nudge to them is chatter.
+    /// </remarks>
+    public static bool MayOffer(HumanRole role, bool quiet, bool takenOver) =>
+        !quiet && !takenOver && role is HumanRole.Nudges or HumanRole.SpotterOnly;
+
     /// <summary>The ear picker's first choice: nothing goes to an ear.</summary>
     public const string NoEar = "No earpiece";
 

@@ -218,3 +218,18 @@ public class BoothEarTests
         Assert.True(SpinWait.SpinUntil(done, TimeSpan.FromSeconds(5)), "Timed out waiting for the ear.");
     }
 }
+
+/// <summary>Lookback of the co-announcer phases (3 Dec 2026): the earpiece and Quiet.</summary>
+public class BoothEarHandsTests
+{
+    [Theory]
+    [InlineData("Nudges", false, false, true)]
+    [InlineData("SpotterOnly", false, false, true)]
+    [InlineData("Nudges", true, false, false)]
+    [InlineData("Nudges", false, true, false)]
+    [InlineData("SpotterOnly", true, true, false)]
+    [InlineData("Silent", false, false, false)]
+    [InlineData("BriefReminder", false, false, false)]
+    public void A_card_goes_to_the_ear_only_for_nudges_and_never_through_Quiet_or_You_Take_It(string role, bool quiet, bool takenOver, bool offered) =>
+        Assert.Equal(offered, EarRules.MayOffer(Enum.Parse<HumanRole>(role), quiet, takenOver));
+}

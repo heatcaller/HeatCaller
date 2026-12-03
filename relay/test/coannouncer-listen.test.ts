@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 
-import { BrainService, BrainUpstreamError, type BrainConfig } from "../src/brain.js";
+import { BrainService, BrainUpstreamError, LISTENS_PER_CLUB_PER_DAY, type BrainConfig } from "../src/brain.js";
 import { elevenLabsListenToken, LISTEN_MAX_SECONDS, LISTEN_MODEL, listenTokenUrl, readListenToken, type ListenTokenFn } from "../src/listen.js";
 import { MemoryStore } from "../src/store.js";
 import { ACME_TOKEN, start, tenants, type Harness } from "./helpers.js";
@@ -108,6 +108,30 @@ describe("the brain/listen route", () => {
   it("refuses without the club's token", async () => {
     await serve(async () => "sutkn_never_given");
     assert.equal((await press("wrong")).status, 401);
+  });
+
+  it("stops minting for a club at the day's cap, and starts again the next day", async () => {
+    let at = new Date("2026-12-02T20:00:00Z");
+    const brain = new BrainService({
+      config: BRAIN,
+      dataDir: await mkdtemp(join(tmpdir(), "relay-listen-cap-")),
+      write: async () => "x",
+      listen: async () => "sutkn_abcdefgh",
+      now: () => at,
+    });
+    const plan = { enabled: true, monthlyLines: 5 };
+
+    for (let i = 0; i < LISTENS_PER_CLUB_PER_DAY; i++) {
+      assert.equal((await brain.listen("acme-rc", plan)).ok, true);
+    }
+
+    const capped = await brain.listen("acme-rc", plan);
+    assert.equal(capped.ok, false);
+    assert.equal(capped.ok ? "" : capped.refusal, "day-cap");
+    assert.equal((await brain.listen("other-rc", plan)).ok, true);
+
+    at = new Date("2026-12-03T20:00:00Z");
+    assert.equal((await brain.listen("acme-rc", plan)).ok, true);
   });
 
   it("says a failed mint is a failure, not a token", async () => {

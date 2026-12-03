@@ -260,11 +260,219 @@ public class AskBrainTests
     [InlineData(200, """{"ok":true,"picks":[],"cantAnswer":true}""", "CantAnswer")]
     [InlineData(403, """{"ok":false,"refusal":"not-included"}""", "NotOn")]
     [InlineData(503, """{"ok":false,"refusal":"off"}""", "NotOn")]
-    [InlineData(429, """{"ok":false,"refusal":"busy"}""", "Failed")]
+    [InlineData(429, """{"ok":false,"refusal":"busy"}""", "Busy")]
+    [InlineData(429, """{"ok":false,"refusal":"allowance"}""", "MonthSpent")]
+    [InlineData(429, """{"ok":false,"refusal":"day-cap"}""", "DaySpent")]
+    [InlineData(502, """{"ok":false,"refusal":"upstream"}""", "Failed")]
     [InlineData(500, "upstream", "Failed")]
     [InlineData(200, """{"ok":true}""", "Failed")]
     [InlineData(200, """{"ok":true,"picks":[{"tool":"where_is"}]}""", "Failed")]
     [InlineData(200, "[1,2]", "Failed")]
     public void Anything_else_from_the_relay_is_read_plainly_and_never_as_a_pick(int status, string body, string outcome) =>
         Assert.Equal(Enum.Parse<AskPickOutcome>(outcome), RelayCommentaryClient.ReadAskAnswer(status, body).Outcome);
+}
+
+/// <summary>
+/// The review of phase 3 (2 Dec 2026): what slipped past the first tests.
+/// </summary>
+/// <remarks>
+/// WHY: a misheard junior's name went to the relay as heard; the stand-in
+/// for a junior could reach the room; a spent month was said as "can't
+/// reach"; and a short right answer without a full stop came back from
+/// the relay as nothing. Run alone: they swap the relay client's HTTP.
+/// </remarks>
+[Collection(AskBrainReviewTests.Name)]
+public sealed class AskBrainReviewTests : IDisposable
+{
+    public const string Name = "Ask brain relay";
+
+    private readonly TempAppData _data = new();
+    private readonly HttpClient _realHttp = RelayCommentaryClient.Http;
+
+    public void Dispose()
+    {
+        RelayCommentaryClient.Http = _realHttp;
+        _data.Dispose();
+    }
+
+    private sealed class FakeRelay(string body) : HttpMessageHandler
+    {
+        public readonly List<string> Paths = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Paths.Add(request.RequestUri!.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+                RequestMessage = request,
+            });
+        }
+    }
+
+    private static RelayCommentaryClient Client() => new(new AppSettings
+    {
+        RelayBaseUrl = "http://localhost:8787",
+        RelayClub = "testclub",
+        RelayToken = "club-token",
+    });
+
+    [Theory]
+    [InlineData("Mia leads")]
+    [InlineData("Mia leads.")]
+    public async Task A_short_answer_comes_back_from_the_relay_with_or_without_a_full_stop(string written)
+    {
+        var relay = new FakeRelay($$"""{"ok":true,"text":"{{written}}","used":3,"allowance":400}""");
+        RelayCommentaryClient.Http = new HttpClient(relay);
+
+        var line = await Client().WriteAnswerAsync(AskBrain.AnswerRules, "Question: who leads\n<facts>\nMia Torres leads.\n</facts>", CancellationToken.None);
+
+        Assert.Equal(written, line);
+        Assert.Equal("/api/v1/c/testclub/brain/write", Assert.Single(relay.Paths));
+    }
+
+    [Fact]
+    public async Task Talkback_and_asking_go_to_their_own_relay_routes()
+    {
+        var relay = new FakeRelay("""{"ok":true,"token":"sutkn_abc12345","model":"scribe_v2_realtime","picks":[],"cantAnswer":true}""");
+        RelayCommentaryClient.Http = new HttpClient(relay);
+
+        Assert.Equal(("sutkn_abc12345", "scribe_v2_realtime"), await Client().ListenTokenAsync(CancellationToken.None));
+        Assert.Equal(AskPickOutcome.CantAnswer, (await Client().AskPicksAsync("who leads", new[] { "Mia" }, CancellationToken.None)).Outcome);
+        Assert.Equal(new[] { "/api/v1/c/testclub/brain/listen", "/api/v1/c/testclub/brain/ask" }, relay.Paths);
+    }
+
+    [Fact]
+    public void A_spent_month_is_said_as_that_not_as_unreachable()
+    {
+        var answer = AskBrain.AnswerAsync(
+            "who's quickest", new AskRace(Array.Empty<AskCar>(), null, null), new[] { new AskEntry("t1", "Mia", null, true) }, Array.Empty<SessionRecord>(),
+            (_, _, _) => Task.FromResult(AskPicked.Of(AskPickOutcome.MonthSpent)),
+            (_, _, _) => Task.FromResult<string?>("never asked"),
+            CancellationToken.None).GetAwaiter().GetResult();
+
+        Assert.Equal(AskFailures.MonthUsedUp, answer.Line);
+    }
+
+    [Fact]
+    public void A_line_naming_the_junior_stand_in_stays_out_of_the_room()
+    {
+        var race = new AskRace(new[] { new AskCar("t1", AskBrain.JuniorStandIn, 1, null, 14_000), new AskCar("t2", "Sam Ray", 2, 900, 14_100) }, null, null);
+        var answer = AskBrain.AnswerAsync(
+            "who leads", race, new[] { new AskEntry("t2", "Sam Ray", null, true) }, Array.Empty<SessionRecord>(),
+            (_, _, _) => Task.FromResult(new AskPicked(AskPickOutcome.Picks, new[] { new AskPick("race_state") })),
+            (_, _, _) => Task.FromResult<string?>("A junior driver leads."),
+            CancellationToken.None).GetAwaiter().GetResult();
+
+        Assert.False(answer.Failed);
+        Assert.False(answer.RoomSafe);
+    }
+
+    [Theory]
+    [InlineData("where's Mya", true)]
+    [InlineData("how far back is torez", true)]
+    [InlineData("where's Jake", false)]
+    [InlineData("how's Miami going", false)]
+    public void A_misheard_junior_name_still_counts_as_naming_them(string question, bool names) =>
+        Assert.Equal(names, AskBrain.NamesAJunior(question, new[] { "Mia Torres" }));
+}
+
+[CollectionDefinition(AskBrainReviewTests.Name, DisableParallelization = true)]
+public sealed class AskBrainReviewCollection
+{
+}
+
+/// <summary>
+/// The build lookback of phases 3 and 3b (3 Dec 2026): failures said as
+/// what they are, and a busy relay tried once more.
+/// </summary>
+public class AskBrainLookbackTests
+{
+    private static readonly AskRace Race = new(
+        new[] { new AskCar("t1", "Jake Lee", 1, null, 14_210), new AskCar("t2", "Mia Torres", 2, 1_500, 14_330) },
+        TimeSpan.FromSeconds(95),
+        null);
+
+    private static readonly AskEntry[] Entries = { new("t1", "Jake Lee", null, true), new("t2", "Mia Torres", null, true) };
+
+    private static AskBrainAnswer Ask(
+        string question,
+        AskRace race,
+        IReadOnlyList<AskEntry> entries,
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<AskPicked>> pick,
+        Func<string, string, CancellationToken, Task<string?>> write,
+        Func<bool>? monthSpent = null) =>
+        AskBrain.AnswerAsync(question, race, entries, Array.Empty<SessionRecord>(), pick, write, CancellationToken.None, monthSpent)
+            .GetAwaiter().GetResult();
+
+    private static Task<AskPicked> WhereIsMia() =>
+        Task.FromResult(new AskPicked(AskPickOutcome.Picks, new[] { new AskPick("where_is", "Mia Torres") }));
+
+    [Fact]
+    public void A_busy_relay_is_asked_once_more_before_saying_it_cant_be_reached()
+    {
+        // WHY: asks shared the relay's two slots with lines being written, so
+        // a question during a recap came back "can't reach the voice service".
+        int asked = 0;
+        var answer = Ask("where's Mia", Race, Entries,
+            (_, _, _) => ++asked == 1 ? Task.FromResult(AskPicked.Of(AskPickOutcome.Busy)) : WhereIsMia(),
+            (_, _, _) => Task.FromResult<string?>("Mia Torres is 2nd."));
+
+        Assert.Equal(2, asked);
+        Assert.False(answer.Failed);
+    }
+
+    [Fact]
+    public void A_relay_busy_twice_says_it_cant_be_reached()
+    {
+        var answer = Ask("where's Mia", Race, Entries,
+            (_, _, _) => Task.FromResult(AskPicked.Of(AskPickOutcome.Busy)),
+            (_, _, _) => Task.FromResult<string?>("never"));
+
+        Assert.Equal(AskFailures.CantReachTheVoiceService, answer.Line);
+    }
+
+    [Fact]
+    public void A_race_of_juniors_only_with_their_names_kept_here_says_so_rather_than_cant_reach()
+    {
+        // WHY: with every car a junior, no names were left to send, the relay
+        // refused the question, and the human was told "can't reach".
+        var juniors = new AskRace(new[] { new AskCar("t1", AskBrain.JuniorStandIn, 1, null, 14_000) }, null, null);
+        var answer = Ask("who's been quickest tonight", juniors, Array.Empty<AskEntry>(),
+            (_, _, _) => throw new InvalidOperationException("never asked"),
+            (_, _, _) => Task.FromResult<string?>("never"));
+
+        Assert.Equal(AskFailures.JuniorsStayHere, answer.Line);
+    }
+
+    [Fact]
+    public void A_question_too_long_for_the_relay_is_said_to_be_too_long()
+    {
+        var answer = Ask(new string('a', AskBrain.MaxQuestionChars + 1), Race, Entries,
+            (_, _, _) => throw new InvalidOperationException("never asked"),
+            (_, _, _) => Task.FromResult<string?>("never"));
+
+        Assert.Equal(AskFailures.TooLong, answer.Line);
+    }
+
+    [Fact]
+    public void The_month_running_out_between_the_legs_is_said_as_that()
+    {
+        var answer = Ask("where's Mia", Race, Entries, (_, _, _) => WhereIsMia(), (_, _, _) => Task.FromResult<string?>(null), () => true);
+        Assert.Equal(AskFailures.MonthUsedUp, answer.Line);
+    }
+
+    [Fact]
+    public void A_day_of_questions_used_up_is_said_as_that()
+    {
+        var answer = Ask("where's Mia", Race, Entries, (_, _, _) => Task.FromResult(AskPicked.Of(AskPickOutcome.DaySpent)), (_, _, _) => Task.FromResult<string?>("never"));
+        Assert.Equal(AskFailures.DayUsedUp, answer.Line);
+    }
+
+    [Fact]
+    public void I_dont_know_with_a_curly_apostrophe_is_still_I_dont_know()
+    {
+        var answer = Ask("where's Mia", Race, Entries, (_, _, _) => WhereIsMia(), (_, _, _) => Task.FromResult<string?>("I don’t know that one."));
+        Assert.Equal(AskFailures.DontKnowThat, answer.Line);
+    }
 }

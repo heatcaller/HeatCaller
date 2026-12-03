@@ -141,13 +141,23 @@ public class AskChainTests
     }
 
     [Fact]
-    public void Answers_go_to_the_room_only_where_the_room_may_hear_and_never_when_asked_for_the_ear()
+    public void Answers_go_to_the_room_only_when_asked_for_where_the_room_may_hear_and_never_when_asked_for_the_ear()
     {
-        Assert.Equal(AskTo.Room, AskChain.To(RoomRole.GapsAndPace, earReady: true, askedForEar: false));
-        Assert.Equal(AskTo.Room, AskChain.To(RoomRole.OnlyWhenAsked, earReady: true, askedForEar: false));
-        Assert.Equal(AskTo.Ear, AskChain.To(RoomRole.Silent, earReady: true, askedForEar: false));
-        Assert.Equal(AskTo.Card, AskChain.To(RoomRole.Silent, earReady: false, askedForEar: false));
-        Assert.Equal(AskTo.Ear, AskChain.To(RoomRole.GapsAndPace, earReady: true, askedForEar: true));
+        // WHY (3 Dec 2026, review of phase 3): "only the human by default, or
+        // the room when they ask for that" - a typed check of a gap went to
+        // the whole track.
+        Assert.Equal(AskTo.Ear, AskChain.To(RoomRole.GapsAndPace, earReady: true, askedForEar: false, askedForRoom: false));
+        Assert.Equal(AskTo.Card, AskChain.To(RoomRole.GapsAndPace, earReady: false, askedForEar: false, askedForRoom: false));
+        Assert.Equal(AskTo.Room, AskChain.To(RoomRole.GapsAndPace, earReady: true, askedForEar: false, askedForRoom: true));
+        Assert.Equal(AskTo.Room, AskChain.To(RoomRole.OnlyWhenAsked, earReady: true, askedForEar: false, askedForRoom: true));
+        Assert.Equal(AskTo.Ear, AskChain.To(RoomRole.Silent, earReady: true, askedForEar: false, askedForRoom: true));
+        Assert.Equal(AskTo.Card, AskChain.To(RoomRole.Silent, earReady: false, askedForEar: false, askedForRoom: true));
+        Assert.Equal(AskTo.Ear, AskChain.To(RoomRole.GapsAndPace, earReady: true, askedForEar: true, askedForRoom: true));
+
+        Assert.Equal(AskTo.Ear, AskChain.Answer("who's third", Race(), Entries, null, RoomRole.GapsAndPace, earReady: true).To);
+        Assert.Equal(AskTo.Room, AskChain.Answer("who's third, tell the room", Race(), Entries, null, RoomRole.GapsAndPace, earReady: true).To);
+        Assert.Equal(AskTo.Room, AskChain.Answer("who's third", Race(), Entries, null, RoomRole.GapsAndPace, earReady: true, thrown: true).To);
+        Assert.Equal(AskTo.Ear, AskChain.Answer("who's third, out loud, just me", Race(), Entries, null, RoomRole.GapsAndPace, earReady: true).To);
 
         var justMe = AskChain.Answer("who's third, just me", Race(), Entries, null, RoomRole.GapsAndPace, earReady: true);
         Assert.Equal(AskTo.Ear, justMe.To);
@@ -159,6 +169,88 @@ public class AskChainTests
         Assert.Equal(AskFailures.DidntCatchThat, AskChain.Answer("   ", Race(), Entries, null, RoomRole.GapsAndPace, true).Line);
         Assert.Equal(AskFailures.DidntCatchThat, AskChain.Answer("um, uh", Race(), Entries, null, RoomRole.GapsAndPace, true).Line);
         Assert.Equal(AskFailures.NoRaceOn, AskChain.Answer("who's third", null, Entries, null, RoomRole.GapsAndPace, true).Line);
+        Assert.Equal(AskFailures.NoRaceOn, AskChain.Answer("gap to second", null, Entries, null, RoomRole.GapsAndPace, true).Line);
+    }
+
+    [Fact]
+    public void Between_races_a_question_that_isnt_about_the_race_now_goes_to_the_brain()
+    {
+        // WHY (3 Dec 2026, review of phase 3): the guide's own example, "has
+        // Tom ever beaten Sam", was answered "There's no race on" between races.
+        var result = AskChain.Answer("has Mia ever beaten Jake", null, Entries, null, RoomRole.GapsAndPace, true);
+        Assert.True(result.ForTheBrain);
+        Assert.False(result.AskedForRoom);
+        Assert.True(AskChain.Answer("has Mia ever beaten Jake, tell the room", null, Entries, null, RoomRole.GapsAndPace, true).AskedForRoom);
+    }
+
+    [Theory]
+    [InlineData("how far back is Mia from the lead")]
+    [InlineData("Mia's gap to the leader")]
+    [InlineData("Mia's gap to first")]
+    public void A_gap_question_that_names_a_driver_is_about_that_driver_not_the_place(string question)
+    {
+        // WHY (3 Dec 2026, review of phase 3): "lead" made the fixed answer
+        // give second place's gap, whoever was asked about.
+        var race = new AskRace(new[]
+        {
+            new AskCar("T2", "Jake Lee", 1, null, 6_000),
+            new AskCar("T3", "Lily Chen", 2, 1_000, 6_100),
+            new AskCar("T1", "Mia Torres", 3, 500, 6_200),
+        }, TimeSpan.FromMinutes(2), null);
+
+        var result = AskChain.Answer(question, race, Entries, null, RoomRole.GapsAndPace, earReady: true);
+
+        Assert.Equal("Mia Torres is a second and a half behind Jake Lee.", result.Line);
+    }
+
+    [Fact]
+    public void A_place_question_with_no_name_still_takes_the_fast_path()
+    {
+        var result = AskChain.Answer("gap to the leader", Race(), Entries, null, RoomRole.GapsAndPace, earReady: true);
+        Assert.Equal(AskKind.GapBehind, result.Answer!.Kind);
+        Assert.Equal(2, result.Answer.Place);
+    }
+
+    [Theory]
+    [InlineData("who's in the lead", "Ian")]
+    [InlineData("the gap to third", "Theo")]
+    [InlineData("so who's second", "Zoe")]
+    [InlineData("what's my best lap", "Mia")]
+    [InlineData("how's the race going", "Grace")]
+    public void Everyday_words_that_sound_like_a_name_are_not_that_name(string question, string name)
+    {
+        // WHY (3 Dec 2026, review of phase 3): a club with these juniors got
+        // "basics only" for every question.
+        Assert.False(AskNames.Mentions(question, new[] { name }));
+    }
+
+    [Theory]
+    [InlineData("where's Mya", "Mia")]
+    [InlineData("where's Will", "Will Hart")]
+    [InlineData("how's Jayden doing", "Jaden")]
+    public void A_name_said_or_misheard_is_still_a_name(string question, string name) =>
+        Assert.True(AskNames.Mentions(question, new[] { name }));
+
+    [Fact]
+    public void A_brain_answer_goes_private_when_the_order_has_moved_since_asking()
+    {
+        var asked = Race();
+        Assert.False(AskChain.OrderMoved(asked, Race()));
+        var swapped = asked with { Order = asked.Order.Select(c => c.Place switch { 1 => c with { Place = 2 }, 2 => c with { Place = 1 }, _ => c }).OrderBy(c => c.Place).ToList() };
+        Assert.True(AskChain.OrderMoved(asked, swapped));
+        Assert.True(AskChain.OrderMoved(asked, null));
+        Assert.False(AskChain.OrderMoved(new AskRace(Array.Empty<AskCar>(), null, null), null));
+    }
+
+    [Fact]
+    public void Laps_and_time_at_nought_say_the_race_is_done_not_that_it_has_a_lap_left()
+    {
+        // WHY (3 Dec 2026, review of phase 3): no laps left said "Last lap."
+        // after the leader had finished, and a clock at nought said "Under
+        // ten seconds left."
+        Assert.Equal("The leader's finished.", AskShortcuts.Answer("laps left", Race() with { TimeLeft = null, LapsLeft = 0 })?.Line);
+        Assert.Equal("Time's up.", AskShortcuts.Answer("time left", Race() with { TimeLeft = TimeSpan.Zero })?.Line);
+        Assert.Equal("Under ten seconds left.", AskShortcuts.Answer("time left", Race() with { TimeLeft = TimeSpan.FromSeconds(4) })?.Line);
     }
 
     [Theory]

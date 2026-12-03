@@ -10,12 +10,14 @@ namespace HeatCaller;
 /// without seeking approval"): talkback is how booths ask the stats person -
 /// off-air, never on the PA. Words heard while it is held are a question,
 /// not commentary, so they are kept out of the room-hearing (2b) that marks
-/// what the human has said; a second and a half after letting go too, for
-/// the recogniser that is still catching up.
+/// what the human has said; three seconds after letting go too, for the
+/// recogniser that is still catching up (it was a second and a half until
+/// the 3 Dec 2026 review of phase 3: Windows' recogniser can lag longer).
 /// </remarks>
 public sealed partial class AnnouncerControl
 {
     private readonly Button _btnTalk = new() { Text = "Hold to ask", AutoSize = true };
+    private static readonly TimeSpan TalkbackQuietAfter = TimeSpan.FromSeconds(3);
     private DateTime _talkbackQuietUntilUtc = DateTime.MinValue;
     private bool _talkHooked;
 
@@ -23,7 +25,7 @@ public sealed partial class AnnouncerControl
     internal Talkback? Talk { get; init; }
 
     /// <summary>Whether words heard now are a talkback question, and so not the human's commentary.</summary>
-    private bool TalkbackHearing => Talk?.Held == true || DateTime.UtcNow < _talkbackQuietUntilUtc;
+    internal bool TalkbackHearing => Talk?.Held == true || DateTime.UtcNow < _talkbackQuietUntilUtc;
 
     /// <summary>The talkback button, added to the ask row.</summary>
     private void BuildTalkback(FieldRow row)
@@ -45,14 +47,14 @@ public sealed partial class AnnouncerControl
         {
             if (e.Button == MouseButtons.Left)
             {
-                await TalkbackUpAsync();
+                await TalkbackUpQuietlyAsync();
             }
         };
         row.Add(null, _btnTalk);
 
         if (Mic is { } mic && !_talkHooked)
         {
-            mic.FrameHeard += Talk.Feed;
+            mic.FrameForTalkback += Talk.Feed;
             _talkHooked = true;
         }
     }
@@ -74,28 +76,47 @@ public sealed partial class AnnouncerControl
         var entries = AskEntriesNow();
         bool juniorsHere = _settings.OfflineVoicesForJuniors;
         bool IsJunior(string t) => _profiles.Get(t)?.IsJunior == true;
+
+        // WHY (3 Dec 2026, review of phase 3): any junior on file, as the typed
+        // path checks - a question can name a junior who isn't racing
+        // tonight, and what's said can't be known before it's heard.
+        bool juniorTonight = _profiles.All.Any(p => p.IsJunior)
+                             || entries.Any(e => IsJunior(e.Transponder))
+                             || (DriversTonight?.Invoke() ?? Array.Empty<DriverProfile?>()).Any(p => p?.IsJunior == true);
         talk.Press(
             ScribeWords.Keyterms(entries, IsJunior, juniorsHere),
             entries.Select(e => e.Name).ToList(),
-            ScribeWords.CloudAllowed(juniorsHere, entries.Any(e => IsJunior(e.Transponder))));
+            ScribeWords.CloudAllowed(juniorsHere, juniorTonight));
         SetText(_lblAskAnswer, "Listening... let go to ask.");
     }
 
     /// <summary>The key came up: what was heard is asked, or the card says nothing was.</summary>
     internal async Task<AskResult?> TalkbackUpAsync()
     {
-        if (Talk is not { Held: true } talk)
+        if (Talk is not { } talk)
         {
             return null;
         }
 
-        _talkbackQuietUntilUtc = DateTime.UtcNow.AddSeconds(1.5);
+        if (!talk.Held)
+        {
+            // WHY (3 Dec 2026, review of phase 3): a press held past the
+            // limit was dropped, and the card still said "Listening...".
+            if (talk.LastPressDropped)
+            {
+                SetText(_lblAskAnswer, "Held too long, so that one was dropped. Hold, ask, then let go.");
+            }
+
+            return null;
+        }
+
+        _talkbackQuietUntilUtc = DateTime.UtcNow + TalkbackQuietAfter;
         SetText(_lblAskAnswer, "Working it out...");
 
         // Off the window's thread: this PC's own recogniser, the fallback,
         // blocks while it listens to the held audio.
         var words = await Task.Run(talk.ReleaseAsync);
-        _talkbackQuietUntilUtc = DateTime.UtcNow.AddSeconds(1.5);
+        _talkbackQuietUntilUtc = DateTime.UtcNow + TalkbackQuietAfter;
         if (string.IsNullOrWhiteSpace(words))
         {
             SetText(_lblAskAnswer, "Didn't catch that. Hold, ask, then let go.");
@@ -103,6 +124,22 @@ public sealed partial class AnnouncerControl
         }
 
         return await AskAsync(words);
+    }
+
+    /// <summary>
+    /// TalkbackUpAsync for the key filter, which can't wait: anything that
+    /// goes wrong is said on the card rather than lost.
+    /// </summary>
+    internal async Task TalkbackUpQuietlyAsync()
+    {
+        try
+        {
+            await TalkbackUpAsync();
+        }
+        catch (Exception)
+        {
+            SetText(_lblAskAnswer, "Talkback went wrong. Type the question instead.");
+        }
     }
 }
 
@@ -121,8 +158,15 @@ internal sealed class TalkbackKeyFilter : IMessageFilter
 {
     private const int WmKeyDown = 0x0100, WmKeyUp = 0x0101, WmSysKeyDown = 0x0104, WmSysKeyUp = 0x0105;
     private readonly AnnouncerControl _announcer;
+    private readonly Func<bool> _blocked;
 
-    public TalkbackKeyFilter(AnnouncerControl announcer) => _announcer = announcer;
+    /// <param name="announcer">The Announcer window.</param>
+    /// <param name="blocked">True while the laptop is locked to Desk View, which F13 and F14 obey too.</param>
+    public TalkbackKeyFilter(AnnouncerControl announcer, Func<bool> blocked)
+    {
+        _announcer = announcer;
+        _blocked = blocked;
+    }
 
     /// <summary>Which edge of F15 a message is: true down, false up, null not F15.</summary>
     internal static bool? Edge(int message, IntPtr key) =>
@@ -133,13 +177,18 @@ internal sealed class TalkbackKeyFilter : IMessageFilter
 
     public bool PreFilterMessage(ref Message m)
     {
+        if (_blocked())
+        {
+            return false;
+        }
+
         switch (Edge(m.Msg, m.WParam))
         {
             case true:
                 _announcer.TalkbackDown();
                 return true;
             case false:
-                _ = _announcer.TalkbackUpAsync();
+                _ = _announcer.TalkbackUpQuietlyAsync();
                 return true;
             default:
                 return false;
