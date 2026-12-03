@@ -2263,6 +2263,10 @@ public partial class MainForm
             // announcer's voice until the co-announcer has its own (step 5).
             NextRaces = () => _raceControlControl?.UpcomingRaces(2) ?? (IReadOnlyList<UpcomingRace>)Array.Empty<UpcomingRace>(),
             SayToRoom = SayCoAnnouncerLine,
+
+            // The announcer's mic (2 Dec 2026, co-announcer plan phase 2): off
+            // until one is picked on the card - see MainForm.Mic.
+            Mic = StartBoothMic(),
         };
         var announcer = _announcerControl;
 

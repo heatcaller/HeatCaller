@@ -100,7 +100,10 @@ public sealed partial class AnnouncerControl
         card.Add(_lblBoothBig, gapBelow: 0);
         card.Add(_lblBoothSmall);
         card.Add(new ButtonBar().With(_btnSayIt, _btnNotNow));
-        card.Add(_chkBoothRoom, gapBelow: 0);
+        card.Add(_chkBoothRoom, gapBelow: UiLayout.RowGap);
+
+        // The announcer's mic (phase 2): what HeatCaller listens to, to keep off them.
+        BuildMicRow(card);
         card.Visible = false;
 
         _boothCard = card;
