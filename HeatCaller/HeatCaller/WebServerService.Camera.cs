@@ -716,18 +716,22 @@ public sealed partial class WebServerService
             default: return true;
           }
         }
-        // When the result went up: {race, since}, or null when no race is
+        // When the result went up: {since}, or null when no race is
         // finished. saved is what this page last kept.
         // WHY (1 Dec 2026, bug hunt 32 O3): the result's 45 s were timed from
         // when this page first saw Finished, so every reload - each Studio
         // change to the look on the stream, a theme change, HeatCaller
         // started again - put the last result back over Up next for another
         // 45 s. The time is kept in the source's own session now, so a reload
-        // of the same finished race carries on from when it went up.
-        function resultClock(state, race, saved, now){
+        // carries on from when it went up. Not checked against the race's
+        // name: that is the race Race Control has in hand, which changes when
+        // the next heat is picked in the break, and the result is still the
+        // last one's. The record goes whenever the page sees a race not
+        // finished, so the next finish starts its own.
+        function resultClock(state, saved, now){
           if (state !== 'Finished') return null;
-          if (saved && saved.race === race && saved.since > 0 && saved.since <= now) return saved;
-          return { race: race, since: now };
+          if (saved && saved.since > 0 && saved.since <= now) return saved;
+          return { since: now };
         }
         /* part rules: end */
         // When this page first saw the race Finished (0: it isn't).
@@ -986,7 +990,7 @@ public sealed partial class WebServerService
           // Timed here, not by the laptop: /api/state says only Finished.
           // Not in a demo, where &hold=finished keeps the result up to place.
           // From the source's session, so a reload doesn't start it again (bug hunt 32 O3).
-          const clockNow = resultClock(d.state, d.race || '', resultSeen, Date.now());
+          const clockNow = resultClock(d.state, resultSeen, Date.now());
           if (clockNow !== resultSeen){
             resultSeen = clockNow;
             if (!DEMO) try { if (clockNow) sessionStorage.setItem(RESULT_KEY, JSON.stringify(clockNow)); else sessionStorage.removeItem(RESULT_KEY); } catch (e) { /* no storage */ }

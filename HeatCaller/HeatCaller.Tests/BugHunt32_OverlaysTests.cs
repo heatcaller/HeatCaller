@@ -165,6 +165,21 @@ public sealed class BugHunt32_OverlaysTests
         Assert.Contains("return autoShows(part, PART);", Want(Page(OverlayLayouts.BroadcastId)), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void BugHunt32_O1_TheRaceBoxOnAutoIsNotWarnedAboutOverUpNext()
+    {
+        static OverlayElement At(OverlayElementKind kind, double y) =>
+            new() { Kind = kind, Anchor = OverlayAnchor.TopRight, X = 2, Y = y, Scale = 1, During = OverlayDuring.Always, On = true };
+
+        // The race box and Up next never show together, so no warning.
+        var layout = new OverlayLayout { Id = "bh32", Name = "Ours", Elements = new() { At(OverlayElementKind.Status, 2), At(OverlayElementKind.Schedule, 3) } };
+        Assert.Empty(OverlayOverlap.Warnings(layout, OverlayEditorForm.KindWords));
+
+        // The race box and the sponsor do, at the grid, the race and the result.
+        layout.Elements[1] = At(OverlayElementKind.Sponsor, 3);
+        Assert.NotEmpty(OverlayOverlap.Warnings(layout, OverlayEditorForm.KindWords));
+    }
+
     // --- O2: the Results table on the Stream page ---------------------------------------------------
 
     [Fact]
@@ -207,15 +222,16 @@ public sealed class BugHunt32_OverlaysTests
     {
         var result = Run(Rules(Page(OverlayLayouts.BroadcastId)), """
             (() => {
-              const saved = { race: 'Stock Heat 2', since: 1000 };
-              const same = resultClock('Finished', 'Stock Heat 2', saved, 1000 + RESULT_MS + 5);
-              const other = resultClock('Finished', 'Stock Heat 3', saved, 90000);
-              const fresh = resultClock('Finished', 'Stock Heat 2', null, 5000);
-              const future = resultClock('Finished', 'Stock Heat 2', { race: 'Stock Heat 2', since: 99999 }, 5000);
+              const saved = { since: 1000 };
+              // Reloaded after the result had its time: still between races.
+              const same = resultClock('Finished', saved, 1000 + RESULT_MS + 5);
+              const fresh = resultClock('Finished', null, 5000);
+              const future = resultClock('Finished', { since: 99999 }, 5000);
+              const junk = resultClock('Finished', 7, 5000);
               return [same.since === 1000,
                       partOf('Finished', (1000 + RESULT_MS + 5) - same.since, false) === 'between',
-                      other.since === 90000, fresh.since === 5000, future.since === 5000,
-                      resultClock('Staging', 'Stock Heat 3', saved, 5000) === null];
+                      fresh.since === 5000, future.since === 5000, junk.since === 5000,
+                      resultClock('Staging', saved, 5000) === null];
             })()
             """);
 
@@ -231,7 +247,7 @@ public sealed class BugHunt32_OverlaysTests
         var page = Page(OverlayLayouts.BroadcastId);
 
         Assert.Contains("try { resultSeen = JSON.parse(sessionStorage.getItem(RESULT_KEY) || 'null'); } catch (e) { resultSeen = null; }", page, StringComparison.Ordinal);
-        Assert.Contains("const clockNow = resultClock(d.state, d.race || '', resultSeen, Date.now());", page, StringComparison.Ordinal);
+        Assert.Contains("const clockNow = resultClock(d.state, resultSeen, Date.now());", page, StringComparison.Ordinal);
         Assert.Contains("finishedSince = resultSeen ? resultSeen.since : 0;", page, StringComparison.Ordinal);
         Assert.DoesNotContain("else if (!finishedSince) finishedSince = Date.now();", page, StringComparison.Ordinal);
         Assert.Contains("PART = partOf(d.state, DEMO ? 0 : Date.now() - finishedSince, CARD);", page, StringComparison.Ordinal);
