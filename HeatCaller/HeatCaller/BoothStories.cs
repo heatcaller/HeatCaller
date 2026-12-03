@@ -323,6 +323,28 @@ internal static class BoothStories
         return space > 0 ? trimmed[..space] : trimmed;
     }
 
+    /// <summary>How far a saved race's start may be from the race on track's and still be that race.</summary>
+    public static readonly TimeSpan SameStart = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// The saved race that is the one just run: a race (not practice or a
+    /// demo) with results, started within two minutes of the race on track.
+    /// Null until it has been saved.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, lookback on the co-announcer steps): the
+    /// after-the-flag card took the newest saved race from the last two
+    /// hours. In the moment between the flag and the save, that was the
+    /// race before, so the card could give the last heat's winner as this
+    /// one's.
+    /// </remarks>
+    /// <param name="historyNewestFirst">The saved races, newest first (SessionHistoryStore.All).</param>
+    /// <param name="raceStartUtc">When the race on track started (RaceTiming.RaceStartUtc), or null.</param>
+    public static SessionRecord? TheRaceJustRun(IEnumerable<SessionRecord> historyNewestFirst, DateTime? raceStartUtc) =>
+        raceStartUtc is { } start
+            ? Races(historyNewestFirst).FirstOrDefault(s => (s.StartedAtUtc - start).Duration() <= SameStart)
+            : null;
+
     private static string OrdinalWord(int n) => n switch
     {
         1 => "first",

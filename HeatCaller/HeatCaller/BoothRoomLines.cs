@@ -77,6 +77,14 @@ internal static class BoothRoomLines
             return null;
         }
 
+        // The settling laps get one stat in all (2 Dec 2026, replay harness:
+        // it said two). Nothing else is said to the room before them, so any
+        // line already said this race was that one.
+        if (role.Room == RoomRole.OneStatIfGap && saidThisRace.Count > 0)
+        {
+            return null;
+        }
+
         var fight = order
             .Where(c => c.Position > 1 && c.GapAheadMs is { } gap && gap < CloseGapMs)
             .OrderBy(c => c.GapAheadMs)
@@ -100,7 +108,7 @@ internal static class BoothRoomLines
         }
 
         var fastKey = $"room.fastest:{best.Transponder}:{best.LapMs}";
-        var fastLine = $"Fastest lap so far, {nameOf(best.Transponder)}, a {StatWords.LapTime(best.LapMs)}.";
+        var fastLine = $"Fastest lap so far, {nameOf(best.Transponder)}, {StatWords.ALapTime(best.LapMs)}.";
 
         return !saidThisRace.Contains(fastKey) && Sayable(fastLine, role) ? (fastKey, fastLine) : null;
     }
