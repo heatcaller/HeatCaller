@@ -859,10 +859,13 @@ internal static class StreamPageLayout
     /// caller signs out of YouTube as well.
     /// </summary>
     /// <remarks>
-    /// The reusable stream goes too: while it is saved, Test the stream
-    /// counts as done (a club streaming before the guide existed), so the
-    /// guide could never show step 6 to do. Go live makes a new one and
-    /// gives OBS its key, as on a first night.
+    /// WHY (3 Dec 2026, stream reliability phase 1): the first version
+    /// forgot the club's YouTube stream too, because a saved stream counted
+    /// as tested and step 6 could never show. Each press then made a new
+    /// stream and key, left the old one on the channel, and left OBS on the
+    /// wrong key until Go live put the new one in, which was part of that
+    /// night's trouble. Only a passed test ticks step 6 now
+    /// (<see cref="CountsAsTested"/>), so the stream is kept.
     /// </remarks>
     public static void ForgetSetup(AppSettings settings)
     {
@@ -870,7 +873,36 @@ internal static class StreamPageLayout
         settings.StreamSetupSteps = new();
         settings.StreamTestPassed = false;
         settings.StreamPasteLinks = false;
-        settings.YouTubeReusableStreamId = string.Empty;
+    }
+
+    /// <summary>
+    /// Whether the guide's last step is done for good: a test passed, or a
+    /// real (not test) piece of tonight's stream went out with a YouTube video.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 1): step 6
+    /// also ticked while the club had a saved YouTube stream, so it showed
+    /// done with no test ever passing (it ticked at 5:25 on 3 Dec, five
+    /// failed tests in). Clubs that were streaming before the guide keep
+    /// their tick once, through <see cref="CarryOverTestedOnce"/>.
+    /// </remarks>
+    public static bool CountsAsTested(bool testPassedThisRun, bool realVideoTonight) => testPassedThisRun || realVideoTonight;
+
+    /// <summary>
+    /// Once per laptop: a club that already had a saved YouTube stream when
+    /// step 6 stopped counting it keeps step 6 ticked. True when it changed
+    /// the settings (so the caller saves them).
+    /// </summary>
+    public static bool CarryOverTestedOnce(AppSettings settings)
+    {
+        if (settings.StreamTestCarriedOver)
+        {
+            return false;
+        }
+
+        settings.StreamTestCarriedOver = true;
+        settings.StreamTestPassed |= settings.YouTubeReusableStreamId.Length > 0;
+        return true;
     }
 
     /// <summary>

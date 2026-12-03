@@ -66,6 +66,9 @@ internal interface IStreamNightScreen
     /// <summary>Test the stream is running (the "YouTube Studio shows the picture" tick shown, unticked) or done (hidden).</summary>
     void ShowTesting(bool on);
 
+    /// <summary>Shows or hides the "YouTube Studio shows the picture" box while a test runs (stream reliability phase 1: hidden when YouTube is asked instead).</summary>
+    void ShowStudioTick(bool on) { }
+
     /// <summary>The director ticked "YouTube Studio shows the picture".</summary>
     bool YouTubeStudioShowsPicture { get; }
 
@@ -2305,6 +2308,50 @@ internal sealed class StreamNightFlow
 
     // ---------------------------------------------------------------- Test the stream (S6, L23)
 
+    /// <summary>
+    /// The club's YouTube stream for a signed-in test, with its key put in
+    /// OBS on this PC when OBS has another and isn't streaming; or the words
+    /// for why it couldn't be had (stream reliability phase 1).
+    /// </summary>
+    private async Task<(YouTubeStream? Stream, string? Refused)> ClubStreamForTestAsync(YouTubeLive api, IStreamObs? obs, CancellationToken token)
+    {
+        YouTubeStream stream;
+
+        try
+        {
+            stream = await Task.Run(() => YouTubeNight.EnsureStreamAsync(api, S.YouTubeReusableStreamId, _p.Plan().Title, token, new DirectorsPress()), token);
+        }
+        catch (YouTubeException ex)
+        {
+            return (null, YouTubeWords.For(ex.Reason));
+        }
+
+        if (stream.Id != S.YouTubeReusableStreamId)
+        {
+            S.YouTubeReusableStreamId = stream.Id;
+            S.Save();
+        }
+
+        if (obs is { Status: { Connected: true, Streaming: false }, ObsIsThisPc: true })
+        {
+            var has = await Task.Run(() => ObsSetup.ServiceAsync(obs, token), token);
+            var inObs = StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey);
+            StreamJournal.Note(StreamJournal.KeyCheckLine(false, true, has is null ? null : inObs, stream.StreamKey, inObs ? "test" : "key into OBS, then test"));
+
+            if (!inObs)
+            {
+                var pushed = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs, stream.RtmpsAddress, stream.StreamKey, token), token);
+
+                if (!pushed.Done)
+                {
+                    return (null, pushed.Words);
+                }
+            }
+        }
+
+        return (stream, null);
+    }
+
     public async Task TestTheStreamAsync(CancellationToken token)
     {
         if (!S.VideoEnabled || _p.Tonight() is not { } tonight)
@@ -2374,6 +2421,19 @@ internal sealed class StreamNightFlow
         _testBegan = testBegan;
         _testOwnStream = false;
 
+        // Phase 1 (3 Dec 2026, plans/stream-reliability-plan.md): signed in,
+        // the test checks the club's own YouTube stream, so it needs that
+        // stream and its key in OBS first, as Go live does. Nothing public is
+        // made: a stream is only a key, with no broadcast on it.
+        // WHY (3 Dec 2026, phase 1 lookback): when YouTube gave no answer at
+        // the press and the director said Test anyway, tonight's broadcast
+        // may still be bound and go live, and YouTube may not answer this
+        // either. That test keeps the old checks (the box and the link).
+        var (clubStream, youTubeRefused) = TierTwo && !_testUnchecked && _p.YouTube() is { } api
+            ? await ClubStreamForTestAsync(api, obs, token)
+            : (null, null);
+        _screen.ShowStudioTick(clubStream is null && youTubeRefused is null);
+
         if (obs is { Status: { Connected: true, Streaming: false } })
         {
             if (S.ObsStartStopWithGoLive)
@@ -2398,6 +2458,8 @@ internal sealed class StreamNightFlow
         StreamRun.Report? said = null;
         bool? overlay = null, sound = null;
         var started = _p.UtcNow();
+        DateTime? sendingSince = null, askedYouTube = null;
+        string? streamStatus = null;
         (bool? Passed, string Words) verdict = (null, string.Empty);
 
         try
@@ -2442,6 +2504,26 @@ internal sealed class StreamNightFlow
                     firstBytes = status.Bytes;
                 }
 
+                // Phase 1: once OBS's bytes grow, YouTube is asked about the
+                // club's stream every 4 s or so (1 unit of the day's allowance each).
+                var growing = firstBytes >= 0 && status.Bytes > firstBytes;
+                sendingSince = growing ? sendingSince ?? _p.UtcNow() : null;
+
+                if (clubStream is not null && growing && streamStatus != "active"
+                    && (askedYouTube is null || _p.UtcNow() - askedYouTube >= TimeSpan.FromSeconds(4)) && _p.YouTube() is { } asking)
+                {
+                    askedYouTube = _p.UtcNow();
+
+                    try
+                    {
+                        streamStatus = (await Task.Run(() => asking.GetStreamAsync(clubStream.Id, token), token))?.StreamStatus ?? streamStatus;
+                    }
+                    catch (YouTubeException)
+                    {
+                        // Written by the flight recorder; asked again next time round.
+                    }
+                }
+
                 overlay = overlay == true || await _p.PageAnswers($"overlay/{OverlayLayouts.AutoId}", token);
                 sound = !S.StreamMixEnabled ? null : sound == true ? true : await _p.PageAnswers(ObsSetupPlan.StreamAudioPath.TrimStart('/'), token);
 
@@ -2457,6 +2539,9 @@ internal sealed class StreamNightFlow
                     LinkCheck = _p.LinkCheck(open?.VideoId ?? string.Empty),
                     RelayLiveVideo = _p.RelayLiveVideo(),
                     PublishingOn = S.RelayEnabled,
+                    SignedIn = clubStream is not null || youTubeRefused is not null,
+                    YouTubeGetsPicture = youTubeRefused is not null ? false : StreamWiring.YouTubeGetsPictureFrom(streamStatus, _p.UtcNow() - sendingSince),
+                    YouTubeRefused = youTubeRefused,
                 };
 
                 var lines = StreamWiring.TestLines(facts);

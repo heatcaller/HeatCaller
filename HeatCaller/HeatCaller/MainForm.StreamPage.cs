@@ -459,7 +459,7 @@ public sealed partial class MainForm
         var look = PickedLook();
 
         // Test the stream passing once counts for the guide's last step, as does a night already streamed.
-        if (_streamFlow?.TestedUtc is not null && !_settings.StreamTestPassed)
+        if (StreamPageLayout.CountsAsTested(_streamFlow?.TestedUtc is not null, _streamTonight?.Pieces.Any(p => !p.Test && p.VideoId.Length > 0) == true) && !_settings.StreamTestPassed)
         {
             _settings.StreamTestPassed = true;
             _settings.Save();
@@ -507,7 +507,8 @@ public sealed partial class MainForm
                 look?.Elements.Count ?? 0),
             SavedSteps = _settings.StreamSetupSteps,
             YouTubeChosen = TierTwo || _settings.StreamPasteLinks,
-            Tested = _settings.StreamTestPassed || _settings.YouTubeReusableStreamId.Length > 0,
+            // Phase 1 (3 Dec 2026): a saved stream no longer counts (StreamPageLayout.CountsAsTested).
+            Tested = _settings.StreamTestPassed,
             BeRightBackOn = _streamFlow?.BeRightBack == true,
             UploadMbps = _settings.StreamUploadMbps,
             Quality = quality?.Name,

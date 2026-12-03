@@ -3669,6 +3669,9 @@ public sealed partial class MainForm
             form._testYouTubeShows.Visible = on;
         }
 
+        // Phase 1 (3 Dec 2026): signed in, YouTube itself says whether it gets the picture, so there's no box to tick.
+        public void ShowStudioTick(bool on) => form._testYouTubeShows.Visible = on;
+
         public bool YouTubeStudioShowsPicture => form._testYouTubeShows.Checked;
 
         public void ShowTestLines(string lines, string? phoneLink)

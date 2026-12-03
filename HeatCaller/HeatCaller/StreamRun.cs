@@ -45,6 +45,8 @@ internal static class StreamRun
         TestSound,
         TestStudio,
         TestPlays,
+        /// <summary>Signed in: YouTube says the club's stream gets the picture (stream reliability phase 1).</summary>
+        TestYouTube,
 
         // Runs of one step.
         TestTheStream,
@@ -122,6 +124,7 @@ internal static class StreamRun
         Id.TestGraphics => new(id, "Graphics page", Who.HeatCaller, StreamChain.LinkId.HeatCaller, null, string.Empty),
         Id.TestSound => new(id, "Stream sound", Who.HeatCaller, StreamChain.LinkId.Sound, null, string.Empty),
         Id.TestStudio => new(id, "YouTube Studio", Who.Person, StreamChain.LinkId.YouTube, null, string.Empty),
+        Id.TestYouTube => new(id, "YouTube gets it", Who.YouTube, StreamChain.LinkId.YouTube, null, "YouTube takes 10 to 30 seconds to notice a new stream."),
         Id.TestPlays => new(id, "Plays on phones", Who.YouTube, StreamChain.LinkId.Phones, TimeSpan.FromMinutes(2), "YouTube takes a while to say whether a new video plays on other sites."),
         Id.TestTheStream => new(id, "Testing", Who.HeatCaller, StreamChain.LinkId.HeatCaller, TimeSpan.FromMinutes(2), string.Empty),
         Id.LowerQuality => new(id, "Lower the quality", Who.Obs, StreamChain.LinkId.ObsToYouTube, null, string.Empty),
@@ -153,6 +156,7 @@ internal static class StreamRun
                     StreamWiring.TestCheck.OverlayAnswering => Id.TestGraphics,
                     StreamWiring.TestCheck.SoundAnswering => Id.TestSound,
                     StreamWiring.TestCheck.YouTubeShowsPicture => Id.TestStudio,
+                    StreamWiring.TestCheck.YouTubeGetsPicture => Id.TestYouTube,
                     StreamWiring.TestCheck.LinkPlayable or StreamWiring.TestCheck.PhonesSeeIt => Id.TestPlays,
                     _ => Id.TestTheStream,
                 };

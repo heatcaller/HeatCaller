@@ -28,7 +28,8 @@ public sealed class StreamSetupStartAgainTests
         Assert.Empty(settings.StreamSetupSteps);
         Assert.False(settings.StreamTestPassed);
         Assert.False(settings.StreamPasteLinks);
-        Assert.Equal(string.Empty, settings.YouTubeReusableStreamId);
+        // Stream reliability phase 1 (3 Dec 2026): the club's stream is kept, so OBS's key stays right.
+        Assert.Equal("abc123", settings.YouTubeReusableStreamId);
 
         // What MainForm feeds the guide from those settings, signed out, with OBS's lights still green.
         var now = new StreamPageLayout.GuideFacts
@@ -38,7 +39,7 @@ public sealed class StreamSetupStartAgainTests
             ServerRunning = true,
             Camera = StreamChain.Light.Green,
             Sound = StreamChain.Light.Green,
-            Tested = settings.StreamTestPassed || settings.YouTubeReusableStreamId.Length > 0,
+            Tested = settings.StreamTestPassed,
         };
 
         var done = StreamPageLayout.Done(settings.StreamSetupSteps, now);
@@ -122,7 +123,7 @@ public sealed class StreamSetupStartAgainTests
 
         // And the page's facts only set StreamTestPassed from TestedUtc, so a cleared one stays cleared.
         var facts = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "MainForm.StreamPage.cs"));
-        Assert.Contains("if (_streamFlow?.TestedUtc is not null && !_settings.StreamTestPassed)", facts, StringComparison.Ordinal);
+        Assert.Contains("if (StreamPageLayout.CountsAsTested(_streamFlow?.TestedUtc is not null,", facts, StringComparison.Ordinal);
     }
 
     private static string RepoRoot()
