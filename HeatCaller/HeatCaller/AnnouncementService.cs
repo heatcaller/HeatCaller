@@ -1353,9 +1353,10 @@ public sealed partial class AnnouncementService
     /// that waits on its own read-out, like the drivers' meeting's (15 Nov
     /// 2026). Never told when the line is muted away or dropped unheard.
     /// </param>
+    /// <param name="spokenText">The words to say where they differ from <paramref name="text"/>, which screens show. Null says the text.</param>
     public void SpeakReminder(string text, (double Stability, double Style)? deliveryOverride = null, SecondVoice? voice = null, bool showOnScreens = false,
         SpeechTail tail = SpeechTail.Normal, SpeechLead lead = SpeechLead.Normal, string? onAir = null, Action? dequeued = null, bool forListeners = true,
-        RaceFactsStamp? facts = null, Action? finished = null)
+        RaceFactsStamp? facts = null, Action? finished = null, string? spokenText = null)
     {
         // WHY (30 Nov 2026, bug hunt 25 #32, open items): nobody was told
         // what became of a line handed over here, so a round intro written
@@ -1376,7 +1377,9 @@ public sealed partial class AnnouncementService
         // forListeners: false for the level checks and previews (17 Oct 2026,
         // Bug Hunt 8, A06-10) - like SpeakTest, they are not the race and
         // must not go out on the public listen-along page.
-        var spoken = SpellOutTimesForSpeech(text);
+        // spokenText: the words said where they differ from the words shown -
+        // HeatCaller's lines with the Announcer names in (2 Dec 2026, lookback).
+        var spoken = SpellOutTimesForSpeech(string.IsNullOrWhiteSpace(spokenText) ? text : spokenText);
         var said = false;
         var accepted = EnqueueVoiceWork(AnnouncementEventType.Reminder, null,
             async () =>

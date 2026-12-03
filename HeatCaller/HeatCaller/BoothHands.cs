@@ -165,6 +165,13 @@ internal static class BoothCorrections
     /// <summary>Whether a night's corrections have gone past one, which is a fault in the checks to fix.</summary>
     public static bool IsAFault(int correctionsTonight) => correctionsTonight > FaultAfter;
 
+    /// <summary>
+    /// Correction only while the race is running: its figures are worked out
+    /// from the order now, which after the flag is the finish, not the moment
+    /// the line was about (lookback review, 2 Dec 2026).
+    /// </summary>
+    public static bool MayCorrectIn(RaceState state) => state == RaceState.Racing;
+
     /// <summary>The same words, once "HeatCaller here." is taken off the front.</summary>
     private static bool SameFact(string said, string now)
     {

@@ -65,9 +65,16 @@ internal static class BoothCard
     /// <param name="line">What Say It would send.</param>
     /// <param name="drivers">The drivers the line could name, with the name as said.</param>
     /// <param name="heardRight">Whether a driver's name has been heard and marked right.</param>
+    /// <remarks>
+    /// WHY (2 Dec 2026, lookback review): only the full name was looked for,
+    /// and the fight line and the head-to-head card say first names ("Mia and
+    /// Jake, four tenths apart."), so an unchecked name went to the room. A
+    /// first name now counts as the driver's name - for two drivers who share
+    /// one, both have to be checked.
+    /// </remarks>
     public static IReadOnlyList<string> NamesNotChecked(string line, IEnumerable<(string Transponder, string Name)> drivers, Func<string, bool> heardRight) =>
         drivers
-            .Where(d => BoothLive.Says(line, d.Name) && !heardRight(d.Transponder))
+            .Where(d => (BoothLive.Says(line, d.Name) || BoothLive.Says(line, BoothStories.FirstName(d.Name))) && !heardRight(d.Transponder))
             .Select(d => d.Name)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();

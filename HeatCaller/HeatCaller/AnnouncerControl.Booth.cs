@@ -51,8 +51,14 @@ public sealed partial class AnnouncerControl
     // The brief and the after-the-flag card, worked out once per race and
     // then only shortened as lines are said or put away.
     private string _boothLinesKey = string.Empty;
+
+    /// <summary>The lines' key after the flag while the race isn't saved (or was a demo): no lines.</summary>
+    private const string NoRaceSaved = "after:none";
     private string _boothRace = string.Empty;
     private List<BoothLine> _boothLines = new();
+
+    /// <summary>The lines the card and the room lines are reading now, for tests.</summary>
+    internal IReadOnlyList<BoothLine> BoothLinesNow => _boothLines;
 
     /// <summary>Whether the card is on: only when the window was told what runs next.</summary>
     private bool BoothOn => NextRaces is not null;
@@ -202,7 +208,7 @@ public sealed partial class AnnouncerControl
 
         if (_hands.RoomLinesAllowed)
         {
-            MaybeTalkToTheRoom(role, field, nowUtc);
+            MaybeTalkToTheRoom(role, field, nowUtc, timeLeft);
         }
     }
 
@@ -250,7 +256,7 @@ public sealed partial class AnnouncerControl
     }
 
     /// <summary>The after-the-flag card for the race just saved.</summary>
-    private IReadOnlyList<BoothLine> AfterTheFlagCard()
+    internal IReadOnlyList<BoothLine> AfterTheFlagCard()
     {
         var all = _history.All;
         // The race just run, matched by its start - not the newest saved race,
@@ -259,9 +265,19 @@ public sealed partial class AnnouncerControl
 
         if (race is null)
         {
+            // WHY (2 Dec 2026, lookback review): the brief was left in
+            // _boothLines, and the room lines read it after the flag - "Mia
+            // has never finished ahead of Jake" to the room just after Mia
+            // beat Jake, after every demo heat and every heat not saved yet.
             _boothRace = string.Empty;
             _boothGrid = Array.Empty<string>();
-            return Array.Empty<BoothLine>();
+            if (_boothLinesKey != NoRaceSaved)
+            {
+                _boothLinesKey = NoRaceSaved;
+                _boothLines = new List<BoothLine>();
+            }
+
+            return _boothLines;
         }
 
         _boothGrid = race.Results.Select(r => r.Transponder).Where(t => t.Length > 0).ToList();
@@ -275,7 +291,8 @@ public sealed partial class AnnouncerControl
             _boothLines = BoothStories.AfterTheFlag(race, all, NameFor,
                     t => _booth.LinesTonight.TryGetValue(t, out var n) ? n : 0,
                     _booth.NamedThisRace,
-                    utc => TonightAtTheTrack.NightOf(DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime()))
+                    utc => TonightAtTheTrack.NightOf(DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime()),
+                    PersonalBestResets is { } resets ? resets.EffectiveCutoff : null)
                 .Where(l => !_booth.UsedTonight.Contains(LineKey(l)))
                 .ToList();
         }
@@ -355,13 +372,13 @@ public sealed partial class AnnouncerControl
     /// the flag. Never a line naming a driver nobody has checked by ear, never
     /// a line the booth rules keep out, never over anyone else.
     /// </summary>
-    private void MaybeTalkToTheRoom(BoothRole role, IReadOnlyList<RacerStanding> field, DateTime nowUtc)
+    private void MaybeTalkToTheRoom(BoothRole role, IReadOnlyList<RacerStanding> field, DateTime nowUtc, TimeSpan? timeLeft)
     {
         var quietTicks = Interlocked.Read(ref _paQuietSinceTicks);
         DateTime? quietSince = quietTicks > 0 ? new DateTime(quietTicks, DateTimeKind.Utc) : null;
 
         if (!BoothRoomLines.MaySpeak(_settings?.CoAnnouncerTalksToRoom == true && SayToRoom is not null,
-                role, ShowFloor.Busy, quietSince, _booth.LastRoomLineUtc, nowUtc))
+                role, ShowFloor.Busy, quietSince, _booth.LastRoomLineUtc, nowUtc, timeLeft))
         {
             return;
         }

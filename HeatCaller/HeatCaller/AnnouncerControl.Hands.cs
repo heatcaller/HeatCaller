@@ -145,7 +145,15 @@ public sealed partial class AnnouncerControl
 
         _booth.Corrected.Add(line.Key);
 
-        if (BoothCorrections.Correct(line.Key, line.Text, order, NameFor, fastest) is not { } correction)
+        // WHY (2 Dec 2026, lookback review): a correction is about the race
+        // still running - after the flag it "corrected" a mid-race gap with
+        // the finishing gap - and goes through the same checks as every other
+        // line of HeatCaller's: the booth's words and names checked by ear.
+        if (!BoothCorrections.MayCorrectIn(_race.State)
+            || BoothCorrections.Correct(line.Key, line.Text, order, NameFor, fastest) is not { } correction
+            || !BoothLineRules.MayUse(correction, JuniorIn(order.Select(c => c.Transponder)))
+            || (Ear is { } ear && BoothCard.NamesNotChecked(correction, order.Select(c => (c.Transponder, NameFor(c.Transponder))),
+                t => NameChecks.IsHeardRight(_profiles.Get(t), ear)).Count > 0))
         {
             StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [co-announcer] Correction: nothing to say - the line was right, or the cars have moved apart.");
             RefreshCorrection();

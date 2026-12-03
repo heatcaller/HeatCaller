@@ -36,6 +36,70 @@ internal static class BoothRoomLines
     /// </summary>
     public static readonly (double Stability, double Style) CalmDelivery = (0.7, 0.1);
 
+    /// <summary>
+    /// The line as HeatCaller says it: each driver's name as the announcer
+    /// says it (the Announcer name on the profile), the full name and, where
+    /// only one driver on file goes by it, the first name. Screens keep the
+    /// line as written.
+    /// </summary>
+    /// <param name="line">The line as written, with driver names.</param>
+    /// <param name="drivers">Every driver on file: the driver name and the Announcer name ("" for none).</param>
+    /// <remarks>
+    /// WHY (2 Dec 2026, lookback review): the booth's lines are written with
+    /// driver names and nothing put the Announcer name in, so HeatCaller said
+    /// "Jacques" where the name marked heard right in Check Names was "Zhock".
+    /// The race calls and AI lines already say the Announcer name.
+    /// </remarks>
+    public static string AsSpoken(string line, IEnumerable<(string Driver, string Spoken)> drivers)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return line;
+        }
+
+        var all = drivers
+            .Select(d => (Driver: AnnouncementService.SingleSpaced(d.Driver), Spoken: AnnouncementService.SingleSpaced(d.Spoken)))
+            .Where(d => d.Driver.Length > 0)
+            .Distinct()
+            .ToList();
+
+        var respelt = all
+            .Where(d => d.Spoken.Length > 0 && !string.Equals(d.Driver, d.Spoken, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var text = line;
+
+        foreach (var d in respelt.OrderByDescending(d => d.Driver.Length))
+        {
+            text = ReplaceWholeName(text, d.Driver, d.Spoken);
+        }
+
+        var goBy = all
+            .GroupBy(d => BoothStories.FirstName(d.Driver), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var d in respelt)
+        {
+            var first = BoothStories.FirstName(d.Driver);
+            var spokenFirst = BoothStories.FirstName(d.Spoken);
+
+            if (first.Length > 0 && goBy.TryGetValue(first, out var count) && count == 1
+                && !string.Equals(first, spokenFirst, StringComparison.OrdinalIgnoreCase))
+            {
+                text = ReplaceWholeName(text, first, spokenFirst);
+            }
+        }
+
+        return text;
+    }
+
+    private static string ReplaceWholeName(string text, string name, string with) =>
+        System.Text.RegularExpressions.Regex.Replace(
+            text,
+            $@"(?<![\p{{L}}\p{{N}}]){System.Text.RegularExpressions.Regex.Escape(name)}(?![\p{{L}}\p{{N}}])",
+            with.Replace("$", "$$"),
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// <summary>A line of HeatCaller's has to start this soon after it was picked, or it is dropped.</summary>
     public static readonly TimeSpan SayWithin = TimeSpan.FromSeconds(6);
 
@@ -50,17 +114,19 @@ internal static class BoothRoomLines
     /// trust over chatter): a room line was checked when it was picked and
     /// never again. Queued behind a long call, "two tenths between them"
     /// could be heard a lap later with the cars apart, or after the last
-    /// minute began, when HeatCaller is meant to be silent. It now carries the
-    /// same stamp an AI line does, which the voice queue checks as it is
-    /// queued, while it waits and as it comes off. Another car's quicker lap
-    /// does not make a gap untrue, so lap times are not part of it.
+    /// minute began, when HeatCaller is meant to be silent (MaySpeak also
+    /// stops race lines SayWithin before it). It now carries the same stamp
+    /// an AI line does, which the voice queue checks as it is queued, while it
+    /// waits and as it comes off. A new fastest lap or a lap taken off drops
+    /// it too: "fastest lap so far, Mia" must not be heard after Jake has
+    /// gone quicker, and a gap line lost to that is only a line unsaid.
     /// </remarks>
     public static RaceFactsStamp Stamp(RaceFactsStamp now) => now with
     {
         SayByMs = now.AtMs + (long)SayWithin.TotalMilliseconds,
         LeaderLapsAllowed = 1,
         LeadMatters = true,
-        LapTimesMatter = false,
+        LapTimesMatter = true,
         FromTemplate = false,
     };
 
@@ -75,9 +141,18 @@ internal static class BoothRoomLines
     /// <param name="paQuietSinceUtc">When the PA last went quiet; null while something is being said.</param>
     /// <param name="lastRoomLineUtc">When the co-announcer last spoke to the room, or null.</param>
     /// <param name="nowUtc">Now.</param>
-    public static bool MaySpeak(bool switchOn, BoothRole role, bool floorBusy, DateTime? paQuietSinceUtc, DateTime? lastRoomLineUtc, DateTime nowUtc) =>
+    /// <param name="timeLeft">
+    /// Time left in a timed race, or null. WHY (2 Dec 2026, lookback review):
+    /// a line picked at 1:02 to go could still be starting inside the last
+    /// minute, which is the human's. A race line now needs the whole of
+    /// <see cref="SayWithin"/> before the last minute begins.
+    /// </param>
+    public static bool MaySpeak(bool switchOn, BoothRole role, bool floorBusy, DateTime? paQuietSinceUtc, DateTime? lastRoomLineUtc, DateTime nowUtc,
+        TimeSpan? timeLeft = null) =>
         switchOn
         && role.Room is RoomRole.GapsAndPace or RoomRole.OneStatIfGap or RoomRole.FramingThenDownTheOrder
+        && !(role.Room is RoomRole.GapsAndPace or RoomRole.OneStatIfGap
+             && timeLeft is { } left && left <= BoothRoles.ClosingTime + SayWithin)
         && !floorBusy
         && paQuietSinceUtc is { } quiet && nowUtc - quiet >= QuietFor
         && (lastRoomLineUtc is not { } last || nowUtc - last >= LeastGap);
