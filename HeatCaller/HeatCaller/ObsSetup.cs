@@ -49,6 +49,9 @@ public sealed record ObsSetupInputs
     /// <inheritdoc cref="Canvas"/>
     public (int Width, int Height)? Output { get; init; }
 
+    /// <summary>OBS's frame rate (GetVideoSettings), whole frames a second; null when OBS didn't say or it isn't whole (bug hunt 32 C4).</summary>
+    public int? Fps { get; init; }
+
     public ObsOutputMode OutputMode { get; init; }
 
     /// <summary>OBS's current scene collection.</summary>
@@ -415,7 +418,13 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
         // WHY (1 Dec 2026, bug hunt 29 lookback): that refused Set up OBS
         // for the canvas alone, where it used to finish. Only a quality asked
         // for refuses now; the canvas is left, and said so (CanvasLeftForVirtualCamera).
-        if (inputs.ObsVirtualCamera && inputs.Quality is not null)
+        // WHY (1 Dec 2026, bug hunt 32 C4): a quality OBS already had was
+        // refused and sent all the same. Go live puts the quality in again on
+        // any night it measures the upload, so a club that keeps the Virtual
+        // Camera or another output on was stopped by Go live every race
+        // night, though OBS was already at that quality and nothing needed
+        // changing. Only a picture that has to change is refused or sent now.
+        if (inputs.ObsVirtualCamera && inputs.Quality is { } asked && !HasQuality(inputs, asked))
         {
             return Refused(VirtualCameraOn);
         }
@@ -535,29 +544,7 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
 
         if (inputs.Quality is { } quality)
         {
-            steps.Add(new ObsStep("SetVideoSettings", new
-            {
-                baseWidth = 1920,
-                baseHeight = 1080,
-                outputWidth = quality.Width,
-                outputHeight = quality.Height,
-                fpsNumerator = quality.Fps,
-                fpsDenominator = 1,
-            }, $"Set the picture to {quality.Name}"));
-
-            if (inputs.OutputMode == ObsOutputMode.Simple)
-            {
-                steps.Add(new ObsStep("SetProfileParameter", Parameter("SimpleOutput", "VBitrate", quality.VideoKbps.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                    $"Set the video bitrate to {quality.VideoKbps} Kbps"));
-            }
-            else
-            {
-                // Advanced mode keeps the bitrate and keyframe interval in the
-                // encoder's own settings (streamEncoder.json), which obs-websocket
-                // can't reach (S0.7a).
-                steps.Add(new ObsStep(ObsStep.Manual, null,
-                    $"OBS is in Advanced output mode, so set these yourself in Settings → Output → Streaming: Bitrate {quality.VideoKbps} Kbps, Keyframe Interval {quality.KeyframeSeconds} s."));
-            }
+            AddQualitySteps(steps, inputs, quality, quiet: false, simpleKbps: null);
         }
         else if (CanvasNeedsSetting(inputs.Canvas) || (inputs.Output is { } shown && OutputToSet(shown) is not null))
         {
@@ -620,6 +607,93 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     }
 
     private static ObsSetupPlan Refused(string words) => new([], words, false);
+
+    /// <summary>
+    /// Whether OBS's picture is already at <paramref name="quality"/>: a
+    /// 1920×1080 canvas, sent at the quality's size and frame rate. Never
+    /// when OBS didn't say (bug hunt 32 C4). Pure.
+    /// </summary>
+    public static bool HasQuality(ObsSetupInputs inputs, StreamQualityChoice quality) =>
+        CanvasIsReady(inputs.Canvas)
+        && inputs.Output == (quality.Width, quality.Height)
+        && inputs.Fps == quality.Fps;
+
+    /// <summary>
+    /// The steps that put a quality into OBS: the picture, unless OBS has it
+    /// already (bug hunt 32 C4), and the bitrate. Set up OBS (not
+    /// <paramref name="quiet"/>) always gives the bitrate; Go live's quiet
+    /// run only when OBS's Simple-mode bitrate (<paramref name="simpleKbps"/>)
+    /// differs. In Advanced mode the bitrate to set by hand is always given.
+    /// The 720p30 choices differ only by bitrate.
+    /// </summary>
+    private static void AddQualitySteps(List<ObsStep> steps, ObsSetupInputs inputs, StreamQualityChoice quality, bool quiet, int? simpleKbps)
+    {
+        var picture = HasQuality(inputs, quality);
+
+        if (!picture)
+        {
+            steps.Add(new ObsStep("SetVideoSettings", new
+            {
+                baseWidth = 1920,
+                baseHeight = 1080,
+                outputWidth = quality.Width,
+                outputHeight = quality.Height,
+                fpsNumerator = quality.Fps,
+                fpsDenominator = 1,
+            }, $"Set the picture to {quality.Name}"));
+        }
+
+        if (inputs.OutputMode == ObsOutputMode.Simple)
+        {
+            if (!quiet || simpleKbps != quality.VideoKbps)
+            {
+                steps.Add(new ObsStep("SetProfileParameter", Parameter("SimpleOutput", "VBitrate", quality.VideoKbps.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    $"Set the video bitrate to {quality.VideoKbps} Kbps"));
+            }
+        }
+        else
+        {
+            // WHY (1 Dec 2026, bug hunt 32 lookback CL1): Go live's quiet run
+            // gave this line only when the picture changed. HeatCaller can't
+            // read OBS's Advanced-mode bitrate, and the 720p30 choices differ
+            // only by bitrate, so a slower upload tonight (720p30 at 2000 Kbps
+            // after 3000 Kbps last time) changed nothing, said nothing, and OBS
+            // kept sending the old, higher bitrate. Always say it here.
+            // Advanced mode keeps the bitrate and keyframe interval in the
+            // encoder's own settings (streamEncoder.json), which obs-websocket
+            // can't reach (S0.7a).
+            steps.Add(new ObsStep(ObsStep.Manual, null,
+                $"OBS is in Advanced output mode, so set these yourself in Settings → Output → Streaming: Bitrate {quality.VideoKbps} Kbps, Keyframe Interval {quality.KeyframeSeconds} s."));
+        }
+    }
+
+    /// <summary>
+    /// GO LIVE'S NIGHTLY QUALITY (bug hunt 32 C3): only the quality goes in,
+    /// on an OBS that is set up already, and only what OBS doesn't have yet;
+    /// an empty plan when OBS has it all. Pure.
+    /// </summary>
+    /// <param name="simpleKbps">OBS's Simple-mode bitrate, or null when it wasn't read.</param>
+    public static ObsSetupPlan QualityOnly(ObsSetupInputs inputs, StreamQualityChoice quality, int? simpleKbps)
+    {
+        if (inputs.ObsStreaming || inputs.HeatCallerStreaming)
+        {
+            return Refused("Stop the stream first.");
+        }
+
+        if (inputs.ObsRecording)
+        {
+            return Refused("Stop OBS's recording first.");
+        }
+
+        if (inputs.ObsVirtualCamera && !HasQuality(inputs, quality))
+        {
+            return Refused(VirtualCameraOn);
+        }
+
+        var steps = new List<ObsStep>();
+        AddQualitySteps(steps, inputs, quality, quiet: true, simpleKbps);
+        return new ObsSetupPlan(steps, null, LookAgainAfterFirstStep: false);
+    }
 
     private static object Parameter(string category, string name, string value) =>
         new { parameterCategory = category, parameterName = name, parameterValue = value };
@@ -705,6 +779,12 @@ public sealed record ObsStepResult(ObsStep Step, bool Done, string Words);
 /// <summary>How setting OBS up went.</summary>
 public sealed record ObsSetupReport(bool Done, string? Refusal, IReadOnlyList<ObsStepResult> Steps)
 {
+    /// <summary>
+    /// The scenes OBS's HeatCaller collection has once a run is done: what it
+    /// had, and HeatCaller's own (bug hunt 32 C2). Empty when it didn't finish.
+    /// </summary>
+    public IReadOnlyList<string> Scenes { get; init; } = [];
+
     /// <summary>One line for the Stream page.</summary>
     public string Words => Refusal
         ?? (Done
@@ -778,6 +858,7 @@ public static class ObsSetup
             ObsVirtualCamera = Active(virtualCamera),
             Canvas = SizeOf(video, "baseWidth", "baseHeight"),
             Output = SizeOf(video, "outputWidth", "outputHeight"),
+            Fps = FpsOf(video),
             OutputMode = string.Equals(ObsJson.Text(ObsJson.Data(mode), "parameterValue"), "Advanced", StringComparison.OrdinalIgnoreCase)
                 ? ObsOutputMode.Advanced
                 : ObsOutputMode.Simple,
@@ -902,6 +983,77 @@ public static class ObsSetup
             {
                 results.Add(filled);
                 progress?.Report(filled);
+            }
+        }
+
+        // Bug hunt 32 C2: the scenes scene switching can name from now on;
+        // not OBS's empty "Scene" once this run removed it.
+        var removedEmpty = results.Any(r => r.Done && r.Step.RequestType == "RemoveScene");
+        return new ObsSetupReport(true, null, results)
+        {
+            Scenes = [.. planned.Scenes.Where(s => !(removedEmpty && s == "Scene")).Union(ObsSetupPlan.AllScenes, StringComparer.Ordinal)],
+        };
+    }
+
+    /// <summary>
+    /// Go live's nightly quality (bug hunt 32 C3): puts only the quality into
+    /// an OBS that is set up already, and only what OBS doesn't have yet
+    /// (ObsSetupPlan.QualityOnly). Nothing else in OBS is touched: not the
+    /// mutes, not the scenes, not the scene switching.
+    /// </summary>
+    public static async Task<ObsSetupReport> PutQualityAsync(IObsRequests obs, StreamQualityChoice quality, CancellationToken token)
+    {
+        var stream = await obs.RequestAsync("GetStreamStatus", null, StepWait, token);
+
+        if (!ObsJson.Succeeded(stream))
+        {
+            return new ObsSetupReport(false, "OBS didn't answer. Is the OBS link connected?", []);
+        }
+
+        var record = await obs.RequestAsync("GetRecordStatus", null, StepWait, token);
+        var virtualCamera = await obs.RequestAsync("GetVirtualCamStatus", null, StepWait, token);
+        var mode = await obs.RequestAsync("GetProfileParameter", new { parameterCategory = "Output", parameterName = "Mode" }, StepWait, token);
+        var video = ObsJson.Data(await obs.RequestAsync("GetVideoSettings", null, StepWait, token));
+        var outputMode = string.Equals(ObsJson.Text(ObsJson.Data(mode), "parameterValue"), "Advanced", StringComparison.OrdinalIgnoreCase)
+            ? ObsOutputMode.Advanced
+            : ObsOutputMode.Simple;
+        int? kbps = null;
+
+        if (outputMode == ObsOutputMode.Simple)
+        {
+            var bitrate = await obs.RequestAsync("GetProfileParameter", new { parameterCategory = "SimpleOutput", parameterName = "VBitrate" }, StepWait, token);
+            kbps = int.TryParse(ObsJson.Text(ObsJson.Data(bitrate), "parameterValue"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var k) ? k : null;
+        }
+
+        var inputs = new ObsSetupInputs
+        {
+            Quality = quality,
+            ObsStreaming = Active(stream),
+            ObsRecording = Active(record),
+            ObsVirtualCamera = Active(virtualCamera),
+            Canvas = SizeOf(video, "baseWidth", "baseHeight"),
+            Output = SizeOf(video, "outputWidth", "outputHeight"),
+            Fps = FpsOf(video),
+            OutputMode = outputMode,
+        };
+
+        var plan = ObsSetupPlan.QualityOnly(inputs, quality, kbps);
+
+        if (plan.Refusal is { } refusal)
+        {
+            return new ObsSetupReport(false, refusal, []);
+        }
+
+        var results = new List<ObsStepResult>();
+
+        foreach (var step in plan.Steps)
+        {
+            var result = await RunStepAsync(obs, step, StepWait, token);
+            results.Add(result);
+
+            if (!result.Done && !step.Optional && step.RequestType != ObsStep.Manual)
+            {
+                return new ObsSetupReport(false, null, results);
             }
         }
 
@@ -1623,6 +1775,10 @@ public static class ObsSetup
 
         return ObsJson.Succeeded(answer) ? ObsJson.Text(ObsJson.Data(answer), "imageData") : null;
     }
+
+    /// <summary>GetVideoSettings' frame rate when it is whole frames a second (bug hunt 32 C4).</summary>
+    private static int? FpsOf(JsonElement video) =>
+        SizeOf(video, "fpsNumerator", "fpsDenominator") is { } f && f.Width % f.Height == 0 ? f.Width / f.Height : null;
 
     /// <summary>A width and height from an answer's data (GetVideoSettings), or null when either isn't a whole number above 0.</summary>
     private static (int Width, int Height)? SizeOf(JsonElement data, string width, string height) =>

@@ -20,7 +20,7 @@ The video stays on your club's own YouTube channel. The online relay never store
 
 1. Open the **Stream** page. It's in the sidebar after **Local Screens**.
 2. Press **Turn it on**.
-3. Follow **Set up streaming**, the guide in the middle of the page. It has six steps: **Turn it on**, **YouTube**, **Graphics**, **Camera and OBS**, **Sound** and **Test the stream**. Each step says what to do, and its row opens under the guide with the settings it needs. A step ticks itself once it works; **Done, next step** marks one done by hand (a club that streams without HeatCaller's sound, say). **Back** and the step buttons move between them.
+3. Follow **Set up streaming**, the guide under the buttons, above **What people see**. It has six steps: **Turn it on**, **YouTube**, **Graphics**, **Camera and OBS**, **Sound** and **Test the stream**. Each step says what to do, and its row opens under the guide with the settings it needs. A step ticks itself once it works; **Done, next step** marks one done by hand (a club that streams without HeatCaller's sound, say). **Back** and the step buttons move between them.
 4. When all six are done, the guide folds to one line, "Set up · all six done", and the page's main button reads **Go live**.
 
 With OBS on the timing laptop and the club signed in to YouTube, **Go live** does the rest by itself: it starts OBS, sets it up, picks the camera, makes tonight's YouTube broadcast, gives OBS the stream key and starts the stream, skipping anything already done. See [What Go live does](#what-go-live-does).
@@ -46,13 +46,13 @@ Under the buttons are a thin line and the six lights, **Camera**, **Sound**, **U
 
 Under the lights, a strip says what **Go live** and **Test the stream** are doing as they go, with the stream key (behind **Show**) when OBS is on a second PC, and **Copy chapters** after the stream.
 
-**What people see** is OBS's own picture, every few seconds: what YouTube gets, drawn on black, as viewers see it. The line under it says which scene OBS is showing, for example "OBS is showing: Starting soon (until the first heat is staged)". The buttons under it put a scene on: **Starting soon**, **Racing** or **Be right back**. While you're live, **Starting soon** asks first, since viewers see it straight away. HeatCaller switches the scenes with the race by itself, so you rarely need them.
+**The guide**, under the strip, is **Set up streaming** until each step has worked once on this laptop. After that it's one line, unless something stops working: then it's the fix guide (see [When something stops working](#when-something-stops-working)).
+
+Under the guide, **What people see** is OBS's own picture, every few seconds: what YouTube gets, drawn on black, as viewers see it. The line under it says which scene OBS is showing, for example "OBS is showing: Starting soon (until the first heat is staged)". The buttons under it put a scene on: **Starting soon**, **Racing** or **Be right back**. While you're live, **Starting soon** asks first, since viewers see it straight away. HeatCaller switches the scenes with the race by itself, so you rarely need them.
 
 **Graphics**, beside it, is where you pick the look of the stream and change it (see [Graphics](#graphics)).
 
 **Camera** shows the camera on its own, whatever scene is on air. It's the place to check the shot before the first race.
-
-**The guide** is **Set up streaming** until each step has worked once on this laptop. After that it's one line, unless something stops working: then it's the fix guide (see [When something stops working](#when-something-stops-working)).
 
 **The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live and everything works, the rows fold away and the six lights under the buttons stand for them. **Show each part** under the lights shows the rows again, and **Hide each part** folds them; a row you open and close again folds back by itself.
 
@@ -142,7 +142,7 @@ Before YouTube, **Go live** first says what it's about to do ("Go live will star
 | The internet | Signed in, HeatCaller checks the laptop reaches Google first. A venue Wi-Fi with a sign-in page, or no internet, stops it here, before anything is made. |
 | Phone pages server | Started, since OBS's graphics and sound come from it. |
 | OBS | Started on this laptop if it's closed. HeatCaller waits up to 45 seconds for it to answer. |
-| The upload speed | Measured, in about ten seconds, when **Upload speed (Mbps):** is blank or was measured on an earlier night, and no quality is picked. A speed you typed is kept. If OBS was set up before, the new quality goes into it. Not while OBS is streaming. |
+| The upload speed | Measured, in about ten seconds, when **Upload speed (Mbps):** is blank or was measured on an earlier night, and no quality is picked. A speed you typed is kept. If OBS was set up before, the new quality goes into it: only the picture size and bitrate, and only if OBS doesn't have them already. In Advanced output mode HeatCaller can't see or set OBS's bitrate, so the row says what bitrate to set in OBS every time. Scene switching and OBS's mutes stay as you left them. Not while OBS is streaming. |
 | Set up OBS | Run without its usual question, when HeatCaller's scenes aren't in use yet. If the upload couldn't be measured and no quality is picked, it streams at 720p30 and says so. Not while OBS is already streaming or recording. |
 | The camera | When OBS's **HeatCaller camera** has no camera in it, HeatCaller picks the one it's saved, or the only real camera (never a virtual one, and a plug-in camera before the laptop's own). |
 
@@ -278,7 +278,7 @@ Press **Set up OBS**, and say yes to "Set up OBS for HeatCaller? This adds a Hea
 - the picture size and bitrate from **Quality:**, when one is known;
 - OBS's **Automatically reconnect**.
 
-It also ticks scene switching and fills in the four scene names (under **Advanced** in this row). You can press it again at any time, but not while OBS is streaming or recording.
+It also ticks scene switching and fills in the four scene names (under **Advanced** in this row) with HeatCaller's own scenes. A name you typed stays only if the HeatCaller collection has a scene called that; one meant for a scene in your own collection is changed, since OBS is no longer on that collection. You can press it again at any time, but not while OBS is streaming or recording.
 
 If OBS is in Advanced output mode, HeatCaller can't set the bitrate, and the row tells you what to set in OBS's **Settings → Output → Streaming**.
 
@@ -354,7 +354,7 @@ Drivers can say **It opens too early** or **It opens too late** from under the p
 
 ### Switching OBS scenes with the race
 
-**Set up OBS** fills this in for you. By hand, under **Advanced** in the **Camera and OBS** row: tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type an OBS scene's name, exactly as OBS has it, in any of **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. The grid scene goes up when a race is staged, the racing scene at the start, the result scene at the checkered flag, and the scene between races once the race is cleared away. Practice and demo races never switch scenes.
+**Set up OBS** fills this in for you. By hand, under **Advanced** in the **Camera and OBS** row: tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type an OBS scene's name, exactly as OBS has it, in any of **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. The grid scene goes up when a race is staged, the racing scene at the start, the result scene at the checkered flag, and the scene between races once the race is cleared away. Practice and demo races never switch scenes. If you use **Set up OBS**, make your own scenes in the **HeatCaller** scene collection, since that is the one OBS is on.
 
 ## Who sees video, and taking it down
 

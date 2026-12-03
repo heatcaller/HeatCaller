@@ -110,7 +110,9 @@ public sealed class BugHunt30_OverlaysTests
 
         Assert.Contains("const RESULT_MS = " + (int)AttractMode.ResultTime.TotalMilliseconds + ";", page, StringComparison.Ordinal);
         Assert.Contains("PART = partOf(d.state, DEMO ? 0 : Date.now() - finishedSince, CARD);", page, StringComparison.Ordinal);
-        Assert.Contains("if (d.state !== 'Finished') finishedSince = 0;", page, StringComparison.Ordinal);
+        // Bug hunt 32 O3: the time is resultClock's now, kept across reloads,
+        // and still let go when the race is not finished (resultClock null).
+        Assert.Contains("finishedSince = resultSeen ? resultSeen.since : 0;", page, StringComparison.Ordinal);
         Assert.DoesNotContain("PART = partOf(d.state);", page, StringComparison.Ordinal);
     }
 

@@ -85,6 +85,7 @@ public sealed partial class MainForm
         };
 
         var edit = new Button { Text = "Edit the graphics", AutoSize = true };
+        _editLook = edit;
         edit.Click += (_, _) => OpenStudio(copyFirst: false);
         AppTheme.StyleButton(edit, AppTheme.ButtonKind.Secondary);
         var copy = new Button { Text = "Make a copy", AutoSize = true };
@@ -157,13 +158,40 @@ public sealed partial class MainForm
     private void ShowLookWords()
     {
         var look = PickedLook();
-        var words = look is null ? string.Empty
-            : look.Id == OverlayLayouts.AutoId ? "Follows the race by itself. Picking another look puts it on the stream now."
-            : $"{look.Elements.Count(e => e.On)} of {look.Elements.Count} graphics showing. Picking another look puts it on the stream now.";
+        var words = LookWords(look);
+
+        if (_editLook is { } edit)
+        {
+            edit.Enabled = CanEditLook(look);
+        }
 
         // Bug hunt 26 #29, lookback: a look OBS didn't take while Set up OBS or Go live had the other line.
         _lookWords.Text = LookWordsWith(words, _lookNotOnStreamWords);
     }
+
+    /// <summary>Edit the graphics, set off for a look the Studio can't open (bug hunt 32 O2).</summary>
+    private Button? _editLook;
+
+    /// <summary>
+    /// Whether the Studio can open this look to edit. Pure.
+    /// WHY (1 Dec 2026, bug hunt 32 O2): the Results table has no graphics,
+    /// and the Studio doesn't list it, so Edit the graphics opened Race night
+    /// (auto) instead. The first change made a copy of that, which never went
+    /// on the stream, and the Studio said to copy a new address for OBS that
+    /// the Stream page doesn't show. Edit the graphics is off for it now;
+    /// Make a copy still starts a look of the club's own from it.
+    /// </summary>
+    internal static bool CanEditLook(OverlayLayout? look) => look is not null && look.Id != OverlayLayouts.ResultsId;
+
+    /// <summary>
+    /// Look:'s line for the picked look. Pure.
+    /// WHY (1 Dec 2026, bug hunt 32 O2): the Results table read "0 of 0
+    /// graphics showing." It says what it is and what to do now.
+    /// </summary>
+    internal static string LookWords(OverlayLayout? look) => look is null ? string.Empty
+        : look.Id == OverlayLayouts.AutoId ? "Follows the race by itself. Picking another look puts it on the stream now."
+        : look.Id == OverlayLayouts.ResultsId ? "The results table has no graphics of its own to edit. Make a copy starts a look of your own from the Broadcast graphics. Picking another look puts it on the stream now."
+        : $"{look.Elements.Count(e => e.On)} of {look.Elements.Count} graphics showing. Picking another look puts it on the stream now.";
 
     /// <summary>
     /// What Look:'s own line was last told about a look that didn't go on
@@ -283,6 +311,13 @@ public sealed partial class MainForm
             _settings.Save();
             _ = FillLooks();
             PutLookOnTheStream();
+        }
+
+        // Bug hunt 32 O2: nothing in the Results table to edit, and the
+        // Studio would open on Race night (auto) instead.
+        if (!copyFirst && (layoutId ?? look?.Id) == OverlayLayouts.ResultsId)
+        {
+            return;
         }
 
         CloseStudio();
@@ -773,7 +808,12 @@ public sealed partial class MainForm
                     var since = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null)?.StartedUtc;
 
                     // Bug hunt 29 lookback: read before Stop, which ends the piece and OBS's stream.
-                    var tonightsOn = StreamPageLayout.StopNotesTheEnd(since is not null, _obsLink?.Status.Streaming == true);
+                    // WHY (1 Dec 2026, bug hunt 32 N5): a Stop during Test the
+                    // stream, before tonight's stream, counted the test's own
+                    // piece and stream as tonight's, so the guide said "Stream
+                    // ended" with the test's run time. A Stop that only ends
+                    // the test notes nothing (StreamNightFlow.StopEndsOnlyTheTest).
+                    var tonightsOn = StreamWiring.StopNotesTonightsEnd(since is not null, _obsLink?.Status.Streaming == true, Flow.StopEndsOnlyTheTest);
 
                     // WHY (1 Dec 2026, bug hunt 29 lookback): the strip's
                     // Stop was noted only once Stop's whole run came back
@@ -854,9 +894,21 @@ public sealed partial class MainForm
             return;
         }
 
+        // WHY (1 Dec 2026, bug hunt 32 P2): Racing took Be right back off with
+        // no hold, and a double-click is two Clicks, so the second found Be
+        // right back already off and asked "You're live. Put Racing on air
+        // now?" about what had just happened; Yes forced the plain Racing
+        // scene over the race's own. It goes through Be right back's own
+        // press now, and a scene press inside that hold is let be
+        // (StreamPageLayout.ScenePressCounts).
         if (scene == ObsSetupPlan.Racing && brb)
         {
-            Flow.ToggleBeRightBack();
+            PressBeRightBack();
+            return;
+        }
+
+        if (!StreamPageLayout.ScenePressCounts(_brbPressedUtc, DateTime.UtcNow))
+        {
             return;
         }
 

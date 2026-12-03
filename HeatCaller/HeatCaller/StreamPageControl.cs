@@ -17,10 +17,10 @@ namespace HeatCaller;
 ///                 (StreamPageLayout.MainButtonFor), with the night's other buttons.
 ///   Going live    MainForm's strip: what Go live / Test the stream are
 ///                 doing, the stream key behind Show, chapters.
-///   Top           What people see (OBS's program, with its scene), the
-///                 Graphics panel beside it, and the camera on its own.
 ///   The guide     set-up (B's six steps) until each has been done once;
 ///                 then folded, or the fix guide for a problem later on.
+///   Top           What people see (OBS's program, with its scene), the
+///                 Graphics panel beside it, and the camera on its own.
 ///   The rows      one per part of the stream, opening to its settings;
 ///                 while live, folded into a line of lights.
 ///
@@ -653,8 +653,14 @@ internal sealed class StreamPageControl : UserControl
 
         // (The streamed-event notice was added here, under the buttons, from
         // 29 Nov 2026; it is the top of the page now - see the constructor.)
-        _page.Add(_top, gapBelow: UiLayout.SectionGap);
+        // WHY (2 Dec 2026, Asher: "The setup bar should be above the what
+        // people see window"): the guide sat under the pictures, so in setup
+        // the step to do now was below a screen-high OBS picture, a scroll
+        // away from the header's Go live, Test the stream and Open Club
+        // Website buttons. It goes straight under the header now, and the
+        // pictures under it.
         _page.Add(_guide, gapBelow: UiLayout.SectionGap);
+        _page.Add(_top, gapBelow: UiLayout.SectionGap);
 
         foreach (var row in StreamPageLayout.AllRows)
         {
@@ -1281,7 +1287,9 @@ internal sealed class StreamPageControl : UserControl
                   + $"|{input.YesterdaysStillLive}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{_lead?.Row}|{_liveTitle is not null}"
                   + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}"
-                  + $"|{Run.Working}|{Run.Tail}|{Run.Kind}";
+                  + $"|{Run.Working}|{Run.Tail}|{Run.Kind}"
+                  // Bug hunt 32 P5: the line of lights is drawn only here, and HeatCaller's own light can change under an unchanged Drivers' phones row.
+                  + "|" + StreamPageLayout.LightsKey(chain);
 
         if (key == _drawn && !force)
         {
@@ -1558,7 +1566,8 @@ internal sealed class StreamPageControl : UserControl
         {
             SetText(_guideTitle, "Fixed: everything's working again.");
             _guideTitle.ForeColor = AppTheme.Success;
-            SetText(_guideSub, live ? "Racing is on air again." : "Go live when you're ready.");
+            // Bug hunt 32 P1: not "Racing is on air again." under Be right back (StreamPageLayout.FixedSub).
+            SetText(_guideSub, StreamPageLayout.FixedSub(live, facts.BeRightBackOn));
             Show(_guideNow, false);
             return;
         }
