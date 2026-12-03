@@ -55,6 +55,15 @@ internal sealed class BoothLive
     /// <summary>How many co-announcer lines have been about each driver tonight.</summary>
     public Dictionary<string, int> LinesTonight { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Keys of the lines HeatCaller said to the room on its own this race (BoothRoomLines).</summary>
+    public HashSet<string> RoomSaid { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>When HeatCaller last spoke to the room, by Say It or on its own.</summary>
+    public DateTime? LastRoomLineUtc { get; set; }
+
+    /// <summary>Whether HeatCaller has said who it is to the room tonight.</summary>
+    public bool IntroducedTonight { get; set; }
+
     /// <summary>The card showing, or null.</summary>
     public Nudge? Showing { get; private set; }
 
@@ -79,6 +88,7 @@ internal sealed class BoothLive
         _neverBeaten = null;
         _finishSeenUtc = null;
         Rested.Clear();
+        RoomSaid.Clear();
         Showing = null;
     }
 
@@ -270,6 +280,7 @@ internal sealed class BoothLive
     {
         UsedTonight.Clear();
         LinesTonight.Clear();
+        IntroducedTonight = false;
     }
 
     /// <summary>For each driver, the drivers in this field they have never finished ahead of in at least three races together.</summary>

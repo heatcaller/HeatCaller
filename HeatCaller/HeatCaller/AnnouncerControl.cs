@@ -1,4 +1,4 @@
-﻿namespace HeatCaller;
+namespace HeatCaller;
 
 /// <summary>
 /// A view for whoever is on the microphone.
@@ -1196,6 +1196,11 @@ public sealed partial class AnnouncerControl : UserControl
         // club that never opens the announcer screen must still get them.
         FeedTheDirector();
 
+        // The co-announcer too (2 Dec 2026, step 5): with "HeatCaller talks
+        // to the room" on it speaks whether or not this window is open, and
+        // its memory of the race (names said, positions) has to keep up.
+        RefreshBooth();
+
         if (!Visible)
         {
             return;
@@ -1235,7 +1240,6 @@ public sealed partial class AnnouncerControl : UserControl
         RefreshOrder();
         RefreshTalkingPoints();
         RefreshSpotlight();
-        RefreshBooth();
         MaybeRequestSuggestion();
         RefreshLastSummary();
     }

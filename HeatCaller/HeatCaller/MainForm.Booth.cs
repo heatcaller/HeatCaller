@@ -3,15 +3,20 @@ namespace HeatCaller;
 public sealed partial class MainForm
 {
     /// <summary>
-    /// Say It on the co-announcer's card: the line to the room, in the
-    /// announcer's voice for now.
+    /// A line from the co-announcer's card, or HeatCaller's own line with
+    /// "HeatCaller talks to the room" on: said in the co-host's voice
+    /// (Voice → Cast) with a calmer delivery than the race calls.
     /// </summary>
     /// <remarks>
     /// WHY (2 Dec 2026, Asher: "proceed from step to step"; co-announcer plan
-    /// step 4): the card works before the co-announcer has a voice of its
-    /// own. Step 5 moves this to the Co-host voice and the HeatCaller name.
-    /// The window has already checked the line against BoothLineRules and the
-    /// part of the race; an empty line is refused here too.
+    /// step 5): step 4 said the card's lines in the announcer's own voice, so
+    /// the room heard one person talking to themselves. HeatCaller now has
+    /// the co-host's voice and a steadier delivery, and goes on screens as
+    /// "HeatCaller". With no co-host voice picked for the engine in use, the
+    /// announcer's voice reads it, as it does the co-host's half of an
+    /// exchange - still calmer, and better than silence. The window has
+    /// already checked the line against BoothLineRules, the part of the
+    /// race and the names checked by ear; an empty line is refused here too.
     /// </remarks>
     private bool SayCoAnnouncerLine(string line)
     {
@@ -20,7 +25,9 @@ public sealed partial class MainForm
             return false;
         }
 
-        _announcer.SpeakReminder(line.Trim(), onAir: "Co-announcer");
+        // On screens and in the Announcer window's feed, so what HeatCaller
+        // said can be seen - and corrected (step 6).
+        _announcer.SpeakReminder(line.Trim(), BoothRoomLines.CalmDelivery, _settings.CoHostVoice, showOnScreens: true, onAir: BoothRoomLines.Name);
         return true;
     }
 }

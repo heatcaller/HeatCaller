@@ -38,6 +38,10 @@ internal static class SettingsTable
     internal static readonly IReadOnlyDictionary<string, SettingGroup> App = Build(
         shown: new[]
         {
+            // The Announcer window's co-announcer card: HeatCaller's own
+            // lines to the room (2 Dec 2026, co-announcer plan step 5).
+            nameof(AppSettings.CoAnnouncerTalksToRoom),
+
             // Connection: connect when HeatCaller starts.
             nameof(AppSettings.DirectDecoderAutoConnect),
             nameof(AppSettings.ConnectDecodersAtStartup),
