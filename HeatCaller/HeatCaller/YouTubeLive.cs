@@ -614,7 +614,7 @@ internal sealed class YouTubeLive
             Latency = GoogleHttp.Str(item["contentDetails"]?["latencyPreference"]) ?? string.Empty,
         };
 
-        StreamJournal.Changed("broadcast " + id, StreamJournal.BroadcastLine(broadcast));
+        StreamJournal.Changed("broadcast " + id, StreamJournal.BroadcastLine(broadcast), onlyIfSeen: broadcast.IsOver);
         return broadcast;
     }
 

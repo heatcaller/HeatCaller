@@ -50,7 +50,7 @@ internal static class StreamJournal
     }
 
     /// <summary>Writes a line only when <paramref name="now"/> differs from the last one written about <paramref name="subject"/>.</summary>
-    public static void Changed(string subject, string now)
+    public static void Changed(string subject, string now, bool onlyIfSeen = false)
     {
         if (string.IsNullOrWhiteSpace(now))
         {
@@ -58,8 +58,18 @@ internal static class StreamJournal
         }
 
         var line = OneLine(now);
+        var seen = Last.TryGetValue(subject, out var was);
 
-        if (Last.TryGetValue(subject, out var was) && was == line)
+        if (seen && was == line)
+        {
+            return;
+        }
+
+        // WHY (3 Dec 2026, phase 0 lookback): the open-broadcasts list reads up
+        // to 50 of the channel's broadcasts, old finished ones included, and
+        // the first draft wrote a line for every one of them. A finished
+        // broadcast this run never saw isn't news; one seen live and now over is.
+        if (onlyIfSeen && !seen)
         {
             return;
         }
@@ -113,6 +123,13 @@ internal static class StreamJournal
         $"Go live's OBS check: OBS {(obsStreaming ? "streaming" : "not streaming")}, {(obsHere ? "on this PC" : "on another PC")}, "
         + (keyInObs switch { true => "has the club's key", false => "has another key", _ => "key not read" })
         + $" (club's {MaskKey(clubKey)}); next: {step}.";
+
+    /// <summary>OBS's link and output, in one line: only the facts that change rarely (not bytes or frames).</summary>
+    public static string ObsLine(ObsStatus s) =>
+        !s.Connected ? "OBS: not connected."
+        : "OBS: connected, "
+          + (!s.StreamKnown ? "stream not known yet" : s.Reconnecting ? "reconnecting to the stream server" : s.Streaming ? "streaming" : "not streaming")
+          + (s.RecordKnown && s.Recording ? ", recording" : string.Empty) + ".";
 
     private static string Or(string value, string none) => value.Length > 0 ? value : none;
 

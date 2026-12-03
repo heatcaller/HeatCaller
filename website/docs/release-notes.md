@@ -4,6 +4,8 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Not released yet
 
+- **Streaming you can count on.** Work to make going live reliable and easy.
+  - **A record of every stream.** Save Support Info now carries what happened on the **Stream** page: each button pressed, each step of **Go live** and **Test the stream**, what OBS and YouTube said, and what was refused. So a stream that stalls can be explained afterwards. Stream keys are never written in full.
 - **Set up streaming comes first.** On the **Stream** page, the setup guide is now straight under the buttons, above **What people see**, not under the pictures. While you set up, the guide has each step's own button, **Turn it on** to **Test the stream**, and the top line and main button that said the same thing step aside.
 - **Bug hunt 32: the streaming work, a seventh time (2 December).** Another read of every part of streaming, and fixes for the 19 things it found and the 9 a check of those fixes found.
   - **Your own scene names.** A club that had typed its own OBS scene names kept them after **Set up OBS**, though the scenes HeatCaller sets up don't have them. The stream then never followed the race, and **Back to the race** left viewers on Be right back. A name now stays only if OBS has that scene.

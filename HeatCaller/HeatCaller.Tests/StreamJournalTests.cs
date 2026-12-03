@@ -85,6 +85,34 @@ public sealed class StreamJournalTests
     }
 
     [Fact]
+    public void A_finished_broadcast_never_seen_is_not_written_but_one_seen_ending_is()
+    {
+        var lines = Capture(out var restore);
+
+        try
+        {
+            var old = "old" + Guid.NewGuid().ToString("N")[..10];
+            var tonight = "ton" + Guid.NewGuid().ToString("N")[..10];
+            JsonObject Item(string id, string life) => new()
+            {
+                ["id"] = id,
+                ["status"] = new JsonObject { ["lifeCycleStatus"] = life },
+            };
+
+            YouTubeLive.ReadBroadcast(Item(old, "complete"));
+            YouTubeLive.ReadBroadcast(Item(tonight, "live"));
+            YouTubeLive.ReadBroadcast(Item(tonight, "complete"));
+
+            Assert.DoesNotContain(lines, l => l.Contains(old, StringComparison.Ordinal));
+            Assert.Equal(2, lines.Count(l => l.Contains(tonight, StringComparison.Ordinal)));
+        }
+        finally
+        {
+            restore();
+        }
+    }
+
+    [Fact]
     public void A_stream_line_says_whether_YouTube_gets_the_picture_and_masks_its_key()
     {
         var lines = Capture(out var restore);
@@ -126,6 +154,20 @@ public sealed class StreamJournalTests
     }
 
     [Fact]
+    public void OBS_is_described_by_its_rare_facts_only()
+    {
+        Assert.Equal("OBS: not connected.", StreamJournal.ObsLine(ObsStatus.Off));
+        Assert.Equal("OBS: connected, stream not known yet.", StreamJournal.ObsLine(new ObsStatus { Connected = true }));
+        Assert.Equal("OBS: connected, reconnecting to the stream server, recording.",
+            StreamJournal.ObsLine(new ObsStatus { Connected = true, StreamKnown = true, Streaming = true, Reconnecting = true, RecordKnown = true, Recording = true }));
+
+        // Bytes and frames change every second: they must not make a new line.
+        Assert.Equal(
+            StreamJournal.ObsLine(new ObsStatus { Connected = true, StreamKnown = true, Streaming = true, Bytes = 1 }),
+            StreamJournal.ObsLine(new ObsStatus { Connected = true, StreamKnown = true, Streaming = true, Bytes = 2, OutputTotalFrames = 9 }));
+    }
+
+    [Fact]
     public void A_line_that_breaks_the_sink_never_breaks_the_caller()
     {
         var was = StreamJournal.Sink;
@@ -163,6 +205,7 @@ public sealed class StreamJournalTests
 
         Assert.Contains("StreamJournal.Note(StreamJournal.RefusedLine(call, ex));", Source("YouTubeLive.cs"), StringComparison.Ordinal);
         Assert.Contains("StreamJournal.Changed(\"youtube night\",", Source("YouTubeNight.cs"), StringComparison.Ordinal);
+        Assert.Contains("StreamJournal.Changed(\"obs\", StreamJournal.ObsLine(now));", Source("ObsLink.cs"), StringComparison.Ordinal);
     }
 
     private static string Source(string file) =>

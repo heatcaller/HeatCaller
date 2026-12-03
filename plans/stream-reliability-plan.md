@@ -112,3 +112,18 @@ What it missed:
 
 - **Tonight's stream is still a live repro.** OBS has been sending since 5:25 with no video attached. Before stopping it, a screenshot of the Stream page (the YouTube row and the line under the buttons) and of YouTube Studio's live dashboard would show what YouTube thinks is going on.
 - Asher decides the order. Phases 0 to 2 are the ones a paying club notices.
+
+## 6. Build log (Build IT, from 3 Dec 2026, branch `claude/stream-reliability`)
+
+### Phase 0 lookback
+
+Built: `StreamJournal` writes `[stream]` lines to the session log, which Save Support Info already carries. It records every Stream page press, every run step and its words, every box and question with the answer, the cards' words, every YouTube call that failed, each change in what YouTube says about a broadcast or stream, the night record's state, the test's lines and Go live's OBS key check. A line is written only when what it says changed. Keys show only their first four characters and their length.
+
+Found and fixed in the lookback:
+- **Noise from old broadcasts.** The open-broadcasts list reads up to 50 of the channel's broadcasts, finished ones included, and each one wrote a line the first time. A finished broadcast this run never saw is now left out. One seen live and then ended is still written.
+- **OBS's own state wasn't recorded.** The plan asked for OBS's output state, but only Go live's key check said whether OBS was streaming. `ObsLink` now writes a line when OBS connects or drops, starts or stops streaming, starts reconnecting, or starts recording. Bytes and frames, which change every second, are not part of it.
+- Checked, nothing to fix: no key reaches a logged line (`ShowStreamKey` and `AskForClubStreamKey` aren't logged, and refusals carry Google's reason code only). In tests the sink is the session log, which writes nothing unless the app started it.
+
+Left: the plan's "a run with a fake YouTube writes the expected lines" is covered piece by piece (the parsers, the step and key-check lines, and source pins for each hook), not by one end-to-end fake run. A fake run of Go live needs the screen, OBS and YouTube all faked, which is Phase 6's work.
+
+Tests that fail on `main` too, not touched: `ListenStreamTests.An_announcer_line_is_off_air_unless_it_was_cleared`, `AppMotionTests.Focus_reads_the_switch_the_stream_page_reads`.
