@@ -20,7 +20,7 @@ The video stays on your club's own YouTube channel. The online relay never store
 
 1. Open the **Stream** page. It's in the sidebar after **Local Screens**.
 2. Press **Turn it on**.
-3. Follow **Set up streaming**, the guide in the middle of the page. It has six steps: **Turn it on**, **YouTube**, **Graphics**, **Camera and OBS**, **Sound** and **Test the stream**. Each step says what to do, and its row opens under the guide with the settings it needs. A step ticks itself once it works; **Done, next step** marks one done by hand (a club that streams without HeatCaller's sound, say). **Back** and the step buttons move between them.
+3. Follow **Set up streaming**, the guide under the buttons, above **What people see**. It has six steps: **Turn it on**, **YouTube**, **Graphics**, **Camera and OBS**, **Sound** and **Test the stream**. Each step says what to do, and its row opens under the guide with the settings it needs. A step ticks itself once it works; **Done, next step** marks one done by hand (a club that streams without HeatCaller's sound, say). **Back** and the step buttons move between them.
 4. When all six are done, the guide folds to one line, "Set up · all six done", and the page's main button reads **Go live**.
 
 With OBS on the timing laptop and the club signed in to YouTube, **Go live** does the rest by itself: it starts OBS, sets it up, picks the camera, makes tonight's YouTube broadcast, gives OBS the stream key and starts the stream, skipping anything already done. See [What Go live does](#what-go-live-does).
@@ -46,13 +46,13 @@ Under the buttons are a thin line and the six lights, **Camera**, **Sound**, **U
 
 Under the lights, a strip says what **Go live** and **Test the stream** are doing as they go, with the stream key (behind **Show**) when OBS is on a second PC, and **Copy chapters** after the stream.
 
-**What people see** is OBS's own picture, every few seconds: what YouTube gets, drawn on black, as viewers see it. The line under it says which scene OBS is showing, for example "OBS is showing: Starting soon (until the first heat is staged)". The buttons under it put a scene on: **Starting soon**, **Racing** or **Be right back**. While you're live, **Starting soon** asks first, since viewers see it straight away. HeatCaller switches the scenes with the race by itself, so you rarely need them.
+**The guide**, under the strip, is **Set up streaming** until each step has worked once on this laptop. After that it's one line, unless something stops working: then it's the fix guide (see [When something stops working](#when-something-stops-working)).
+
+Under the guide, **What people see** is OBS's own picture, every few seconds: what YouTube gets, drawn on black, as viewers see it. The line under it says which scene OBS is showing, for example "OBS is showing: Starting soon (until the first heat is staged)". The buttons under it put a scene on: **Starting soon**, **Racing** or **Be right back**. While you're live, **Starting soon** asks first, since viewers see it straight away. HeatCaller switches the scenes with the race by itself, so you rarely need them.
 
 **Graphics**, beside it, is where you pick the look of the stream and change it (see [Graphics](#graphics)).
 
 **Camera** shows the camera on its own, whatever scene is on air. It's the place to check the shot before the first race.
-
-**The guide** is **Set up streaming** until each step has worked once on this laptop. After that it's one line, unless something stops working: then it's the fix guide (see [When something stops working](#when-something-stops-working)).
 
 **The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live and everything works, the rows fold away and the six lights under the buttons stand for them. **Show each part** under the lights shows the rows again, and **Hide each part** folds them; a row you open and close again folds back by itself.
 
