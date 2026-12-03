@@ -854,9 +854,21 @@ public sealed partial class MainForm
             return;
         }
 
+        // WHY (1 Dec 2026, bug hunt 32 P2): Racing took Be right back off with
+        // no hold, and a double-click is two Clicks, so the second found Be
+        // right back already off and asked "You're live. Put Racing on air
+        // now?" about what had just happened; Yes forced the plain Racing
+        // scene over the race's own. It goes through Be right back's own
+        // press now, and a scene press inside that hold is let be
+        // (StreamPageLayout.ScenePressCounts).
         if (scene == ObsSetupPlan.Racing && brb)
         {
-            Flow.ToggleBeRightBack();
+            PressBeRightBack();
+            return;
+        }
+
+        if (!StreamPageLayout.ScenePressCounts(_brbPressedUtc, DateTime.UtcNow))
+        {
             return;
         }
 

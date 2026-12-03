@@ -816,6 +816,7 @@ public sealed partial class MainForm
 
             ShowStreamCardWords(status, videoOn);
             KeepChaptersHonest();
+            LetLastNightsStripGo(status.Streaming);
 
             // 30 Nov 2026: a stream problem across the top of every page.
             UpdateStreamAlert(status.Streaming);
@@ -2080,7 +2081,6 @@ public sealed partial class MainForm
         if (cameraShown == false)
         {
             _cameraWatch.Clear();
-            _cameraShotsFailed = 0;
 
             // WHY (30 Nov 2026, bug hunt 28 #1, #2): no shot was taken here,
             // so with Be right back or That's it for tonight up (neither has
@@ -2091,7 +2091,16 @@ public sealed partial class MainForm
             var notShown = ObsFrameCheck.Decode(await ObsSetup.CameraScreenshotAsync(obs, token));
             var takenUtc = DateTime.UtcNow;
             var (earlier, earlierUtc) = (_notShownFrame, _notShownUtc);
-            _cameraPicture = (int)StreamWiring.NotShownPicture(earlier, earlierUtc, notShown, takenUtc);
+            // Bug hunt 32 P1: a frozen or black picture stays so until a shot off air shows it moving
+            // (StreamChain.PictureWhileNotShown), and failing shots stay failing until one comes back.
+            _cameraPicture = (int)StreamChain.PictureWhileNotShown((StreamChain.Picture)_cameraPicture,
+                StreamWiring.NotShownPicture(earlier, earlierUtc, notShown, takenUtc));
+
+            if (notShown is not null)
+            {
+                _cameraShotsFailed = 0;
+            }
+
             _notShownFrame = notShown;
             _notShownUtc = notShown is null ? null : takenUtc;
 
@@ -3464,6 +3473,44 @@ public sealed partial class MainForm
         if (_goingLiveCard is { } card && words.Length > 0)
         {
             card.Visible = true;
+            _stripWrittenUtc = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>When the Tonight's stream: going live strip was last written (bug hunt 32 P6).</summary>
+    private DateTime? _stripWrittenUtc;
+
+    /// <summary>
+    /// Once a second: the going live strip's line, the test's check list and
+    /// its phone link go with the race night they were written in.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 P6): nothing ever cleared the line or
+    /// hid the strip, so with HeatCaller left open the next evening's Stream
+    /// page still had "Tonight's stream: going live" under the header with
+    /// last night's last words, the test's ticks and crosses and its phone
+    /// link. A race night runs 6am to 6am (StreamPageLayout.StripKept). The
+    /// line is cleared through the flow (SayLive), so it knows nothing is
+    /// said; the strip stays while the stream key or Copy chapters is on it.
+    /// </remarks>
+    private void LetLastNightsStripGo(bool streaming)
+    {
+        if (_stripWrittenUtc is null
+            || StreamPageLayout.StripKept(streaming || _streamTonight?.Live == true, _streamMainRunning, _stripWrittenUtc, DateTime.UtcNow))
+        {
+            return;
+        }
+
+        _stripWrittenUtc = null;
+        SayLive(string.Empty);
+        _testLines.Text = string.Empty;
+        _testLink.Text = string.Empty;
+        _testLinkGrid.Visible = false;
+
+        // Read from what was set, not Visible, which reads false while the Stream page itself is hidden.
+        if (_goingLiveCard is { } card && _keyText.Text.Length == 0 && !_copyChaptersShown)
+        {
+            card.Visible = false;
         }
     }
 
@@ -3527,6 +3574,7 @@ public sealed partial class MainForm
             if (form._goingLiveCard is { } card)
             {
                 card.Visible = true;
+                form._stripWrittenUtc = DateTime.UtcNow;
             }
         }
 
@@ -3566,6 +3614,7 @@ public sealed partial class MainForm
             {
                 form._testYouTubeShows.Checked = false;
                 form._goingLiveCard!.Visible = true;
+                form._stripWrittenUtc = DateTime.UtcNow;
             }
 
             form._testYouTubeShows.Visible = on;
@@ -3578,6 +3627,7 @@ public sealed partial class MainForm
             form._testLines.Text = lines;
             form._testLink.Text = phoneLink ?? string.Empty;
             form._testLinkGrid.Visible = phoneLink is not null;
+            form._stripWrittenUtc = DateTime.UtcNow;
         }
 
         public void LookAtObsSoon() => form._obsLookNextUtc = DateTime.MinValue;

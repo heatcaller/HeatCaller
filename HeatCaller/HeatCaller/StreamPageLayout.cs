@@ -376,7 +376,14 @@ internal static class StreamPageLayout
             return new MainButton(steps.Count == 2 ? "Fix both" : $"Fix all {steps.Count}", MainAction.FixAll);
         }
 
-        var first = steps.FirstOrDefault(s => !s.ByItself && s.Fix != StreamChain.Fix.None) ?? steps[0];
+        // WHY (1 Dec 2026, bug hunt 32 P3): a step waiting on Camera and OBS
+        // (its own button hidden, "checked once Camera and OBS is fixed") was
+        // still taken here, so with OBS closed or not set up the big button
+        // said Turn on Stream sound, not Start OBS or Set up OBS, the guide's
+        // own step 1. A waiting step is never the main button's.
+        var first = steps.FirstOrDefault(s => !s.ByItself && s.WaitsFor is null && s.Fix != StreamChain.Fix.None)
+                    ?? steps.FirstOrDefault(s => s.WaitsFor is null)
+                    ?? steps[0];
         return first.Fix == StreamChain.Fix.None
             ? new MainButton("Go live", MainAction.GoLive)
             : new MainButton(StreamPageControl.FixWords(first.Fix), MainAction.Fix, first.Fix);
@@ -467,6 +474,15 @@ internal static class StreamPageLayout
     /// A main-button Stop inside the same hold is let be too.
     /// </remarks>
     public static bool MainStopPressCounts(DateTime? lastBeRightBackUtc, DateTime nowUtc) =>
+        BeRightBackPressCounts(lastBeRightBackUtc, nowUtc);
+
+    /// <summary>
+    /// Pure (bug hunt 32 P2): whether a press of a scene button under What
+    /// people see counts, given when a press of Be right back (or of Racing
+    /// taking it off) last did something. Inside the same hold it is the
+    /// second click of a double-click and is let be.
+    /// </summary>
+    public static bool ScenePressCounts(DateTime? lastBeRightBackUtc, DateTime nowUtc) =>
         BeRightBackPressCounts(lastBeRightBackUtc, nowUtc);
 
     /// <summary>
@@ -614,6 +630,35 @@ internal static class StreamPageLayout
     /// </summary>
     public static bool JustFixed(int problemsBefore, int problemsNow, bool videoOn, bool wasLive, bool live) =>
         problemsBefore > 0 && problemsNow == 0 && videoOn && wasLive == live;
+
+    /// <summary>
+    /// Pure (bug hunt 32 P5): the line of lights' part of the page's draw
+    /// key: each link and its light, never its words (bug hunt 26 #31: words
+    /// carrying "checked N s ago" drew the whole page every second).
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 P5): the key was built from the six rows
+    /// only, and HeatCaller's link folds into the Drivers' phones row, which
+    /// shows the worse of the two. With phones amber, HeatCaller going amber
+    /// and back changed no row, so the page was never drawn again and the
+    /// HeatCaller light under the header stayed on its old colour.
+    /// </remarks>
+    public static string LightsKey(IReadOnlyList<StreamChain.Status> chain) =>
+        string.Join(",", chain.Select(s => $"{s.Link}:{s.Light}"));
+
+    /// <summary>
+    /// Pure (bug hunt 32 P1): the line under "Fixed: everything's working
+    /// again."
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 P1): it said "Racing is on air again."
+    /// whenever live, with Be right back still on air, so the director was
+    /// told the race was back when viewers still saw Be right back.
+    /// </remarks>
+    public static string FixedSub(bool live, bool beRightBackOn) =>
+        !live ? "Go live when you're ready."
+        : beRightBackOn ? "Be right back is still on air. Press Back to the race when you're ready."
+        : "Racing is on air again.";
 
     /// <summary>Whether a "Fixed" line already showing stays up: not once race video is off or the stream has started or stopped under it.</summary>
     public static bool FixedStillTrue(bool videoOn, bool wasLive, bool live) => videoOn && wasLive == live;
@@ -809,6 +854,17 @@ internal static class StreamPageLayout
         && endedUtc is { } ended
         && StreamTonight.NightOf(nowUtc) <= StreamTonight.NightOf(ended);
 
+    /// <summary>
+    /// Pure (bug hunt 32 P6): whether the Tonight's stream: going live strip
+    /// keeps what it says: while a stream goes out or Go live, Fix all or a
+    /// test is running, and otherwise only in the race night (6am to 6am) it
+    /// was written in.
+    /// </summary>
+    public static bool StripKept(bool streaming, bool running, DateTime? writtenUtc, DateTime nowUtc) =>
+        streaming
+        || running
+        || writtenUtc is { } written && StreamTonight.NightOf(nowUtc) <= StreamTonight.NightOf(written);
+
     /// <summary>The night's list under Stream ended, or that there were none.</summary>
     public static string NightLine(string nightWords) => nightWords.Length > 0 ? nightWords : "No problems tonight.";
 
@@ -939,6 +995,24 @@ internal sealed class StreamProblemLog
         // problem from before starts when the stream did.
         if (!live)
         {
+            // WHY (1 Dec 2026, bug hunt 32 P4): a problem still open at Stop
+            // was ended only when its row next turned good, on air or not, so
+            // a camera unplugged two minutes before Stop and plugged back in
+            // twenty minutes after was listed as "Camera and OBS 22:10", the
+            // time off air counted as problem time. It ends with the stream
+            // now; still wrong at the next Go live, it is listed again from
+            // then.
+            if (_liveSince is not null)
+            {
+                for (var i = 0; i < _problems.Count; i++)
+                {
+                    if (_problems[i].EndUtc is null)
+                    {
+                        _problems[i] = _problems[i] with { EndUtc = nowUtc, FixedBy = StillWrongAtStop };
+                    }
+                }
+            }
+
             _liveSince = null;
         }
         else
@@ -973,6 +1047,9 @@ internal sealed class StreamProblemLog
             }
         }
     }
+
+    /// <summary>What the night's list says of a problem still there when the stream stopped (bug hunt 32 P4).</summary>
+    public const string StillWrongAtStop = "still wrong when the stream stopped";
 
     /// <summary>When a row's problem started on air: when it went wrong, or when the stream went live if that was later (bug hunt 31 P5).</summary>
     private DateTime OnAirSince(DateTime badSince) => _liveSince is { } went && went > badSince ? went : badSince;
