@@ -87,6 +87,9 @@ public sealed partial class AnnouncerControl
         _announcer.SpeakingChanged += speaking =>
             Interlocked.Exchange(ref _paQuietSinceTicks, speaking ? 0 : DateTime.UtcNow.Ticks);
 
+        // Quiet and You Take It first and biggest (step 6): under pressure
+        // they are the two an announcer has to find without looking.
+        card.Add(BuildHands());
         card.Add(_lblBoothHeading, gapBelow: UiLayout.HeadingGap);
         card.Add(_lblBoothBig, gapBelow: 0);
         card.Add(_lblBoothSmall);
@@ -125,6 +128,7 @@ public sealed partial class AnnouncerControl
         {
             _boothNight = night;
             _booth.NewNight();
+            _hands.NewNight();
         }
 
         LoadBoothWeights();
@@ -183,8 +187,23 @@ public sealed partial class AnnouncerControl
             view = BoothCard.WithNamesToCheck(view, notChecked);
         }
 
+        if (HandsHeading() is { } hands)
+        {
+            view = view with { Heading = hands };
+        }
+
+        if (!_hands.SayItAllowed)
+        {
+            view = view with { SayIt = null };
+        }
+
         ShowBooth(view, role);
-        MaybeTalkToTheRoom(role, field, nowUtc);
+        RefreshCorrection();
+
+        if (_hands.RoomLinesAllowed)
+        {
+            MaybeTalkToTheRoom(role, field, nowUtc);
+        }
     }
 
     /// <summary>The drivers the brief or the after-the-flag card is about.</summary>
@@ -306,15 +325,19 @@ public sealed partial class AnnouncerControl
     /// A line to the room as HeatCaller: the first of the night says who it
     /// is ("HeatCaller here."), when that still fits the part of the race.
     /// </summary>
-    private bool SayAsHeatCaller(string line, TimeSpan limit)
+    private bool SayAsHeatCaller(string line, TimeSpan limit) => SayAsHeatCaller(line, limit, out _);
+
+    private bool SayAsHeatCaller(string line, TimeSpan limit, out string text)
     {
+        text = line;
+
         if (SayToRoom is not { } say)
         {
             return false;
         }
 
         var introduced = BoothRoomLines.Introduce(line, _booth.IntroducedTonight);
-        var text = StatWords.Fits(introduced, limit) ? introduced : line;
+        text = StatWords.Fits(introduced, limit) ? introduced : line;
 
         if (!say(text))
         {
@@ -375,8 +398,15 @@ public sealed partial class AnnouncerControl
         // isn't offered again every half second.
         _booth.RoomSaid.Add(said.Key);
 
-        if (SayAsHeatCaller(said.Line, role.RoomLineLimit)
-            && _boothLines.FirstOrDefault(l => l.Long == said.Line) is { } onCard)
+        if (!SayAsHeatCaller(said.Line, role.RoomLineLimit, out var text))
+        {
+            return;
+        }
+
+        // For Correction: the words as they went out, which the feed shows.
+        _booth.RoomLines.Add((said.Key, text));
+
+        if (_boothLines.FirstOrDefault(l => l.Long == said.Line) is { } onCard)
         {
             // Said by HeatCaller: off the card, so Say It can't say it twice.
             _booth.UsedTonight.Add(LineKey(onCard));

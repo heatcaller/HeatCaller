@@ -149,7 +149,9 @@ public sealed partial class AnnouncementService
 
     /// <summary>The Voice tab's Race calls switch for a race or for practice (VoiceProfile.RaceCallsInRaces / RaceCallsInPractice).</summary>
     private bool RaceCallsOn(bool practice) =>
-        practice ? _voiceStore.Current.RaceCallsInPractice : _voiceStore.Current.RaceCallsInRaces;
+        practice
+            ? _voiceStore.Current.RaceCallsInPractice
+            : _voiceStore.Current.RaceCallsInRaces || RaceCallsHandedOver?.Invoke() == true;
 
     /// <summary>
     /// Whether a race call is on now: its own row ticked for a race or for

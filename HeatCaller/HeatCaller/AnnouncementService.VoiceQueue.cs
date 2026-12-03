@@ -582,6 +582,11 @@ public sealed partial class AnnouncementService
         // the Cast tab that Kokoro can't say after all (RenderCastLineAsync).
         var withoutVoice = currentProfile;
 
+        // While the race is handed to HeatCaller ("You take it", 2 Dec 2026),
+        // the announcer's own lines are said in HeatCaller's voice. A line
+        // with a voice of its own (the mechanic, the co-host) keeps it.
+        voice ??= StandInVoice();
+
         if (voice is not null)
         {
             // After the delivery, which it keeps: only who is speaking changes.

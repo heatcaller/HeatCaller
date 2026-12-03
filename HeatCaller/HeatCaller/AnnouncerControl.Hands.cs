@@ -1,0 +1,205 @@
+namespace HeatCaller;
+
+/// <summary>
+/// Quiet, You Take It / I'm Back and Correction on the Announcer window
+/// (plans/co-announcer-plan.md, section 8): the two biggest buttons on the
+/// co-announcer card, F13 and F14 for a three-button pad, and Correction on
+/// a line HeatCaller said in the feed.
+/// </summary>
+/// <remarks>
+/// WHY (2 Dec 2026, Asher: "proceed from step to step"; plan step 6): the
+/// rules for each are in BoothHands and BoothCorrections; this file only
+/// shows and presses them. F13 to F15 because F1 to F12 are all taken by
+/// Race Control and a cheap macro pad or foot switch can send them, which
+/// no keyboard does by accident. F15 is kept for Talkback (phase 3).
+/// </remarks>
+public sealed partial class AnnouncerControl
+{
+    /// <summary>The pad's Quiet key.</summary>
+    internal const Keys QuietKey = Keys.F13;
+
+    /// <summary>The pad's You Take It / I'm Back key.</summary>
+    internal const Keys TakeItKey = Keys.F14;
+
+    public const string CorrectionCaption = "Correction";
+
+    private readonly BoothHands _hands = new();
+    private readonly Button _btnQuiet = new() { Text = BoothHands.QuietCaption };
+    private readonly Button _btnTakeIt = new() { Text = BoothHands.YouTakeItCaption };
+    private readonly Button _btnCorrection = new() { Text = CorrectionCaption, Enabled = false };
+
+    /// <summary>The buttons' setup and the hand-over's hooks, from BuildBoothCard.</summary>
+    private ButtonBar BuildHands()
+    {
+        _textSize.Wear(_btnQuiet, () => AppTheme.HeadingFont);
+        _textSize.Wear(_btnTakeIt, () => AppTheme.HeadingFont);
+        _btnQuiet.Click += (_, _) => PressQuiet();
+        _btnTakeIt.Click += (_, _) => PressYouTakeIt();
+
+        _announcer.RaceCallsHandedOver = () => _hands.TakenOver;
+        _announcer.HandedOverVoice = () => _settings?.CoHostVoice;
+
+        return new ButtonBar().With(_btnQuiet, _btnTakeIt);
+    }
+
+    /// <summary>Correction's setup, beside Clear Points. Enabled while the line picked in the feed is one HeatCaller said this race.</summary>
+    private Button BuildCorrection()
+    {
+        _btnCorrection.Click += (_, _) => CorrectPickedLine();
+        _lstTalkingPoints.SelectedIndexChanged += (_, _) => RefreshCorrection();
+        _lstTalkingPoints.DoubleClick += (_, _) => CorrectPickedLine();
+        return _btnCorrection;
+    }
+
+    /// <summary>Quiet, or Talk Again. Quiet stops everything being said now.</summary>
+    internal void PressQuiet()
+    {
+        if (_hands.PressQuiet() == HandsCut.Everything)
+        {
+            _announcer.SilenceNow("Quiet");
+        }
+
+        RefreshHands();
+    }
+
+    /// <summary>You Take It, or I'm Back. I'm Back stops HeatCaller at once and says nothing.</summary>
+    internal void PressYouTakeIt()
+    {
+        if (_hands.PressYouTakeIt() == HandsCut.Everything)
+        {
+            _announcer.SilenceNow("I'm back");
+        }
+
+        RefreshHands();
+    }
+
+    private void RefreshHands()
+    {
+        if (_btnQuiet.Text != _hands.QuietText)
+        {
+            _btnQuiet.Text = _hands.QuietText;
+        }
+
+        if (_btnTakeIt.Text != _hands.TakeText)
+        {
+            _btnTakeIt.Text = _hands.TakeText;
+        }
+
+        RefreshBooth();
+    }
+
+    /// <summary>What the card says above everything while Quiet or handed over, or null.</summary>
+    private string? HandsHeading() =>
+        _hands.Quiet ? "Quiet: HeatCaller says nothing until Talk Again."
+        : _hands.TakenOver ? "HeatCaller has the race. I'm Back stops it straight away."
+        : null;
+
+    /// <summary>The line picked in the feed, without its time.</summary>
+    private string? PickedFeedText()
+    {
+        if (_lstTalkingPoints.SelectedItem?.ToString() is not { } item)
+        {
+            return null;
+        }
+
+        var at = item.IndexOf("   ", StringComparison.Ordinal);
+        return at >= 0 ? item[(at + 3)..].Trim() : item.Trim();
+    }
+
+    /// <summary>The line HeatCaller said this race that the feed's pick is, not yet corrected.</summary>
+    private (string Key, string Text)? PickedRoomLine() =>
+        PickedFeedText() is { } text
+            ? _booth.RoomLines.LastOrDefault(l => string.Equals(l.Text, text, StringComparison.Ordinal) && !_booth.Corrected.Contains(l.Key)) is { Key: not null } line ? line : null
+            : null;
+
+    private void RefreshCorrection()
+    {
+        var can = PickedRoomLine() is not null && SayToRoom is not null && !_hands.Quiet;
+
+        if (_btnCorrection.Enabled != can)
+        {
+            _btnCorrection.Enabled = can;
+        }
+    }
+
+    /// <summary>
+    /// Correction: the fact worked out again from now and said as
+    /// "Correction: ...", or nothing when it can't be or was right. Never in
+    /// a part of the race the room can't hear HeatCaller.
+    /// </summary>
+    internal void CorrectPickedLine()
+    {
+        if (PickedRoomLine() is not { } line || _hands.Quiet || _boothRole.Room == RoomRole.Silent)
+        {
+            return;
+        }
+
+        var field = RacingField(_race.GetOrderedStandings());
+        var order = field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
+            i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
+        (string, long)? fastest = _race.RaceFastestLapMs > 0 && !string.IsNullOrWhiteSpace(_race.RaceFastestLapTransponder)
+                                  && !Ghosts.IsGhost(_race.RaceFastestLapTransponder)
+            ? (_race.RaceFastestLapTransponder, _race.RaceFastestLapMs)
+            : null;
+
+        _booth.Corrected.Add(line.Key);
+
+        if (BoothCorrections.Correct(line.Key, line.Text, order, NameFor, fastest) is not { } correction)
+        {
+            StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [co-announcer] Correction: nothing to say - the line was right, or the cars have moved apart.");
+            RefreshCorrection();
+            return;
+        }
+
+        var limit = _boothRole.RoomLineLimit > BoothRoles.AfterFlagLineLimit ? _boothRole.RoomLineLimit : BoothRoles.AfterFlagLineLimit;
+
+        if (SayAsHeatCaller(correction, limit))
+        {
+            _booth.CorrectionsTonight++;
+
+            if (BoothCorrections.IsAFault(_booth.CorrectionsTonight))
+            {
+                StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [co-announcer] {_booth.CorrectionsTonight} corrections tonight. One a night is honest; more means HeatCaller is speaking when it shouldn't be sure.");
+            }
+        }
+
+        RefreshCorrection();
+    }
+
+    /// <summary>The pad's keys, wherever the focus is in this window.</summary>
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (HandsKey(keyData))
+        {
+            return true;
+        }
+
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    /// <summary>F13 is Quiet, F14 You Take It / I'm Back - bare keys only. True when it was one.</summary>
+    internal bool HandsKey(Keys keyData)
+    {
+        if (!BoothOn)
+        {
+            return false;
+        }
+
+        switch (keyData)
+        {
+            case QuietKey:
+                PressQuiet();
+                return true;
+
+            case TakeItKey:
+                PressYouTakeIt();
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>The hand-over and Quiet - for the tests.</summary>
+    internal BoothHands Hands => _hands;
+}
