@@ -108,8 +108,12 @@ public sealed class BugHunt32_ObsTests
         Assert.All(ObsSetupPlan.AllScenes, scene => Assert.Contains(scene, report.Scenes));
         Assert.DoesNotContain("Track cam", report.Scenes);
 
-        var settings = new AppSettings { ObsSceneRacing = "Track cam" };
+        // OBS's default scene, removed by this run, is no longer there to switch to.
+        Assert.DoesNotContain("Scene", report.Scenes);
+
+        var settings = new AppSettings { ObsSceneStaging = "Scene", ObsSceneRacing = "Track cam" };
         StreamWiring.FillSceneNames(settings, report.Scenes);
+        Assert.Equal(ObsSetupPlan.Grid, settings.ObsSceneStaging);
         Assert.Equal(ObsSetupPlan.Racing, settings.ObsSceneRacing);
     }
 

@@ -980,8 +980,13 @@ public static class ObsSetup
             }
         }
 
-        // Bug hunt 32 C2: the scenes scene switching can name from now on.
-        return new ObsSetupReport(true, null, results) { Scenes = [.. planned.Scenes.Union(ObsSetupPlan.AllScenes, StringComparer.Ordinal)] };
+        // Bug hunt 32 C2: the scenes scene switching can name from now on;
+        // not OBS's empty "Scene" once this run removed it.
+        var removedEmpty = results.Any(r => r.Done && r.Step.RequestType == "RemoveScene");
+        return new ObsSetupReport(true, null, results)
+        {
+            Scenes = [.. planned.Scenes.Where(s => !(removedEmpty && s == "Scene")).Union(ObsSetupPlan.AllScenes, StringComparer.Ordinal)],
+        };
     }
 
     /// <summary>
