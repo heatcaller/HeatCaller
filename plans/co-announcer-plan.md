@@ -635,7 +635,7 @@ The update feed and the data folder are the two that can hurt a club. Both are c
 
 ### Day to day
 
-- A worktree for `next` (`.wt-next`) beside the main checkout. 2.0 feature worktrees are cut from `next`; beta ones from `main`.
+- `next` lives in its own folder, `C:SERSSHERDOWNLOADSHEATCALLER-2.0` (A GIT WORKTREE OF THE SAME REPO, MOVED OUT OF THE MAIN CHECKOUT ON 2 DEC 2026 AND LOCKED SO THE WEEKLY WORKTREE CLEANUP NEVER REMOVES IT). THE 2.0 PREVIEW'S DATA IS IN `%APPDATA%HEATCALLER-NEXT` AND THE "HEATCALLER NEXT ..." DOCUMENTS FOLDERS (`EDITION.CS`). 2.0 feature worktrees are cut from `next`; beta ones from `main`.
 - The full app suite runs in each tree on its own. Green on `next` says nothing about the beta, and the other way round.
 - Relay deploys: the beta's go out from a clean `main` worktree as now; 2.0's go out from `next` to the second Fly app only.
 
