@@ -546,8 +546,13 @@ public sealed partial class AnnouncerControl : UserControl
         _topBand = top;
         _bottomBand = bottom;
 
+        // The co-announcer's card (2 Dec 2026, co-announcer plan section 5),
+        // under what is on now and hidden until MainForm says what runs next.
+        var booth = BuildBoothCard();
+
         // --- The page ---
         _page.Add(now);
+        _page.Add(booth);
         _page.AddFill(top, top.LeastHeight);
         _page.Add(bottom, gapBelow: 0);
 
@@ -852,7 +857,13 @@ public sealed partial class AnnouncerControl : UserControl
         RefreshLive();
     }
 
-    private void OnAnnouncementText(string text) => RunOnUiThread(() => AddFeedLine(text));
+    private void OnAnnouncementText(string text) => RunOnUiThread(() =>
+    {
+        AddFeedLine(text);
+
+        // The names said this race, for the co-announcer's name guarantee.
+        BoothHeard(text);
+    });
 
     /// <summary>
     /// A line dropped unheard as out of date (8 Nov 2026): marked in the feed,
@@ -1224,6 +1235,7 @@ public sealed partial class AnnouncerControl : UserControl
         RefreshOrder();
         RefreshTalkingPoints();
         RefreshSpotlight();
+        RefreshBooth();
         MaybeRequestSuggestion();
         RefreshLastSummary();
     }

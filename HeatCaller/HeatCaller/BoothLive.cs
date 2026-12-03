@@ -1,0 +1,335 @@
+namespace HeatCaller;
+
+/// <summary>One car in the running order, as the booth needs it.</summary>
+/// <param name="Transponder">Who.</param>
+/// <param name="Position">Where, from 1.</param>
+/// <param name="GapAheadMs">The gap to the car ahead on the same lap, or null (the leader, or a lap apart).</param>
+internal readonly record struct BoothCar(string Transponder, int Position, long? GapAheadMs);
+
+/// <summary>
+/// The booth's memory of the race on track and of the night: names said
+/// this race, where each car was last time, what has been used tonight,
+/// what Not now put away, and the card showing. Fed by the Announcer window
+/// twice a second; the rules it applies are NudgeRules' and BoothRoles'.
+/// </summary>
+/// <remarks>
+/// WHY (2 Dec 2026, Asher: "proceed from step to step"): the nudges need to
+/// know things no single tick knows - that Tom hasn't been named since the
+/// green, that Lily was 5th a moment ago and is 3rd now, that Mia has never
+/// beaten Jake and is ahead of him - and NudgeRules is kept pure so it can
+/// be tested, so the remembering lives here, in a class with no window.
+/// </remarks>
+internal sealed class BoothLive
+{
+    /// <summary>How long a far-side change stays worth showing.</summary>
+    public static readonly TimeSpan FarSideShelf = TimeSpan.FromSeconds(15);
+
+    /// <summary>How long a never-named card stays up before it is worked out again.</summary>
+    public static readonly TimeSpan NeverNamedShelf = TimeSpan.FromSeconds(20);
+
+    /// <summary>How long a head-to-head card stays worth showing.</summary>
+    public static readonly TimeSpan HistoryShelf = TimeSpan.FromSeconds(20);
+
+    /// <summary>How long a battle-for-the-lead card stays worth showing.</summary>
+    public static readonly TimeSpan LiveShelf = TimeSpan.FromSeconds(10);
+
+    /// <summary>A gap for the lead this close is a battle worth a card when nothing else is due.</summary>
+    public const long LeadBattleMs = 500;
+
+    private int _generation = int.MinValue;
+    private readonly Dictionary<string, int> _namesSaid = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _lastPosition = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Nudge> _recent = new();
+    private Dictionary<string, HashSet<string>>? _neverBeaten;
+    private DateTime? _finishSeenUtc;
+
+    /// <summary>Nudge keys used tonight (said, or shown and acted on).</summary>
+    public HashSet<string> UsedTonight { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Kinds put away with Not now, for the race on track.</summary>
+    public HashSet<NudgeKind> Rested { get; } = new();
+
+    /// <summary>This announcer's weights per kind; Not now lowers one. Kept in the club's settings by the window.</summary>
+    public Dictionary<NudgeKind, double> Weights { get; } = new();
+
+    /// <summary>How many co-announcer lines have been about each driver tonight.</summary>
+    public Dictionary<string, int> LinesTonight { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The card showing, or null.</summary>
+    public Nudge? Showing { get; private set; }
+
+    /// <summary>The race this memory is about (RaceTiming.SessionGeneration).</summary>
+    public int Generation => _generation;
+
+    /// <summary>
+    /// A new race starts a new memory of the race: names said, positions,
+    /// rested kinds and the card showing all go. Tonight's keys and lines stay.
+    /// </summary>
+    public void FollowRace(int generation)
+    {
+        if (generation == _generation)
+        {
+            return;
+        }
+
+        _generation = generation;
+        _namesSaid.Clear();
+        _lastPosition.Clear();
+        _recent.Clear();
+        _neverBeaten = null;
+        _finishSeenUtc = null;
+        Rested.Clear();
+        Showing = null;
+    }
+
+    /// <summary>
+    /// A line went out over the PA: every driver whose name is in it counts
+    /// as named this race. Matched as whole words, case ignored.
+    /// </summary>
+    /// <param name="line">What was said.</param>
+    /// <param name="field">The race's drivers, each with the words the room hears for them.</param>
+    public void Heard(string? line, IEnumerable<(string Transponder, string Heard)> field)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return;
+        }
+
+        foreach (var (transponder, heard) in field)
+        {
+            if (Says(line, heard))
+            {
+                _namesSaid[transponder] = (_namesSaid.TryGetValue(transponder, out var n) ? n : 0) + 1;
+            }
+        }
+    }
+
+    /// <summary>Whether a driver's name has been said this race.</summary>
+    public bool NamedThisRace(string transponder) => _namesSaid.TryGetValue(transponder, out var n) && n > 0;
+
+    /// <summary>The names said this race, for NudgeRules.NotNamedYet.</summary>
+    public IReadOnlyDictionary<string, int> NamesSaid => _namesSaid;
+
+    /// <summary>
+    /// The booth's moment: the race's state, with the winner counted as
+    /// named 5 s after the finish when there is no mic to hear it.
+    /// </summary>
+    public BoothMoment Moment(RaceState state, FlagState flag, int leaderLapsDone, TimeSpan? timeLeft, int? lapsLeft, DateTime nowUtc)
+    {
+        var finishing = state == RaceState.Finished || (state == RaceState.Racing && flag == FlagState.Checkered);
+
+        if (finishing)
+        {
+            _finishSeenUtc ??= nowUtc;
+        }
+        else if (state != RaceState.Finished)
+        {
+            _finishSeenUtc = null;
+        }
+
+        var since = _finishSeenUtc is { } seen ? nowUtc - seen : TimeSpan.Zero;
+
+        return new BoothMoment(state, flag, leaderLapsDone, timeLeft, lapsLeft,
+            BigMoment: false,
+            WinnerNamed: finishing && BoothRoles.WinnerNamedWithoutMic(since),
+            SinceFinish: since);
+    }
+
+    /// <summary>
+    /// The nudges the running order offers now: the drivers nobody has named
+    /// (from halfway), a car moving up outside the top two, a driver ahead of
+    /// someone they have never beaten, and a close fight for the lead.
+    /// </summary>
+    /// <param name="order">The running order.</param>
+    /// <param name="nameOf">The name the human will say.</param>
+    /// <param name="races">The saved races, for head-to-heads.</param>
+    /// <param name="raceDone">How far through the race is, 0 to 1.</param>
+    /// <param name="nowUtc">Now.</param>
+    public IReadOnlyList<Nudge> Candidates(
+        IReadOnlyList<BoothCar> order,
+        Func<string, string> nameOf,
+        IReadOnlyList<SessionRecord> races,
+        double raceDone,
+        DateTime nowUtc)
+    {
+        _recent.RemoveAll(n => n.IsStale(nowUtc));
+
+        // Cars moving up outside the top two: the far side.
+        foreach (var car in order)
+        {
+            if (car.Position >= 3 && _lastPosition.TryGetValue(car.Transponder, out var was) && was > car.Position)
+            {
+                var name = nameOf(car.Transponder);
+                var key = $"up:{_generation}:{car.Transponder}:{car.Position}";
+
+                if (_recent.All(n => n.Key != key))
+                {
+                    _recent.Add(new Nudge(NudgeKind.FarSide, key, name, $"up to {NudgeRules.Ordinal(car.Position)}",
+                        $"{name} is up to {NudgeRules.Ordinal(car.Position)}.", nowUtc, FarSideShelf));
+                }
+            }
+        }
+
+        foreach (var car in order)
+        {
+            _lastPosition[car.Transponder] = car.Position;
+        }
+
+        // A driver now ahead of someone they have never beaten.
+        _neverBeaten ??= NeverBeaten(order.Select(c => c.Transponder).ToList(), races);
+
+        for (var i = 0; i + 1 < order.Count; i++)
+        {
+            var ahead = order[i].Transponder;
+            var behind = order[i + 1].Transponder;
+
+            if (_neverBeaten.TryGetValue(ahead, out var over) && over.Contains(behind))
+            {
+                var name = nameOf(ahead);
+                var other = BoothStories.FirstName(nameOf(behind));
+                var key = $"h2h:{_generation}:{ahead}:{behind}";
+
+                if (_recent.All(n => n.Key != key))
+                {
+                    _recent.Add(new Nudge(NudgeKind.FirstsAndHistory, key, name, $"ahead of {other}, a first",
+                        $"{name} is ahead of {other}, and has never finished ahead of {other} before.", nowUtc, HistoryShelf));
+                }
+            }
+        }
+
+        var candidates = new List<Nudge>(_recent);
+
+        // The name guarantee, from halfway.
+        if (NudgeRules.NameGuaranteeDue(raceDone))
+        {
+            foreach (var transponder in NudgeRules.NotNamedYet(order.Select(c => c.Transponder), _namesSaid))
+            {
+                var car = order.First(c => string.Equals(c.Transponder, transponder, StringComparison.OrdinalIgnoreCase));
+                var name = nameOf(transponder);
+                candidates.Add(new Nudge(NudgeKind.NeverNamed, $"named:{_generation}:{transponder}", name,
+                    NudgeRules.NotNamedShort(car.Position), $"{name}, holding {NudgeRules.Ordinal(car.Position)}.",
+                    nowUtc, NeverNamedShelf));
+            }
+        }
+
+        // A close fight for the lead: only when nothing above it is due.
+        if (order.Count >= 2 && order[1].GapAheadMs is { } lead && lead < LeadBattleMs)
+        {
+            var name = nameOf(order[0].Transponder);
+            candidates.Add(new Nudge(NudgeKind.LiveState, $"lead:{_generation}", name,
+                $"{StatWords.Gap(lead)} ahead of {BoothStories.FirstName(nameOf(order[1].Transponder))}",
+                $"{name} leads {nameOf(order[1].Transponder)} by {StatWords.Gap(lead)}.", nowUtc, LiveShelf));
+        }
+
+        return candidates;
+    }
+
+    /// <summary>Picks the card to show now, and remembers it.</summary>
+    public Nudge? Pick(IEnumerable<Nudge> candidates, NudgeContext context)
+    {
+        Showing = NudgeRules.Pick(candidates, context, Showing);
+        return Showing;
+    }
+
+    /// <summary>The context NudgeRules weighs a nudge in, from this memory.</summary>
+    public NudgeContext Context(DateTime nowUtc, HumanRole human, bool juniorHeat, bool humanBusy = false) =>
+        new(nowUtc, human, UsedTonight, Rested, Weights, humanBusy, juniorHeat);
+
+    /// <summary>Say it: the nudge is used for tonight, and counts as a line about its driver.</summary>
+    public void Said(Nudge nudge, string? transponder)
+    {
+        UsedTonight.Add(nudge.Key);
+
+        if (!string.IsNullOrWhiteSpace(transponder))
+        {
+            LinesTonight[transponder] = (LinesTonight.TryGetValue(transponder, out var n) ? n : 0) + 1;
+            _namesSaid[transponder] = (_namesSaid.TryGetValue(transponder, out var said) ? said : 0) + 1;
+        }
+
+        if (ReferenceEquals(Showing, nudge))
+        {
+            Showing = null;
+        }
+    }
+
+    /// <summary>Not now: the kind rests for this race and weighs less for this announcer.</summary>
+    public void NotNow(Nudge nudge)
+    {
+        UsedTonight.Add(nudge.Key);
+        Rested.Add(nudge.Kind);
+        Weights[nudge.Kind] = NudgeRules.AfterNotNow(Weights.TryGetValue(nudge.Kind, out var w) ? w : 1.0);
+
+        if (ReferenceEquals(Showing, nudge))
+        {
+            Showing = null;
+        }
+    }
+
+    /// <summary>A new night: tonight's keys and lines go. The weights are the announcer's and stay.</summary>
+    public void NewNight()
+    {
+        UsedTonight.Clear();
+        LinesTonight.Clear();
+    }
+
+    /// <summary>For each driver, the drivers in this field they have never finished ahead of in at least three races together.</summary>
+    private static Dictionary<string, HashSet<string>> NeverBeaten(IReadOnlyList<string> field, IReadOnlyList<SessionRecord> races)
+    {
+        var map = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var counted = BoothStories.Races(races).ToList();
+
+        foreach (var a in field)
+        {
+            foreach (var b in field)
+            {
+                if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var (shared, aAhead) = BoothStories.HeadToHead(counted, a, b);
+
+                if (shared >= BoothStories.LeastShared && aAhead == 0)
+                {
+                    if (!map.TryGetValue(a, out var set))
+                    {
+                        map[a] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    }
+
+                    set.Add(b);
+                }
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>Whether a line says a name, as whole words, case ignored.</summary>
+    internal static bool Says(string line, string name)
+    {
+        var trimmed = (name ?? string.Empty).Trim();
+
+        if (trimmed.Length == 0)
+        {
+            return false;
+        }
+
+        var at = 0;
+
+        while ((at = line.IndexOf(trimmed, at, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            var before = at == 0 || !char.IsLetterOrDigit(line[at - 1]);
+            var end = at + trimmed.Length;
+            var after = end >= line.Length || !char.IsLetterOrDigit(line[end]);
+
+            if (before && after)
+            {
+                return true;
+            }
+
+            at = end;
+        }
+
+        return false;
+    }
+}
