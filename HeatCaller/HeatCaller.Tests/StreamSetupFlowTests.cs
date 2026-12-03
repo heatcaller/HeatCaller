@@ -532,6 +532,56 @@ public sealed class StreamSetupFlowTests
     }
 
     [Fact]
+    public async Task Phase2_Go_live_with_obs_already_streaming_to_another_key_restarts_it_with_the_clubs()
+    {
+        // Stream reliability phase 2 (3 Dec 2026): before it, OBS already
+        // streaming meant its key was never looked at.
+        var obs = new FakeObs { FollowsStartStop = true, Streaming = true };
+        obs.Answers["GetStreamServiceSettings"] = (true, 100, "", new
+        {
+            streamServiceType = "rtmp_custom",
+            streamServiceSettings = new { server = "rtmps://a.rtmps.youtube.com/live2", key = "an-old-key-9999" },
+        });
+        using var rig = new Rig(obs, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        GoLiveAnswers(rig);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        // Stopped, given the club's key, started again: in that order, with no question (nothing of tonight's was out).
+        var types = rig.Fake.RequestTypes.ToList();
+        Assert.True(types.IndexOf("StopStream") >= 0, string.Join(",", types));
+        Assert.True(types.IndexOf("StopStream") < types.IndexOf("SetStreamServiceSettings"));
+        Assert.True(types.IndexOf("SetStreamServiceSettings") < types.LastIndexOf("StartStream"));
+        Assert.Equal("fake-key-1234", Data(rig.Sent("SetStreamServiceSettings").Single()).GetProperty("streamServiceSettings").GetProperty("key").GetString());
+        Assert.Contains(StreamNightFlow.RestartWithKeyWords, rig.Screen.Live);
+        Assert.Equal(YouTubeNightState.WaitingForLive, rig.Flow.Night!.State);
+    }
+
+    [Fact]
+    public async Task Phase2_Go_live_with_obs_already_streaming_the_clubs_key_leaves_it_alone()
+    {
+        var obs = new FakeObs { FollowsStartStop = true, Streaming = true };
+        obs.Answers["GetStreamServiceSettings"] = (true, 100, "", new
+        {
+            streamServiceType = "rtmp_custom",
+            streamServiceSettings = new { server = "rtmps://a.rtmps.youtube.com/live2", key = "fake-key-1234" },
+        });
+        using var rig = new Rig(obs, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        GoLiveAnswers(rig);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Empty(rig.Sent("StopStream"));
+        Assert.Empty(rig.Sent("SetStreamServiceSettings"));
+    }
+
+    [Fact]
     public async Task Tier_2_go_live_with_obs_on_another_pc_shows_the_key_and_starts_obs_only_on_the_second_press()
     {
         using var rig = new Rig(new FakeObs { FollowsStartStop = true }, samePc: false, signedIn: true);

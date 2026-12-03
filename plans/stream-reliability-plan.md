@@ -142,3 +142,22 @@ Changed from the plan: **the spike was not run.** The plan wanted half a day aga
 - **Held for Asher: one real signed-in test.** Press Test the stream with nothing live. The session log should show `[stream] YouTube stream …: active`, and the test should pass in under a minute. If it says "YouTube isn't getting the picture" while YouTube Studio shows the picture, the assumption is wrong, and the check needs the paste-a-link box back for signed-in clubs.
 
 Left: "The club's pages show it" was meant to move into Go live's own checks. Go live has no such check yet, so it goes to Phase 2.
+
+### Phase 2 lookback
+
+Built:
+1. **Go live reads OBS's key while OBS streams.** If OBS is on this laptop, its key could be read and it isn't the club's, OBS is stopped (waiting up to 10 s), given the club's key and started again, with one line saying so. If a real piece of tonight's stream is already out on YouTube, Go live asks first. With OBS on another PC, or the key unreadable, it carries on as before.
+2. **The wait asks YouTube about the club's stream.** Once OBS is seen sending, the night asks every 3 s for 3 minutes, about 60 units of the day's allowance per Go live. After 20 s of "not active", the YouTube light goes red with the reason and what to press: Go live again, which now fixes a wrong key. When YouTube has the picture and the broadcast is still ready, created or testing after 30 s, HeatCaller moves it live itself (`liveBroadcasts.transition`, 50 units), once per broadcast. A refusal is logged and the wait goes on.
+3. **The minute's end** gives what YouTube says, or "HeatCaller keeps asking, and moves it live itself once YouTube gets the picture", not "Check YouTube Studio".
+4. A broadcast YouTube ended or deleted was already replaced on the next Go live (bug hunts 30 and 31). Phase 0 now logs it.
+
+Found and fixed in the lookback:
+- **OBS already streaming before Go live, the night it hung, would not have been watched.** The night only learns OBS is sending when the flow sees OBS *begin* to stream. OBS streaming all along never began, so nothing looked at the stream. A wait that isn't watching yet is now told too.
+- **The red words stayed** when the look that saw the picture arrive also moved the broadcast live. They're now cleared on any look that says active.
+- **Asking during an outage.** `BugHunt26 After_an_outage_obs_beginning_to_stream…` caught the stream look spending sends while YouTube wasn't answering, past the backoff the live check keeps to. It now waits until YouTube answers again.
+- **Only pins for the restart.** Added two whole Go live runs against a fake OBS already streaming. One has another key: OBS is stopped, then given the club's key, then started, in that order. One has the club's key: OBS is left alone.
+
+Changed from the plan:
+- **Held for Asher: moving a broadcast live is unproven on the real API.** The plan lookback listed it as an untried behaviour, since the broadcast is made with `enableAutoStart`. It's built to be harmless if YouTube refuses: tried once, logged, and the auto start still applies. The first real Go live will show `[stream] … HeatCaller moves it live.` followed by either the broadcast going live or a refusal line.
+- **Paste-a-link clubs** have no YouTube to ask, so their wait is unchanged. That path's weak spot is pasting the link, which Phase 1 kept, and Phase 5 covers it on a clean machine.
+- **"The club's pages show it"**, moved here from Phase 1, is already the **Phones** light once a piece has its video, so no new check was added.
