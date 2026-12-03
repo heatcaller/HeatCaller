@@ -85,6 +85,7 @@ public sealed partial class MainForm
         };
 
         var edit = new Button { Text = "Edit the graphics", AutoSize = true };
+        _editLook = edit;
         edit.Click += (_, _) => OpenStudio(copyFirst: false);
         AppTheme.StyleButton(edit, AppTheme.ButtonKind.Secondary);
         var copy = new Button { Text = "Make a copy", AutoSize = true };
@@ -157,13 +158,40 @@ public sealed partial class MainForm
     private void ShowLookWords()
     {
         var look = PickedLook();
-        var words = look is null ? string.Empty
-            : look.Id == OverlayLayouts.AutoId ? "Follows the race by itself. Picking another look puts it on the stream now."
-            : $"{look.Elements.Count(e => e.On)} of {look.Elements.Count} graphics showing. Picking another look puts it on the stream now.";
+        var words = LookWords(look);
+
+        if (_editLook is { } edit)
+        {
+            edit.Enabled = CanEditLook(look);
+        }
 
         // Bug hunt 26 #29, lookback: a look OBS didn't take while Set up OBS or Go live had the other line.
         _lookWords.Text = LookWordsWith(words, _lookNotOnStreamWords);
     }
+
+    /// <summary>Edit the graphics, set off for a look the Studio can't open (bug hunt 32 O2).</summary>
+    private Button? _editLook;
+
+    /// <summary>
+    /// Whether the Studio can open this look to edit. Pure.
+    /// WHY (1 Dec 2026, bug hunt 32 O2): the Results table has no graphics,
+    /// and the Studio doesn't list it, so Edit the graphics opened Race night
+    /// (auto) instead. The first change made a copy of that, which never went
+    /// on the stream, and the Studio said to copy a new address for OBS that
+    /// the Stream page doesn't show. Edit the graphics is off for it now;
+    /// Make a copy still starts a look of the club's own from it.
+    /// </summary>
+    internal static bool CanEditLook(OverlayLayout? look) => look is not null && look.Id != OverlayLayouts.ResultsId;
+
+    /// <summary>
+    /// Look:'s line for the picked look. Pure.
+    /// WHY (1 Dec 2026, bug hunt 32 O2): the Results table read "0 of 0
+    /// graphics showing." It says what it is and what to do now.
+    /// </summary>
+    internal static string LookWords(OverlayLayout? look) => look is null ? string.Empty
+        : look.Id == OverlayLayouts.AutoId ? "Follows the race by itself. Picking another look puts it on the stream now."
+        : look.Id == OverlayLayouts.ResultsId ? "The results table has no graphics of its own to edit. Make a copy starts a look of your own from the Broadcast graphics. Picking another look puts it on the stream now."
+        : $"{look.Elements.Count(e => e.On)} of {look.Elements.Count} graphics showing. Picking another look puts it on the stream now.";
 
     /// <summary>
     /// What Look:'s own line was last told about a look that didn't go on
@@ -283,6 +311,13 @@ public sealed partial class MainForm
             _settings.Save();
             _ = FillLooks();
             PutLookOnTheStream();
+        }
+
+        // Bug hunt 32 O2: nothing in the Results table to edit, and the
+        // Studio would open on Race night (auto) instead.
+        if (!copyFirst && (layoutId ?? look?.Id) == OverlayLayouts.ResultsId)
+        {
+            return;
         }
 
         CloseStudio();
