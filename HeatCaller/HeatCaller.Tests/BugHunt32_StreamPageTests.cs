@@ -269,6 +269,37 @@ public sealed class BugHunt32_StreamPageTests
         Assert.Contains("form._stripWrittenUtc = DateTime.UtcNow;", Between(source, "public void ShowTestLines(", "public void LookAtObsSoon()"), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void BugHunt32_PL1_the_strip_comes_off_once_its_night_is_over_and_nothing_is_left_on_it()
+    {
+        // Its night over, nothing left: off.
+        Assert.True(StreamPageLayout.StripHides(kept: false, keyShown: false, chaptersShown: false));
+
+        // Kept, or a key or Copy chapters still on it: up.
+        Assert.False(StreamPageLayout.StripHides(kept: true, keyShown: false, chaptersShown: false));
+        Assert.False(StreamPageLayout.StripHides(kept: false, keyShown: true, chaptersShown: false));
+        Assert.False(StreamPageLayout.StripHides(kept: false, keyShown: false, chaptersShown: true));
+    }
+
+    [Fact]
+    public void BugHunt32_PL1_last_nights_chapters_go_with_its_night_and_the_strip_is_looked_at_every_tick()
+    {
+        var source = Source("MainForm.StreamSetup.cs");
+        var letGo = Between(source, "private void LetLastNightsStripGo(bool streaming)", "/// <summary>");
+
+        // The Copy chapters a club not signed in is always offered at Stop goes with last night.
+        var cleared = Between(letGo, "if (_stripWrittenUtc is not null && !kept)", "// Read from what was set");
+        Assert.Contains("DropChapters();", cleared, StringComparison.Ordinal);
+
+        // The hiding is outside the once-only clearing, so the strip still comes off when the key or the button goes later.
+        var hide = letGo[letGo.IndexOf("// Read from what was set", StringComparison.Ordinal)..];
+        Assert.Contains("StreamPageLayout.StripHides(kept, _keyText.Text.Length > 0, _copyChaptersShown)", hide, StringComparison.Ordinal);
+        Assert.Contains("card.Visible = false;", hide, StringComparison.Ordinal);
+
+        // Kept is worked out every tick, not only while something was written.
+        Assert.DoesNotContain("if (_stripWrittenUtc is null\n", letGo.Replace("\r", string.Empty), StringComparison.Ordinal);
+    }
+
     // ================================================================ rigs
 
     private static SignalPathControl Lights(StreamPageControl page) =>

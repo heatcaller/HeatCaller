@@ -865,6 +865,13 @@ internal static class StreamPageLayout
         || running
         || writtenUtc is { } written && StreamTonight.NightOf(nowUtc) <= StreamTonight.NightOf(written);
 
+    /// <summary>
+    /// Pure (bug hunt 32 lookback PL1): whether the going live strip comes
+    /// off the page: once its race night is over (nothing it says is kept)
+    /// and neither a stream key nor Copy chapters is left on it.
+    /// </summary>
+    public static bool StripHides(bool kept, bool keyShown, bool chaptersShown) => !kept && !keyShown && !chaptersShown;
+
     /// <summary>The night's list under Stream ended, or that there were none.</summary>
     public static string NightLine(string nightWords) => nightWords.Length > 0 ? nightWords : "No problems tonight.";
 

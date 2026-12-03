@@ -85,11 +85,16 @@ public sealed partial class MainForm
 
         if (!ChaptersButtonStays(_copyChaptersShown, _chaptersForPieceUtc, last?.StartedUtc, last?.EndedUtc is not null))
         {
-            _copyChaptersShown = false;
-            _copyChapters.Visible = false;
-            _chaptersBlock = string.Empty;
-            _chaptersForPieceUtc = null;
+            DropChapters();
         }
+    }
+
+    private void DropChapters()
+    {
+        _copyChaptersShown = false;
+        _copyChapters.Visible = false;
+        _chaptersBlock = string.Empty;
+        _chaptersForPieceUtc = null;
     }
 
     // Test the stream (S6).
@@ -3492,23 +3497,35 @@ public sealed partial class MainForm
     /// link. A race night runs 6am to 6am (StreamPageLayout.StripKept). The
     /// line is cleared through the flow (SayLive), so it knows nothing is
     /// said; the strip stays while the stream key or Copy chapters is on it.
+    /// WHY (1 Dec 2026, bug hunt 32 lookback PL1): a club not signed in to
+    /// YouTube is always offered Copy chapters at Stop, and that button stayed
+    /// into the next evening, so the strip was left up with last night's
+    /// chapters and an empty line. And the look was taken once only, so the
+    /// strip stayed up even after the key or the button went. Last night's
+    /// chapters now go with its night, and the strip comes off whenever
+    /// nothing of its night is kept and nothing is left on it
+    /// (StreamPageLayout.StripHides).
     /// </remarks>
     private void LetLastNightsStripGo(bool streaming)
     {
-        if (_stripWrittenUtc is null
-            || StreamPageLayout.StripKept(streaming || _streamTonight?.Live == true, _streamMainRunning, _stripWrittenUtc, DateTime.UtcNow))
+        var kept = StreamPageLayout.StripKept(streaming || _streamTonight?.Live == true, _streamMainRunning, _stripWrittenUtc, DateTime.UtcNow);
+
+        if (_stripWrittenUtc is not null && !kept)
         {
-            return;
+            _stripWrittenUtc = null;
+            SayLive(string.Empty);
+            _testLines.Text = string.Empty;
+            _testLink.Text = string.Empty;
+            _testLinkGrid.Visible = false;
+
+            if (_copyChaptersShown)
+            {
+                DropChapters();
+            }
         }
 
-        _stripWrittenUtc = null;
-        SayLive(string.Empty);
-        _testLines.Text = string.Empty;
-        _testLink.Text = string.Empty;
-        _testLinkGrid.Visible = false;
-
         // Read from what was set, not Visible, which reads false while the Stream page itself is hidden.
-        if (_goingLiveCard is { } card && _keyText.Text.Length == 0 && !_copyChaptersShown)
+        if (_goingLiveCard is { } card && StreamPageLayout.StripHides(kept, _keyText.Text.Length > 0, _copyChaptersShown))
         {
             card.Visible = false;
         }
