@@ -381,7 +381,8 @@ public sealed partial class AnnouncerControl
         DateTime? quietSince = quietTicks > 0 ? new DateTime(quietTicks, DateTimeKind.Utc) : null;
 
         if (!BoothRoomLines.MaySpeak(_settings?.CoAnnouncerTalksToRoom == true && SayToRoom is not null,
-                role, ShowFloor.Busy, quietSince, _booth.LastRoomLineUtc, nowUtc, timeLeft))
+                role, ShowFloor.Busy, quietSince, _booth.LastRoomLineUtc, nowUtc, timeLeft,
+                humanTalking: _announcer.HumanTalking, humanQuietSinceUtc: HumanQuietSinceUtc))
         {
             return;
         }

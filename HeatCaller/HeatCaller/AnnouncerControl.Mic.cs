@@ -62,6 +62,16 @@ public sealed partial class AnnouncerControl
         mic.StateChanged += () => RunOnUiThread(RefreshMicMark);
         mic.TurnChanged += _ => RunOnUiThread(RefreshMicMark);
 
+        // Turn-taking (phase 2 step 3): when the human last stopped, for the
+        // room lines, and whether HeatCaller has a line waiting on them.
+        _announcer.HumanTalkingChanged += talking =>
+            Interlocked.Exchange(ref _humanQuietSinceTicks, talking ? -1 : DateTime.UtcNow.Ticks);
+        _announcer.WaitingOnHumanChanged += waiting => RunOnUiThread(() =>
+        {
+            WaitingOnYou = waiting;
+            RefreshMicMark();
+        });
+
         var row = new FieldRow();
         row.Add(lblMic, _cmbMic, () => Math.Max(UiLayout.AtTextSize(160), Pieces.PickerWidth(_cmbMic, ref _micWidth)));
         row.Add(lblMode, _cmbMicMode, () => Pieces.PickerWidth(_cmbMicMode, ref _micModeWidth));
@@ -140,6 +150,15 @@ public sealed partial class AnnouncerControl
 
     /// <summary>HeatCaller has a line waiting on the human (step 3).</summary>
     private bool WaitingOnYou { get; set; }
+
+    // When the human last stopped talking, as ticks (UTC): 0 before they
+    // ever have, -1 while they are. Written by HumanTalkingChanged, off the UI thread.
+    private long _humanQuietSinceTicks;
+
+    /// <summary>When the human last stopped talking; null if never (or talking, which MaySpeak checks itself).</summary>
+    private DateTime? HumanQuietSinceUtc => Interlocked.Read(ref _humanQuietSinceTicks) is var t && t > 0
+        ? new DateTime(t, DateTimeKind.Utc)
+        : null;
 
     private void RefreshMicMark()
     {
