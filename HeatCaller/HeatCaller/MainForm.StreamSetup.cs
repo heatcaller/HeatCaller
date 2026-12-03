@@ -443,6 +443,8 @@ public sealed partial class MainForm
             StartObs = StartObsAndWaitAsync,
             Online = ct => NetCheck.AskAsync(NetHttp, ct),
             MeasureUpload = ct => UploadCheck.MeasureAsync((bytes, t) => UploadCheck.SendAsync(UploadHttp, bytes, t), ct),
+            // Stream reliability phase 4 (3 Dec 2026): said once when the stream goes through a VPN.
+            Vpn = VpnCheck.Now,
         }, new StreamScreen(this));
 
         // WHY (29 Nov 2026, Stream page overhaul, option H): the cards were

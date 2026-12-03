@@ -171,3 +171,14 @@ Found and fixed in the lookback:
 - An old pin (`BugHunt26 Hunt26_23`) quoted the button's call word for word. Updated: the order it guards, the no-address check first, is unchanged.
 
 Left: Test the stream can't overlap Set up OBS, because long runs go one at a time (bug hunt 28), so a test's own stream can't be stopped by it. The other candidates for the night's "hang on setup" (the upload check over the VPN, OBS reopened 4:51 to 4:53) now show up in the Phase 0 record if they happen again.
+
+### Phase 4 lookback
+
+Built: **a VPN is named.** `VpnCheck` looks at the laptop's network adapters when Go live or Test the stream is pressed. If one belongs to a connected VPN, the Camera and OBS row says once a run, and the record notes: "The stream goes out through ExpressVPN. If YouTube stutters or gets no picture, turn the VPN off for race night." HeatCaller never turns a VPN off.
+
+Found and fixed in the lookback, by checking the rule against this laptop with ExpressVPN connected: the first rule wanted a default gateway on the VPN's adapter. ExpressVPN has none. It takes the traffic with two half routes, `0.0.0.0/1` and `128.0.0.0/1`, over the "ExpressVPN TUN Driver", which reads Up. So the rule missed the very VPN it was written for. Now an adapter with a VPN's name counts when it is up. A tunnel with no VPN name still needs a gateway, so Windows' own tunnels (Teredo) stay out. A test now uses the adapter exactly as read here.
+
+**Changed from the plan: 2-s keyframes in Simple mode is held.** The plan said this "needs checking". Building it showed it can't be done the way the plan thought: OBS's Simple output mode has no keyframe setting at all, so there is nothing for `SetProfileParameter` to set. In Simple mode the keyframe interval comes only from the streaming service's recommendation. Choosing OBS's own "YouTube - RTMPS" service gives YouTube's 2 s. HeatCaller pushes a Custom server, which recommends nothing, hence `keyint: 0` (auto) in OBS's log. The fix would be to push the YouTube service with the club's key instead of Custom. That changes what the key check compares (OBS lists YouTube's server as `rtmps://a.rtmps.youtube.com:443/live2`), and a wrong service name would stop the stream outright, which is worse than auto keyframes. So:
+- **Held for Asher: one try on real OBS.** In OBS, choose Service: YouTube - RTMPS with the club's key, stream for a minute, and check OBS's log says `keyint: 120` (60 fps) or `60` (30 fps) and YouTube Studio stops warning about keyframes. If both hold, switching the push to that service is a small change with tests. F6 is still unproven as a cause of trouble.
+
+Left: if ExpressVPN's adapter stays Up while the VPN is disconnected, the line would show when it shouldn't. That couldn't be checked without turning Asher's VPN off. It's said once, on the OBS card, so the harm is small. **Held for Asher:** with the VPN off, press Test the stream and check the line isn't there.

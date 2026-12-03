@@ -191,6 +191,9 @@ internal sealed class StreamNightParts
 
     /// <summary>Measures the upload in Mbps (UploadCheck), or null when it couldn't.</summary>
     public Func<CancellationToken, Task<double?>> MeasureUpload { get; init; } = _ => Task.FromResult<double?>(null);
+
+    /// <summary>The VPN the laptop's internet goes through, or null (VpnCheck.Now; stream reliability phase 4).</summary>
+    public Func<string?> Vpn { get; init; } = () => null;
 }
 
 /// <summary>
@@ -1365,6 +1368,9 @@ internal sealed class StreamNightFlow
             return;
         }
 
+        // Phase 4 (3 Dec 2026): once a run, the stream going out through a VPN is said.
+        SayVpnOnce();
+
         var obs = _p.Obs();
         var status = obs?.Status ?? ObsStatus.Off;
 
@@ -2480,6 +2486,25 @@ internal sealed class StreamNightFlow
         return (stream, null);
     }
 
+    /// <summary>
+    /// Says once a run, on the OBS card and in the record, that the stream
+    /// goes out through a VPN (phase 4, VpnCheck). Asked when Go live or Test
+    /// the stream is pressed, so a VPN turned on later is caught next time.
+    /// </summary>
+    private void SayVpnOnce()
+    {
+        if (_vpnSaid || _p.Vpn() is not { } vpn)
+        {
+            return;
+        }
+
+        _vpnSaid = true;
+        _screen.SayObs(VpnCheck.Words(vpn));
+        StreamJournal.Note("The internet goes through a VPN: " + vpn + ".");
+    }
+
+    private bool _vpnSaid;
+
     public async Task TestTheStreamAsync(CancellationToken token)
     {
         if (!S.VideoEnabled || _p.Tonight() is not { } tonight)
@@ -2536,6 +2561,7 @@ internal sealed class StreamNightFlow
         var startedObs = false;
         var marked = -1;
         _screen.ShowTesting(true);
+        SayVpnOnce();
 
         // Bug hunt 29 #Y8: from here, so a Stop while OBS starts is seen too.
         using var stop = new CancellationTokenSource();

@@ -390,6 +390,7 @@ What each light says when it isn't green, and what to do.
 | "Getting ready to look for OBS on ..." | Nothing: it turns to "Connecting to OBS on ..." by itself in a moment. |
 | "OBS refused the password." | In OBS, **Tools → WebSocket Server Settings → Show Connect Info**, copy the **Server Password**, and paste it into **Server Password:** under **Advanced** in the **Camera and OBS** row (**Paste the password** opens it with the keyboard there), then press **Use this OBS**. On this laptop, tick **Find OBS on this laptop by itself**. |
 | "OBS isn't open on this laptop." | Press **Start OBS**. |
+| "The stream goes out through ExpressVPN. If YouTube stutters or gets no picture, turn the VPN off for race night." | Said once, when you press **Go live** or **Test the stream** with a VPN connected. A VPN adds a stop on the way to YouTube and often slows the upload. Turn it off for race night if the stream has trouble. |
 | "OBS isn't installed on this laptop." | Press **Get OBS**, install it, then press **Start OBS**. |
 | "Nothing is answering at ... OBS normally uses 4455." | Press **Use 4455**, or check the port in OBS. |
 | "Nothing is answering at ... Is OBS open ...?" | Open OBS, and tick **Enable WebSocket server** in **Tools → WebSocket Server Settings**. |
