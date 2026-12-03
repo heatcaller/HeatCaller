@@ -23,6 +23,7 @@ public class BoothReplayTests
     {
         SessionType = RaceSessionType.Race,
         StartedAtUtc = startedUtc,
+        TrackLayoutName = "Club layout",
         Results = Drivers.Select((t, i) => new SessionResultEntry
         {
             Position = i + 1,

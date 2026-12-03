@@ -237,7 +237,8 @@ internal static class BoothStories
         Func<string, string> nameOf,
         Func<string, int> linesTonight,
         Func<string, bool> namedThisRace,
-        Func<DateTime, DateTime> nightOf)
+        Func<DateTime, DateTime> nightOf,
+        Func<string, string, DateTime?>? pbCutoffFor = null)
     {
         var before = Races(history).Where(s => s.Id != race.Id && s.StartedAtUtc < race.StartedAtUtc).ToList();
         var lines = new List<BoothLine>();
@@ -269,10 +270,19 @@ internal static class BoothStories
         foreach (var result in race.Results.Where(r => r.Position > 3 && r.Transponder.Length > 0))
         {
             var name = nameOf(result.Transponder);
-            var previousBest = before
-                .SelectMany(s => s.Results)
-                .Where(r => string.Equals(r.Transponder, result.Transponder, StringComparison.OrdinalIgnoreCase) && r.FastLapMs > 0)
-                .Select(r => r.FastLapMs)
+            // WHY (2 Dec 2026, lookback review): the best was the lowest lap
+            // ever, on any layout and through a club's PB reset, so a new
+            // layout or a reset gave "a personal best" the PB page didn't
+            // show. Now: this layout only (none named, no PB line), and races
+            // at or before the driver's reset left out, as PaceHistory does.
+            var layout = race.TrackLayoutName?.Trim() ?? string.Empty;
+            var previousBest = layout.Length == 0 ? 0 : before
+                .Where(s => string.Equals(s.TrackLayoutName?.Trim(), layout, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(s => s.Results.Select(r => (Race: s, Result: r)))
+                .Where(x => string.Equals(x.Result.Transponder, result.Transponder, StringComparison.OrdinalIgnoreCase) && x.Result.FastLapMs > 0)
+                .Where(x => pbCutoffFor?.Invoke(x.Result.DriverName ?? string.Empty, x.Race.TrackLayoutName ?? string.Empty) is not { } cutoff
+                            || x.Race.StartedAtUtc > cutoff)
+                .Select(x => x.Result.FastLapMs)
                 .DefaultIfEmpty(0)
                 .Min();
             var raced = before.Any(s => PlaceIn(s, result.Transponder) is not null);

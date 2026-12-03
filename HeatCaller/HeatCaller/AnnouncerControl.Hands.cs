@@ -54,7 +54,8 @@ public sealed partial class AnnouncerControl
     /// <summary>Quiet, or Talk Again. Quiet stops everything being said now.</summary>
     internal void PressQuiet()
     {
-        if (_hands.PressQuiet() == HandsCut.Everything)
+        // Not in the countdown: the drivers start on its ticks (lookback, 2 Dec 2026).
+        if (_hands.PressQuiet() == HandsCut.Everything && BoothHands.MayCutTheSpeakers(_race.State))
         {
             _announcer.SilenceNow("Quiet");
         }
@@ -65,7 +66,7 @@ public sealed partial class AnnouncerControl
     /// <summary>You Take It, or I'm Back. I'm Back stops HeatCaller at once and says nothing.</summary>
     internal void PressYouTakeIt()
     {
-        if (_hands.PressYouTakeIt() == HandsCut.Everything)
+        if (_hands.PressYouTakeIt() == HandsCut.Everything && BoothHands.MayCutTheSpeakers(_race.State))
         {
             _announcer.SilenceNow("I'm back");
         }
@@ -144,7 +145,15 @@ public sealed partial class AnnouncerControl
 
         _booth.Corrected.Add(line.Key);
 
-        if (BoothCorrections.Correct(line.Key, line.Text, order, NameFor, fastest) is not { } correction)
+        // WHY (2 Dec 2026, lookback review): a correction is about the race
+        // still running - after the flag it "corrected" a mid-race gap with
+        // the finishing gap - and goes through the same checks as every other
+        // line of HeatCaller's: the booth's words and names checked by ear.
+        if (!BoothCorrections.MayCorrectIn(_race.State)
+            || BoothCorrections.Correct(line.Key, line.Text, order, NameFor, fastest) is not { } correction
+            || !BoothLineRules.MayUse(correction, JuniorIn(order.Select(c => c.Transponder)))
+            || (Ear is { } ear && BoothCard.NamesNotChecked(correction, order.Select(c => (c.Transponder, NameFor(c.Transponder))),
+                t => NameChecks.IsHeardRight(_profiles.Get(t), ear)).Count > 0))
         {
             StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [co-announcer] Correction: nothing to say - the line was right, or the cars have moved apart.");
             RefreshCorrection();

@@ -21,6 +21,8 @@ public class BoothCardsTests
     {
         SessionType = RaceSessionType.Race,
         StartedAtUtc = startedUtc,
+        // A personal best is on one layout (lookback, 2 Dec 2026).
+        TrackLayoutName = "Club layout",
         Results = finishOrder.Select((r, i) => new SessionResultEntry
         {
             Position = i + 1,
