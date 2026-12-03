@@ -245,6 +245,15 @@ public sealed class DriverProfile
     public NameHeardRight? NameHeard { get; set; }
 
     /// <summary>
+    /// What the driver's phone last said about how HeatCaller says their
+    /// name (co-announcer plan, phase 3c): right or not quite, for which
+    /// clip, and when. Null until they answer. Never counts as heard right:
+    /// a "not quite" on the name the room would hear now counts as not
+    /// checked until the desk marks it right again (NameClips.NotQuiteStands).
+    /// </summary>
+    public NameFamilySays? NameFamily { get; set; }
+
+    /// <summary>
     /// The driver's pronouns - "he/him", "she/her", "they/them", or their
     /// own - set under the Announcer name on their profile (21 Oct 2026).
     ///

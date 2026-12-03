@@ -1281,6 +1281,49 @@ desk kinds' limits; the laptop applies the voice picks on arrival and holds
 the names and notes for the desk. In `driver/inbox` it is
 `{id, b, k: "crew", v: "pin", f, at}` like any other ask.
 
+### Families confirm names (badge id; laptop side needs a token; 3 Dec 2026)
+
+`plans/co-announcer-plan.md`, phase 3c. The club's PC renders each
+checked-in driver's name as the room hears it and sends it here; the
+driver's own night plays it, and the family says whether it is right.
+
+```
+PUT    /api/v1/c/:club/name/:badge?key=<12 hex>   token; raw mp3 body -> {ok}
+GET    /api/v1/c/:club/names                      token; -> {ok, names: {"<badge>": "<key>"}}
+DELETE /api/v1/c/:club/name/:badge                token; -> {ok}   one badge's clip
+DELETE /api/v1/c/:club/names                      token; -> {ok}   every one of the club's
+GET    /c/:club/name/:id.mp3                      the clip; the 32-hex id is the credential
+```
+
+- The upload is refused (`403`) unless the club offers drivers their
+  nights. The badge is the 20-hex badge id, the key 12 lowercase hex (the
+  laptop's hash of the words and voice). The body is at most 256 KB and must
+  sniff as an mp3 (`looksLikeMp3`). One clip per badge: a new one replaces
+  the old, file and all, under a fresh random 32-hex id. One upload at a
+  time per club (`429`), sixty a minute per club, at most 500 badges a club
+  (`507`; a replacement always fits). An upload still arriving when nights
+  close or the club deletes everything keeps nothing (`410`).
+- The clip is served as `audio/mpeg`, `Cache-Control: private`,
+  `X-Robots-Tag: noindex`, and robots.txt disallows `/c/*/name/`. Nothing
+  lists them publicly.
+- The only place a link appears is `POST .../night` for that badge, as
+  `nameClip: {url: "/c/<club>/name/<id>.mp3", key}`, and only alongside
+  `asksOpen` (nights and asks open, the driver on tonight's check-in list).
+  Never on the `part: "live"` poll.
+- Deleted when nights close or the club deletes everything (with the race
+  clips), on `driver/forget` for those badges, and 7 days after upload by
+  the hourly sweep (hidden from the night answer, the listing and the
+  address the moment it is past its week, swept or not).
+- The phone answers with a `name` ask through `driver/ask`: `f` is
+  `{verdict: "right" | "notquite", key: "<12 hex>"}` and nothing else - any
+  other field refuses the whole ask (`400`), unlike other kinds, which drop
+  what they don't know. The badge is enough; it is a write kind, held to
+  the writes' room, and ten an hour per badge. In `driver/inbox` it is
+  `{id, b, k: "name", v: "badge" | "pin", f: {verdict, key}, at}`.
+
+Stored in `dataDir/.nameclips/<club>/<id>.mp3` beside `<id>.json`
+(`{id, badge, key, at}`), `src/nameclips.ts`.
+
 ### Push alerts (badge id)
 
 ```

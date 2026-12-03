@@ -100,11 +100,18 @@ internal static class NameChecks
     /// <param name="driver">The driver.</param>
     /// <param name="heard">The words the room would hear for them now - <see cref="HeardNow"/>.</param>
     /// <param name="voiceKey">The voice speaking now.</param>
+    /// <remarks>
+    /// WHY (3 Dec 2026, co-announcer plan phase 3c, after its lookback): a
+    /// family's "not quite" on the clip the room would hear, sent after the
+    /// desk's mark, takes the name back to not checked until the desk hears
+    /// it again - the room isn't told a name the family says is wrong.
+    /// </remarks>
     public static bool IsHeardRight(DriverProfile? driver, string heard, string voiceKey) =>
         driver?.NameHeard is { } mark
         && mark.Heard.Length > 0
         && string.Equals(mark.Heard, (heard ?? string.Empty).Trim(), StringComparison.Ordinal)
-        && string.Equals(mark.Voice, voiceKey ?? string.Empty, StringComparison.Ordinal);
+        && string.Equals(mark.Voice, voiceKey ?? string.Empty, StringComparison.Ordinal)
+        && !NameClips.NotQuiteStands(driver, NameClips.Key(heard ?? string.Empty, voiceKey ?? string.Empty));
 
     /// <summary>The words the room would hear for this driver now: their spoken name, through the ear.</summary>
     public static string HeardNow(DriverProfile driver, NameEar ear) =>

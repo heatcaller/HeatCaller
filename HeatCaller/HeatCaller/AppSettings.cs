@@ -1820,6 +1820,19 @@ public sealed class AppSettings
     public bool DriversPickCrew { get; set; }
 
     /// <summary>
+    /// Drivers can hear how HeatCaller says their name on their own night
+    /// page, and say "That's right" or "Not quite" (co-announcer plan, phase
+    /// 3c). Off by default.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, Asher: "Start the next phase and move from phase to
+    /// phase without seeking approval"): it puts a clip of a named driver's
+    /// name on the relay, so - like every driver-phone feature - an update
+    /// doesn't get to turn it on for a club.
+    /// </remarks>
+    public bool DriversCheckTheirName { get; set; }
+
+    /// <summary>
     /// The voices the club has hidden from drivers, as DriverCrew.KeyOf keys
     /// - a cloned voice of a real person, say. The announcer's and the
     /// co-hosts' are hidden without being on here.

@@ -261,6 +261,7 @@ The list has these columns:
 | **What the announcer says** | The words handed to the voice: the announcer name when there is one, otherwise the driver name, otherwise the transponder. It's the same name the race calls use, not a second opinion on it. |
 | **Spelling set** | "Yes" when there's something in that driver's **Announcer name:** box. It means somebody has had a go at this driver, not that the spelling differs from their real name. |
 | **Heard right** | "Yes" when the name, as it is now and in the voice the club uses now, has been heard and marked with **That's Right**. |
+| **Family says** | What the driver or their family answered on their phone about this name, when the club lets drivers hear how their name is said: "Right" or "Not quite". Empty when they haven't answered, or answered about an old spelling or voice. See [How my name is said](../online/driver-requests.md#how-my-name-is-said). |
 
 Under the list, a line says what is being read, word for word — "Saying: Zhock" — and "Nothing read yet." before you've started. Under that, a count reads like "40 drivers - 3 with a spelling set."
 
@@ -271,6 +272,7 @@ A few things worth knowing:
 - **Say the Next One** follows the order on screen and goes back to the top at the end, so clicking a column heading to re-sort changes the order you walk — sort on **Spelling set** to go through the ones already respelled.
 - The window changes nothing on a profile except the **That's Right** mark. It's the ear, not the editor: the fixes are made on the driver's profile.
 - The **Announcer screen** shows how many of tonight's names haven't been checked yet, for example "4 names not checked yet. Check them now." Click it to open this window on tonight's drivers. It goes once every name tonight is checked.
+- A "Not quite" in **Family says** takes the name back to not heard right, even when you'd marked it, until you listen again and click **That's Right**. Sort on **Family says** to find them.
 - If you hear nothing from **Say It** or from **Hear It**, the club's voice isn't set up yet or can't be reached. See [Voice announcements](../announcer/voice.md).
 
 !!! tip

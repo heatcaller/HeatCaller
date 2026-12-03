@@ -503,6 +503,8 @@ Before ask-by-voice is built (phase 0b), run one race night with a person at a s
 | **3c. Families confirm names** | The relay's driver page name check | No (relay change, deploy) | Families can confirm; "Not quite" reaches the director |
 | **4. Later** | An ElevenLabs Agent for a chat mode between races; pronunciation dictionaries | Maybe Agents | - |
 
+**Phases 2 to 3c status (3 Dec 2026): built and on `next`.** Phase 2: #435-#439. Phase 2b: #440. Phases 3 and 3b: #441, after the brain moved to Haiku 5.5 (#434); their lookback is #442. Phase 3c: #443, with the lookback of its build in the same pull request. Each phase had a fresh review of its plan and of its build, and the full suite passed before each merge (13,549 tests at 3c). Not yet proven on real hardware: the earpiece, the mic and its talk detection, Windows recognition in a noisy room, a live ElevenLabs talkback token and socket, and the name page on a real phone. Phase 4 is not built.
+
 **Phase 1, in the order it is built** (2 Dec 2026, Asher: "start phase 1"). Each step is its own pull request into `next`, with its tests:
 
 1. **`BoothRoles`**: the run of show (section 4) as a pure rule. *Built on `claude/2.0-booth`.*
@@ -601,6 +603,46 @@ What is built without anything new on the PC, and what waits for Asher:
 **Phase 3b: the on-air throw** (opt-in, off by default): "HeatCaller, ..." plus a question, heard through 2b, with the mic ignored while HeatCaller plays. Also "HeatCaller, you take it" by voice.
 
 **Phase 3c: families confirm names**: on the relay's driver page, the name played in the co-announcer's voice, with "That's right" or "Not quite" and how it sounds. "Not quite" reaches the director's list. Checked against `plans/children-privacy-and-ip-plan.md`, built with the relay kit, and deployed to `heatcaller-relay-next`.
+
+**Phase 3c, the detailed plan (3 Dec 2026, revised after its lookback).** Explored against the code first: `clips.ts` and `crewsamples.ts` (audio already sent to the relay), `driverasks.ts` (asks from a driver's phone), the details card in `pages.ts`, `DriverAskContracts.cs`, `DriverRequests.Garage.cs` (`FileWaitingWrites`), `NameChecks.cs`, `NameCheckForm.cs`, `AnnouncementService.Synthesis.cs` (`RenderLineAsync`), and the children's privacy plan. A fresh reviewer read the first draft; what it changed is marked *(lookback)*.
+
+*What the family hears.* One short clip per driver: the words the room hears now (`NameAsTheRoomHearsIt(SpokenName)`), rendered in the room's own voice for that driver, the way **Say It** on **Check Names** says it: the cloud voice for an adult, Kokoro on this PC for a junior while **Offline voices for juniors** is on, Kokoro when Kokoro is the voice chosen. *(lookback: the draft used Kokoro for everyone, so a family could approve a voice the room never hears.)* A line Kokoro only stood in for isn't the room's voice, so no clip is made then. Clips are rendered only while no race is running, one at a time, and kept on this PC by key, so a name is rendered once.
+
+*The clip key.* 12 hex characters of SHA-256 over the spoken words and `NameChecks.VoiceKey` (the voice the room hears). The phone sends it back with the answer, and the laptop drops an answer whose key isn't the driver's key now. A respelling or a new voice therefore makes old answers stale, which matches section 10.
+
+*What a family's answer does.* It informs the desk and never counts as checked by ear: a family's yes never unlocks a name for the room.
+- The driver's profile keeps the family's last answer: right or not quite, the key and when (`NameFamilySays`). It goes in **Export this driver's data**.
+- A family **Not quite** on the current key, newer than the desk's own heard-right mark, counts as not checked until the desk marks it right again *(lookback)*: so the room doesn't hear a name the family says is wrong.
+- **Check Names** shows it in a "Family says" column: "Right" or "Not quite". A not-quite name shows as not heard right; clicking the column heading sorts on it (built 3 Dec 2026: no forced sort, so Say the Next One keeps the roster order).
+- The Announcer window's name reminder counts them.
+- An answer on an old key isn't shown.
+
+*No free text from the phone (lookback, alternative A).* The draft let **Not quite** send "how it sounds" as a new free-text field. Instead **Not quite** opens the details sheet the phone already has, on the part with the announcer name, where the family can write how it sounds. That reuses the PIN, the juniors' rules (no free text from under-13s, privacy plan 2.1) and the desk's approval, with nothing new to check.
+
+*Relay.*
+- **`nameclips.ts`, a store like `crewsamples.ts`.**
+  - Upload: `PUT /api/v1/c/<club>/name/<badge>?key=<12 hex>`, a raw mp3 of 256 KB at most (`looksLikeMp3`), with the publish token, only while the club offers drivers their nights. One clip per badge; a new one replaces the old.
+  - `GET /api/v1/c/<club>/names` answers `{ok, names: {badge: key}}`, so the laptop sends only what is missing or changed. `DELETE /api/v1/c/<club>/name/<badge>` and `DELETE /api/v1/c/<club>/names` take them away (the club's tick turned off).
+  - Stored under a fresh random id in a dot folder beside the clips, served at `/c/<club>/name/<id>.mp3` with `Cache-Control: private` and `X-Robots-Tag: noindex`; robots.txt disallows `/c/*/name/`. The link is the credential, and nothing lists them.
+  - Its own rate limiter; the guards clips have (one upload at a time per club, a cap per club, the wipe counter so an upload racing a wipe can't survive it).
+  - The only place the link appears is the badge-gated night answer, as `nameClip: {url, key}`, and only where that answer already allows asks (the driver is checked in).
+  - Deleted: when nights close or the club deletes everything, on "Forget this driver", and 7 days after upload, by the hourly sweep.
+- **A new ask kind, `name`.** Fields `verdict` (`right` or `notquite`) and `key` (12 hex) only. A write kind (`DRIVER_WRITE_KINDS`): the laptop applies it by itself, since it changes nothing anyone hears. The badge is enough, like the garage writes. At most 10 an hour per badge.
+
+*App.*
+- **`NameClips.cs` (pure).** `Key(spoken, voiceKey)`, `ToSend(drivers, held)`, `ToRemove(drivers, held)`, `Counts(answer, keyNow, markedRightUtc)`.
+- **`MainForm.NameClips.cs`.** Every few minutes, with the club's tick on and relay nights open: renders and uploads clips for tonight's checked-in drivers with badges that are missing or changed; never while a race is running; one at a time; a console line and a skip when the voice can't render. With the tick off, it asks the relay to drop them all.
+- **The tick.** "Let families check how names are said" beside the relay's driver-night settings, off by default (`FamilyNameCheck`).
+- **Answers.** `DriverAsk.Name` in `IsWrite`, `FileWaitingWrites` (its own case and `CanApply`), `WriteWords`, and the phone's kind words. It is saved as a profile copy, as **Keep on** saves.
+- **`NameChecks`.** `IsHeardRight` is false while `Counts` says a family's not-quite stands.
+
+*Phone (relay kit).* In the details card, under "How you're called", a block "Your name, as HeatCaller says it": a Play button that makes its `<audio>` only when tapped, **That's right** and **Not quite**. **Not quite** sends the answer and opens the details sheet on the announcer name. After either: "Thanks - the desk will see that." Shown only when the night answer carries `nameClip`.
+
+*Privacy.* New rows in `security-and-privacy.md`'s table and the Terms' Part 2 retention schedule (the clip: 7 days; the family's answer: on the driver's profile, on the club's PC). The DPIA gets the clip. Counsel flag: a verdict tapped from an under-13's badge.
+
+*Tests.* App: the key and staleness, what to send and remove, a not-quite blocking the room until the desk marks it right, filing the answer. Relay: the upload route (token, nights open, the mp3 check, replace, size and club caps), the listing and deletes, the night answer carrying the clip only for its own badge and only when checked in, deletion on forget, on close and after 7 days, the ask kind's checks, robots, and the page block rendered.
+
+*Not doing.* Recording audio from the phone (section 9.2: a confirmation, not a recording). Letting a family's yes unlock a name for the room. Family links, which carry no badge and stay read-only. The existing under-13 announcer-name gap is fixed separately (privacy plan 2.1).
 
 ## 14. Lookback (1 Dec 2026, first draft)
 

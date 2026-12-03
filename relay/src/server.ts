@@ -53,6 +53,17 @@ import {
   type CrewSampleVault,
 } from "./crewsamples.js";
 import {
+  NAME_CLIP_BADGE,
+  NAME_CLIP_ID,
+  NAME_CLIP_KEY,
+  NAME_CLIP_MAX_BYTES,
+  NAME_CLIP_MAX_PER_CLUB,
+  nameClipsHeld,
+  nameClipStale,
+  type NameClipMeta,
+  type NameClipVault,
+} from "./nameclips.js";
+import {
   askFieldsFrom,
   askRefOf,
   asDriverAsk,
@@ -1189,6 +1200,12 @@ export interface RelayOptions {
    */
   readonly crewSamples?: CrewSampleVault | undefined;
   /**
+   * Each driver's name as HeatCaller says it, rendered on the club's PC for
+   * the family to check (3 Dec 2026, co-announcer plan phase 3c) - see
+   * nameclips.ts. Absent, the relay keeps none and says so.
+   */
+  readonly nameClips?: NameClipVault | undefined;
+  /**
    * Copyright takedowns of one item (23 Nov 2026) - see takedown.ts. Absent
    * means nothing is ever taken down, which is every test that predates it.
    */
@@ -1356,6 +1373,21 @@ export class Relay {
   private readonly clips: ClipVault | undefined;
   /** Crew voice samples - see crewsamples.ts (19 Nov 2026). */
   private readonly crewSamples: CrewSampleVault | undefined;
+  /** Drivers' names as HeatCaller says them - see nameclips.ts (3 Dec 2026). */
+  private readonly nameClips: NameClipVault | undefined;
+  /** One laptop sending name clips, per club - see receiveNameClip. */
+  private readonly nameClipUploads: Limiter;
+  /**
+   * How many times each club's name clips have been wiped - nights closing,
+   * Delete everything, or the laptop taking them all away. Their own count,
+   * not clipWipes: the laptop taking its name clips away must not throw
+   * away a race clip that is on its way.
+   */
+  private readonly nameClipWipes = new Map<string, number>();
+  /** The clubs with a name clip being read right now: one at a time per club. */
+  private readonly nameClipUploadsInFlight = new Set<string>();
+  /** Name ("is this how your name is said?") answers from one badge, per club: ten an hour. */
+  private readonly askNames: Limiter;
   /** What is taken down after a copyright notice, per club - see takedown.ts and takedownsOf. */
   private readonly takedowns: TakedownBook | undefined;
   private readonly push: PushService | undefined;
@@ -1680,6 +1712,7 @@ export class Relay {
     // 22 Oct 2026, driver experience: clips and drivers' asks. See the fields.
     this.clips = options.clips;
     this.crewSamples = options.crewSamples;
+    this.nameClips = options.nameClips;
     this.takedowns = options.takedowns;
     this.push = options.push;
     // What the checks learnt is kept in the club's private "videocheck"
@@ -1707,6 +1740,16 @@ export class Relay {
     this.askPerDriver = new Limiter(6, 60 * 60 * 1000, () => this.now().getTime());
     this.askQueries = new Limiter(3, 60 * 60 * 1000, () => this.now().getTime());
     this.askWrites = new Limiter(120, 60 * 60 * 1000, () => this.now().getTime());
+    // WHY (3 Dec 2026, Asher: "Start the next phase and move from phase to
+    // phase without seeking approval"; co-announcer plan phase 3c): a name
+    // answer is a write, so askWrites' hundred and twenty would let one
+    // badge flip right / not quite all evening and bury the desk's Check
+    // Names column in noise. Ten an hour is far more than an honest family
+    // taps, and the laptop only keeps the last one anyway.
+    this.askNames = new Limiter(10, 60 * 60 * 1000, () => this.now().getTime());
+    // The laptop sends one name at a time, each rendered first, so sixty a
+    // minute is only ever reached by something that isn't the laptop.
+    this.nameClipUploads = new Limiter(60, 60 * 1000, () => this.now().getTime());
     this.photoUploads = new Limiter(30, 60 * 60 * 1000, () => this.now().getTime());
     this.pushBroadcasts = new Limiter(PUSH_BROADCASTS_PER_HOUR, 60 * 60 * 1000, () => this.now().getTime());
     this.nightLiveReads = new Limiter(1200, 60 * 1000, () => this.now().getTime());
@@ -2570,6 +2613,9 @@ export class Relay {
     // now only drivers' clips.
     const sweep = (): void => {
       void this.sweepClips().catch(() => 0);
+      // Drivers' name clips past their week (3 Dec 2026, co-announcer plan
+      // phase 3c) - see sweepNameClips.
+      void this.sweepNameClips().catch(() => 0);
     };
     const firstSweep = setTimeout(sweep, 60_000);
     const hourlySweep = setInterval(sweep, 60 * 60 * 1000);
@@ -2938,6 +2984,14 @@ export class Relay {
           return;
         }
 
+        // A driver's name as HeatCaller says it (3 Dec 2026, co-announcer
+        // plan phase 3c) - named by 128 random bits, offered only in that
+        // driver's own night answer. See nameclips.ts.
+        if (tenant !== undefined && segments.length === 4 && segments[2] === "name") {
+          await this.nameClipFile(request, response, tenant.club, segments[3] as string);
+          return;
+        }
+
         if (tenant !== undefined && segments.length === 5 && segments[2] === "results" && segments[4] === "card.png") {
           // A shared card's picture shows the podium: kept out of image
           // search when the race names a junior (15 Nov 2026).
@@ -3296,6 +3350,31 @@ export class Relay {
 
     if (method === "GET" && rest.length === 3 && rest[0] === "crew" && rest[1] === "sample") {
       await this.sendCrewSample(response, club, rest[2] as string);
+      return;
+    }
+
+    // Drivers' names as HeatCaller says them (3 Dec 2026, co-announcer plan
+    // phase 3c) - see nameclips.ts. The laptop sends, lists and takes them
+    // away with its token; a phone only ever plays one, by the address its
+    // own night answer gave it. The relay's one PUT: the clip replaces
+    // whatever that badge had.
+    if (method === "PUT" && rest.length === 2 && rest[0] === "name") {
+      await this.receiveNameClip(request, response, club, rest[1] as string, parsed.query);
+      return;
+    }
+
+    if (method === "GET" && rest.length === 1 && rest[0] === "names") {
+      await this.listNameClips(request, response, club);
+      return;
+    }
+
+    if (method === "DELETE" && rest.length === 2 && rest[0] === "name") {
+      await this.deleteNameClips(request, response, club, rest[1] as string);
+      return;
+    }
+
+    if (method === "DELETE" && rest.length === 1 && rest[0] === "names") {
+      await this.deleteNameClips(request, response, club, undefined);
       return;
     }
 
@@ -8575,6 +8654,13 @@ export class Relay {
     // dropped; whole, it carries the document's one voice list as crew.voices.
     const me = checkin === undefined || meEntry === undefined ? {} : { me: { ...meEntryForPhone(meEntry, meDoc?.crewVoices ?? []), pin: hasRacerPin(checkin, id) } };
     const queriesOff = checkin !== undefined && await this.resultQueriesOffFor(club);
+    // WHY (3 Dec 2026, Asher: "Start the next phase and move from phase to
+    // phase without seeking approval"; co-announcer plan phase 3c): their
+    // name as HeatCaller says it, for the family to check - this badge's
+    // clip only, and only where they could send the answer (askGateOf: the
+    // same gate as asksOpen), so the link is never handed to a phone that
+    // could do nothing with it.
+    const nameClip = checkin === undefined ? undefined : await this.nameClipOf(club, id);
 
     // Whether this driver is a junior (15 Nov 2026, children's privacy 2.6),
     // so their phone forgets their sign-in after 30 days: from their crew in
@@ -8592,6 +8678,7 @@ export class Relay {
       ...liveField,
       ...me,
       ...(checkin !== undefined ? { asksOpen: true } : {}),
+      ...(nameClip !== undefined ? { nameClip } : {}),
       // I'm coming to the next race night, with no check-in tonight (12 Nov 2026) - see comingGateOf.
       ...(checkin === undefined && await this.comingGateOf(club, id) ? { comingOpen: true } : {}),
       ...(queriesOff ? { queriesOff: true } : {}),
@@ -8954,6 +9041,327 @@ export class Relay {
     sendBody(response, 200, "audio/mpeg", clip, "public, max-age=86400");
   }
 
+  // --------------------------------------------------- drivers' name clips
+
+  /**
+   * A driver's name as HeatCaller says it, from the laptop (3 Dec 2026,
+   * co-announcer plan phase 3c): PUT .../name/<badge>?key=<12 hex>, the
+   * mp3 as the body. Only while the club offers drivers their nights. One
+   * per badge: a new one replaces the old, file and all. See nameclips.ts.
+   *
+   * WHY (3 Dec 2026, Asher: "Start the next phase and move from phase to
+   * phase without seeking approval"; co-announcer plan phase 3c): a family
+   * can only say a name is right if they hear it the way the room does,
+   * and the laptop is the only place that voice is. The guards are the
+   * race clips' own (receiveClip), since this is the same thing - a named
+   * driver's audio on a relay - only smaller: one upload at a time per club,
+   * a limit, a cap per club, and the wipe counter, so an upload still
+   * arriving when nights close or the club deletes everything keeps nothing.
+   */
+  private async receiveNameClip(
+    request: IncomingMessage,
+    response: ServerResponse,
+    club: string,
+    rawBadge: string,
+    query: URLSearchParams,
+  ): Promise<void> {
+    const who = this.authorise(request, club);
+
+    if (who === "no-token" || who === "wrong-club") {
+      await discardRest(request, response);
+      sendJson(response, who === "no-token" ? 401 : 403, { ok: false, error: who === "no-token" ? "A publish token is required." : "That token does not belong to this club." });
+      return;
+    }
+
+    const vault = this.nameClips;
+
+    if (vault === undefined) {
+      await discardRest(request, response);
+      sendJson(response, 404, { ok: false, error: "This relay does not keep drivers' name clips." });
+      return;
+    }
+
+    // Taken before the switch is read, as receiveClip does: a close that
+    // lands after this moves it, and one that landed before is seen below.
+    const wipesAtStart = this.nameClipWipes.get(club) ?? 0;
+
+    if (!(await this.nightsOpenFor(club))) {
+      await discardRest(request, response);
+      sendJson(response, 403, { ok: false, error: "This club is not offering drivers their own night, so how their names are said is not shared." });
+      return;
+    }
+
+    if (this.nameClipUploadsInFlight.has(club)) {
+      await discardRest(request, response);
+      sendJson(response, 429, { ok: false, error: "Still taking the last name. Send the next when that one is done." });
+      return;
+    }
+
+    if (this.nameClipUploads.blocked(club)) {
+      await discardRest(request, response);
+      sendJson(response, 429, { ok: false, error: "Too many names at once. Try again in a minute." });
+      return;
+    }
+
+    this.nameClipUploads.hit(club);
+
+    const badge = rawBadge.toLowerCase();
+    const key = query.get("key") ?? "";
+
+    if (!NAME_CLIP_BADGE.test(badge) || !NAME_CLIP_KEY.test(key)) {
+      await discardRest(request, response);
+      sendJson(response, 400, { ok: false, error: "That name clip's details could not be read." });
+      return;
+    }
+
+    const declared = Number(request.headers["content-length"] ?? "0");
+
+    if (Number.isFinite(declared) && declared > NAME_CLIP_MAX_BYTES) {
+      await discardRest(request, response);
+      sendJson(response, 413, { ok: false, error: "That name clip is too big." });
+      return;
+    }
+
+    this.nameClipUploadsInFlight.add(club);
+    let bytes: Buffer | "too-big" | "unreadable";
+
+    try {
+      bytes = await readRawBody(request, response, NAME_CLIP_MAX_BYTES);
+    } finally {
+      this.nameClipUploadsInFlight.delete(club);
+    }
+
+    if (bytes === "too-big") {
+      sendJson(response, 413, { ok: false, error: "That name clip is too big." });
+      return;
+    }
+
+    if (bytes === "unreadable" || !looksLikeMp3(bytes)) {
+      sendJson(response, 400, { ok: false, error: "That is not an mp3." });
+      return;
+    }
+
+    const body = bytes;
+    const meta: NameClipMeta = { id: randomBytes(16).toString("hex"), badge, key, at: this.now().toISOString() };
+
+    const kept = await this.withLock(`${club}|nameclips`, async () => {
+      // Nights closed, or the club deleted everything, while this was on
+      // its way: keep none of it.
+      if ((this.nameClipWipes.get(club) ?? 0) !== wipesAtStart || !(await this.nightsOpenFor(club))) {
+        return "wiped" as const;
+      }
+
+      const held = await vault.list(club);
+      const now = this.now().getTime();
+
+      // Past their week: gone now, rather than at the next sweep, so they
+      // never count against the cap.
+      for (const old of held.filter((c) => nameClipStale(c, now))) {
+        await vault.remove(club, old.id);
+      }
+
+      const live = held.filter((c) => !nameClipStale(c, now));
+      const others = new Set(live.filter((c) => c.badge !== badge).map((c) => c.badge));
+
+      // A replacement never counts against the cap; a new badge does.
+      if (others.size >= NAME_CLIP_MAX_PER_CLUB) {
+        return "full" as const;
+      }
+
+      await vault.put(club, meta, body);
+
+      // The badge's old clip, file and all, once the new one is safely down.
+      for (const old of live.filter((c) => c.badge === badge && c.id !== meta.id)) {
+        await vault.remove(club, old.id);
+      }
+
+      return "kept" as const;
+    });
+
+    if (kept === "wiped") {
+      sendJson(response, 410, { ok: false, error: "The club closed drivers' nights, or deleted what it had published, while this name was on its way." });
+      return;
+    }
+
+    if (kept === "full") {
+      sendJson(response, 507, { ok: false, error: "This club has as many name clips as it can keep." });
+      return;
+    }
+
+    sendJson(response, 200, { ok: true });
+  }
+
+  /** Which badges have a name clip here, and its key - so the laptop sends only what is missing or changed. */
+  private async listNameClips(request: IncomingMessage, response: ServerResponse, club: string): Promise<void> {
+    const who = this.authorise(request, club);
+
+    if (who === "no-token" || who === "wrong-club") {
+      sendJson(response, who === "no-token" ? 401 : 403, { ok: false, error: who === "no-token" ? "A publish token is required." : "That token does not belong to this club." });
+      return;
+    }
+
+    if (this.nameClips === undefined) {
+      sendJson(response, 404, { ok: false, error: "This relay does not keep drivers' name clips." });
+      return;
+    }
+
+    const held = nameClipsHeld(await this.nameClips.list(club).catch(() => [] as NameClipMeta[]), this.now().getTime());
+    const names: Record<string, string> = {};
+
+    for (const [badge, clip] of [...held.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      names[badge] = clip.key;
+    }
+
+    sendJson(response, 200, { ok: true, names });
+  }
+
+  /**
+   * One badge's name clip taken away, or (badge undefined) every one of the
+   * club's - when the club turns "Let families check how names are said"
+   * off. Idempotent: one already gone is not an error.
+   */
+  private async deleteNameClips(request: IncomingMessage, response: ServerResponse, club: string, rawBadge: string | undefined): Promise<void> {
+    const who = this.authorise(request, club);
+
+    if (who === "no-token" || who === "wrong-club") {
+      sendJson(response, who === "no-token" ? 401 : 403, { ok: false, error: who === "no-token" ? "A publish token is required." : "That token does not belong to this club." });
+      return;
+    }
+
+    if (this.nameClips === undefined) {
+      sendJson(response, 404, { ok: false, error: "This relay does not keep drivers' name clips." });
+      return;
+    }
+
+    if (rawBadge === undefined) {
+      await this.wipeNameClips(club);
+      sendJson(response, 200, { ok: true });
+      return;
+    }
+
+    const badge = rawBadge.toLowerCase();
+
+    if (!NAME_CLIP_BADGE.test(badge)) {
+      sendJson(response, 400, { ok: false, error: "That is not a badge code." });
+      return;
+    }
+
+    await this.removeNameClipsOf(club, new Set([badge]));
+    sendJson(response, 200, { ok: true });
+  }
+
+  /** These badges' name clips, gone. Answers how many went. */
+  private async removeNameClipsOf(club: string, badges: ReadonlySet<string>): Promise<number> {
+    const vault = this.nameClips;
+
+    if (vault === undefined || badges.size === 0) {
+      return 0;
+    }
+
+    return this.withLock(`${club}|nameclips`, async () => {
+      let removed = 0;
+
+      for (const clip of await vault.list(club).catch(() => [] as NameClipMeta[])) {
+        if (badges.has(clip.badge)) {
+          await vault.remove(club, clip.id).catch(() => undefined);
+          removed++;
+        }
+      }
+
+      return removed;
+    });
+  }
+
+  /**
+   * Every one of a club's name clips, gone - nights closing, the club
+   * deleting everything, or the laptop's own "take them all away". Moves
+   * the wipe count first, so an upload already on its way keeps nothing.
+   */
+  private async wipeNameClips(club: string): Promise<void> {
+    this.nameClipWipes.set(club, (this.nameClipWipes.get(club) ?? 0) + 1);
+    const vault = this.nameClips;
+
+    if (vault !== undefined) {
+      await this.withLock(`${club}|nameclips`, () => vault.removeClub(club).catch(() => {}));
+    }
+  }
+
+  /**
+   * Deletes every club's name clips past their week (3 Dec 2026,
+   * co-announcer plan phase 3c). On the hourly timers (see listen()), and
+   * public so a test can run it after moving the clock.
+   */
+  async sweepNameClips(): Promise<number> {
+    const vault = this.nameClips;
+
+    if (vault === undefined) {
+      return 0;
+    }
+
+    let dropped = 0;
+
+    for (const club of await vault.listClubs().catch(() => [] as string[])) {
+      if (!isValidClubId(club)) {
+        continue;
+      }
+
+      await this.withLock(`${club}|nameclips`, async () => {
+        const now = this.now().getTime();
+
+        for (const old of (await vault.list(club)).filter((c) => nameClipStale(c, now))) {
+          await vault.remove(club, old.id);
+          dropped += 1;
+        }
+      }).catch(() => {});
+    }
+
+    return dropped;
+  }
+
+  /** This badge's name clip for its own night answer, when there is one still within its week. */
+  private async nameClipOf(club: string, badge: string): Promise<{ url: string; key: string } | undefined> {
+    if (this.nameClips === undefined) {
+      return undefined;
+    }
+
+    const clip = nameClipsHeld(await this.nameClips.list(club).catch(() => [] as NameClipMeta[]), this.now().getTime()).get(badge);
+    return clip === undefined ? undefined : { url: `/c/${club}/name/${clip.id}.mp3`, key: clip.key };
+  }
+
+  /**
+   * A name clip's bytes, to the Play button on that driver's own night.
+   * The address is the credential (128 random bits, offered only in the
+   * badge-gated night answer), so it is private to the browser's cache and
+   * kept out of search engines, as robots.txt says too.
+   */
+  private async nameClipFile(request: IncomingMessage, response: ServerResponse, club: string, file: string): Promise<void> {
+    const address = `${club}|${clientAddress(request)}`;
+
+    if (this.clipReads.blocked(address)) {
+      sendJson(response, 429, { ok: false, error: "Too many requests. Wait a minute and try again." });
+      return;
+    }
+
+    this.clipReads.hit(address);
+
+    const id = file.endsWith(".mp3") ? file.slice(0, -4).toLowerCase() : "";
+    const vault = this.nameClips;
+    const meta = vault !== undefined && NAME_CLIP_ID.test(id) ? await vault.meta(club, id).catch(() => undefined) : undefined;
+    // Past its week it is gone, swept or not; and never while nights are closed.
+    const bytes = vault !== undefined && meta !== undefined && !nameClipStale(meta, this.now().getTime()) && (await this.nightsOpenFor(club))
+      ? await vault.read(club, id).catch(() => undefined)
+      : undefined;
+
+    response.setHeader("x-robots-tag", "noindex");
+
+    if (bytes === undefined) {
+      sendJson(response, 404, { ok: false, error: "That name clip has gone." });
+      return;
+    }
+
+    sendBody(response, 200, "audio/mpeg", bytes, "private");
+  }
+
   /** Every one of a club's clips, gone - when nights close or the club is deleted. Anything on its way keeps nothing. */
   private async wipeClips(club: string): Promise<void> {
     this.clipWipes.set(club, (this.clipWipes.get(club) ?? 0) + 1);
@@ -8962,6 +9370,13 @@ export class Relay {
     if (vault !== undefined) {
       await this.withLock(`${club}|clips`, () => vault.removeClub(club).catch(() => {}));
     }
+
+    // WHY (3 Dec 2026, Asher: "Start the next phase and move from phase to
+    // phase without seeking approval"; co-announcer plan phase 3c): drivers'
+    // name clips go with their race clips - both are a named driver's audio,
+    // kept only while the club offers drivers their nights, so nights
+    // closing and Delete everything (the two callers) take them too.
+    await this.wipeNameClips(club);
 
     // And any taken down after a copyright notice and held for a restore
     // (23 Nov 2026, takedown.ts): nights closing takes every clip.
@@ -9358,6 +9773,13 @@ export class Relay {
     const badge = `${club}|${id}`;
     const limiter = write ? this.askWrites : this.askPerDriver;
 
+    // A name answer has ten an hour of its own (3 Dec 2026, co-announcer
+    // plan phase 3c) - see askNames - on top of the writes' limit.
+    if (kind === "name" && this.askNames.blocked(badge)) {
+      sendJson(response, 429, { ok: false, error: "That is a lot of answers in one hour - wait a little, or tell the desk." });
+      return;
+    }
+
     if (limiter.blocked(badge) || (kind === "query" && this.askQueries.blocked(badge))) {
       sendJson(response, 429, {
         ok: false,
@@ -9370,6 +9792,10 @@ export class Relay {
 
     if (kind === "query") {
       this.askQueries.hit(badge);
+    }
+
+    if (kind === "name") {
+      this.askNames.hit(badge);
     }
 
     const at = this.now();
@@ -9610,6 +10036,12 @@ export class Relay {
       // Theirs held after a copyright takedown too (23 Nov 2026, takedown.ts).
       removed += await this.takedowns?.forgetHeldClips(club, (meta) => !badges.has(meta.driver)).catch(() => 0) ?? 0;
     }
+
+    // WHY (3 Dec 2026, Asher: "Start the next phase and move from phase to
+    // phase without seeking approval"; co-announcer plan phase 3c): their
+    // name as HeatCaller says it is their name, spoken - forgetting the
+    // driver forgets it too, not a week later.
+    removed += await this.removeNameClipsOf(club, badges).catch(() => 0);
 
     this.log(`[forget] "${club}": a driver forgotten (${removed} item${removed === 1 ? "" : "s"} removed).`);
     sendJson(response, 200, { ok: true, removed });
@@ -13228,6 +13660,12 @@ const BASE_HEADERS: Readonly<Record<string, string>> = Object.freeze({
  * Nothing here answers this. A method no route in the relay takes at all -
  * PUT, PATCH and the like - is a 405 naming the ones it does, as HTTP asks,
  * rather than a 404 that says the address is wrong when it is the method.
+ *
+ * WHY PUT STAYS OFF THE ALLOW LIST (3 Dec 2026, Asher: "Start the next
+ * phase and move from phase to phase without seeking approval"; co-announcer
+ * plan phase 3c): one laptop-only route takes PUT now (a driver's name clip,
+ * .../name/<badge>), and it is matched before this. Everywhere else PUT is
+ * still not taken, so the 405 and its list stay as they were.
  */
 function noRoute(response: ServerResponse, method: string): void {
   if (method !== "GET" && method !== "POST" && method !== "DELETE") {

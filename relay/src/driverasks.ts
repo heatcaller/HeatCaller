@@ -15,7 +15,10 @@
  *   setup     a setup sheet, or the short five-part log;
  *   crew      their own Team Principal and Technical Lead (a made-up name
  *             and a voice each) and three broadcast notes - personal PIN
- *             only (15 Nov 2026, plans/driver-crew-plan.md).
+ *             only (15 Nov 2026, plans/driver-crew-plan.md);
+ *   name      "that's right" or "not quite" about the clip of their name
+ *             as HeatCaller says it, and the clip's key - nothing typed
+ *             (3 Dec 2026, co-announcer plan phase 3c).
  *
  * NOTHING HERE CHANGES ANYTHING. The relay holds each ask until the laptop
  * collects it (driver/inbox, then driver/collected - the notes shape). The
@@ -99,7 +102,12 @@ export const ASK_OBJECT_ID = /^[0-9a-f]{32}$/;
  * waits there for the desk while the club wants to OK swaps, so the relay
  * has nothing to tell apart: all three are writes, with the writes' room.
  */
-export const DRIVER_WRITE_KINDS: readonly DriverAskKind[] = ["pack", "packedit", "car", "setup", "coming", "post", "swap", "cover"];
+//
+// "name" joined them on 3 Dec 2026 (co-announcer plan phase 3c): a family
+// saying the clip of the driver's name, as HeatCaller says it, is right or
+// not quite. The laptop files it by itself because it changes nothing
+// anyone hears - it only informs the desk (Check Names' "Family says").
+export const DRIVER_WRITE_KINDS: readonly DriverAskKind[] = ["pack", "packedit", "car", "setup", "coming", "post", "swap", "cover", "name"];
 
 /** Whether a kind is one the laptop applies by itself. */
 export function isWriteKind(kind: string): boolean {
@@ -171,9 +179,18 @@ const EMAIL = /^[^\s@<>()",;:\\[\]]+@[^\s@<>()",;:\\[\]]+\.[^\s@<>()",;:\\[\]]+$
 // three short broadcast notes. Behind the personal PIN, and for the desk:
 // the laptop applies the voice picks on arrival and holds the text for the
 // desk to check (crewAskFrom, at the foot of this file).
-export type DriverAskKind = "details" | "pack" | "query" | "setup" | "packedit" | "car" | "late" | "skip" | "coming" | "post" | "swap" | "cover" | "videooff" | "videohide" | "crew";
+// "name" (3 Dec 2026, co-announcer plan phase 3c): "that's right" or "not
+// quite" about the clip of their name as HeatCaller says it - a verdict and
+// the clip's key, nothing typed. A write (DRIVER_WRITE_KINDS).
+export type DriverAskKind = "details" | "pack" | "query" | "setup" | "packedit" | "car" | "late" | "skip" | "coming" | "post" | "swap" | "cover" | "videooff" | "videohide" | "crew" | "name";
 
-export const DRIVER_ASK_KINDS: readonly DriverAskKind[] = ["details", "pack", "query", "setup", "packedit", "car", "late", "skip", "coming", "post", "swap", "cover", "videooff", "videohide", "crew"];
+export const DRIVER_ASK_KINDS: readonly DriverAskKind[] = ["details", "pack", "query", "setup", "packedit", "car", "late", "skip", "coming", "post", "swap", "cover", "videooff", "videohide", "crew", "name"];
+
+/** A "name" ask's clip key: the laptop's 12 lowercase hex (NameClips.Key), as the night answer's nameClip carried it. */
+export const ASK_NAME_KEY = /^[0-9a-f]{12}$/;
+
+/** A "name" ask's verdict. */
+export const ASK_NAME_VERDICTS: readonly string[] = ["right", "notquite"];
 
 /** The longest note a "late" or "skip" can carry. */
 export const ASK_MAX_RACE_NOTE = 120;
@@ -393,6 +410,30 @@ export function askFieldsFrom(kind: string, f: unknown, withPin: boolean, junior
     }
 
     return { ok: true, f: { round, to } };
+  }
+
+  // WHY (3 Dec 2026, Asher: "Start the next phase and move from phase to
+  // phase without seeking approval"; co-announcer plan phase 3c): the plan's
+  // lookback took free text off the phone for this ("how it sounds" would
+  // have been a child's words with no desk in between), so a name answer is
+  // a verdict and the clip's key and NOTHING ELSE. Every other kind drops a
+  // field it does not know; this one refuses the whole ask instead, so a
+  // phone that tries to carry words along is told no rather than quietly
+  // half-heard. "Not quite" sends the family to the details sheet, where
+  // the desk checks what they type.
+  if (kind === "name") {
+    if (Object.keys(input).some((name) => name !== "verdict" && name !== "key")) {
+      return refuse(400, "That request could not be read.");
+    }
+
+    const verdict = input["verdict"];
+    const key = input["key"];
+
+    if (typeof verdict !== "string" || !ASK_NAME_VERDICTS.includes(verdict) || typeof key !== "string" || !ASK_NAME_KEY.test(key)) {
+      return refuse(400, "That request could not be read.");
+    }
+
+    return { ok: true, f: { verdict, key } };
   }
 
   if (kind === "cover") {

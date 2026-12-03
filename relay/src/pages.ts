@@ -18692,6 +18692,8 @@ function take(body) {
   asksOpen = !!body && body.asksOpen === true;
   comingOpen = !!body && body.comingOpen === true;
   queriesOff = !!body && body.queriesOff === true;
+  // Their name as HeatCaller says it (3 Dec 2026, co-announcer plan phase 3c).
+  nameClip = ownNameClip(body && body.nameClip);
 }
 
 // ---- asking the desk
@@ -18820,6 +18822,7 @@ function kindWords(kind) {
   if (kind === 'videooff') return 'Video in the wrong place';
   if (kind === 'videohide') return 'Hide a race video';
   if (kind === 'crew') return 'Your crew';
+  if (kind === 'name') return 'How your name sounds';
   return 'Request';
 }
 
@@ -18983,7 +18986,8 @@ function refreshAsks() {
   // Whether the live card is up is in the key: it holds the pack box while
   // it is, and Your details takes the box back when it goes. The asks'
   // states are in it too, so "Waiting for the desk" goes when they answer.
-  const key = JSON.stringify([asksOpen, me, !!live, ydAskStates()]);
+  // The name clip too (3 Dec 2026): one that arrives on a later read draws.
+  const key = JSON.stringify([asksOpen, me, !!live, ydAskStates(), nameClip]);
   if (key === asksKey) return;
   // With the form in Me's sheet there is no typing here to protect: this
   // card only says what the desk has, and the sheet is not touched. One
@@ -19051,6 +19055,8 @@ function drawAsks(message) {
   }
 
   sec.appendChild(el('p', 'when', 'Ask the timing desk to change how you are called and shown. Nothing changes until the desk checks it.'));
+  const nameBlock = ydNameBlock();
+  if (nameBlock) sec.appendChild(nameBlock);
   const change = el('details', 'yd-change');
   change.open = view.details || !!message;
   change.addEventListener('toggle', () => { view.details = change.open; });
@@ -19131,6 +19137,9 @@ function ydSummary() {
   // A junior's about line is online only once a parent agreed (15 Nov 2026):
   // until then the laptop says only that there is one.
   line(called, 'About you', cleanText(me.about) || (me.aboutSet === true ? 'Set at the desk' : ''), 'Nothing yet', wait(['about']), 'wait');
+  // Under How you're called (3 Dec 2026, co-announcer plan phase 3c).
+  const nameBlock = ydNameBlock();
+  if (nameBlock) wrap.appendChild(nameBlock);
 
   const mail = group('Email');
   line(mail, 'On file', typeof me.email === 'string' ? cleanText(me.email) : '', 'None on file', wait(['email']), 'wait');
@@ -19147,6 +19156,116 @@ function ydSummary() {
     line(crew, 'Tech lead', crewLine('tech'), "Club's own", wait(['tName', 'tSay', 'tVoice']), 'wait');
   }
   return wrap;
+}
+
+// ---- their name, as HeatCaller says it
+//
+// WHY (3 Dec 2026, Asher: "Start the next phase and move from phase to
+// phase without seeking approval"; co-announcer plan phase 3c): the desk
+// can't tell when the room hears a child's name said wrong, and the family
+// can. The club's PC renders the name the way the room hears it; here they
+// play it and say That's right or Not quite. Nothing is typed here - Not
+// quite opens the details sheet on the announcer name, where the desk
+// checks what they write. Shown only when the night answer carries the
+// clip, which the relay gives only where asks are open.
+
+// The clip off the night answer, or null: only this club's own address
+// (a 32-hex id) and a 12-hex key, as ownClip checks a race clip.
+let nameClip = null;
+// The clip key this page has answered, so a redraw keeps the thanks.
+let nameAnswered = '';
+let nameAudio = null;
+
+function ownNameClip(c) {
+  if (!c || typeof c !== 'object') return null;
+  const at = /^\\/c\\/([a-z0-9-]+)\\/name\\/[0-9a-f]{32}\\.mp3$/.exec(typeof c.url === 'string' ? c.url : '');
+  if (at === null || at[1] !== CLUB || typeof c.key !== 'string' || !/^[0-9a-f]{12}$/.test(c.key)) return null;
+  return { url: c.url, key: c.key };
+}
+
+function nameStopAudio() {
+  if (!nameAudio) return;
+  try { if (typeof nameAudio.pause === 'function') nameAudio.pause(); } catch (e) { /* already stopped */ }
+  if (nameAudio.parentNode) nameAudio.parentNode.removeChild(nameAudio);
+  nameAudio = null;
+}
+
+function ydNameBlock() {
+  if (!nameClip) return null;
+  const clip = nameClip;
+  const g = el('div', 'yd-grp yd-name');
+  g.appendChild(el('h4', '', 'Your name, as HeatCaller says it'));
+
+  const row = el('div', 'yd-vrow');
+  row.appendChild(el('p', 'when', 'Play it, then tell the desk if it sounds right.'));
+  // The <audio> is made here, on the tap, and not before, as the crew's
+  // Play does: nothing is fetched until they ask to hear it.
+  const play = tapButton('Play', 'yd-play', () => {
+    nameStopAudio();
+    const a = document.createElement('audio');
+    a.src = clip.url;
+    nameAudio = a;
+    g.appendChild(a);
+    try {
+      const p = typeof a.play === 'function' ? a.play() : null;
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (e) { /* the phone would not play it */ }
+  });
+  play.setAttribute('aria-label', 'Play your name as HeatCaller says it');
+  row.appendChild(play);
+  g.appendChild(row);
+
+  const said = el('p', 'yd-said', '');
+  said.setAttribute('role', 'status');
+
+  if (nameAnswered === clip.key) {
+    said.textContent = 'Thanks - the desk will see that.';
+    g.appendChild(said);
+    return g;
+  }
+
+  let busy = false;
+  const right = tapButton("That's right", 'go', () => answer('right'));
+  const notQuite = tapButton('Not quite', 'go quiet', () => answer('notquite'));
+  g.appendChild(right);
+  g.appendChild(notQuite);
+  g.appendChild(said);
+
+  async function answer(verdict) {
+    if (busy) return;
+    busy = true;
+    right.disabled = true;
+    notQuite.disabled = true;
+    said.textContent = 'Sending\\u2026';
+    const got = await sendAsk('name', { verdict: verdict, key: clip.key });
+    busy = false;
+
+    if (!got.ok) {
+      right.disabled = false;
+      notQuite.disabled = false;
+      said.textContent = got.words;
+      return;
+    }
+
+    nameAnswered = clip.key;
+    right.hidden = true;
+    notQuite.hidden = true;
+    said.textContent = 'Thanks - the desk will see that.';
+
+    // Not quite: on to the details sheet, on the part with the announcer
+    // name, where they can write how it is said.
+    if (verdict === 'notquite') {
+      view.ydTab = 'called';
+      if (ydSheetCan()) {
+        ydOpenSheet('');
+      } else {
+        view.details = true;
+        drawAsks('');
+      }
+    }
+  }
+
+  return g;
 }
 
 // ---- the sheet

@@ -67,7 +67,11 @@ public sealed class NameCheckForm : Form
     /// types the real name into that box has still had a go at this driver,
     /// and the column exists to show which ones have been looked at.
     /// </param>
-    public sealed record NameToCheck(string Transponder, string DriverName, string Spoken, bool Respelled, bool HeardRight = false)
+    /// <param name="FamilySays">
+    /// What the driver's phone said about the clip the room would hear now:
+    /// "Right", "Not quite", or empty (3 Dec 2026, co-announcer plan phase 3c).
+    /// </param>
+    public sealed record NameToCheck(string Transponder, string DriverName, string Spoken, bool Respelled, bool HeardRight = false, string FamilySays = "")
     {
         /// <summary>
         /// Who the row is about. A driver with no name at all is shown by
@@ -141,7 +145,8 @@ public sealed class NameCheckForm : Form
                 driver.DriverName?.Trim() ?? string.Empty,
                 spoken,
                 !string.IsNullOrWhiteSpace(driver.AnnouncerName),
-                ear is not null && NameChecks.IsHeardRight(driver, ear)));
+                ear is not null && NameChecks.IsHeardRight(driver, ear),
+                ear is null ? string.Empty : NameClips.Words(driver, NameClips.KeyNow(driver, ear))));
         }
 
         return rows;
@@ -273,6 +278,10 @@ public sealed class NameCheckForm : Form
         if (_btnRight is not null)
         {
             _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "heard", HeaderText = "Heard right", FillWeight = 40 });
+
+            // What the driver's phone said about the clip (3 Dec 2026, phase
+            // 3c). A "Not quite" leaves Heard right empty until you mark it.
+            _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "family", HeaderText = "Family says", FillWeight = 40 });
         }
 
         // Reading a name is the obvious thing to do to a row, so the obvious
@@ -450,7 +459,7 @@ public sealed class NameCheckForm : Form
             // list it came from (the bug RacerPinsForm's Tag exists for).
             var index = _btnRight is null
                 ? _grid.Rows.Add(row.Who, row.Spoken, row.Respelled ? "Yes" : string.Empty)
-                : _grid.Rows.Add(row.Who, row.Spoken, row.Respelled ? "Yes" : string.Empty, IsHeardRight(row) ? "Yes" : string.Empty);
+                : _grid.Rows.Add(row.Who, row.Spoken, row.Respelled ? "Yes" : string.Empty, IsHeardRight(row) ? "Yes" : string.Empty, row.FamilySays);
             _grid.Rows[index].Tag = row;
         }
 
