@@ -83,8 +83,30 @@ export interface BrainConfig {
  * voice - its register, how long its sentences run - is a product
  * decision, and a model that changed under a club mid-season would change
  * how their race nights sound without anyone choosing that.
+ *
+ * WHY (2 Dec 2026, Asher: "Start the next phase and move from phase to
+ * phase without seeking approval"; co-announcer plan section 3 and phase 3
+ * step 1): moved from Claude Haiku 4.5 to Claude Haiku 5.5. It costs a tenth
+ * as much ($0.10 / $0.50 per million tokens against $1 / $5). Haiku 5.5
+ * refuses a temperature, so anthropicWriter doesn't send it one. A relay
+ * whose config still names Haiku 4.5 keeps it, with the request it always
+ * had (see anthropicRequest).
  */
-export const BRAIN_DEFAULT_MODEL = "claude-haiku-4-5-20251001";
+export const BRAIN_DEFAULT_MODEL = "claude-haiku-5-5";
+
+/**
+ * How hard the model thinks before writing. Low: a race line is phrasing,
+ * not reasoning (the facts are worked out before the brain is asked), and
+ * a line that arrives late is not said at all. See the plan, section 3.
+ */
+export const BRAIN_EFFORT = "low";
+
+/**
+ * Room for thinking on top of the line's own token cap. Haiku 5.5 may think
+ * even at low effort, and its thinking counts against max_tokens: a cap
+ * sized only for the line could be spent before a word of it was written.
+ */
+export const BRAIN_THINKING_ROOM = 1024;
 
 /**
  * 1,000 lines a month (raised from 400 on 19 Oct 2026). The commentary
@@ -437,7 +459,9 @@ export class BrainService {
       // Roughly four tokens to three words, rounded up and given room:
       // the cap is a safety net against a model that will not stop, not
       // the length being asked for - the prompt asks for that in words.
-      const maxTokens = Math.ceil(words * 2) + 40;
+      // Raised by a third on 2 Dec 2026: Haiku 5.5 counts the same text as
+      // about 30% more tokens, so the old cap would cut a line short.
+      const maxTokens = Math.ceil(words * 2.6) + 40;
 
       const answer = await (this.writeFn as WriteFn)(system, prompt, maxTokens, temperature);
       const line = (typeof answer === "string" ? answer : answer.text).trim();
@@ -749,6 +773,8 @@ export function brainTopUpPath(dataDir: string, club: string): string {
  * Relay.brainWrite).
  */
 export function anthropicWriter(apiKey: string, model: string, timeoutMs = 20_000): WriteFn {
+  // The temperature is sent only to a model older than Claude 5: Haiku 5.5
+  // answers 400 to it. See anthropicRequest.
   return async (system, user, maxTokens, temperature) => {
     const give = AbortSignal.timeout(timeoutMs);
 
@@ -762,13 +788,7 @@ export function anthropicWriter(apiKey: string, model: string, timeoutMs = 20_00
           "x-api-key": apiKey,
           "anthropic-version": "2023-06-01",
         },
-        body: JSON.stringify({
-          model,
-          max_tokens: maxTokens,
-          temperature,
-          system,
-          messages: [{ role: "user", content: user }],
-        }),
+        body: JSON.stringify(anthropicRequest(model, system, user, maxTokens, temperature)),
         signal: give,
       });
     } catch (error) {
@@ -790,8 +810,24 @@ export function anthropicWriter(apiKey: string, model: string, timeoutMs = 20_00
     }
 
     const payload = (await response.json().catch(() => null)) as
-      | { content?: { type?: string; text?: string }[]; usage?: { input_tokens?: unknown; output_tokens?: unknown } }
+      | {
+          content?: { type?: string; text?: string }[];
+          stop_reason?: unknown;
+          usage?: {
+            input_tokens?: unknown;
+            output_tokens?: unknown;
+            cache_creation_input_tokens?: unknown;
+            cache_read_input_tokens?: unknown;
+          };
+        }
       | null;
+
+    // Haiku 5.5 can decline a request (a 200 with stop_reason "refusal").
+    // Not worth retrying: the same facts would be declined again, and the
+    // app's own model writes the line instead.
+    if (payload?.stop_reason === "refusal") {
+      throw new BrainUpstreamError("the model declined to write this line", false);
+    }
 
     const text = (payload?.content ?? [])
       .filter((part) => part?.type === "text" && typeof part.text === "string")
@@ -804,13 +840,56 @@ export function anthropicWriter(apiKey: string, model: string, timeoutMs = 20_00
     }
 
     // What the line cost, as Anthropic counted it - for the usage log.
-    const input = payload?.usage?.input_tokens;
-    const output = payload?.usage?.output_tokens;
+    // input_tokens leaves out any part read from or written to the cache,
+    // which come back on their own; all three are what the model read.
+    const cached = (n: unknown): number => (typeof n === "number" ? n : 0);
+    const usage = payload?.usage;
+    const input =
+      typeof usage?.input_tokens === "number"
+        ? usage.input_tokens + cached(usage.cache_creation_input_tokens) + cached(usage.cache_read_input_tokens)
+        : undefined;
+    const output = usage?.output_tokens;
 
     return typeof input === "number" && typeof output === "number"
       ? { text, inputTokens: input, outputTokens: output }
       : { text };
   };
+}
+
+/**
+ * Whether a model is from the Claude 5 family, which takes an effort level,
+ * may think before it writes, and refuses a temperature. Older models
+ * (Haiku 4.5, still named in a relay config written before 2 Dec 2026) are
+ * the other way round: they answer 400 to an effort level, so they are sent
+ * exactly what they were sent before.
+ */
+export function isClaude5(model: string): boolean {
+  return /^(?:anthropic\.)?claude-(?:haiku|sonnet|opus|fable|mythos)-5(?:[-.@]|$)/i.test(model.trim());
+}
+
+/**
+ * The Messages API request for one line.
+ *
+ * A Claude 5 model gets no temperature (it refuses one), low effort, and
+ * room for thinking. An older model gets the request it always had, with
+ * its temperature. No prompt caching: the app's system prompt ends with
+ * tonight's worn phrases and the race's terms, which change from line to
+ * line, so a cached copy would never be read again and each line would pay
+ * the cache-write premium instead. Caching waits for a prompt whose fixed
+ * part arrives apart from what changes (co-announcer plan, phase 3 step 3).
+ */
+export function anthropicRequest(
+  model: string,
+  system: string,
+  user: string,
+  maxTokens: number,
+  temperature: number,
+): Record<string, unknown> {
+  const messages = [{ role: "user", content: user }];
+
+  return isClaude5(model)
+    ? { model, max_tokens: maxTokens + BRAIN_THINKING_ROOM, output_config: { effort: BRAIN_EFFORT }, system, messages }
+    : { model, max_tokens: maxTokens, temperature, system, messages };
 }
 
 /** Reads the brain block of the config, and refuses to start rather than starting wrong. */

@@ -1193,7 +1193,7 @@ nothing came of it, so a failure costs a club nothing. A count file that
 will not read refuses the line rather than granting a fresh allowance. Two
 lines at once per club, no more.
 
-The model is pinned (`claude-haiku-4-5-20251001`), not floated on an alias.
+The model is pinned (`claude-haiku-5-5`, Claude Haiku 5.5 since 2 Dec 2026), not floated on an alias.
 How a club's race nights sound is a product decision, and a model that
 changed underneath them mid-season would change it without anyone choosing
 that.
@@ -1863,7 +1863,7 @@ commentary request, for the relay admin app's charts, in
 
 ```
 {"at":"2026-10-24T20:00:01.000Z","club":"acme-rc","meter":"voice","kind":"shared","units":11,"outcome":"ok","ms":812,"voice":"clubhouse","model":"eleven_flash_v2_5","cached":false}
-{"at":"2026-10-24T20:00:09.000Z","club":"acme-rc","meter":"commentary","kind":"line","units":1,"outcome":"ok","ms":1403,"model":"claude-haiku-4-5-20251001","words":40,"in":512,"out":41}
+{"at":"2026-10-24T20:00:09.000Z","club":"acme-rc","meter":"commentary","kind":"line","units":1,"outcome":"ok","ms":1403,"model":"claude-haiku-5-5","words":40,"in":512,"out":41}
 ```
 
 - `units` is what it cost the club: characters sent to ElevenLabs (0 for a
