@@ -539,6 +539,69 @@ Still open, for Asher or for later:
 - Practice and qualifying order by best lap, and the booth doesn't allow for it.
 - The after-the-flag 45 seconds run from the checkered, not from when the last car is in.
 
+**Phases 2 to 3c, in the order they are built** (2 Dec 2026, Asher: "Start the next phase and move from phase to phase without seeking approval ... perform a look back when done"). Each step is its own pull request into `next`, with its tests. Phase 4 is "Later" and isn't built. The full suite (and the relay's, when it changed) runs at the end of each phase.
+
+Phases 0 and 0b never ran. Every *spike* above is still open, and section 12 has no targets yet. So each "done when" below is proved on replays and fakes, and still has to be proved on a real track.
+
+What is built without anything new on the PC, and what waits for Asher:
+- **Talk detection.** It is built behind a seam, with a detector of its own (voice-band energy over a moving noise floor). The Silero model drops in once Asher says yes to downloading it (file, source and size listed in the lookback).
+- **Local speech to text.** It uses Windows' own recognizer (`System.Speech`, already in the app) with a grammar of tonight's names and race words, so nothing has to be downloaded. A Whisper model is a later swap behind the same seam.
+- **Scribe and the Haiku 5.5 brain** need the keys on `heatcaller-relay-next`, which aren't set. They are tested against fakes until then.
+
+**Phase 2: mic, ear and auto-Hold**
+1. **`TalkTurns`** (pure): frames in; out come talking or quiet, a breath pause (0.7 s), "quiet again" (1.5 s), and a continuous-talk limit that lets go (fail-open). The detector sits behind `ITalkDetector`, and frames come from `IMicSource`, so tests need no sound device.
+2. **The mic**: an input picker and a mic mode (headset, mixer aux send, mixer main mix), a level and "listening" mark on the Announcer window, and letting go when the mic is unplugged. All off by default.
+3. **Turn-taking**:
+   - The voice queue waits while the human talks. Flags, the countdown, the finish call and the start sequence are never held, a newly queued one breaks the wait, and the wait has a limit.
+   - The music and crowd duck.
+   - Mic hold is a reason of its own and never releases the director's Hold.
+   - Cut-in is off by default, and the mic is ignored while HeatCaller plays unless the club says the mic can't hear the PA.
+   - `MaySpeak` needs the human quiet.
+   - The replay harness gets a scripted human-talk track and a playback delay.
+4. **The ear**:
+   - A second output chosen by device id. It is refused when missing or when it is the PA's output, and never falls back to the default.
+   - Kokoro renders the ear's lines on an output of its own, outside `AudioBus`, Listen, the stream, screens and Play Again.
+   - Ear nudges come at breath pauses: the name first, at most one every 8 s, never in the silent phases.
+   - A warning when the ear and the mic are the same Bluetooth device.
+5. The user guide and release notes.
+
+**Phase 2b: knowing what the human said** (opt-in)
+1. **`HeardWords`** (pure), behind an `ITranscriber` seam:
+   - names the human said count as named;
+   - a line the human just covered is dropped;
+   - the human's slips (a wrong place or name) go to the card;
+   - "the winner is named" comes from the human's words.
+   
+   Also here: the keep-the-transcript option (not kept, or kept for the night), the listening mark, and the junior switch.
+2. **Windows speech** behind the seam, with a grammar of tonight's names and race words, run on the mic's frames.
+3. The user guide and release notes.
+
+**Phase 3: ask by talkback**
+1. **The brain to Haiku 5.5** (relay), with no `temperature`, as its own change with its own tests. The relay is deployed to `heatcaller-relay-next`. Found while building it (2 Dec 2026):
+   - Both relay configs (`relay.config.json` here and on main) name `claude-haiku-4-5-20251001`, which answers 400 to an effort level. So a Claude 5 model gets the new request (no temperature, effort low, room for thinking), and an older one gets the old request. The deployed relays stay on Haiku 4.5 until Asher changes `brain.model` and sets the config again.
+   - No caching for commentary lines. The app's system prompt ends with tonight's worn phrases and the race's terms, which change from line to line, so a cached copy would never be read again. Caching comes with the ask endpoint (step 3), whose rules are fixed.
+2. **The ask chain, text in** (pure, then the window):
+   - `AskShortcuts` for the five common questions;
+   - the lookups;
+   - the name matcher with a confidence;
+   - follow-ups for 30 s;
+   - the number and name checks;
+   - the answer to the room or the ear;
+   - failure lines.
+   
+   A box on the Announcer window takes a typed question, so it works before any mic.
+3. **The relay's ask**: the brain picks lookups as tools, the app works out the facts, and the brain writes one line from them.
+4. **Talkback**:
+   - Hold F15 (or the button) to ask.
+   - Scribe realtime gets a single-use token minted by the relay, keyterms from this heat and the next (no junior names when the juniors switch says so), and a commit on release.
+   - Offline, it falls back to Windows speech for the fast path.
+   - Only the headset path is built; feeding the PA mic through the laptop is deferred.
+5. The user guide and release notes.
+
+**Phase 3b: the on-air throw** (opt-in, off by default): "HeatCaller, ..." plus a question, heard through 2b, with the mic ignored while HeatCaller plays. Also "HeatCaller, you take it" by voice.
+
+**Phase 3c: families confirm names**: on the relay's driver page, the name played in the co-announcer's voice, with "That's right" or "Not quite" and how it sounds. "Not quite" reaches the director's list. Checked against `plans/children-privacy-and-ip-plan.md`, built with the relay kit, and deployed to `heatcaller-relay-next`.
+
 ## 14. Lookback (1 Dec 2026, first draft)
 
 - Every file, class and line cited was looked up with `git grep`.
