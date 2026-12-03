@@ -145,6 +145,15 @@ public static class BoothRoles
     /// </summary>
     public static readonly TimeSpan AfterFlagLength = TimeSpan.FromSeconds(45);
 
+    /// <summary>
+    /// Without a mic to hear the human name the winner, it counts as named
+    /// this long after the leader crosses the line (plan section 4).
+    /// </summary>
+    public static readonly TimeSpan WinnerNamedWithoutMicAfter = TimeSpan.FromSeconds(5);
+
+    /// <summary>Whether the winner counts as named, with no mic: 5 s after the leader crossed the line.</summary>
+    public static bool WinnerNamedWithoutMic(TimeSpan sinceLeaderFinished) => sinceLeaderFinished >= WinnerNamedWithoutMicAfter;
+
     /// <summary>Which part of the race this is, from the booth's side.</summary>
     public static BoothPhase PhaseOf(BoothMoment now)
     {
