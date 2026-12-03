@@ -58,6 +58,15 @@ internal sealed class BoothLive
     /// <summary>Keys of the lines HeatCaller said to the room on its own this race (BoothRoomLines).</summary>
     public HashSet<string> RoomSaid { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The lines HeatCaller said to the room on its own this race, with their keys, for Correction.</summary>
+    public List<(string Key, string Text)> RoomLines { get; } = new();
+
+    /// <summary>The keys corrected this race: a line is corrected once at most.</summary>
+    public HashSet<string> Corrected { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>How many corrections HeatCaller has said tonight (BoothCorrections.IsAFault).</summary>
+    public int CorrectionsTonight { get; set; }
+
     /// <summary>When HeatCaller last spoke to the room, by Say It or on its own.</summary>
     public DateTime? LastRoomLineUtc { get; set; }
 
@@ -89,6 +98,8 @@ internal sealed class BoothLive
         _finishSeenUtc = null;
         Rested.Clear();
         RoomSaid.Clear();
+        RoomLines.Clear();
+        Corrected.Clear();
         Showing = null;
     }
 
@@ -163,6 +174,7 @@ internal sealed class BoothLive
         DateTime nowUtc)
     {
         _recent.RemoveAll(n => n.IsStale(nowUtc));
+
 
         // Cars moving up outside the top two: the far side.
         foreach (var car in order)
@@ -281,6 +293,7 @@ internal sealed class BoothLive
         UsedTonight.Clear();
         LinesTonight.Clear();
         IntroducedTonight = false;
+        CorrectionsTonight = 0;
     }
 
     /// <summary>For each driver, the drivers in this field they have never finished ahead of in at least three races together.</summary>

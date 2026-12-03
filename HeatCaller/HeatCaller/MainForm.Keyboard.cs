@@ -39,6 +39,14 @@ public partial class MainForm
             return true;
         }
 
+        // F13 Quiet, F14 You Take It / I'm Back (2 Dec 2026, co-announcer
+        // step 6): a three-button pad works from any page, as a kill switch
+        // must. The Announcer window takes them itself when it has the focus.
+        if (_announcerControl?.HandsKey(keyData) == true)
+        {
+            return true;
+        }
+
         // F10, Hold Talk (31 Oct 2026). Here rather than in KeyDown: Windows
         // gives F10 to the menu bar, so it arrives as a system key that
         // KeyDown would see only after the menu had taken the focus. On Race

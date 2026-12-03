@@ -110,6 +110,18 @@ internal static partial class StatWords
         };
     }
 
+    /// <summary>
+    /// A lap time with its article: "a six point one oh", "an eighteen point
+    /// eight two" (2 Dec 2026, replay harness: it said "a eighteen").
+    /// </summary>
+    public static string ALapTime(long ms)
+    {
+        var words = LapTime(ms);
+        return words.StartsWith("eight", StringComparison.Ordinal) || words.StartsWith("eleven", StringComparison.Ordinal)
+            ? $"an {words}"
+            : $"a {words}";
+    }
+
     /// <summary>How long a line takes to say, at <see cref="WordsPerSecond"/>.</summary>
     public static TimeSpan SpokenLength(string? line) =>
         TimeSpan.FromSeconds(Words(line) / WordsPerSecond);

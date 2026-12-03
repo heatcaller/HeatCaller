@@ -511,7 +511,9 @@ public sealed partial class AnnouncerControl : UserControl
         var talk = new Section("Talking points");
 
         talk.AddFill(_lstTalkingPoints, LeastTalkingPointsHeight);
-        talk.Add(new ButtonBar().With(btnClear), gapBelow: 0);
+        // Correction beside Clear Points (2 Dec 2026, co-announcer step 6):
+        // for a line HeatCaller said, picked in the feed.
+        talk.Add(new ButtonBar().With(btnClear, BuildCorrection()), gapBelow: 0);
 
         var spotlight = new Section("Spotlight");
 
