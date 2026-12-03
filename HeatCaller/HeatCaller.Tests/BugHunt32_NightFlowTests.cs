@@ -17,6 +17,10 @@ namespace HeatCaller.Tests;
 ///    and no Stream ended line;
 /// N6 Go live after OBS gave up keeps Be right back on;
 /// N7 tonight's most-watching figure outlives a restart, also after Stop.
+/// Lookback NL1 the end a Stop waited for (YouTube still starting) is said on
+///    both cards; NL2 a Stop during a test YouTube never cleared ("Test
+///    anyway?", or signed out with tonight's broadcast saved) makes no claim
+///    that nothing went out, and signed in ends tonight's broadcast on YouTube.
 /// </summary>
 public sealed class BugHunt32_NightFlowTests : IDisposable
 {
@@ -354,9 +358,11 @@ public sealed class BugHunt32_NightFlowTests : IDisposable
     private sealed class Screen : IStreamNightScreen
     {
         public List<string> Questions { get; } = new();
-        public void SayLive(string words) { }
+        public List<string> Live { get; } = new();
+        public List<string> YouTube { get; } = new();
+        public void SayLive(string words) { lock (Live) { Live.Add(words); } }
         public void SayObs(string words) { }
-        public void SayYouTube(string words) { }
+        public void SayYouTube(string words) { lock (YouTube) { YouTube.Add(words); } }
         public bool Confirm(string question, string title) { lock (Questions) { Questions.Add(question); } return true; }
         public (string Server, string Key)? AskForClubStreamKey() => null;
         public void ShowStreamKey(string server, string key) { }
@@ -522,5 +528,193 @@ public sealed class BugHunt32_NightFlowTests : IDisposable
 
         // The next race night starts again.
         Assert.Null(again.PeakViewersTonight(tonightLocal.AddDays(1)));
+    }
+
+    // ================================================================ Lookback NL1: the end Stop waited for is said
+
+    private StreamNightFlow SignedInFlow(Screen screen, bool signedIn = true) => new(new StreamNightParts
+    {
+        Settings = new AppSettings { VideoEnabled = true, YouTubeReusableStreamId = "stream-1" },
+        Obs = () => null,
+        Tonight = () => _tonight,
+        YouTube = () => new YouTubeLive(_http, new FakeAccess()),
+        SignedIn = () => signedIn,
+        Plan = Plan,
+        NightStore = () => _store,
+        PeakNotePath = () => _data.PathOf("youtube-peak.txt"),
+        UtcNow = () => _clock.Utc,
+        PageAnswers = (_, _) => Task.FromResult(true),
+        Delay = (wait, token) => Task.Delay(TimeSpan.FromMilliseconds(5), token),
+        Post = action => action(),
+    }, screen);
+
+    private readonly StreamTonight _tonight = new();
+
+    [Theory]
+    [InlineData("complete")]
+    [InlineData("live")]
+    public async Task BugHunt32_NL1_The_end_stop_waited_for_is_said(string then)
+    {
+        var night = await WaitingNightAsync();
+        var lifeCycle = "liveStarting";
+        var completed = false;
+        _google.On(IsGetById, _ => FakeGoogle.Json(Items(BroadcastJson("b1", completed ? "complete" : lifeCycle, Title, "stream-1"))));
+        _google.On(IsTransition, _ =>
+        {
+            if (lifeCycle != "live")
+            {
+                return FakeGoogle.Json(FakeGoogle.Error(403, "invalidTransition"), HttpStatusCode.Forbidden);
+            }
+
+            completed = true;
+            return FakeGoogle.Json(BroadcastJson("b1", "complete", Title, "stream-1"));
+        });
+
+        Assert.False(await night.StopAsync(CancellationToken.None));
+        Assert.True(night.EndsOnceStarted);
+
+        // YouTube finishes starting it (HeatCaller ends it), or ends it itself.
+        lifeCycle = then;
+
+        for (var i = 0; i < 30 && night.State != YouTubeNightState.Ended; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            await night.TickAsync(CancellationToken.None);
+        }
+
+        // Before: Ended with no words, so the promise to end it stayed up all night.
+        Assert.Equal(YouTubeNightState.Ended, night.State);
+        Assert.Equal(YouTubeNight.EndedOnceStartedWords, night.Words);
+        Assert.False(night.EndsOnceStarted);
+    }
+
+    [Fact]
+    public void BugHunt32_NL1_The_going_live_card_swaps_the_promise_for_the_end()
+    {
+        var stop = YouTubeNight.StillStartingWords + " OBS's stream stopped.";
+        Assert.Equal(YouTubeNight.EndedOnceStartedWords + " OBS's stream stopped.", StreamNightRules.LiveWordsOnceEnded(stop, YouTubeNight.EndedOnceStartedWords));
+        Assert.Null(StreamNightRules.LiveWordsOnceEnded("Something else.", YouTubeNight.EndedOnceStartedWords));
+        Assert.Null(StreamNightRules.LiveWordsOnceEnded(stop, YouTubeWords.SomethingElse));
+    }
+
+    [Fact]
+    public async Task BugHunt32_NL1_Both_cards_say_the_end_after_a_stop_youtube_was_still_starting()
+    {
+        var screen = new Screen();
+        var flow = SignedInFlow(screen);
+        SavedTonight();
+        _google.On(IsGetById, _ => FakeGoogle.Json(Items(BroadcastJson("b1", "ready", Title, "stream-1"))), once: true);
+        var night = flow.NightFor()!;
+        await night.ResumeAsync(CancellationToken.None);
+        Assert.Equal(YouTubeNightState.WaitingForLive, night.State);
+
+        var lifeCycle = "liveStarting";
+        var completed = false;
+        _google.On(IsGetById, _ => FakeGoogle.Json(Items(BroadcastJson("b1", completed ? "complete" : lifeCycle, Title, "stream-1"))));
+        _google.On(IsTransition, _ =>
+        {
+            if (lifeCycle != "live")
+            {
+                return FakeGoogle.Json(FakeGoogle.Error(403, "invalidTransition"), HttpStatusCode.Forbidden);
+            }
+
+            completed = true;
+            return FakeGoogle.Json(BroadcastJson("b1", "complete", Title, "stream-1"));
+        });
+
+        await flow.StopStreamAsync(CancellationToken.None);
+        Assert.Contains(YouTubeNight.StillStartingWords, flow.LiveWords);
+
+        // Still this Stop's, so the once-a-minute look doesn't take the end for YouTube's own.
+        Assert.True(flow.StoppedHere("b1"));
+
+        lifeCycle = "live";
+
+        for (var i = 0; i < 30 && night.State != YouTubeNightState.Ended; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            await night.TickAsync(CancellationToken.None);
+        }
+
+        // Before: both cards kept "HeatCaller ends it as soon as YouTube has" for the rest of the night.
+        Assert.True(completed);
+        Assert.Equal(YouTubeNight.EndedOnceStartedWords, screen.YouTube.Last());
+        Assert.DoesNotContain(YouTubeNight.StillStartingWords, flow.LiveWords);
+        Assert.Contains(YouTubeNight.EndedOnceStartedWords, flow.LiveWords);
+    }
+
+    // ================================================================ Lookback NL2: a test YouTube never cleared
+
+    [Fact]
+    public void BugHunt32_NL2_What_counts_as_a_test_youtube_never_cleared()
+    {
+        Assert.True(StreamNightRules.TestWentUnchecked(YouTubeStreamHold.NoAnswer, false));
+        Assert.True(StreamNightRules.TestWentUnchecked(YouTubeStreamHold.AllowanceGone, false));
+        Assert.True(StreamNightRules.TestWentUnchecked(YouTubeStreamHold.Free, true));
+        Assert.False(StreamNightRules.TestWentUnchecked(YouTubeStreamHold.Free, false));
+
+        // A cleared test keeps its words; one never cleared makes no claim about tonight's broadcast.
+        Assert.Equal(StreamNightRules.StopTheTestQuestion, StreamNightRules.StopTheTestQuestionFor(false, false));
+        Assert.Equal(StreamNightRules.TestStoppedWords, StreamNightRules.TestStoppedWordsFor(false, null));
+
+        foreach (var ends in new[] { true, false })
+        {
+            Assert.DoesNotContain("hasn't started", StreamNightRules.StopTheTestQuestionFor(true, ends));
+        }
+
+        Assert.DoesNotContain("Nothing went out", StreamNightRules.TestStoppedWordsFor(true, null));
+        Assert.Equal("Testing stopped. " + YouTubeWords.NeverWentLive, StreamNightRules.TestStoppedWordsFor(true, YouTubeWords.NeverWentLive));
+    }
+
+    [Fact]
+    public async Task BugHunt32_NL2_Stop_after_test_anyway_ends_tonights_broadcast_on_youtube()
+    {
+        // Go live was pressed for b1 and YouTube gives no answer at Test the stream: the director says Test anyway.
+        SavedTonight();
+        var answering = false;
+        var completed = false;
+        _google.On(IsGetById, _ => !answering ? NoAnswer()
+            : FakeGoogle.Json(Items(BroadcastJson("b1", completed ? "complete" : "live", Title, "stream-1"))));
+        _google.On(IsTransition, _ =>
+        {
+            completed = true;
+            return FakeGoogle.Json(BroadcastJson("b1", "complete", Title, "stream-1"));
+        });
+
+        var screen = new Screen();
+        var flow = SignedInFlow(screen);
+        var test = flow.TestTheStreamAsync(CancellationToken.None);
+        Assert.True(await TestLinks.Within(TimeSpan.FromSeconds(10), () => flow.Testing));
+        Assert.Contains(StreamNightRules.TestAskWithNoAnswer, screen.Questions);
+        Assert.True(flow.StopEndsOnlyTheTest);
+
+        // The test's stream on the club's key put tonight's broadcast on air; YouTube answers again.
+        answering = true;
+        Assert.True(await flow.StopStreamAsync(CancellationToken.None));
+        await test;
+
+        // Before: "Tonight's stream hasn't started", "Nothing went out on tonight's broadcast", and it stayed on air.
+        Assert.Contains(StreamNightRules.StopTheTestQuestionFor(true, true), screen.Questions);
+        Assert.True(completed);
+        Assert.DoesNotContain("Nothing went out", flow.LiveWords);
+        Assert.Equal("Testing stopped. " + YouTubeNight.EndedOnceStartedWords, flow.LiveWords);
+    }
+
+    [Fact]
+    public async Task BugHunt32_NL2_Signed_out_with_tonights_broadcast_saved_the_stop_says_to_look()
+    {
+        SavedTonight();
+        var screen = new Screen();
+        var flow = SignedInFlow(screen, signedIn: false);
+        var test = flow.TestTheStreamAsync(CancellationToken.None);
+        Assert.True(await TestLinks.Within(TimeSpan.FromSeconds(10), () => flow.Testing));
+        Assert.True(flow.StopEndsOnlyTheTest);
+
+        Assert.True(await flow.StopStreamAsync(CancellationToken.None));
+        await test;
+
+        // Before: "Nothing went out on tonight's broadcast", which HeatCaller couldn't know.
+        Assert.Contains(StreamNightRules.StopTheTestQuestionFor(true, false), screen.Questions);
+        Assert.Equal(StreamNightRules.TestStoppedUncheckedWords, flow.LiveWords);
     }
 }

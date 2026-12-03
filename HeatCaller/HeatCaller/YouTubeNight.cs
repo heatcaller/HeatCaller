@@ -1365,8 +1365,14 @@ internal sealed class YouTubeNight
 
                 if (broadcast.IsOver)
                 {
+                    // WHY (1 Dec 2026, bug hunt 32 lookback NL1): a broadcast
+                    // Stop found still starting, then over (YouTube ended it
+                    // itself), ended with no words, so both cards kept "HeatCaller
+                    // ends it as soon as YouTube has" all night. Said ended now.
+                    var stopWaited = _endOnceStarted == broadcast.Id;
+                    _endOnceStarted = null;
                     _store.Clear();
-                    Set(YouTubeNightState.Ended, YouTubeLight.None, null);
+                    Set(YouTubeNightState.Ended, YouTubeLight.None, stopWaited ? EndedOnceStartedWords : null);
                 }
                 else if (_endOnceStarted == broadcast.Id)
                 {
@@ -1614,6 +1620,12 @@ internal sealed class YouTubeNight
     internal const string StillStartingWords =
         "YouTube was still starting tonight's broadcast, so it couldn't end it yet. HeatCaller ends it as soon as YouTube has.";
 
+    /// <summary>The words once a broadcast Stop found still starting has ended (bug hunt 32 lookback NL1).</summary>
+    internal const string EndedOnceStartedWords = "Tonight's YouTube broadcast has ended.";
+
+    /// <summary>Stop found tonight's broadcast still starting and ends it once YouTube has (bug hunt 32 N3, lookback NL1).</summary>
+    public bool EndsOnceStarted => _endOnceStarted is not null;
+
     // Bug hunt 32 N3: a Stop came while YouTube was still starting this
     // broadcast; the live check ends it the moment YouTube has started it,
     // instead of taking it as live. Go live clears it.
@@ -1654,6 +1666,9 @@ internal sealed class YouTubeNight
             // and the page tells the director to press Stop to end it. Stop
             // ends it.
             var yesterdays = Yesterdays is not null;
+
+            // Bug hunt 32 lookback NL1: the end Stop waited for, so it is said.
+            var stopWaited = !yesterdays && _endOnceStarted is { } waited && waited == Broadcast?.Id;
 
             // WHY (1 Dec 2026, bug hunt 32 N2): with no copy of tonight's
             // broadcast (a bind whose answer was lost, or a restart whose
@@ -1767,6 +1782,18 @@ internal sealed class YouTubeNight
 
             Yesterdays = null;
             _endOnceStarted = null;
+
+            // WHY (1 Dec 2026, bug hunt 32 lookback NL1): the live check ended
+            // a broadcast Stop found still starting with no words: it had
+            // gone live first, so nothing was said, and both cards kept
+            // "HeatCaller ends it as soon as YouTube has" for the rest of the
+            // night. The director may have pressed Stop again or gone to
+            // YouTube Studio. Said ended now.
+            if (stopWaited && words is null)
+            {
+                words = EndedOnceStartedWords;
+            }
+
             Set(YouTubeNightState.Ended, YouTubeLight.None, words);
             return true;
         }

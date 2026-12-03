@@ -241,6 +241,11 @@ internal sealed class StreamNightFlow
     // (so whatever OBS sends is the test's), and when the test began.
     private volatile bool _testOwnStream;
     private DateTime _testBegan;
+
+    // Bug hunt 32 lookback NL2: the running test went ahead without YouTube
+    // saying tonight's broadcast had let go of the stream ("Test anyway?", or
+    // signed out with tonight's broadcast saved), so it may have put it on air.
+    private volatile bool _testUnchecked;
     private (string NightId, int Peak) _peak = (string.Empty, 0);
 
     // Bug hunt 25 #12, #16: the video this laptop's own Stop ended, and the
@@ -531,6 +536,11 @@ internal sealed class StreamNightFlow
                 if (w == YouTubeWords.YesterdaysStillLive && LiveWords != w)
                 {
                     SayLive(w);
+                }
+                else if (StreamNightRules.LiveWordsOnceEnded(LiveWords, w) is { } ended)
+                {
+                    // Bug hunt 32 lookback NL1: Stop's promise to end it, kept.
+                    SayLive(ended);
                 }
             }
         });
@@ -1975,7 +1985,14 @@ internal sealed class StreamNightFlow
         var testOnly = StopEndsOnlyTheTest;
         var testsOwnStream = _testOwnStream;
 
-        if (!_screen.Confirm(testOnly ? StreamNightRules.StopTheTestQuestion : StreamNightRules.StopQuestion(yesterdays, tonightsOn), "Stop"))
+        // Bug hunt 32 lookback NL2: a test YouTube never cleared may have put
+        // tonight's broadcast on air; signed in, Stop ends it there too.
+        var testUnchecked = testOnly && _testUnchecked;
+        var testNight = _night;
+        var testEndsOnYouTube = testUnchecked && TierTwo && testNight is not null
+            && ((testNight.Broadcast ?? testNight.Yesterdays)?.Id ?? testNight.SavedGoLiveId) is not null;
+
+        if (!_screen.Confirm(testOnly ? StreamNightRules.StopTheTestQuestionFor(testUnchecked, testEndsOnYouTube) : StreamNightRules.StopQuestion(yesterdays, tonightsOn), "Stop"))
         {
             return false;
         }
@@ -1992,7 +2009,16 @@ internal sealed class StreamNightFlow
 
         if (testOnly)
         {
-            SayLive(StreamNightRules.TestStoppedWords);
+            string? fromYouTube = null;
+
+            if (testEndsOnYouTube)
+            {
+                // Ended if the test put it on air, let go of the stream if not (YouTubeNight.StopAsync).
+                var ended = await Task.Run(() => testNight!.StopAsync(token), token);
+                fromYouTube = testNight!.Words ?? (ended ? YouTubeNight.EndedOnceStartedWords : YouTubeWords.SomethingElse);
+            }
+
+            SayLive(StreamNightRules.TestStoppedWordsFor(testUnchecked, fromYouTube));
             return true;
         }
 
@@ -2047,7 +2073,9 @@ internal sealed class StreamNightFlow
             _stoppedVideo = video;
             endedOnYouTube = await Task.Run(() => night.StopAsync(token), token);
 
-            if (!endedOnYouTube)
+            // Bug hunt 32 lookback NL1: one YouTube was still starting is
+            // ended here as soon as it has, so it stays this Stop's.
+            if (!endedOnYouTube && !night.EndsOnceStarted)
             {
                 _stoppedVideo = null;
             }
@@ -2285,6 +2313,15 @@ internal sealed class StreamNightFlow
             return;
         }
 
+        // WHY (1 Dec 2026, bug hunt 32 lookback NL2): a Stop during a test
+        // that went ahead with "Test anyway?", or signed out with tonight's
+        // broadcast saved, said "Nothing went out on tonight's broadcast" and
+        // never ended it on YouTube, though the test's stream on the club's
+        // key may have put it on air. Kept, so that Stop says what it knows.
+        _testUnchecked = StreamNightRules.TestWentUnchecked(
+            hold,
+            !TierTwo && _night is null && YouTubeNight.StreamHoldToAsk(null, null, _p.NightStore().Load(), _p.Plan().NightId, null) is not null);
+
         // L23: the test hides the open piece from phones while it runs.
         if (tonight.Pieces.LastOrDefault() is { EndedUtc: null, Test: false, VideoId.Length: > 0 }
             && !_screen.Confirm(
@@ -2443,6 +2480,7 @@ internal sealed class StreamNightFlow
         {
             _testing = false;
             _testOwnStream = false;
+            _testUnchecked = false;
 
             if (startedObs && obs is not null)
             {
@@ -3190,6 +3228,52 @@ internal static class StreamNightRules
     internal const string StopTheTestQuestion = "Stop testing the stream? Tonight's stream hasn't started, so nothing else stops.";
 
     internal const string TestStoppedWords = "Testing stopped. Nothing went out on tonight's broadcast.";
+
+    /// <summary>
+    /// Whether Test the stream went ahead without YouTube saying tonight's
+    /// broadcast had let go of the club's stream (bug hunt 32 lookback NL2):
+    /// YouTube couldn't be asked and the director said Test anyway, or
+    /// HeatCaller isn't signed in and tonight's broadcast is saved as bound. Pure.
+    /// </summary>
+    internal static bool TestWentUnchecked(YouTubeStreamHold hold, bool signedOutWithTonightsSaved) =>
+        hold is YouTubeStreamHold.NoAnswer or YouTubeStreamHold.AllowanceGone || signedOutWithTonightsSaved;
+
+    internal const string StopTheUncheckedTestQuestion =
+        "Stop testing the stream? HeatCaller couldn't check that tonight's broadcast had let go of the stream, so the test may have put it on air.";
+
+    /// <summary>
+    /// Stop's question during a test that only ends the test (bug hunt 32 N4,
+    /// lookback NL2). WHY (1 Dec 2026, bug hunt 32 lookback NL2): it said
+    /// "Tonight's stream hasn't started" of a test YouTube never cleared,
+    /// which may have started tonight's broadcast. Pure.
+    /// </summary>
+    internal static string StopTheTestQuestionFor(bool testUnchecked, bool endsOnYouTube) =>
+        !testUnchecked ? StopTheTestQuestion
+        : StopTheUncheckedTestQuestion + (endsOnYouTube ? " HeatCaller ends it on YouTube too." : " Look in YouTube Studio once it stops.");
+
+    internal const string TestStoppedUncheckedWords =
+        "Testing stopped. HeatCaller couldn't check tonight's broadcast on YouTube, so look in YouTube Studio that the test didn't put it on air, and end it there if it did.";
+
+    /// <summary>
+    /// What the Going live card says after a Stop that only ended the test
+    /// (bug hunt 32 N4, lookback NL2): YouTube's own words when Stop asked
+    /// it to end tonight's broadcast too, and never "Nothing went out" of a
+    /// test YouTube never cleared. Pure.
+    /// </summary>
+    internal static string TestStoppedWordsFor(bool testUnchecked, string? fromYouTube) =>
+        !testUnchecked ? TestStoppedWords
+        : fromYouTube is { Length: > 0 } words ? "Testing stopped. " + words
+        : TestStoppedUncheckedWords;
+
+    /// <summary>
+    /// The Going live card once a broadcast Stop found still starting has
+    /// ended (bug hunt 32 lookback NL1), or null to leave it: Stop's promise
+    /// ("HeatCaller ends it as soon as YouTube has") swapped for the end. Pure.
+    /// </summary>
+    internal static string? LiveWordsOnceEnded(string liveWords, string nightWords) =>
+        nightWords == YouTubeNight.EndedOnceStartedWords && liveWords.Contains(YouTubeNight.StillStartingWords, StringComparison.Ordinal)
+            ? liveWords.Replace(YouTubeNight.StillStartingWords, nightWords, StringComparison.Ordinal)
+            : null;
 
     internal const string TestWaitsForStop =
         "Tonight's broadcast on YouTube is waiting for the stream, so a test now would put it on air. Press Stop first, then Test the stream.";
