@@ -779,6 +779,8 @@ The page shows:
 
 - **The race state and clock** at the top: the flag during a race (for example "GREEN FLAG"), or "STAGING", "COUNTDOWN", "FINISHED" or "IDLE".
 - **ON DECK:** the next unfinished line on the race day's **Timetable**.
+- How many of tonight's names nobody has checked by ear yet, for example "4 names not checked yet. Check them now." Click it to hear and mark them (see [Check how names are read](../race-day/drivers-and-classes.md#check-how-names-are-read)). It goes once they're all checked.
+- **The co-announcer card**: see [below](#the-co-announcer-card).
 - **Running order**: position, **Driver**, **Laps**, **Gap** and **Last** lap for everyone on track.
 - **Talking points**: things worth saying, newest first:
     - A suggested line in quotes at the top, written by the commentary model (the relay's, or the one built into HeatCaller) when [Commentary](commentary.md) talking points are on.
@@ -795,6 +797,45 @@ Buttons:
 | **Race Control** | Goes to the **Race Control** page. It's at the top, beside the race state and clock. |
 
 There's no button here to say the summary again: **Play again** in the **Broadcast** window (the **Broadcast** button on **Race Control**) puts the last segment out again, the recap included, with its show round it. See [Commentary](commentary.md).
+
+### The co-announcer card
+
+The card under the race state is HeatCaller, your co-announcer. It's for whoever is on the microphone: it hands you the stories you can't see from the stand and keeps out of the way when the race is yours. It doesn't replace you.
+
+<!-- screenshot: Announcer screen mid-race, the co-announcer card showing "TOM - not named yet. Now 5th" with Say It and Not Now -->
+
+What it shows follows the race:
+
+| When | The card |
+|---|---|
+| Between races | The brief for the next race: the favorite and why ("JAKE - won 3 of the last 4"), a fight ("MIA - never beaten Jake") and a person ("LILY - first race here", "back after six weeks", "new to racing"). Up to three lines, each about a different driver where it can be. |
+| The race on the grid | The same brief, for the race being called up, as a reminder. |
+| The start and the first lap | "The race is yours." |
+| Laps 2 and 3 | Only a car moving up on the far side ("TOM - up to 3rd"). |
+| The body of the race | One card at a time, the most useful first: a driver nobody has named yet (from halfway through the race), someone ahead of a driver they've never finished ahead of, a car moving up outside the top two, then a close fight for the lead. |
+| The last minute or the last two laps, a caution, a red flag, the finish | "The race is yours." |
+| After the flag | The winner's story ("first win", "2nd win tonight") and the moment down the order: a personal best or a first finish outside the top three, going first to a driver nobody named during the race. |
+
+A card only stays up while it's true: "up to 3rd" goes as soon as the car is back in 4th. A card that's been used tonight doesn't come back.
+
+The card's buttons:
+
+| Button | What it does |
+|---|---|
+| **Quiet** | Stops everything being said right now, the announcer's calls included, and keeps HeatCaller silent until you press **Talk Again**. For a protest, an injury or a parent at the stand. <kbd>F13</kbd> does the same. |
+| **You Take It** | Hands the race to HeatCaller: the full race call, in HeatCaller's voice, even in a race where **Race calls** is off on **Voice**. It's for stepping away from the mic, not for running a night with nobody on it. **I'm Back** stops HeatCaller at once and hands the race back. HeatCaller says nothing more; you pick it up. <kbd>F14</kbd> does the same. |
+| **Say It** | HeatCaller says the card's line to the room. It's off while the race is yours, while **Quiet** is on, and for a line too long for that part of the race. |
+| **Not Now** | Puts the card away. During a race, that kind of card rests for the rest of the race, and you'll see a little less of it from then on, which HeatCaller remembers between nights. On a brief or after the flag, it takes that line off the card for the night. |
+| **HeatCaller talks to the room** | With this ticked, HeatCaller also speaks on its own: one number in a pause mid-race (the closest fight under a second, or who has the fastest lap), at most one in laps 2 and 3, and after the flag the winner's line and then the moment down the order. Off until you tick it. |
+
+HeatCaller speaks in the co-host's voice from **Voice → Cast**, calmer than the race calls, so the room can tell the two of you apart. With no co-host voice picked, it uses the announcer's. The first thing it says on a race night starts "HeatCaller here." What it says shows on screens and in the talking points.
+
+HeatCaller never talks over anyone: it waits until nothing has been said for a few seconds, and says at most one line every 20 seconds. It never speaks in the start, the last minute, a caution, a red flag or the finish, and the finish call is always the announcer's. It never says a name nobody has checked by ear (see [Check how names are read](../race-day/drivers-and-classes.md#check-how-names-are-read)): the card says whose name to check, and **Say It** stays off until somebody has. In a juniors' race it keeps to words fit for one, and it never makes a race director's call.
+
+**Correction**, beside **Clear Points**: pick a line HeatCaller said in the talking points and click **Correction** (or double-click the line). HeatCaller works the figure out again from now and says "Correction: ..." with the right one. If the line was right, or the cars have moved apart so there's no single right figure, it says nothing and you handle it. Each line can be corrected once. One correction a night is honest. More than one is noted in the log as something to look at.
+
+!!! tip "A three-button pad"
+    A cheap USB macro pad or foot switch can be set to send <kbd>F13</kbd> and <kbd>F14</kbd>, which no keyboard sends by accident. They work on any page of the main window as well as on the Announcer screen, but not while a dialog is open. They don't work while the laptop is locked with **Desk View...**.
 
 ### Muting
 

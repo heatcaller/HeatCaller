@@ -235,6 +235,8 @@ To try a spelling before you save it:
 
 **Hear It** reads whatever is in the box at that moment, in the voice the club is set up with. Nothing is saved first and no race is involved, and it speaks even while the announcer is muted, so you can try a spelling in the middle of a race night. With **Announcer name:** empty it reads the **Driver name:** instead, and with no name at all the transponder number — which is what the announcer would say for that driver as things stand. With every one of those fields still blank there's nothing to read, and a **Nothing to read** message says so.
 
+**That's Right**, beside **Hear It**, marks the name as heard and right: somebody listened and it came out well. The line beside it says "Heard and right." or "Not checked yet." The mark is for the words and the voice you heard. Change the spelling, or the club's voice, and the name reads "Not checked yet." again. HeatCaller's co-announcer won't say a name to the room until it has been heard and marked right (see [The co-announcer card](../announcer/voice.md#the-co-announcer-card)).
+
 **Hear It** is on the **Add Driver Profile** dialog too, which is where you'll be glad of it: a transponder nobody recognizes gets a name at seven o'clock on a race night, and you can hear how that name comes out before the driver's first heat.
 
 For the voices themselves and how one is chosen, see [Voice announcements](../announcer/voice.md).
@@ -248,15 +250,17 @@ For the voices themselves and how one is chosen, see [Voice announcements](../an
 1. On the **Driver Hub** page, click **Import** under the roster and choose **Check Names**.
 2. Leave **Only the drivers checked in tonight** ticked to hear just tonight's drivers, or untick it for everyone in the list.
 3. Click **Say the Next One** over and over to work down the list. To hear one driver, pick their row and click **Say It** — double-clicking the row does the same.
-4. Note the ones that come out wrong, click **Close**, and fix each in that driver's **Announcer name:** box (see [The name the announcer says](#the-name-the-announcer-says)).
+4. When a name comes out right, click **That's Right**. It marks that driver's name as heard and right and moves on to the next one.
+5. Note the ones that come out wrong, click **Close**, and fix each in that driver's **Announcer name:** box (see [The name the announcer says](#the-name-the-announcer-says)). Then check them again.
 
-The list has three columns:
+The list has these columns:
 
 | Column | What it shows |
 |---|---|
 | **Driver** | The driver's name, or their transponder in brackets when they haven't got one. An unnamed profile is worth finding here, because the announcer reads the number out. |
 | **What the announcer says** | The words handed to the voice: the announcer name when there is one, otherwise the driver name, otherwise the transponder. It's the same name the race calls use, not a second opinion on it. |
 | **Spelling set** | "Yes" when there's something in that driver's **Announcer name:** box. It means somebody has had a go at this driver, not that the spelling differs from their real name. |
+| **Heard right** | "Yes" when the name, as it is now and in the voice the club uses now, has been heard and marked with **That's Right**. |
 
 Under the list, a line says what is being read, word for word — "Saying: Zhock" — and "Nothing read yet." before you've started. Under that, a count reads like "40 drivers - 3 with a spelling set."
 
@@ -265,7 +269,8 @@ A few things worth knowing:
 - The window is handed the drivers the roster is showing, in the order it shows them. So the **Find** box above the roster narrows what gets checked — type a class to walk that class's drivers — and **Only the drivers checked in tonight** narrows it again.
 - That tick box is only there when the race day you have open has a check-in sheet with somebody on it, and it starts ticked when it is. Nobody is going to sit through two hundred saved drivers to find the three that matter tonight.
 - **Say the Next One** follows the order on screen and goes back to the top at the end, so clicking a column heading to re-sort changes the order you walk — sort on **Spelling set** to go through the ones already respelled.
-- The window changes nothing and saves nothing. It's the ear, not the editor: the fixes are made on the driver's profile.
+- The window changes nothing on a profile except the **That's Right** mark. It's the ear, not the editor: the fixes are made on the driver's profile.
+- The **Announcer screen** shows how many of tonight's names haven't been checked yet, for example "4 names not checked yet. Check them now." Click it to open this window on tonight's drivers. It goes once every name tonight is checked.
 - If you hear nothing from **Say It** or from **Hear It**, the club's voice isn't set up yet or can't be reached. See [Voice announcements](../announcer/voice.md).
 
 !!! tip
