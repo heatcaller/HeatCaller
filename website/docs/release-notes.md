@@ -4,6 +4,16 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Not released yet
 
+- **Bug hunt 32: the streaming work, a seventh time (2 December).** Another read of every part of streaming, and fixes for the 19 things it found and the 9 a check of those fixes found.
+  - **Your own scene names.** A club that had typed its own OBS scene names kept them after **Set up OBS**, though the scenes HeatCaller sets up don't have them. The stream then never followed the race, and **Back to the race** left viewers on Be right back. A name now stays only if OBS has that scene.
+  - **Be right back over a broken camera.** With **Be right back** up over a frozen or black camera, the camera light went green within seconds and the page said "Racing is on air again". It now stays red until the camera is moving again, and says Be right back is still on air.
+  - **The result comes off on the Broadcast look.** On the Broadcast look, the podium and the positions stayed on the stream for the whole break. They now go 45 seconds after the result, as the Studio says, and a reload of the overlay doesn't bring them back. The HeatCaller mark stays.
+  - **Go live leaves your OBS choices alone.** Go live's nightly quality check no longer ticks scene switching back on or mutes OBS's mic again. It no longer stops for the Virtual Camera when OBS already has the quality.
+  - **Test the stream and Stop.** **Test the stream** now waits or asks first in more cases where tonight's broadcast could go on air. **Stop** during a test ends just the test, with no Stream ended summary. **Stop** while YouTube is still starting the broadcast ends it once YouTube has.
+  - **The Stream page.** A double-click on **Racing** with Be right back on no longer asks the question. With OBS closed, the big button no longer says "Turn on Stream sound". A problem still open at Stop is listed as still wrong, not timed through the time off air. Last night's going-live strip goes at 6am. Tonight's most watching survives a restart.
+  - **Edit the graphics** is off for the Results table, which has no graphics of its own.
+  - **Phones.** On Results, a Watch this race check that failed on weak signal no longer hides the button for five minutes.
+  - Update HeatCaller on the race PC. The phone fix needs the relay deployed.
 - **Bug hunt 31: the streaming work, a sixth time (2 December).** Another read of every part of streaming, and fixes for the 19 things it found and the 7 a check of those fixes found.
   - **OBS on this laptop with nothing typed.** With no OBS address typed, which is how HeatCaller starts, it never connected to OBS, so **Go live** opened OBS and then said to tick a box that was already ticked. It now connects to OBS on this laptop with nothing to type.
   - **Stream ended stays readable.** After **Stop**, closing OBS or an amber Sound light hid how long the stream ran and the night's problems behind the fix steps. "Stream ended" now stays on top, with the steps under it. On the next race night it is gone. A problem's time in the list counts only from going live, against the light that showed the fix.

@@ -1689,17 +1689,32 @@ internal static class StreamWiring
 
     /// <summary>
     /// After Set up OBS, scene switching names HeatCaller's own scenes
-    /// (S3.2), so nothing is typed. Only fills blanks: a club's own names stay.
+    /// (S3.2), so nothing is typed. A club's own name stays only when OBS's
+    /// HeatCaller collection has that scene (<paramref name="scenesInObs"/>,
+    /// ObsSetupReport.Scenes).
     /// </summary>
-    internal static void FillSceneNames(AppSettings settings)
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 C2): only blank names were filled, so
+    /// names a club had typed for scenes in its own collection (the way to
+    /// switch scenes before Set up OBS existed) were kept after Set up OBS
+    /// moved OBS onto the HeatCaller collection, which doesn't have them.
+    /// OBS refused every switch, with only a log line to say so: viewers sat
+    /// on Starting soon all night, and Back to the race left them on Be right
+    /// back. A name OBS has (a scene the club made in the HeatCaller
+    /// collection) still stays.
+    /// </remarks>
+    internal static void FillSceneNames(AppSettings settings, IReadOnlyCollection<string> scenesInObs)
     {
         settings.ObsSwitchScenes = true;
-
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneStaging)) settings.ObsSceneStaging = ObsSetupPlan.Grid;
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneRacing)) settings.ObsSceneRacing = ObsSetupPlan.Racing;
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneFinished)) settings.ObsSceneFinished = ObsSetupPlan.Result;
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneBetween)) settings.ObsSceneBetween = ObsSetupPlan.BetweenRaces;
+        settings.ObsSceneStaging = SceneToKeep(settings.ObsSceneStaging, ObsSetupPlan.Grid, scenesInObs);
+        settings.ObsSceneRacing = SceneToKeep(settings.ObsSceneRacing, ObsSetupPlan.Racing, scenesInObs);
+        settings.ObsSceneFinished = SceneToKeep(settings.ObsSceneFinished, ObsSetupPlan.Result, scenesInObs);
+        settings.ObsSceneBetween = SceneToKeep(settings.ObsSceneBetween, ObsSetupPlan.BetweenRaces, scenesInObs);
     }
+
+    /// <summary>A club's scene name when OBS has that scene (as ObsScenes.For sends it, trimmed), else HeatCaller's own (bug hunt 32 C2). Pure.</summary>
+    internal static string SceneToKeep(string? typed, string heatCallers, IReadOnlyCollection<string> scenesInObs) =>
+        typed?.Trim() is { Length: > 0 } name && scenesInObs.Contains(name, StringComparer.Ordinal) ? typed : heatCallers;
 
     /// <summary>The YouTube card's sign-in line.</summary>
     internal static string SignInWords(YouTubeSignedIn? who, string? cannotSignIn, string thisLaptop)
@@ -1826,12 +1841,75 @@ internal static class StreamWiring
     }
 
     /// <summary>
+    /// Whether a Stop that goes ahead waits to write the Stream ended line
+    /// (StreamPageLayout.StopNotesTheEnd), never for a Stop that only ends
+    /// Test the stream (bug hunt 32 N5). Pure.
+    /// </summary>
+    internal static bool StopNotesTonightsEnd(bool pieceOpen, bool obsSending, bool stopEndsOnlyTheTest) =>
+        !stopEndsOnlyTheTest && StreamPageLayout.StopNotesTheEnd(pieceOpen, obsSending);
+
+    /// <summary>
     /// The peak to put in the sponsor report and the closing checklist, or
     /// null: only signed in (the number is YouTube's), only for tonight, and
     /// only once someone watched. A zero isn't something to tell a sponsor.
     /// </summary>
     internal static int? PeakToSay(bool signedIn, (string NightId, int Peak) kept, string tonightId) =>
         signedIn && kept.Peak > 0 && string.Equals(kept.NightId, tonightId, StringComparison.Ordinal) ? kept.Peak : null;
+}
+
+/// <summary>
+/// TONIGHT'S MOST WATCHING (1 Dec 2026, bug hunt 32 N7): the race night and
+/// its peak viewers, kept in youtube-peak.txt as "yyyy-MM-dd peak", so a
+/// HeatCaller restart mid-stream, or after Stop, still has the night's
+/// figure for the sponsor report and the closing checklist. Not in
+/// youtube-tonight.json: that is let go at Stop. Never throws: a note that
+/// can't be read or written is the same as none, as it was before it was
+/// kept on disk.
+/// </summary>
+internal static class ViewersPeakNote
+{
+    public static string DefaultPath => Path.Combine(AppPaths.Root, "youtube-peak.txt");
+
+    /// <summary>The note's night and peak, or (empty, 0) for no note (or one that can't be read).</summary>
+    public static (string NightId, int Peak) Read(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? Parse(File.ReadAllText(path)) : (string.Empty, 0);
+        }
+        catch (Exception)
+        {
+            return (string.Empty, 0);
+        }
+    }
+
+    /// <summary>The note's text read back, or (empty, 0) when it isn't one. Pure.</summary>
+    internal static (string NightId, int Peak) Parse(string? text)
+    {
+        var parts = (text ?? string.Empty).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 2 && parts[0].Length > 0 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var peak)
+            ? (parts[0], peak)
+            : (string.Empty, 0);
+    }
+
+    /// <summary>The note's text for a night and its peak. Pure.</summary>
+    internal static string Text((string NightId, int Peak) kept) =>
+        kept.NightId + " " + Math.Max(0, kept.Peak).ToString(CultureInfo.InvariantCulture);
+
+    public static void Write(string path, (string NightId, int Peak) kept)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, Text(kept));
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception)
+        {
+            // Kept in memory for this run all the same.
+        }
+    }
 }
 
 /// <summary>

@@ -7204,13 +7204,20 @@ async function raceVideoOf(sid, name) {
   const kept = raceVideos.get(key);
   if (kept && Date.now() - kept.at < 300000) return kept.v;
   let v = null;
+  // WHY (1 Dec 2026, bug hunt 32 R1): only an answer the relay really gave
+  // is kept for five minutes - a video, or a 404 for a race that has none.
+  // Before, a fetch that failed for want of signal, or a busy or restarting
+  // relay's 429 or 5xx, was kept too, so Watch this race stayed missing for
+  // five minutes after the signal came back, as if the race had no video.
+  let sure = false;
   try {
     const answer = await fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/race/' + encodeURIComponent(sid)
       + (name ? '?n=' + encodeURIComponent(name) : ''), { cache: 'no-store' });
     const body = answer.ok ? await answer.json() : null;
     v = body && hcVideoOk(body.video) ? body.video : null;
-  } catch (e) { /* no signal: no button this time */ }
-  raceVideos.set(key, { at: Date.now(), v: v });
+    sure = answer.ok || answer.status === 404;
+  } catch (e) { /* no signal: no button this time, and ask again next time */ }
+  if (sure) raceVideos.set(key, { at: Date.now(), v: v });
   return v;
 }
 function raceTitleIn(details) {

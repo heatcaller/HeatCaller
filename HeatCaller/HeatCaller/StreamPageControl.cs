@@ -1281,7 +1281,9 @@ internal sealed class StreamPageControl : UserControl
                   + $"|{input.YesterdaysStillLive}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{_lead?.Row}|{_liveTitle is not null}"
                   + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}"
-                  + $"|{Run.Working}|{Run.Tail}|{Run.Kind}";
+                  + $"|{Run.Working}|{Run.Tail}|{Run.Kind}"
+                  // Bug hunt 32 P5: the line of lights is drawn only here, and HeatCaller's own light can change under an unchanged Drivers' phones row.
+                  + "|" + StreamPageLayout.LightsKey(chain);
 
         if (key == _drawn && !force)
         {
@@ -1558,7 +1560,8 @@ internal sealed class StreamPageControl : UserControl
         {
             SetText(_guideTitle, "Fixed: everything's working again.");
             _guideTitle.ForeColor = AppTheme.Success;
-            SetText(_guideSub, live ? "Racing is on air again." : "Go live when you're ready.");
+            // Bug hunt 32 P1: not "Racing is on air again." under Be right back (StreamPageLayout.FixedSub).
+            SetText(_guideSub, StreamPageLayout.FixedSub(live, facts.BeRightBackOn));
             Show(_guideNow, false);
             return;
         }

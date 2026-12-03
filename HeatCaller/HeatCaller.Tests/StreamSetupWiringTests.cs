@@ -315,8 +315,10 @@ public class StreamSetupWiringTests
     [Fact]
     public void Set_up_OBS_fills_in_scene_switching_but_keeps_a_clubs_own_names()
     {
+        // Bug hunt 32 C2: kept only when OBS's HeatCaller collection has the scene
+        // (it used to be kept whatever OBS had; see BugHunt32_ObsTests).
         var settings = new AppSettings { ObsSceneRacing = "Track cam" };
-        StreamWiring.FillSceneNames(settings);
+        StreamWiring.FillSceneNames(settings, [.. ObsSetupPlan.AllScenes, "Track cam"]);
         Assert.True(settings.ObsSwitchScenes);
         Assert.Equal("Grid", settings.ObsSceneStaging);
         Assert.Equal("Track cam", settings.ObsSceneRacing);

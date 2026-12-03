@@ -1181,7 +1181,13 @@ public sealed partial class WebServerControl : UserControl
     private void ShowStreamOverlay()
     {
         var layout = (_cmbStreamOverlay.SelectedItem as StreamOverlayItem)?.Layout;
-        _lblStreamAbout.Text = layout?.About ?? string.Empty;
+        // WHY (1 Dec 2026, bug hunt 32 lookback OL2): Edit... on the Results
+        // table took the director to the Stream page and opened nothing (the
+        // Studio has no graphics of the table's to edit), with no words to
+        // say why. It is off for the table now, and the line says so.
+        var editable = MainForm.CanEditLook(layout);
+        _btnEditStream.Enabled = layout is null || editable;
+        _lblStreamAbout.Text = StreamOverlayAbout(layout);
 
         var running = _server.IsRunning;
 
@@ -1192,6 +1198,12 @@ public sealed partial class WebServerControl : UserControl
         _btnPreviewStream.Enabled = running && layout is not null;
         _btnPhoneStream.Enabled = running && layout is not null && layout.Id != OverlayLayouts.ResultsId;
     }
+
+    /// <summary>The line under Stream overlay: for the picked layout, and why Edit... is off for the Results table (bug hunt 32 lookback OL2). Pure.</summary>
+    internal static string StreamOverlayAbout(OverlayLayout? layout) =>
+        layout is null ? string.Empty
+        : layout.Id == OverlayLayouts.ResultsId ? layout.About + " It has no graphics of its own to edit."
+        : layout.About;
 
     /// <summary>A layout in the drop-down, shown by its name.</summary>
     private sealed record StreamOverlayItem(OverlayLayout Layout)

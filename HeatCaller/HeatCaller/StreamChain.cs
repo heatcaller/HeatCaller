@@ -59,6 +59,26 @@ public static class StreamChain
     /// <summary>What a check of the camera picture found (ObsFrameCheck).</summary>
     public enum Picture { Unknown, Moving, Frozen, Black }
 
+    /// <summary>
+    /// Pure (bug hunt 32 P1): the camera's picture while OBS isn't showing it
+    /// (Be right back, That's it for tonight), from the last picture known
+    /// and what the shots taken off air found (StreamWiring.NotShownPicture).
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 P1): off air the shots can only ever say
+    /// the picture moves or that nothing is known, so a frozen or black
+    /// camera turned "not known" within five seconds of Be right back going
+    /// on. Not known is green, so the Camera and OBS light went green, the
+    /// fix guide said "Fixed: everything's working again. Racing is on air
+    /// again." and a director who believed it and pressed Back to the race
+    /// put the broken picture back on air. The last bad picture is kept
+    /// until a shot shows it moving again.
+    /// </remarks>
+    public static Picture PictureWhileNotShown(Picture before, Picture offAir) =>
+        offAir == Picture.Moving ? Picture.Moving
+        : before is Picture.Frozen or Picture.Black ? before
+        : Picture.Unknown;
+
     /// <summary>What YouTube said about the piece's video when asked (oEmbed, or the API in Tier 2).</summary>
     public enum VideoCheck { NotAsked, Playable, Refused, CouldNotAsk }
 
