@@ -707,6 +707,42 @@ What is built without anything new on the PC, and what waits for Asher:
 
 *Not doing.* A Whisper model larger than base.en (small.en is 488 MB, and CPU next to timing matters more). Whisper for the cloud path: talkback still goes to ElevenLabs first when allowed. A picker for the engine.
 
+**Phase 4, the detailed plan (3 Dec 2026): chat between races, and what became of pronunciation dictionaries.** Asher: "when done explore and plan the next phase ... perform a lookback, then build." Explored against the code first: `AskChain.cs` and `AskShortcuts.cs` (the follow-up memory, "and fourth?"), `AskBrain.cs` (the two legs and `RoomSafe`), `AnnouncerControl.Ask.cs` (`AskAsync`, `Deliver`), `AnnouncerControl.Talkback.cs` and `Talkback.cs` (Hold to ask, F15), `BoothRoles.cs` (`BoothPhase.BetweenRaces`, `PhaseOf`), `BoothEar.cs` and `EarRules.cs` (the earpiece), `BoothMic.cs` (`FrameHeard` with Silero's verdict), `WhisperHearing.cs` and `WhisperRules.cs` (phase 2c), `ElevenLabsClient.cs` and the relay's `voice.ts` (no dictionary is sent anywhere; cache keys), `Models.cs` (`AnnouncerName`, `SpokenName`, `NameHeard`), and the terms' microphone paragraph. ElevenLabs' docs were read on 3 Dec 2026 for Agents (signed URL, the websocket's messages, overrides, custom LLM, client tools, $0.08 a minute) and pronunciation dictionaries (add-from-rules, add-rules giving a new version, up to 3 locators on convert and stream; the remove, set and delete pages answered 403).
+
+*The decision: chat between races is built on HeatCaller's own chain, not an ElevenLabs Agent.* Section 3's verdict on Agents still stands, and reading the docs added to it:
+1. The Agent speaks its own replies with its own voice. That skips every check an answer to the room or the ear goes through here: the number and name checks (`RoomSafe`), names nobody has checked by ear, **Quiet**, the junior rules and the phase rules. A custom LLM on the relay would fix who writes the words, not who decides they are said.
+2. It streams the open mic to ElevenLabs for the whole chat. The terms promise, and a test pins, that listening is "turned into text on the club's computer, and none of it is sent anywhere". Talkback sends only while the button is held.
+3. It needs an agent, client tools and a stored secret made on ElevenLabs by hand, a custom-LLM endpoint on the relay that ElevenLabs (not the club) calls, and $0.08 a minute on top of the brain. None of it can be tried without Asher's key, an agent and a headset, and two spikes (is a pushed `user_message` spoken; the custom LLM's auth header) are still open.
+4. Everything a between-races chat needs is already built: Silero hears when the announcer starts and stops, Whisper hears the words on this PC with tonight's names, `AskChain` answers with the follow-up memory, and the earpiece says the answer only to the announcer.
+
+An Agent version stays possible later, for a show segment to the room, once the spikes are answered on a real key. Not now.
+
+*The decision: pronunciation dictionaries are not built.* A dictionary's alias rule swaps a word for a respelling inside ElevenLabs. HeatCaller already does that before every line on every voice (`SpokenName`, `BoothRoomLines.AsSpoken`, `CommentaryService.AsSpoken`), and it works on Kokoro too, which a dictionary can't. The only new thing a dictionary could do is a phoneme rule (IPA) on the v4 models, and nobody at a club types IPA. Against that, a dictionary keeps tonight's names, respelled, in the club's ElevenLabs account until deleted, which cuts across the deleted-from-history promise, shortened names and both junior switches. Its version would also have to go into the voice key, and a changed voice key clears every heard-and-right mark and spends the allowance again on the name clips. No line was found that would sound better. Revisit if a name turns up that no respelling can fix.
+
+*What the announcer sees.*
+- **Chat** sits beside **Hold to ask** on the card's talkback row. Press it (or F16) and it reads **End chat**. Press again to stop.
+- It can be pressed only between races (`BoothPhase.BetweenRaces`), with a mic and an earpiece picked, the mic coming in as **Headset or desk mic** or **Mixer aux send (announcer only)** (not **Mixer main mix**, which hears the room), and neither **Quiet** nor **You Take It** on. Otherwise it is greyed, and its tooltip says why in plain words.
+- While it's on, the line under the mic says "Chatting with HeatCaller. Only you hear the answers." Each thing said, ended by a pause, is asked like a typed question, with the follow-up memory, so "who's on pole for the A main?", then "and second?", then "has he ever beaten Tom?" works. The answer is said in the earpiece and shown on the card. A chat answer never goes to the room, whatever it says ("tell the room" is for **Ask** and **Hold to ask**).
+- It ends by itself, and the card says why: 30 seconds with nothing said; the next race staging, the countdown or anything else that ends `BetweenRaces`; **Quiet**; **You Take It**; the mic or the earpiece going; 5 minutes in all. An earpiece answer still being said when it ends is stopped.
+
+*How it works.*
+1. `ChatRules` (pure, static): `WhyNot(phase, micMode, micListening, earpieceOk, quiet, youTakeIt, hearingProblem)` gives the tooltip's reason or null; `WhyEnd(phase, sinceLastTalk, lasted, quiet, youTakeIt, micListening, earpieceOk)` gives the card's reason or null. Words are kept here and tested.
+2. `ChatTurns`: `TalkPieces` made with its own breath and longest (0.8 s and 15 s; talk under 0.4 s, a cough, is no turn). `TalkPieces` gets a constructor for this; its defaults stay as phase 2c set them.
+3. `ChatSession` (no window): fed from `BoothMic.FrameHeard` (Silero's verdict) on the audio thread; cuts turns; on a worker, one turn at a time, hears each with `WhisperEngine.HearAsync(talkback: true)`, or `WindowsTranscriber.RecogniseOnce` when Whisper can't listen (`AskWindowsInstead`); raises `Asked(words)` for the window. Never ElevenLabs: chat's sound stays on this PC. A turn heard while the last answer is still being worked out waits; a third replaces the second.
+4. While a chat is on: `HumanHearing.Ignoring` is true (chat isn't the night's commentary and isn't kept), talkback can't be held, and the "HeatCaller, ..." throw word doesn't fire.
+5. `AnnouncerControl.Chat.cs`: the button, F16 in the same key filter as F15, a 1 s timer that checks `WhyEnd`, and the hand-off to `AskAsync(words, chat: true)`, whose `Deliver` sends a chat answer to the ear and the card only. A new question while the ear is saying an answer stops that answer first.
+6. Console lines: chat started and ended, with why.
+
+*Privacy and the terms.* The sound stays on this PC. A question the shortcuts can't answer goes to the relay's brain with the facts it needs, as a typed one does, and juniors are handled as for **Ask** (`OfflineVoicesForJuniors` strips them; a junior's name is never sent while it's on). The terms get a third 2.0-preview revision: a **Chatting between races** bullet under **The co-announcer's microphone** says the microphone is turned into text on the club's computer while a chat is on, and each question's words and the facts may go to Anthropic as for a typed question. The counsel brief gets no new question: this is the typed-question path, already in question 27.
+
+*Tests.* `ChatRules` reasons, every way in and out; `ChatTurns` (a pause ends a turn, a cough isn't one, 15 s cuts); `ChatSession` with a fake recogniser (one at a time, the third replaces the second, Windows only when Whisper couldn't listen, stops on Dispose); chat answers never reach the room; `Ignoring` while chatting; F16 toggles; the terms bullet pinned, and the revision moved on; the docs' button names match the code.
+
+*Docs.* voice.md: a **Chatting between races** section after **Asking HeatCaller**. Release notes. This plan's status line.
+
+*Done when:* a replayed between-races stretch with fake turns gets earpiece answers and no room line; every end reason ends it; the full suite passes. Not proven until a real night: a headset, and Whisper's time per turn on a club PC.
+
+*Not doing.* An ElevenLabs Agent (above). Pronunciation dictionaries (above). Chat during a race. Chat to the room.
+
 ## 14. Lookback (1 Dec 2026, first draft)
 
 - Every file, class and line cited was looked up with `git grep`.
