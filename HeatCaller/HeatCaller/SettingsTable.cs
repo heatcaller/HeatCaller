@@ -46,6 +46,7 @@ internal static class SettingsTable
             nameof(AppSettings.CoAnnouncerMicMode),
             nameof(AppSettings.CoAnnouncerMicId),
             nameof(AppSettings.CoAnnouncerMicCantHearSpeakers),
+            nameof(AppSettings.CoAnnouncerEarId),
 
             // Connection: connect when HeatCaller starts.
             nameof(AppSettings.DirectDecoderAutoConnect),
