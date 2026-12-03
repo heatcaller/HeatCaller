@@ -36,6 +36,34 @@ internal static class BoothRoomLines
     /// </summary>
     public static readonly (double Stability, double Style) CalmDelivery = (0.7, 0.1);
 
+    /// <summary>A line of HeatCaller's has to start this soon after it was picked, or it is dropped.</summary>
+    public static readonly TimeSpan SayWithin = TimeSpan.FromSeconds(6);
+
+    /// <summary>
+    /// The freshness stamp a HeatCaller line goes out with, from the race as
+    /// it is <paramref name="now"/>: dropped unsaid once
+    /// <see cref="SayWithin"/> has gone, the lead has changed, the leader has
+    /// started another lap, or the race is over or reset.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, lookback on the co-announcer steps; Asher's rule:
+    /// trust over chatter): a room line was checked when it was picked and
+    /// never again. Queued behind a long call, "two tenths between them"
+    /// could be heard a lap later with the cars apart, or after the last
+    /// minute began, when HeatCaller is meant to be silent. It now carries the
+    /// same stamp an AI line does, which the voice queue checks as it is
+    /// queued, while it waits and as it comes off. Another car's quicker lap
+    /// does not make a gap untrue, so lap times are not part of it.
+    /// </remarks>
+    public static RaceFactsStamp Stamp(RaceFactsStamp now) => now with
+    {
+        SayByMs = now.AtMs + (long)SayWithin.TotalMilliseconds,
+        LeaderLapsAllowed = 1,
+        LeadMatters = true,
+        LapTimesMatter = false,
+        FromTemplate = false,
+    };
+
     /// <summary>
     /// True when the co-announcer may say a line of its own now: the switch
     /// on, a part of the race that gives it the room, nobody else talking for

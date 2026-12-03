@@ -27,7 +27,9 @@ public sealed partial class MainForm
 
         // On screens and in the Announcer window's feed, so what HeatCaller
         // said can be seen - and corrected (step 6).
-        _announcer.SpeakReminder(line.Trim(), BoothRoomLines.CalmDelivery, _settings.CoHostVoice, showOnScreens: true, onAir: BoothRoomLines.Name);
+        // Dropped rather than heard late (lookback, 2 Dec 2026): see BoothRoomLines.Stamp.
+        _announcer.SpeakReminder(line.Trim(), BoothRoomLines.CalmDelivery, _settings.CoHostVoice, showOnScreens: true, onAir: BoothRoomLines.Name,
+            facts: BoothRoomLines.Stamp(_announcer.RaceFactsNow()));
         return true;
     }
 }

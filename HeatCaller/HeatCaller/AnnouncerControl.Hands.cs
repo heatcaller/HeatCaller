@@ -54,7 +54,8 @@ public sealed partial class AnnouncerControl
     /// <summary>Quiet, or Talk Again. Quiet stops everything being said now.</summary>
     internal void PressQuiet()
     {
-        if (_hands.PressQuiet() == HandsCut.Everything)
+        // Not in the countdown: the drivers start on its ticks (lookback, 2 Dec 2026).
+        if (_hands.PressQuiet() == HandsCut.Everything && BoothHands.MayCutTheSpeakers(_race.State))
         {
             _announcer.SilenceNow("Quiet");
         }
@@ -65,7 +66,7 @@ public sealed partial class AnnouncerControl
     /// <summary>You Take It, or I'm Back. I'm Back stops HeatCaller at once and says nothing.</summary>
     internal void PressYouTakeIt()
     {
-        if (_hands.PressYouTakeIt() == HandsCut.Everything)
+        if (_hands.PressYouTakeIt() == HandsCut.Everything && BoothHands.MayCutTheSpeakers(_race.State))
         {
             _announcer.SilenceNow("I'm back");
         }

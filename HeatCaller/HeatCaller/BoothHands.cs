@@ -79,6 +79,20 @@ internal sealed class BoothHands
         return HandsCut.None;
     }
 
+    /// <summary>
+    /// Whether a press that stops everything may stop the speakers now: not
+    /// in the countdown, whose ticks and green the drivers start on.
+    /// HeatCaller is silent there anyway (BoothRoles), and Quiet still holds
+    /// it silent afterwards.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, lookback on the co-announcer steps): Quiet and I'm
+    /// Back used Reset's full stop, which also cancels the countdown's ticks
+    /// and cuts a flag call. Pressed in a start, the drivers lost the count
+    /// they go on.
+    /// </remarks>
+    public static bool MayCutTheSpeakers(RaceState state) => state != RaceState.Countdown;
+
     /// <summary>A new night: the count starts again. The buttons stay as they are.</summary>
     public void NewNight() => HandedOverTonight = 0;
 

@@ -822,8 +822,8 @@ The card's buttons:
 
 | Button | What it does |
 |---|---|
-| **Quiet** | Stops everything being said right now, the announcer's calls included, and keeps HeatCaller silent until you press **Talk Again**. For a protest, an injury or a parent at the stand. <kbd>F13</kbd> does the same. |
-| **You Take It** | Hands the race to HeatCaller: the full race call, in HeatCaller's voice, even in a race where **Race calls** is off on **Voice**. It's for stepping away from the mic, not for running a night with nobody on it. **I'm Back** stops HeatCaller at once and hands the race back. HeatCaller says nothing more; you pick it up. <kbd>F14</kbd> does the same. |
+| **Quiet** | Stops everything being said right now, the announcer's calls included, and keeps HeatCaller silent until you press **Talk Again**. In the countdown it stops nothing, because the drivers start on its ticks, but HeatCaller still stays silent. For a protest, an injury or a parent at the stand. <kbd>F13</kbd> does the same. |
+| **You Take It** | Hands the race to HeatCaller: the full race call, in HeatCaller's voice, even in a race where **Race calls** is off on **Voice**. It's for stepping away from the mic, not for running a night with nobody on it. **I'm Back** stops HeatCaller at once (except in the countdown) and hands the race back. HeatCaller says nothing more; you pick it up. <kbd>F14</kbd> does the same. |
 | **Say It** | HeatCaller says the card's line to the room. It's off while the race is yours, while **Quiet** is on, and for a line too long for that part of the race. |
 | **Not Now** | Puts the card away. During a race, that kind of card rests for the rest of the race, and you'll see a little less of it from then on, which HeatCaller remembers between nights. On a brief or after the flag, it takes that line off the card for the night. |
 | **HeatCaller talks to the room** | With this ticked, HeatCaller also speaks on its own: one number in a pause mid-race (the closest fight under a second, or who has the fastest lap), at most one in laps 2 and 3, and after the flag the winner's line and then the moment down the order. Off until you tick it. |
