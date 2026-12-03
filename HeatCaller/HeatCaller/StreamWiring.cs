@@ -1689,17 +1689,32 @@ internal static class StreamWiring
 
     /// <summary>
     /// After Set up OBS, scene switching names HeatCaller's own scenes
-    /// (S3.2), so nothing is typed. Only fills blanks: a club's own names stay.
+    /// (S3.2), so nothing is typed. A club's own name stays only when OBS's
+    /// HeatCaller collection has that scene (<paramref name="scenesInObs"/>,
+    /// ObsSetupReport.Scenes).
     /// </summary>
-    internal static void FillSceneNames(AppSettings settings)
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 C2): only blank names were filled, so
+    /// names a club had typed for scenes in its own collection (the way to
+    /// switch scenes before Set up OBS existed) were kept after Set up OBS
+    /// moved OBS onto the HeatCaller collection, which doesn't have them.
+    /// OBS refused every switch, with only a log line to say so: viewers sat
+    /// on Starting soon all night, and Back to the race left them on Be right
+    /// back. A name OBS has (a scene the club made in the HeatCaller
+    /// collection) still stays.
+    /// </remarks>
+    internal static void FillSceneNames(AppSettings settings, IReadOnlyCollection<string> scenesInObs)
     {
         settings.ObsSwitchScenes = true;
-
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneStaging)) settings.ObsSceneStaging = ObsSetupPlan.Grid;
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneRacing)) settings.ObsSceneRacing = ObsSetupPlan.Racing;
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneFinished)) settings.ObsSceneFinished = ObsSetupPlan.Result;
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneBetween)) settings.ObsSceneBetween = ObsSetupPlan.BetweenRaces;
+        settings.ObsSceneStaging = SceneToKeep(settings.ObsSceneStaging, ObsSetupPlan.Grid, scenesInObs);
+        settings.ObsSceneRacing = SceneToKeep(settings.ObsSceneRacing, ObsSetupPlan.Racing, scenesInObs);
+        settings.ObsSceneFinished = SceneToKeep(settings.ObsSceneFinished, ObsSetupPlan.Result, scenesInObs);
+        settings.ObsSceneBetween = SceneToKeep(settings.ObsSceneBetween, ObsSetupPlan.BetweenRaces, scenesInObs);
     }
+
+    /// <summary>A club's scene name when OBS has that scene (as ObsScenes.For sends it, trimmed), else HeatCaller's own (bug hunt 32 C2). Pure.</summary>
+    internal static string SceneToKeep(string? typed, string heatCallers, IReadOnlyCollection<string> scenesInObs) =>
+        typed?.Trim() is { Length: > 0 } name && scenesInObs.Contains(name, StringComparer.Ordinal) ? typed : heatCallers;
 
     /// <summary>The YouTube card's sign-in line.</summary>
     internal static string SignInWords(YouTubeSignedIn? who, string? cannotSignIn, string thisLaptop)

@@ -705,6 +705,12 @@ public sealed record ObsStepResult(ObsStep Step, bool Done, string Words);
 /// <summary>How setting OBS up went.</summary>
 public sealed record ObsSetupReport(bool Done, string? Refusal, IReadOnlyList<ObsStepResult> Steps)
 {
+    /// <summary>
+    /// The scenes OBS's HeatCaller collection has once a run is done: what it
+    /// had, and HeatCaller's own (bug hunt 32 C2). Empty when it didn't finish.
+    /// </summary>
+    public IReadOnlyList<string> Scenes { get; init; } = [];
+
     /// <summary>One line for the Stream page.</summary>
     public string Words => Refusal
         ?? (Done
@@ -905,7 +911,8 @@ public static class ObsSetup
             }
         }
 
-        return new ObsSetupReport(true, null, results);
+        // Bug hunt 32 C2: the scenes scene switching can name from now on.
+        return new ObsSetupReport(true, null, results) { Scenes = [.. planned.Scenes.Union(ObsSetupPlan.AllScenes, StringComparer.Ordinal)] };
     }
 
     /// <summary>

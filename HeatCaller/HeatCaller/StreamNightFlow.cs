@@ -879,7 +879,7 @@ internal sealed class StreamNightFlow
 
         if (report.Done)
         {
-            StreamWiring.FillSceneNames(S);
+            StreamWiring.FillSceneNames(S, report.Scenes);
             S.Save();
             _wholeAtSetUp = _p.ObsSetUpWhole();
             _setUpDoneUtc = _p.UtcNow();

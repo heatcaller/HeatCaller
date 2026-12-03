@@ -56,6 +56,80 @@ public sealed class BugHunt32_ObsTests
         Assert.True(await TestLinks.Within(Wait, () => Lines(log, "[video] OBS link connected.").Count >= 1));
     }
 
+    // ================================================================ C2: scene names OBS has
+
+    [Fact]
+    public void C2_A_scene_name_typed_for_the_clubs_own_collection_becomes_HeatCallers_after_Set_up_OBS()
+    {
+        // Typed before Set up OBS existed, for scenes in the club's own collection.
+        var settings = new AppSettings
+        {
+            ObsSwitchScenes = true,
+            ObsSceneStaging = "Pits",
+            ObsSceneRacing = "Track cam",
+            ObsSceneFinished = "Podium",
+            ObsSceneBetween = "Logo",
+        };
+
+        StreamWiring.FillSceneNames(settings, ObsSetupPlan.AllScenes);
+
+        Assert.True(settings.ObsSwitchScenes);
+        Assert.Equal(ObsSetupPlan.Grid, settings.ObsSceneStaging);
+        Assert.Equal(ObsSetupPlan.Racing, settings.ObsSceneRacing);
+        Assert.Equal(ObsSetupPlan.Result, settings.ObsSceneFinished);
+        Assert.Equal(ObsSetupPlan.BetweenRaces, settings.ObsSceneBetween);
+        Assert.Equal(ObsSetupPlan.Racing, ObsScenes.ToSend(settings, RaceState.Racing, practice: false, demo: false, beRightBack: false));
+    }
+
+    [Theory]
+    [InlineData("Track cam", "Track cam")]
+    [InlineData(" Track cam ", " Track cam ")]
+    [InlineData("track cam", "Racing")]
+    [InlineData("Pits", "Racing")]
+    [InlineData("", "Racing")]
+    [InlineData(null, "Racing")]
+    public void C2_A_clubs_own_name_stays_only_when_OBS_has_that_scene(string? typed, string kept)
+    {
+        IReadOnlyCollection<string> scenes = [.. ObsSetupPlan.AllScenes, "Track cam"];
+        Assert.Equal(kept, StreamWiring.SceneToKeep(typed, ObsSetupPlan.Racing, scenes));
+    }
+
+    [Fact]
+    public async Task C2_A_finished_Set_up_OBS_says_which_scenes_the_HeatCaller_collection_has()
+    {
+        using var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        using var link = TestLinks.Make(TestLinks.Settings(obs.Port));
+        link.Start();
+        Assert.True(await TestLinks.Within(Wait, () => link.Status.Connected), link.State);
+
+        var report = await ObsSetup.RunAsync(link, new ObsSetup.Choices(true, "http://localhost:8080/overlay/auto", null, false, null, null), null, CancellationToken.None);
+
+        Assert.True(report.Done, report.Words);
+        Assert.All(ObsSetupPlan.AllScenes, scene => Assert.Contains(scene, report.Scenes));
+        Assert.DoesNotContain("Track cam", report.Scenes);
+
+        var settings = new AppSettings { ObsSceneRacing = "Track cam" };
+        StreamWiring.FillSceneNames(settings, report.Scenes);
+        Assert.Equal(ObsSetupPlan.Racing, settings.ObsSceneRacing);
+    }
+
+    [Fact]
+    public void C2_The_finished_run_hands_its_scenes_to_the_scene_names() =>
+        Assert.Contains("StreamWiring.FillSceneNames(S, report.Scenes);", Source("StreamNightFlow.cs"), StringComparison.Ordinal);
+
+    private static string Source(string file)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "check.cmd")))
+        {
+            dir = dir.Parent;
+        }
+
+        Assert.NotNull(dir);
+        return File.ReadAllText(Path.Combine(dir.FullName, "HeatCaller", "HeatCaller", file));
+    }
+
     private static List<string> Lines(List<string> log, string start)
     {
         lock (log)
