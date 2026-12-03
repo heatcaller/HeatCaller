@@ -832,6 +832,10 @@ internal sealed class DriverRequestStore
         "pName" or "tName" => DriverCrew.NameMaxChars,
         "pSay" or "tSay" => DriverCrew.SaidAsMaxChars,
         "pVoice" or "tVoice" => 12,
+
+        // 3 Dec 2026, how their name is said (DriverAsk.Name).
+        "verdict" => 8,
+        "key" => 12,
         "goal" => DriverCrew.GoalMaxChars,
         "thanks" => DriverCrew.ThanksMaxChars,
         "story" => DriverCrew.CarStoryMaxChars,
@@ -1320,6 +1324,7 @@ internal sealed partial class DriverRequestDesk
         DriverAsk.Swap => "Cover my post?",
         DriverAsk.Cover => "Marshal swap",
         DriverAsk.Crew => "Crew and notes",
+        DriverAsk.Name => "How my name is said",
         _ => kind,
     };
 

@@ -611,7 +611,7 @@ What is built without anything new on the PC, and what waits for Asher:
 *What a family's answer does.* It informs the desk and never counts as checked by ear: a family's yes never unlocks a name for the room.
 - The driver's profile keeps the family's last answer: right or not quite, the key and when (`NameFamilySays`). It goes in **Export this driver's data**.
 - A family **Not quite** on the current key, newer than the desk's own heard-right mark, counts as not checked until the desk marks it right again *(lookback)*: so the room doesn't hear a name the family says is wrong.
-- **Check Names** shows it in a "Family says" column: "Right" or "Not quite". Not-quite names sort to the top with the not-checked ones.
+- **Check Names** shows it in a "Family says" column: "Right" or "Not quite". A not-quite name shows as not heard right; clicking the column heading sorts on it (built 3 Dec 2026: no forced sort, so Say the Next One keeps the roster order).
 - The Announcer window's name reminder counts them.
 - An answer on an old key isn't shown.
 

@@ -229,5 +229,8 @@ export const ROBOTS_TXT = [
   "Disallow: /c/*/app",
   "Disallow: /c/*/garage",
   "Disallow: /c/*/clip/",
+  // A driver's name as HeatCaller says it (3 Dec 2026, co-announcer plan
+  // phase 3c): private like their clips - see nameclips.ts.
+  "Disallow: /c/*/name/",
   "",
 ].join("\n");

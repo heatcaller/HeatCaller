@@ -19,11 +19,32 @@ The same switch also lets drivers look after their own garage from their phone: 
 1. Open the **Club Website** page.
 2. In the **What gets published** card, under **Give each driver their own night at a private address**, tick **Let drivers send changes from their phone**. It's grayed out until drivers' nights and online check-in are both on.
 3. Under it, **Let drivers query a result** is ticked by default. Untick it if you'd rather drivers asked about results at the desk (see [Querying a result](#querying-a-result)).
-4. Go to **Race Day → Who's Racing**. An **Inbox: Requests** button is now under the list on the **Drivers** card, beside **Inbox: Sign-ups**.
+4. Under that, **Let drivers hear how their name is said** is off by default. Tick it to let each checked-in driver hear their name in the announcer's voice (see [How my name is said](#how-my-name-is-said)).
+5. Go to **Race Day → Who's Racing**. An **Inbox: Requests** button is now under the list on the **Drivers** card, beside **Inbox: Sign-ups**.
 
 The hint under the tick says: "Off by default. From their night page a driver can ask to change their details or battery pack, ask to be kept more private online, or query a result. Nothing changes until the desk approves it. Needs online check-in and the box above. Unticking throws away any requests still on the relay." (Since 5 November a battery pack, and the rest of the driver's garage, change without the desk; see [Changes HeatCaller makes by itself](#changes-heatcaller-makes-by-itself).)
 
 Unticking **Let drivers send changes from their phone** stops the night pages offering requests and their garage, and throws away any requests the relay is still holding. Requests the laptop has already collected stay in the **Inbox**, and you can still answer them. Unticking drivers' nights does the same.
+
+## How my name is said
+
+With **Let drivers hear how their name is said** ticked, every driver checked in tonight gets a short clip of their name, said the way the room will hear it: the same words and the same voice as **Check Names** uses. It plays on their own night page, which only their badge code opens, with **That's right** and **Not quite** under it. It's for the family who knows how "Siobhan" is said and won't be in the room at seven o'clock to tell you.
+
+The hint under the tick says: "Off by default. A checked-in driver's night page plays their name in the announcer's voice, with "That's right" and "Not quite". "Not quite" puts the name back on Check Names for you to hear again; "That's right" never lets HeatCaller say a name you haven't checked. Each clip is kept on the relay for a week at most, and unticking takes them all away."
+
+What each answer does:
+
+- **That's right** shows as "Right" in the **Family says** column of **Check Names**. It doesn't count as your check: only **That's Right** in Check Names or beside **Hear It** lets the co-announcer say a name to the room.
+- **Not quite** shows as "Not quite", and takes the name back to not checked, even if you'd already marked it. The co-announcer won't say it to the room until you've listened to it again and clicked **That's Right**. Ask the driver how it's said, and fix their **Announcer name:**.
+- Either answer is about that clip only. Fix the spelling, or change the club's voice, and the driver gets a new clip to answer.
+
+Neither answer goes through the **Inbox**: HeatCaller files them by itself.
+
+A few things worth knowing:
+
+- HeatCaller makes the clips on the laptop and sends a few every two minutes, and none while a race is running. A driver who has just checked in may wait a few minutes for theirs.
+- If the club's voice is an online one (the HeatCaller voice or your own ElevenLabs account), each name is sent to ElevenLabs to be spoken, as any announcer line is. With **Offline voices for juniors** ticked, a junior's name is said on the laptop instead. A name that only a stand-in voice could say isn't sent, because it isn't the voice the room hears.
+- The relay deletes each clip after a week. Unticking the box, forgetting the driver or **Delete Everything Published** takes clips away sooner, and a driver who isn't checked in tonight has theirs taken away within a few minutes.
 
 ## What the driver sees
 

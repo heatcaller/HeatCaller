@@ -271,6 +271,7 @@ internal static class SettingsTable
             nameof(AppSettings.PrincipalKokoroAlways),
             nameof(AppSettings.PrincipalKokoroStandInVoiceName),
             nameof(AppSettings.DriversPickCrew),
+            nameof(AppSettings.DriversCheckTheirName),
             nameof(AppSettings.CrewVoicesHidden),
             nameof(AppSettings.JuniorNotesOnStream),
             nameof(AppSettings.RecapBadgeHonours),

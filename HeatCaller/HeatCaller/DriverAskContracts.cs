@@ -120,8 +120,16 @@ internal static class DriverAsk
     /// </summary>
     public const string Crew = "crew";
 
+    /// <summary>
+    /// "That's right" or "Not quite" about how HeatCaller says their name
+    /// (3 Dec 2026, co-announcer plan phase 3c): fields "verdict" ("right" or
+    /// "notquite") and "key" (the clip's NameClips.Key). Applied by itself:
+    /// it changes nothing anyone hears until the desk acts on it.
+    /// </summary>
+    public const string Name = "name";
+
     /// <summary>The kinds the laptop applies by itself, with no desk in between - the relay's DRIVER_WRITE_KINDS, and photos. A "yes" cover may still wait for the desk.</summary>
-    public static bool IsWrite(string? kind) => kind is Pack or PackEdit or Car or Setup or Photo or Coming or Post or Swap or Cover;
+    public static bool IsWrite(string? kind) => kind is Pack or PackEdit or Car or Setup or Photo or Coming or Post or Swap or Cover or Name;
 
     // --- States -----------------------------------------------------------
 
@@ -191,7 +199,7 @@ internal static class DriverAsk
     }
 
     /// <summary>True for one of the kinds above, exactly as the relay spells them. A kind left out here is thrown away when the inbox is read.</summary>
-    public static bool IsKind(string? kind) => kind is Details or Pack or Query or Setup or PackEdit or Car or Photo or Late or Skip or Coming or Post or Swap or Cover or VideoOff or VideoHide or Crew;
+    public static bool IsKind(string? kind) => kind is Details or Pack or Query or Setup or PackEdit or Car or Photo or Late or Skip or Coming or Post or Swap or Cover or VideoOff or VideoHide or Crew or Name;
 
     /// <summary>True for one of the four states, exactly as the phone reads them.</summary>
     public static bool IsState(string? state) => state is Waiting or Approved or Noted or Declined;

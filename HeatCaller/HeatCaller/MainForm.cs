@@ -231,6 +231,7 @@ public partial class MainForm : Form
     partial void RosterTickCaptions();       // MainForm.Captions.cs
     partial void RosterTickDriverRequests(); // MainForm.DriverRequests.cs
     partial void RosterTickForget();         // MainForm.Forget.cs
+    partial void RosterTickNameClips();      // MainForm.NameClips.cs
 
     // Each time a race is filed or corrected, from PublishDriverNightsFor
     // (MainForm.Relay.cs), whatever the relay switches say.
@@ -1530,6 +1531,7 @@ public partial class MainForm : Form
             RosterTickCaptions();
             RosterTickDriverRequests();
             RosterTickForget();
+            RosterTickNameClips();
         };
 
         _webRosterTimer.Start();

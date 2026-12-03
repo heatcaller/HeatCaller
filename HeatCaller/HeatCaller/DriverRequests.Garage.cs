@@ -108,6 +108,7 @@ internal sealed partial class DriverRequestDesk
                     DriverAsk.Post => ApplyPost(request, out said),
                     DriverAsk.Swap => ApplySwap(request, out said),
                     DriverAsk.Cover => ApplyCover(request, out said),
+                    DriverAsk.Name => ApplyName(request, out said),
                     _ => ApplySetup(request, out said),
                 };
             }
@@ -126,7 +127,9 @@ internal sealed partial class DriverRequestDesk
             }
 
             answered++;
-            changed |= done;
+
+            // A name answer changes no garage (3 Dec 2026, phase 3c).
+            changed |= done && request.Kind != DriverAsk.Name;
         }
 
         if (changed)
@@ -145,6 +148,7 @@ internal sealed partial class DriverRequestDesk
         DriverAsk.Post => MarshalAtPost is not null,
         DriverAsk.Swap => DutyOf is not null && CoverCandidates is not null,
         DriverAsk.Cover => ApplyMarshalCover is not null,
+        DriverAsk.Name => true,
         _ => Setups is not null,
     };
 
@@ -161,6 +165,7 @@ internal sealed partial class DriverRequestDesk
             DriverAsk.PackEdit => $"Pack {(op.Length == 0 ? "change" : op)}: {FirstOf(request.Text("label"), _packs?.Get(request.Text("pack"))?.DisplayName, "a pack")}",
             DriverAsk.Car => $"Car {(op.Length == 0 ? "change" : op)}: {FirstOf(request.Text("name"), Cars?.Get(request.Text("car"))?.DisplayName, "a car")}",
             DriverAsk.Photo => $"A photo of {FirstOf(Cars?.Get(request.Text("car"))?.DisplayName, null, "their car")}",
+            DriverAsk.Name => request.Text("verdict") == NameClips.NotQuite ? "Their name: not quite" : "Their name: that's right",
             _ => request.Kind,
         };
     }
@@ -170,6 +175,40 @@ internal sealed partial class DriverRequestDesk
 
     private static bool IsTheirs(string? owner, DriverProfile profile) =>
         !string.IsNullOrWhiteSpace(owner) && string.Equals(owner.Trim(), profile.Transponder, StringComparison.OrdinalIgnoreCase);
+
+    // --------------------------------------------------------------- names
+
+    /// <summary>
+    /// "That's right" or "Not quite" about how HeatCaller says their name
+    /// (3 Dec 2026, co-announcer plan phase 3c): kept on their profile for
+    /// Check Names. It never marks the name heard right; a "not quite" on
+    /// the name the room hears now takes it back to not checked.
+    /// </summary>
+    internal bool ApplyName(DriverRequest request, out string said)
+    {
+        if (DriverOf(request) is not { } profile)
+        {
+            said = "HeatCaller doesn't know your badge - ask at the desk.";
+            return false;
+        }
+
+        if (NameClips.Read(request.Text("verdict"), request.Text("key"), request.AskedUtc) is not { } answer)
+        {
+            said = "That didn't come through right - try again.";
+            return false;
+        }
+
+        if (!NameClips.KeepOn(_profiles, profile.Transponder, answer))
+        {
+            said = "HeatCaller doesn't know your badge - ask at the desk.";
+            return false;
+        }
+
+        said = answer.Verdict == NameClips.NotQuite
+            ? "Thanks - the desk will hear it again."
+            : "Thanks - the desk will see that.";
+        return true;
+    }
 
     // --------------------------------------------------------------- packs
 

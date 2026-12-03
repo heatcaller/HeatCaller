@@ -100,6 +100,8 @@ public sealed partial class RelaySettingsControl : UserControl
     // somebody's inbox.
     private readonly CheckBox _chkDriverRequests = new ThemedCheckBox();
     private readonly CheckBox _chkResultQueries = new ThemedCheckBox();
+    private readonly CheckBox _chkNameCheck = new ThemedCheckBox();
+    private Label? _lblNameCheckHint;
     private readonly NumericUpDown _numProtestMinutes = new();
     private FieldGrid _protestGrid = null!;
     private Label _lblProtestHint = null!;
@@ -877,6 +879,11 @@ public sealed partial class RelaySettingsControl : UserControl
         StepIn(card.Add(lblRequestsHint));
         StepIn(card.Add(_chkResultQueries, stretch: false, gapBelow: UiLayout.HintGap));
         StepIn(card.Add(lblQueriesHint));
+        StepIn(card.Add(_chkNameCheck, stretch: false, gapBelow: UiLayout.HintGap));
+        if (_lblNameCheckHint is not null)
+        {
+            StepIn(card.Add(_lblNameCheckHint));
+        }
         StepIn(card.Add(_protestGrid, gapBelow: UiLayout.HintGap));
         StepIn(card.Add(_lblProtestHint));
         StepIn(card.Add(_chkDirectorFinal, stretch: false, gapBelow: UiLayout.HintGap));
@@ -1042,6 +1049,30 @@ public sealed partial class RelaySettingsControl : UserControl
             "On by default. Shows \"Something wrong?\" under each race on a driver's night page. Untick it and "
             + "drivers ask about a result at the desk instead; their other requests still work.");
 
+        // WHY (3 Dec 2026, Asher: "Start the next phase and move from phase
+        // to phase without seeking approval"; co-announcer plan phase 3c):
+        // beside the other things a phone can send, and off until the club
+        // ticks it, because it puts a clip of each checked-in driver's name
+        // on the relay.
+        _chkNameCheck.Text = "Let drivers hear how their name is said";
+        _chkNameCheck.AutoSize = true;
+        _chkNameCheck.CheckedChanged += (_, _) =>
+        {
+            if (_loading)
+            {
+                return;
+            }
+
+            _settings.DriversCheckTheirName = _chkNameCheck.Checked;
+            _settings.Save();
+        };
+
+        _lblNameCheckHint = HintLabel(
+            "Off by default. A checked-in driver's night page plays their name in the announcer's voice, with "
+            + "\"That's right\" and \"Not quite\". \"Not quite\" puts the name back on Check Names for you to hear "
+            + "again; \"That's right\" never lets HeatCaller say a name you haven't checked. Each clip is kept on the "
+            + "relay for a week at most, and unticking takes them all away.");
+
         // The protest window, moved here from Race Day > Setup (11 Nov
         // 2026) so it sits beside the queries it limits - the one place it
         // is set (AppSettings.ProtestMinutes). Not greyed with the queries:
@@ -1189,6 +1220,7 @@ public sealed partial class RelaySettingsControl : UserControl
     {
         _chkDriverRequests.Enabled = _settings.PublishDriverNightsToTheRelay && _settings.RelayCheckInEnabled;
         _chkResultQueries.Enabled = _chkDriverRequests.Enabled && _settings.RelayDriverRequests;
+        _chkNameCheck.Enabled = _chkResultQueries.Enabled;
         _chkNightEmailAuto.Enabled = _settings.NightEmailOffered;
 
         RefreshNightEmailState();
@@ -3561,6 +3593,7 @@ public sealed partial class RelaySettingsControl : UserControl
             _chkFullNamesAloud.Enabled = _settings.RelayAbbreviateNames;
             _chkDriverRequests.Checked = _settings.RelayDriverRequests;
             _chkResultQueries.Checked = _settings.RelayResultQueries;
+            _chkNameCheck.Checked = _settings.DriversCheckTheirName;
             _numProtestMinutes.Value = Math.Clamp(_settings.ProtestMinutesFor(null), (int)_numProtestMinutes.Minimum, (int)_numProtestMinutes.Maximum);
             _chkDirectorFinal.Checked = _settings.ResultsFinalByDirectorOnly;
             _numUnpublishYears.Value = Math.Clamp(_settings.RelayUnpublishAfterYears, (int)_numUnpublishYears.Minimum, (int)_numUnpublishYears.Maximum);
