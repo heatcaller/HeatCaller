@@ -97,14 +97,13 @@ export interface BrainConfig {
 export const BRAIN_DEFAULT_MODEL = "claude-haiku-5-5";
 
 /**
- * How hard the model thinks before writing. Low: a race line is phrasing,
- * not reasoning (the facts are worked out before the brain is asked), and
- * a line that arrives late is not said at all. See the plan, section 3.
+ * How hard the model thinks before picking lookups for a question (ask.ts).
+ * Lines don't think at all since 3 Dec 2026 (see anthropicRequest).
  */
 export const BRAIN_EFFORT = "low";
 
 /**
- * Room for thinking on top of the line's own token cap. Haiku 5.5 may think
+ * Room for thinking on top of a question's token cap (ask.ts). Haiku 5.5 may think
  * even at low effort, and its thinking counts against max_tokens: a cap
  * sized only for the line could be spent before a word of it was written.
  */
@@ -1042,13 +1041,24 @@ export function isClaude5(model: string): boolean {
 /**
  * The Messages API request for one line.
  *
- * A Claude 5 model gets no temperature (it refuses one), low effort, and
- * room for thinking. An older model gets the request it always had, with
+ * A Claude 5 model gets no temperature (it refuses one) and no thinking.
+ * An older model gets the request it always had, with
  * its temperature. No prompt caching: the app's system prompt ends with
  * tonight's worn phrases and the race's terms, which change from line to
  * line, so a cached copy would never be read again and each line would pay
  * the cache-write premium instead. Caching waits for a prompt whose fixed
  * part arrives apart from what changes (co-announcer plan, phase 3 step 3).
+ */
+/**
+ * WHY (3 Dec 2026, Asher: "yes", after timing the brain on Haiku 5.5): at
+ * low effort Haiku 5.5 still thought before the long pieces - the night
+ * ahead and the race summary - writing 400 to 700 tokens of thinking and
+ * taking 2.4 to 3.8 s, where with thinking off every line came back in
+ * about a second (slowest 1.2 s, 25 calls each) and read no worse. It also
+ * cost 23 cents a thousand lines against 14. A line is phrasing, not
+ * reasoning: the facts are worked out before the brain is asked. Picking
+ * lookups for a question (ask.ts) keeps its low effort; it already came
+ * back in under a second.
  */
 export function anthropicRequest(
   model: string,
@@ -1060,7 +1070,7 @@ export function anthropicRequest(
   const messages = [{ role: "user", content: user }];
 
   return isClaude5(model)
-    ? { model, max_tokens: maxTokens + BRAIN_THINKING_ROOM, output_config: { effort: BRAIN_EFFORT }, system, messages }
+    ? { model, max_tokens: maxTokens, thinking: { type: "disabled" }, system, messages }
     : { model, max_tokens: maxTokens, temperature, system, messages };
 }
 
