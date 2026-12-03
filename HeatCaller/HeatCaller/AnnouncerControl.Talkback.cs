@@ -17,6 +17,7 @@ namespace HeatCaller;
 public sealed partial class AnnouncerControl
 {
     private readonly Button _btnTalk = new() { Text = "Hold to ask", AutoSize = true };
+    private readonly CheckBox _chkTalkJuniors = new() { Text = "Juniors too (sent to ElevenLabs)", AutoSize = true };
     private static readonly TimeSpan TalkbackQuietAfter = TimeSpan.FromSeconds(3);
     private DateTime _talkbackQuietUntilUtc = DateTime.MinValue;
     private bool _talkHooked;
@@ -52,6 +53,19 @@ public sealed partial class AnnouncerControl
         };
         row.Add(null, _btnTalk);
 
+        // Beside the button it governs (3 Dec 2026, Asher: "make it an option to turn it off").
+        _textSize.Wear(_chkTalkJuniors, () => AppTheme.BodyFont);
+        _chkTalkJuniors.Checked = _settings?.CoAnnouncerTalkbackJuniors != false;
+        _chkTalkJuniors.CheckedChanged += (_, _) =>
+        {
+            if (_settings is { } settings && settings.CoAnnouncerTalkbackJuniors != _chkTalkJuniors.Checked)
+            {
+                settings.CoAnnouncerTalkbackJuniors = _chkTalkJuniors.Checked;
+                settings.Save();
+            }
+        };
+        row.Add(null, _chkTalkJuniors);
+
         if (Mic is { } mic && !_talkHooked)
         {
             mic.FrameForTalkback += Talk.Feed;
@@ -74,7 +88,7 @@ public sealed partial class AnnouncerControl
         }
 
         var entries = AskEntriesNow();
-        bool juniorsHere = _settings.OfflineVoicesForJuniors;
+        bool juniorsHere = ScribeWords.JuniorsStayHere(_settings.CoAnnouncerTalkbackJuniors);
         bool IsJunior(string t) => _profiles.Get(t)?.IsJunior == true;
 
         // WHY (3 Dec 2026, review of phase 3): any junior on file, as the typed

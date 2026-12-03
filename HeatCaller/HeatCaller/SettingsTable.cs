@@ -50,6 +50,7 @@ internal static class SettingsTable
             nameof(AppSettings.CoAnnouncerHearWords),
             nameof(AppSettings.CoAnnouncerKeepHeardWords),
             nameof(AppSettings.CoAnnouncerThrowWord),
+            nameof(AppSettings.CoAnnouncerTalkbackJuniors),
 
             // Connection: connect when HeatCaller starts.
             nameof(AppSettings.DirectDecoderAutoConnect),

@@ -2657,6 +2657,22 @@ public sealed class AppSettings
     /// </remarks>
     public bool CoAnnouncerThrowWord { get; set; }
 
+    /// <summary>
+    /// Talkback questions about juniors are heard by ElevenLabs like any
+    /// other, with juniors' names among the names sent to help. Unticked,
+    /// no junior's name is sent, and with a junior on file a question is
+    /// heard on this PC instead.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, Asher: "the junior questions turn it on and send to
+    /// elevenlabs. make it an option to turn it off"): talkback followed
+    /// Offline voices for juniors, a voice setting, so a club that ticked
+    /// that for the room's voice also lost cloud talkback for the whole
+    /// night whenever any junior had a profile. Talkback now has its own
+    /// switch, on to begin with, as the plan (section 9) decided.
+    /// </remarks>
+    public bool CoAnnouncerTalkbackJuniors { get; set; } = true;
+
     // The last relay settings that were PROVED to work, by a test that
     // came back connected. Kept beside the live ones rather than instead
     // of them: the live ones are what publishing uses and may be

@@ -900,7 +900,9 @@ The common questions (gaps, places, best laps, who's where) are answered straigh
 
 Talkback needs a mic picked above. Use a headset, or a mic that doesn't go to the PA: if your PA mic goes straight to the mixer, mute its channel while you ask, or the room hears the question.
 
-With **Offline voices for juniors** on, juniors' names are never sent to the relay. A question that names a junior gets "Juniors' names stay on this PC, so that one's basics only.", and while any junior has a profile, **Hold to ask** uses Windows' recognition only.
+Beside **Hold to ask**, **Juniors too (sent to ElevenLabs)** is ticked to begin with: a spoken question about a junior is heard by ElevenLabs like any other, and juniors' names are among tonight's names it listens for. Untick it and no junior's name is sent with talkback; while any junior has a profile, **Hold to ask** then uses Windows' recognition on this PC only.
+
+With **Offline voices for juniors** on (on the **Voice** page), juniors' names are never sent to the relay's brain: a question that names a junior gets "Juniors' names stay on this PC, so that one's basics only." That doesn't change how talkback hears you; the tick beside **Hold to ask** does.
 
 !!! tip "A three-button pad"
     A cheap USB macro pad or foot switch can be set to send <kbd>F13</kbd> and <kbd>F14</kbd>, which no keyboard sends by accident. They work on any page of the main window as well as on the Announcer screen, but not while a dialog is open. They don't work while the laptop is locked with **Desk View...**.
