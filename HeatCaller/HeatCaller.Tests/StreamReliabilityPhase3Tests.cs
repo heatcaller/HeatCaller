@@ -36,6 +36,9 @@ public sealed class StreamReliabilityPhase3Tests
         var setup = Source("MainForm.StreamSetup.cs");
         Assert.Contains("await Flow.SetUpObsAsync(askFirst: true, token, mayStopStream: true);", setup, StringComparison.Ordinal);
 
+        // Lookback: HeatCaller's own recording, stopped just after the stream, is given a few seconds.
+        Assert.Contains("for (var i = 0; i < 10 && obs.Status.Recording; i++)", Source("StreamNightFlow.cs"), StringComparison.Ordinal);
+
         // Go live's own Set up OBS never stops a stream.
         Assert.Contains("if (!await SetUpObsAsync(askFirst: false, token, quality))", Source("StreamNightFlow.cs"), StringComparison.Ordinal);
     }

@@ -161,3 +161,13 @@ Changed from the plan:
 - **Held for Asher: moving a broadcast live is unproven on the real API.** The plan lookback listed it as an untried behaviour, since the broadcast is made with `enableAutoStart`. It's built to be harmless if YouTube refuses: tried once, logged, and the auto start still applies. The first real Go live will show `[stream] … HeatCaller moves it live.` followed by either the broadcast going live or a refusal line.
 - **Paste-a-link clubs** have no YouTube to ask, so their wait is unchanged. That path's weak spot is pasting the link, which Phase 1 kept, and Phase 5 covers it on a clean machine.
 - **"The club's pages show it"**, moved here from Phase 1, is already the **Phones** light once a piece has its video, so no new check was added.
+
+### Phase 3 lookback
+
+Built: **Set up OBS** pressed by the director, from its button or the guide's step, no longer refuses while OBS streams. If the stream isn't tonight's race on YouTube (a test, or one started in OBS), it's stopped, with one line saying so, and setup carries on. If it is, Set up OBS asks first, since setup stops it for about a minute; a no leaves it streaming. Go live's own Set up OBS still never stops a stream. While the guide shows, a run that stopped, or left a step to the director, puts its reason on the guide's line ("Stopped: …", "Your turn: …") for a minute, where the director is looking.
+
+Found and fixed in the lookback:
+- **HeatCaller's own recording.** With "Record on this PC too", HeatCaller stops its recording just after the stream stops, so OBS still read as recording and Set up OBS refused anyway. It now waits up to 5 s for that recording to stop. A club's own recording still refuses, as before. This is pinned in the source, not run, because the fake OBS doesn't model a recording that stops by itself.
+- An old pin (`BugHunt26 Hunt26_23`) quoted the button's call word for word. Updated: the order it guards, the no-address check first, is unchanged.
+
+Left: Test the stream can't overlap Set up OBS, because long runs go one at a time (bug hunt 28), so a test's own stream can't be stopped by it. The other candidates for the night's "hang on setup" (the upload check over the VPN, OBS reopened 4:51 to 4:53) now show up in the Phase 0 record if they happen again.

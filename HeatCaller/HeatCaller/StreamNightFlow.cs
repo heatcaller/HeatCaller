@@ -888,6 +888,16 @@ internal sealed class StreamNightFlow
                 return false;
             }
 
+            // WHY (3 Dec 2026, phase 3 lookback): a recording HeatCaller
+            // started with the stream ("Record on this PC too") is stopped
+            // just after the stream, so OBS still read as recording here and
+            // the check below refused. A few seconds are given for it to stop;
+            // the club's own recording still refuses, as before.
+            for (var i = 0; i < 10 && obs.Status.Recording; i++)
+            {
+                await _p.Delay(TimeSpan.FromMilliseconds(500), token);
+            }
+
             // Asked once already: the question below would be a second one.
             askFirst = askFirst && !tonightsOut;
         }
