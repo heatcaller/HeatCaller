@@ -91,8 +91,8 @@ public static class AppVersion
         return plus < 0 ? trimmed : trimmed[..plus].Trim();
     }
 
-    /// <summary>Beta until the club has run a full event on it without surprises.</summary>
-    public const string Stage = "BETA";
+    /// <summary>Beta until the club has run a full event on it without surprises. On next it is the 2.0 preview's, "PREVIEW" (Edition.Stage).</summary>
+    public const string Stage = Edition.Stage;
 
     /// <summary>
     /// What the last bump was for. Not shown anywhere at the moment - the
@@ -106,7 +106,13 @@ public static class AppVersion
     public static string Short => $"{Stage} {Number}";
 
     /// <summary>"HeatCaller - BETA 0.12.6", for anywhere that needs the name too. The rehearsal copy says so, in the title bar above all.</summary>
+    /// <remarks>
+    /// On next (2 Dec 2026, Asher): "HeatCaller 2.0 Preview" (Edition.WindowName),
+    /// not "HeatCaller - BETA 2.0.0", so the preview's window is never taken
+    /// for the beta's. The number stays in brackets because Save Support Info
+    /// quotes this as the version, and a report must say which build it was.
+    /// </remarks>
     public static string Full => AppPaths.IsRehearsal
-        ? $"HeatCaller - {Short} - REHEARSAL (a practice copy, not the club's data)"
-        : $"HeatCaller - {Short}";
+        ? $"{Edition.WindowName} ({Number}) - REHEARSAL (a practice copy, not the club's data)"
+        : $"{Edition.WindowName} ({Number})";
 }

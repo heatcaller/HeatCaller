@@ -93,6 +93,17 @@ public sealed class NextEditionTests
     }
 
     [Fact]
+    public void Its_window_says_2_0_preview_not_beta()
+    {
+        // WHY (2 Dec 2026, Asher: "Yes, change it"): the title bar read
+        // "HeatCaller - BETA 2.0.0", so the preview looked like the beta.
+        Assert.StartsWith("HeatCaller 2.0 Preview", AppVersion.Full, StringComparison.Ordinal);
+        Assert.DoesNotContain("BETA", AppVersion.Full, StringComparison.Ordinal);
+        Assert.Contains(AppVersion.Number, AppVersion.Full, StringComparison.Ordinal);
+        Assert.StartsWith("PREVIEW ", AppVersion.Short, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_relay_deploys_to_a_fly_app_of_its_own()
     {
         // WHY (2 Dec 2026, Asher: "let's spin up the new fly app"): a deploy
