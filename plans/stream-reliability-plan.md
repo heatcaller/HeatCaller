@@ -194,3 +194,28 @@ Found and fixed in the lookback, checking the checklist against the code:
 - A second night (run 9) wasn't in the plan's list. It's the night a paying club repeats every week: Go live should be one click.
 
 **Held for Asher: every run.** They need a fresh Windows user, a fresh YouTube channel (live streaming turned on 24 hours before), OBS installed or not, a VPN and a second PC. None of that can be reached from here, and a run makes real broadcasts on a real channel. Google's sign-in also lets in only the Google project's test users until it's verified (plan lookback item 1), so the runs on any channel but asher@heatcaller.com's go through run 7.
+
+### Phase 6: groundwork only (not built), and its lookback
+
+**Why it wasn't built.** The plan's own lookback (item 7) says Phase 6 "should be planned only once Phases 0 to 2 show where the stalls really are". Phases 0 to 2 are built now, but they haven't run on a real night, so no `[stream]` record shows a stall yet. Building the state machine now would mean rewriting about 5,800 lines and the code under 1,035 streaming regression tests on guesses, just before the first nights that could prove or disprove Phases 1 and 2. That is the risk the lookback warned about, so the build stops at the groundwork.
+
+**The groundwork: what the state machine would replace.** Today the night is spread over `YouTubeNightState` (Off, Scheduled, Preparing, WaitingForLive, Live, Ended, Failed, QuotaGone) plus these fields:
+
+| Field | Class | What it remembers | Proposed state it folds into |
+|---|---|---|---|
+| `_testing`, `_testOwnStream`, `_testUnchecked`, `_testStop` | flow | a test is running, started OBS, went ahead without YouTube | `Testing(ownStream, checked)`, a state of its own beside the night's |
+| `_stoppedVideo`, `_endedVideo`, `_endOnceStarted`, `_stillBoundId` | flow, night | which broadcast Stop ended, which YouTube ended, one to end once it starts, one still holding the stream | `Ending(id, once started)` and `Ended(id, by whom)` |
+| `_obsWasSending`, `_sendingSince` (phase 2) | flow, night | OBS seen sending during the wait | `ObsSending(since)` |
+| `_waitingSince`, `_lastLiveCheck`, `_askFresh`, `_freshAskAt`, `_lastStreamCheck`, `_movedLiveId` (phase 2) | night | the wait for live and its asking | `YouTubeReceiving` / `WaitingForLive(since, moved)` |
+| `_liveAt`, `_healthChecked`, `_poorHealthAt`, `_healthWords`, `_lastViewers` | night | live and its health | `Live(since, health)` |
+| `_saidTryLater`, `_quotaGoneSeenUtc` | night, flow | YouTube not answering, allowance gone | `Stuck(reason)` |
+| `_keyShownForStream`, `_refusedWith`, `_stopsGoneAhead`, `_stopTryingAsked` | flow | Go live's own run | stay with the run (`StreamRunTracker`), not the night |
+| `_topTailWanted`, `_following`, `_standInCamera`, `_standInAwaitingPicture`, `_vpnSaid` | flow | scenes, camera and notes | not night state; stay as they are |
+
+So about 20 of the fields are the night's state in pieces, and the rest belong to a run or to OBS's scenes. The state machine is smaller than "every flag".
+
+**What the first real nights decide.** Read the `[stream]` lines of the first three streamed nights (Save Support Info...). If every stall sits at one move (most likely `ObsSending` to `YouTubeReceiving`, which Phase 2 now watches), a small state machine for that wait alone is the next step. If the stalls are spread across the night, the whole machine as the plan describes. **Held for Asher:** which of the two, once the records exist.
+
+Lookback on this phase:
+- The plan's estimate of "a week" was already doubted in its lookback. The table shows the real size: about 20 fields, two classes, and 1,035 tests whose words would be checked against new states. A week is optimistic for all of it and about right for the wait alone.
+- Phases 1 to 3 each added a field (`_sendingSince`, `_lastStreamCheck`, `_movedLiveId`, `_vpnSaid`), which is the pattern F8 warned about. They are in the table so the state machine takes them in rather than adding to the web.
