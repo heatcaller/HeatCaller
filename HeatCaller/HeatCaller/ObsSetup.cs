@@ -623,8 +623,8 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     /// already (bug hunt 32 C4), and the bitrate. Set up OBS (not
     /// <paramref name="quiet"/>) always gives the bitrate; Go live's quiet
     /// run only when OBS's Simple-mode bitrate (<paramref name="simpleKbps"/>)
-    /// differs, or, in Advanced mode, when the picture changed. The 720p30
-    /// choices differ only by bitrate.
+    /// differs. In Advanced mode the bitrate to set by hand is always given.
+    /// The 720p30 choices differ only by bitrate.
     /// </summary>
     private static void AddQualitySteps(List<ObsStep> steps, ObsSetupInputs inputs, StreamQualityChoice quality, bool quiet, int? simpleKbps)
     {
@@ -651,8 +651,14 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
                     $"Set the video bitrate to {quality.VideoKbps} Kbps"));
             }
         }
-        else if (!quiet || !picture)
+        else
         {
+            // WHY (1 Dec 2026, bug hunt 32 lookback CL1): Go live's quiet run
+            // gave this line only when the picture changed. HeatCaller can't
+            // read OBS's Advanced-mode bitrate, and the 720p30 choices differ
+            // only by bitrate, so a slower upload tonight (720p30 at 2000 Kbps
+            // after 3000 Kbps last time) changed nothing, said nothing, and OBS
+            // kept sending the old, higher bitrate. Always say it here.
             // Advanced mode keeps the bitrate and keyframe interval in the
             // encoder's own settings (streamEncoder.json), which obs-websocket
             // can't reach (S0.7a).
@@ -1770,11 +1776,11 @@ public static class ObsSetup
         return ObsJson.Succeeded(answer) ? ObsJson.Text(ObsJson.Data(answer), "imageData") : null;
     }
 
-    /// <summary>A width and height from an answer's data (GetVideoSettings), or null when either isn't a whole number above 0.</summary>
     /// <summary>GetVideoSettings' frame rate when it is whole frames a second (bug hunt 32 C4).</summary>
     private static int? FpsOf(JsonElement video) =>
         SizeOf(video, "fpsNumerator", "fpsDenominator") is { } f && f.Width % f.Height == 0 ? f.Width / f.Height : null;
 
+    /// <summary>A width and height from an answer's data (GetVideoSettings), or null when either isn't a whole number above 0.</summary>
     private static (int Width, int Height)? SizeOf(JsonElement data, string width, string height) =>
         data.ValueKind == JsonValueKind.Object
         && data.TryGetProperty(width, out var w) && w.ValueKind == JsonValueKind.Number && w.TryGetInt32(out var wn) && wn > 0

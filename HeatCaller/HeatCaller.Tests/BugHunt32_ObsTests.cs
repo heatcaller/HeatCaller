@@ -181,9 +181,35 @@ public sealed class BugHunt32_ObsTests
         // Same picture, another bitrate (the 720p30 choices differ only by it): just the bitrate.
         Assert.Equal(new[] { "SetProfileParameter" }, ObsSetupPlan.QualityOnly(AtQuality(P1080p30), P1080p30, simpleKbps: 4500).Steps.Select(s => s.RequestType));
 
-        // Advanced mode: the bitrate to set by hand only when the picture changed.
-        Assert.Empty(ObsSetupPlan.QualityOnly(AtQuality(P1080p30) with { OutputMode = ObsOutputMode.Advanced }, P1080p30, null).Steps);
+        // Advanced mode: the bitrate to set by hand, every time (lookback CL1).
+        Assert.Equal(new[] { ObsStep.Manual }, ObsSetupPlan.QualityOnly(AtQuality(P1080p30) with { OutputMode = ObsOutputMode.Advanced }, P1080p30, null).Steps.Select(s => s.RequestType));
         Assert.Contains(ObsSetupPlan.QualityOnly(AtQuality(P1080p30) with { OutputMode = ObsOutputMode.Advanced, Fps = 60 }, P1080p30, null).Steps, s => s.RequestType == ObsStep.Manual);
+    }
+
+    [Fact]
+    public void CL1_Advanced_mode_at_the_same_720p30_picture_is_still_told_tonights_lower_bitrate()
+    {
+        // Last night 720p30 at 3000 Kbps went in; tonight's slower upload picks 720p30 at about 2000.
+        var last = StreamQuality.For(6, false);
+        var tonight = StreamQuality.For(3.7, false);
+        Assert.Equal(last.Name, tonight.Name);
+        Assert.Equal(3000, last.VideoKbps);
+        Assert.True(tonight.VideoKbps < last.VideoKbps);
+
+        var plan = ObsSetupPlan.QualityOnly(AtQuality(last) with { OutputMode = ObsOutputMode.Advanced }, tonight, null);
+
+        Assert.Null(plan.Refusal);
+        Assert.DoesNotContain(plan.Steps, s => s.RequestType == "SetVideoSettings");
+        var manual = Assert.Single(plan.Steps, s => s.RequestType == ObsStep.Manual);
+        Assert.Contains($"Bitrate {tonight.VideoKbps} Kbps", manual.Words, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CL2_FpsOf_carries_its_own_doc_comment_and_SizeOf_keeps_its_one()
+    {
+        var source = Source("ObsSetup.cs").Replace("\r\n", "\n", StringComparison.Ordinal);
+        Assert.DoesNotContain("</summary>\n    /// <summary>GetVideoSettings' frame rate", source, StringComparison.Ordinal);
+        Assert.Contains("or null when either isn't a whole number above 0.</summary>\n    private static (int Width, int Height)? SizeOf(", source, StringComparison.Ordinal);
     }
 
     [Fact]
