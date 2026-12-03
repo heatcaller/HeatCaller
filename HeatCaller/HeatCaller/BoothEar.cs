@@ -162,6 +162,33 @@ internal sealed class BoothEar
         return true;
     }
 
+    /// <summary>
+    /// An answer the human asked for, said in the ear now: no breath to wait
+    /// for and no 8 s gap, because they asked. The device is still checked
+    /// first. Returns false when the ear can't take it (then it goes on the card).
+    /// </summary>
+    public bool Answer(string words)
+    {
+        if (string.IsNullOrWhiteSpace(words) || string.IsNullOrWhiteSpace(EarId) || !CheckDevice())
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (_saying)
+            {
+                return false;
+            }
+
+            _saying = true;
+            _lastUtc = _clock();
+        }
+
+        _ = SayAsync(words.Trim());
+        return true;
+    }
+
     /// <summary>Works Problem out again for the picked ear. True when it can be used.</summary>
     public bool CheckDevice()
     {

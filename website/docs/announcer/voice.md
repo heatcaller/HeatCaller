@@ -882,6 +882,22 @@ What's heard is used as it comes and then dropped. Tick **Keep what's heard unti
 
 Windows' recognition works best with a headset mic or the mixer's aux send. It listens hardest for tonight's drivers' names and a place after them ("Mia into third"); other words are heard less surely, and an unusual name can still be missed.
 
+#### Asking HeatCaller
+
+Type a question in the box at the bottom of the card and press **Ask** (or Enter): "gap to second", "where's Mia", "what's Jake's best lap", "has Tom ever beaten Sam". The answer shows under the box and goes where it may:
+
+- **To the room**, in the co-host's voice, when HeatCaller may speak to the room in this part of the race and nothing stops it: not while **Quiet** is on, not in a part of the race that's yours, not a name nobody has checked by ear, and never late. Add "just me" or "in my ear" to a question to keep the answer to yourself.
+- **In your ear**, when you've picked an earpiece and the answer can't or shouldn't go to the room.
+- **On the card** otherwise.
+
+The common questions (gaps, places, best laps, who's where) are answered straight from the timing on this PC. Anything else goes to the relay's commentary brain, which only picks what to look up. HeatCaller works out every figure itself, and a line with a figure or a name the lookups didn't find never goes to the room (you still see it). That needs the commentary brain on your club's plan; without it, HeatCaller says "I can only do the basics offline." If the relay doesn't answer in time it says "Can't reach the voice service.", and a question it can't answer gets "I don't know that one."
+
+**Hold to ask** asks out loud instead. Hold it (or <kbd>F15</kbd>, which a foot switch or macro pad can send), ask your question into your mic, and let go. Only what you say while it's held is heard, and it doesn't count as something you've said to the room. The words go to ElevenLabs' speech to text through your club's relay, listening hardest for tonight's names. If that isn't on your plan, or it can't be reached, Windows' own speech recognition on this PC hears the question instead, more slowly and less surely. "Didn't catch that." means nothing was made out: hold, ask, then let go.
+
+Talkback needs a mic picked above. Use a headset, or a mic that doesn't go to the PA: if your PA mic goes straight to the mixer, mute its channel while you ask, or the room hears the question.
+
+With **Offline voices for juniors** on, juniors' names are never sent to the relay. A typed question that names a junior gets the basics only, and on a night with a junior racing, **Hold to ask** uses Windows' recognition only.
+
 !!! tip "A three-button pad"
     A cheap USB macro pad or foot switch can be set to send <kbd>F13</kbd> and <kbd>F14</kbd>, which no keyboard sends by accident. They work on any page of the main window as well as on the Announcer screen, but not while a dialog is open. They don't work while the laptop is locked with **Desk View...**.
 

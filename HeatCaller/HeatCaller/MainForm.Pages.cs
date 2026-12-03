@@ -2272,8 +2272,31 @@ public partial class MainForm
             // And the earpiece nudges are said in (phase 2 step 4), in the
             // co-host's Kokoro voice - see BoothEar.
             Earpiece = BoothEar.ForThisPc(() => _settings.CoHostVoice.KokoroStandInVoiceName),
+
+            // A question the fixed answers don't cover (2 Dec 2026, phase 3
+            // step 3): the club relay's model picks lookups, this PC runs
+            // them, and the line it writes is checked - see AskBrain. A club
+            // with no relay, or no brain on its plan, hears "the basics".
+            // Talkback (phase 3 step 4): hold "Hold to ask" or F15.
+            Talk = Talkback.ForThisPc(new RelayCommentaryClient(_settings)),
+
+            AskTheBrain = (question, race, entries, cancel) =>
+            {
+                var relay = new RelayCommentaryClient(_settings);
+                return AskBrain.AnswerAsync(
+                    question,
+                    race,
+                    entries,
+                    _sessionHistory.All,
+                    relay.AskPicksAsync,
+                    (system, user, ct) => relay.GenerateAsync(system, user, 120, 0.2, ct, AskBrain.LegLimit),
+                    cancel);
+            },
         };
         var announcer = _announcerControl;
+
+        // F15 held for talkback, from any page (phase 3 step 4).
+        Application.AddMessageFilter(new TalkbackKeyFilter(announcer));
 
         // The broadcast segments' own console lines. Every refusal says
         // why, which is the only thing that makes a quiet race night

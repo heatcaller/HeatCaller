@@ -169,6 +169,46 @@ internal sealed class WindowsTranscriber : ITranscriber
 
     public event Action<string>? Heard;
 
+    /// <summary>
+    /// Talkback's fallback (2 Dec 2026, co-announcer plan phase 3 step 4):
+    /// one held question, 16 kHz 16-bit mono, heard by this PC with
+    /// tonight's names as a grammar - or null when nothing was made out or
+    /// there is no English recogniser.
+    /// </summary>
+    public static string? RecogniseOnce(byte[] pcm16k, IReadOnlyList<string> names)
+    {
+        try
+        {
+            var info = SpeechRecognitionEngine.InstalledRecognizers()
+                .FirstOrDefault(r => r.Culture.TwoLetterISOLanguageName == "en");
+            if (info is null)
+            {
+                return null;
+            }
+
+            using var engine = new SpeechRecognitionEngine(info);
+            engine.LoadGrammar(new DictationGrammar());
+            if (names.Count > 0)
+            {
+                var anything = new GrammarBuilder { Culture = info.Culture };
+                anything.AppendWildcard();
+                var builder = new GrammarBuilder { Culture = info.Culture };
+                builder.Append(anything, 0, 1);
+                builder.Append(new Choices(names.ToArray()));
+                builder.Append(anything, 0, 1);
+                engine.LoadGrammar(new Grammar(builder) { Weight = 1.0f, Name = "tonight's names" });
+            }
+
+            using var audio = new MemoryStream(pcm16k);
+            engine.SetInputToAudioStream(audio, new SpeechAudioFormatInfo(Rate, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
+            return engine.Recognize(TimeSpan.FromSeconds(5)) is { Confidence: >= 0.3f } r ? r.Text : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>Starts it, or null when this PC has no English recogniser.</summary>
     public static WindowsTranscriber? TryStart()
     {

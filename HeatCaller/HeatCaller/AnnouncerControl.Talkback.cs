@@ -1,0 +1,148 @@
+namespace HeatCaller;
+
+/// <summary>
+/// Talkback on the co-announcer card (co-announcer plan, phase 3 step 4):
+/// hold "Hold to ask" (or F15, which a USB pedal or macro pad can send), ask
+/// into the headset, let go, and the question goes to the ask chain.
+/// </summary>
+/// <remarks>
+/// WHY (2 Dec 2026, Asher: "Start the next phase and move from phase to phase
+/// without seeking approval"): talkback is how booths ask the stats person -
+/// off-air, never on the PA. Words heard while it is held are a question,
+/// not commentary, so they are kept out of the room-hearing (2b) that marks
+/// what the human has said; a second and a half after letting go too, for
+/// the recogniser that is still catching up.
+/// </remarks>
+public sealed partial class AnnouncerControl
+{
+    private readonly Button _btnTalk = new() { Text = "Hold to ask", AutoSize = true };
+    private DateTime _talkbackQuietUntilUtc = DateTime.MinValue;
+    private bool _talkHooked;
+
+    /// <summary>Talkback's ears; null leaves the button off the card.</summary>
+    internal Talkback? Talk { get; init; }
+
+    /// <summary>Whether words heard now are a talkback question, and so not the human's commentary.</summary>
+    private bool TalkbackHearing => Talk?.Held == true || DateTime.UtcNow < _talkbackQuietUntilUtc;
+
+    /// <summary>The talkback button, added to the ask row.</summary>
+    private void BuildTalkback(FieldRow row)
+    {
+        if (Talk is null)
+        {
+            return;
+        }
+
+        _textSize.Wear(_btnTalk, () => AppTheme.BodyFont);
+        _btnTalk.MouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                TalkbackDown();
+            }
+        };
+        _btnTalk.MouseUp += async (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                await TalkbackUpAsync();
+            }
+        };
+        row.Add(null, _btnTalk);
+
+        if (Mic is { } mic && !_talkHooked)
+        {
+            mic.FrameHeard += Talk.Feed;
+            _talkHooked = true;
+        }
+    }
+
+    /// <summary>The key went down: listen for a question. F15 and the button both come here.</summary>
+    internal void TalkbackDown()
+    {
+        if (Talk is not { } talk || talk.Held)
+        {
+            return;
+        }
+
+        if (Mic is not { Listening: true })
+        {
+            SetText(_lblAskAnswer, "Pick a mic above to use talkback.");
+            return;
+        }
+
+        var entries = AskEntriesNow();
+        bool juniorsHere = _settings.OfflineVoicesForJuniors;
+        bool IsJunior(string t) => _profiles.Get(t)?.IsJunior == true;
+        talk.Press(
+            ScribeWords.Keyterms(entries, IsJunior, juniorsHere),
+            entries.Select(e => e.Name).ToList(),
+            ScribeWords.CloudAllowed(juniorsHere, entries.Any(e => IsJunior(e.Transponder))));
+        SetText(_lblAskAnswer, "Listening... let go to ask.");
+    }
+
+    /// <summary>The key came up: what was heard is asked, or the card says nothing was.</summary>
+    internal async Task<AskResult?> TalkbackUpAsync()
+    {
+        if (Talk is not { Held: true } talk)
+        {
+            return null;
+        }
+
+        _talkbackQuietUntilUtc = DateTime.UtcNow.AddSeconds(1.5);
+        SetText(_lblAskAnswer, "Working it out...");
+
+        // Off the window's thread: this PC's own recogniser, the fallback,
+        // blocks while it listens to the held audio.
+        var words = await Task.Run(talk.ReleaseAsync);
+        _talkbackQuietUntilUtc = DateTime.UtcNow.AddSeconds(1.5);
+        if (string.IsNullOrWhiteSpace(words))
+        {
+            SetText(_lblAskAnswer, "Didn't catch that. Hold, ask, then let go.");
+            return null;
+        }
+
+        return await AskAsync(words);
+    }
+}
+
+/// <summary>
+/// F15 for talkback, held: the key going down starts it and coming up asks.
+/// </summary>
+/// <remarks>
+/// WHY (2 Dec 2026, co-announcer plan phase 3 step 4): a window hears a key
+/// come up only when it has the focus, and talkback is held from any page
+/// while the director's hands are elsewhere - so both edges are caught here,
+/// before any control. A cheap USB pedal or macro pad can send F15, which no
+/// keyboard has, so nothing else is in its way. The repeats a held key sends
+/// are ignored by Talkback.Press.
+/// </remarks>
+internal sealed class TalkbackKeyFilter : IMessageFilter
+{
+    private const int WmKeyDown = 0x0100, WmKeyUp = 0x0101, WmSysKeyDown = 0x0104, WmSysKeyUp = 0x0105;
+    private readonly AnnouncerControl _announcer;
+
+    public TalkbackKeyFilter(AnnouncerControl announcer) => _announcer = announcer;
+
+    /// <summary>Which edge of F15 a message is: true down, false up, null not F15.</summary>
+    internal static bool? Edge(int message, IntPtr key) =>
+        (int)(long)key != (int)Keys.F15 ? null
+        : message is WmKeyDown or WmSysKeyDown ? true
+        : message is WmKeyUp or WmSysKeyUp ? false
+        : null;
+
+    public bool PreFilterMessage(ref Message m)
+    {
+        switch (Edge(m.Msg, m.WParam))
+        {
+            case true:
+                _announcer.TalkbackDown();
+                return true;
+            case false:
+                _ = _announcer.TalkbackUpAsync();
+                return true;
+            default:
+                return false;
+        }
+    }
+}

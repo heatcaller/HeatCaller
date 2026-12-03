@@ -110,6 +110,9 @@ public sealed partial class AnnouncerControl
 
         // And hearing the human's words (phase 2b).
         BuildHearingRow(card);
+
+        // And a question typed to HeatCaller (phase 3 step 2).
+        BuildAskRow(card);
         card.Visible = false;
 
         _boothCard = card;

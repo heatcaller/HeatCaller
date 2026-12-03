@@ -119,7 +119,8 @@ public sealed partial class AnnouncerControl
     /// </summary>
     internal void HumanSaid(string words)
     {
-        if (!BoothOn)
+        // A talkback question isn't commentary (see AnnouncerControl.Talkback).
+        if (!BoothOn || TalkbackHearing)
         {
             return;
         }
