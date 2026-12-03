@@ -106,7 +106,7 @@ What it missed:
 5. **My temporary button caused part of tonight.** It forgets the club's YouTube stream, so each press makes a new stream and key, leaves the old stream on the channel, and makes OBS's key wrong until Go live puts the new one in. It should forget only that the test passed, keep the stream, and never ship.
 6. **Phase 5's list left out** OBS on a second PC, OBS not installed at all, and the paste-a-link path.
 7. **Phase 6 (a week) is optimistic** for about 5,500 lines carrying eight bug hunts' worth of regression tests. It should be planned only once Phases 0 to 2 show where the stalls really are.
-8. **Not asked:** which Google account was signed in tonight. Anything other than asher@heatcaller.com is refused while the project is in Testing.
+8. **Not asked at first:** which Google account was signed in tonight. Asher confirmed asher@heatcaller.com, the project's test user, signed in fresh at 4:51. So the Testing state didn't cause tonight's hang; it blocks every other club.
 
 ## 5. Before anything else
 
