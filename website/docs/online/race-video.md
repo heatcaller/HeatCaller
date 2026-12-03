@@ -114,12 +114,20 @@ Press **Test the stream** before doors open. It runs the whole chain for up to t
 2. OBS is sending a picture. If **Start and stop OBS's stream with Go live** is ticked, the test starts OBS's stream itself; otherwise press **Start Streaming** in OBS.
 3. The graphics page answers.
 4. The stream sound answers (when **Stream sound** is on).
+The last checks depend on how the club uses YouTube.
+
+**Signed in with YouTube:**
+
+5. YouTube is getting the picture. HeatCaller asks YouTube about the club's stream, so there's nothing to tick. If OBS sends for 40 seconds and YouTube still isn't getting it, the test says so: OBS most likely has another stream key, or a VPN is in the way. Before the test starts OBS, it puts the club's key in OBS (OBS on this PC only).
+6. Online publishing is on. The test doesn't make a broadcast, so nothing goes on YouTube for anyone to see. **Go live** puts tonight's video on the club's pages.
+
+**Pasting a link each night:**
+
 5. YouTube Studio shows the picture. Look in YouTube Studio, then tick **YouTube Studio shows the picture**.
 6. YouTube lets the video play on drivers' phones. This needs tonight's link in the piece (see [Paste the link](#paste-the-link)).
-    <!-- TODO: confirm how the test's piece gets its video when signed in to YouTube without pressing Go live -->
 7. The club's pages are showing it. **Your phone:** gives a link with **Copy**: open it on your phone to watch it play.
 
-The first check that fails says why, and the test stops there. A pass says "Stream tested at 6:40 PM", and the **Ready to race** line ticks itself.
+The first check that fails says why, and the test stops there. A pass says "Stream tested at 6:40 PM", and the **Ready to race** line ticks itself. The guide's **Test the stream** step ticks only once a test has passed, or once a night has gone out on YouTube.
 
 While the test runs, drivers' phones don't see the stream: only your own link does. If tonight's stream is already live with its link, HeatCaller asks first, because testing hides it from phones for up to two minutes. If the test started OBS, it stops OBS again at the end.
 

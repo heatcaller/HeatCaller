@@ -127,3 +127,18 @@ Found and fixed in the lookback:
 Left: the plan's "a run with a fake YouTube writes the expected lines" is covered piece by piece (the parsers, the step and key-check lines, and source pins for each hook), not by one end-to-end fake run. A fake run of Go live needs the screen, OBS and YouTube all faked, which is Phase 6's work.
 
 Tests that fail on `main` too, not touched: `ListenStreamTests.An_announcer_line_is_off_air_unless_it_was_cleared`, `AppMotionTests.Focus_reads_the_switch_the_stream_page_reads`.
+
+### Phase 1 lookback
+
+Built: signed in, **Test the stream** gets the club's YouTube stream (made if there's none) and, with OBS on this PC and not streaming, puts its key in OBS. Once OBS's bytes grow, it asks YouTube about that stream every 4 s or so, at 1 unit a time. "active" passes. 40 s of sending without it fails, saying OBS may have another key or a VPN may be in the way. There's no box to tick and no broadcast. "Plays on phones" is replaced by "Online publishing is on". Step 6 ticks only on a passed test or a real night's video. A one-time carry-over keeps the tick for a club that already had a saved stream. **Start the setup again** now keeps the club's stream (plan lookback item 5).
+
+Found and fixed in the lookback:
+- **Test anyway.** When YouTube gave no answer at the press and the director said Test anyway, the first build still went to YouTube for the club's stream, could wait on it, and dropped the checks that path needs. It broke `BugHunt32_NL2_Stop_after_test_anyway_ends_tonights_broadcast_on_youtube`. That test now keeps the old checks (the box and tonight's link), and the box shows only then (`ShowStudioTick`).
+- **Only pure tests at first.** Added two whole runs against a fake OBS and a fake YouTube: one passes by itself once YouTube says "active", without making a broadcast; one says why when YouTube never does.
+- **Docs.** The user guide's Test the stream list described the box for everyone and carried a TODO about this very gap. It now has the signed-in list and the paste-a-link list. Release notes added.
+- **A test that failed only because of where I built.** `BugHunt17_RestoredSettingsTests` looks for `HeatCaller.sln` above the test files, and the Phase 0 build folder sat above it at the repo root. Building in `HeatCaller/.art-p1` passes it.
+
+Changed from the plan: **the spike was not run.** The plan wanted half a day against the real API, to learn whether `liveStreams.list` says "active" for a stream with no broadcast bound. Google's reference says `streamStatus` "active" means YouTube is receiving the stream's data, with nothing about a broadcast. So I built on that and logged every answer (Phase 0), rather than create things on Asher's channel.
+- **Held for Asher: one real signed-in test.** Press Test the stream with nothing live. The session log should show `[stream] YouTube stream …: active`, and the test should pass in under a minute. If it says "YouTube isn't getting the picture" while YouTube Studio shows the picture, the assumption is wrong, and the check needs the paste-a-link box back for signed-in clubs.
+
+Left: "The club's pages show it" was meant to move into Go live's own checks. Go live has no such check yet, so it goes to Phase 2.

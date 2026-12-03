@@ -1,5 +1,6 @@
 using HeatCaller;
 using Xunit;
+using static HeatCaller.Tests.StreamSetupYouTubeCallsTests;
 
 namespace HeatCaller.Tests;
 
@@ -137,6 +138,98 @@ public sealed class StreamReliabilityPhase1Tests
         Assert.Contains("TierTwo && !_testUnchecked && _p.YouTube() is { } api", flow, StringComparison.Ordinal);
         Assert.Contains("_screen.ShowStudioTick(clubStream is null && youTubeRefused is null);", flow, StringComparison.Ordinal);
         Assert.Contains("public void ShowStudioTick(bool on) => form._testYouTubeShows.Visible = on;", Source("MainForm.StreamSetup.cs"), StringComparison.Ordinal);
+    }
+
+    // ---- Lookback: the whole test, against a fake OBS and a fake YouTube ----
+
+    private sealed class Screen : IStreamNightScreen
+    {
+        public List<string> Live { get; } = new();
+        public bool? StudioTick { get; private set; }
+        public void SayLive(string words) { lock (Live) { Live.Add(words); } }
+        public void SayObs(string words) { }
+        public void SayYouTube(string words) { }
+        public bool Confirm(string question, string title) => true;
+        public (string Server, string Key)? AskForClubStreamKey() => null;
+        public void ShowStreamKey(string server, string key) { }
+        public void HideStreamKey() { }
+        public void ShowBeRightBack(bool on) { }
+        public void SetChapters(string block, bool showCopyButton) { }
+        public void ShowTesting(bool on) { }
+        public void ShowStudioTick(bool on) => StudioTick = on;
+        public void RunStep(StreamRun.Report report) { }
+        public bool YouTubeStudioShowsPicture => false;
+        public void ShowTestLines(string lines, string? phoneLink) { }
+        public void LookAtObsSoon() { }
+        public void VideoFieldsChanged() { }
+        public void CheckTheLinkSoon() { }
+        public void AskTheRelaySoon() { }
+    }
+
+    private static async Task<(Screen Screen, StreamNightFlow Flow, FakeGoogle Google)> RunTestAsync(Func<int, string> streamStatusOnAsk)
+    {
+        using var obs = new FakeObs { FollowsStartStop = true, BytesPerAnswer = 1000 };
+        var settings = TestLinks.Settings(obs.Port);
+        settings.RelayEnabled = true;
+        settings.ObsStartStopWithGoLive = true;
+        settings.YouTubeReusableStreamId = "stream-1";
+        var tonight = new StreamTonight();
+        using var link = TestLinks.Make(settings, tonight);
+        link.Start();
+        Assert.True(await TestLinks.Within(TimeSpan.FromSeconds(10), () => link.Status.Connected), link.State);
+
+        var clock = new FakeClock();
+        var google = new FakeGoogle(clock);
+        var asks = 0;
+        google.On(s => s.Method == HttpMethod.Get && s.Path.EndsWith("/liveStreams"),
+            _ => FakeGoogle.Json(Items(StreamJson.Replace("\"ready\"", "\"" + streamStatusOnAsk(asks++) + "\""))));
+        google.On(HttpMethod.Get, "/liveBroadcasts", Items());
+
+        var screen = new Screen();
+        var flow = new StreamNightFlow(new StreamNightParts
+        {
+            Settings = settings,
+            Obs = () => link,
+            Tonight = () => tonight,
+            YouTube = () => new YouTubeLive(clock.Http(google), new FakeAccess()),
+            SignedIn = () => true,
+            Plan = () => YouTubeNightPlan.For(settings, "Thunder Valley RC", DateTime.Now),
+            NightStore = () => new MemoryNightStore(),
+            ObsOnThisPc = () => true,
+            ObsCollectionCurrent = () => true,
+            ServerRunning = () => true,
+            PageAnswers = (_, _) => Task.FromResult(true),
+            UtcNow = () => clock.Utc,
+            Delay = async (wait, token) =>
+            {
+                clock.Advance(wait);
+                await Task.Delay(TimeSpan.FromMilliseconds(300), token);
+            },
+            Post = action => action(),
+        }, screen);
+
+        await flow.TestTheStreamAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
+        return (screen, flow, google);
+    }
+
+    [Fact]
+    public async Task A_signed_in_test_passes_by_itself_once_YouTube_says_the_stream_is_active()
+    {
+        var (screen, flow, google) = await RunTestAsync(ask => ask < 2 ? "ready" : "active");
+
+        Assert.NotNull(flow.TestedUtc);
+        Assert.Contains(screen.Live, l => l.Contains("from the camera to YouTube", StringComparison.Ordinal));
+        Assert.False(screen.StudioTick);
+        Assert.Equal(0, google.Count(HttpMethod.Post, "/liveBroadcasts"));
+    }
+
+    [Fact]
+    public async Task A_signed_in_test_says_YouTube_isnt_getting_the_picture_when_it_never_is()
+    {
+        var (screen, flow, _) = await RunTestAsync(_ => "inactive");
+
+        Assert.Null(flow.TestedUtc);
+        Assert.Contains(screen.Live, l => l.Contains(StreamWiring.YouTubeNotGettingWords, StringComparison.Ordinal));
     }
 
     private static string Source(string file) =>
