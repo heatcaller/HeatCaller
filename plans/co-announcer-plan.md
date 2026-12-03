@@ -412,6 +412,19 @@ Under pressure an announcer can find three buttons, not seven. So the controls a
 
 ## 9. Things only Asher can decide
 
+**Decided by Asher, 2 Dec 2026** (these replace the open questions below):
+
+| # | Decision |
+|---|---|
+| 1. Licensing | Asher provides an ElevenLabs key on the Scale plan, so Scribe and the HeatCaller voice can run through the relay on HeatCaller's own account. Clubs' own keys still work. |
+| 2. Privacy | Keeping the mic transcript is **an option**. A club can keep it for the night or not keep it at all, with the "listening" mark either way. **Juniors are included**: a question that names a junior goes to Scribe like any other. A club can turn that off; with it off, a junior question uses local speech to text (2b) or isn't offered. The keyterms follow the same switch. |
+| 3. Cost | Approved. |
+| 4. Name | The co-announcer is **HeatCaller**: it is introduced as "HeatCaller", and "HeatCaller" is the throw word. No personality beyond that (section 17), and a club can still pick another throw word. |
+
+The beta-terms line (2, last point) is still owed before any club runs the mic.
+
+The questions as first written, kept for the record:
+
 1. **Licensing.** Scribe on HeatCaller's own ElevenLabs account for clubs hits the same Scale-plan-or-above rule that keeps the HeatCaller voice off. Own-key clubs are fine if their key has speech-to-text permission. Scribe through the relay waits for the voice licensing answers.
 2. **Privacy.**
    - Talkback sends only what the announcer chooses to ElevenLabs, where `enable_logging=false` is ignored below Enterprise.
