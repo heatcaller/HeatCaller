@@ -332,6 +332,12 @@ Retired, no review needed:
 25. **GPC.** The policy treats a Global Privacy Control signal as an opt-out of sale or sharing, which we never do. Is anything more needed under the state laws that require honouring it?
 26. **YouTube.** Is a notice needed at the moment of the tap that loads YouTube's player, beyond what the cookie policy says?
 
+**HeatCaller 2.0 preview** (added 3 Dec 2026; Asher asked for these to go to counsel before any club gets 2.0). The 2.0 preview is a test copy that is not given to clubs. Its terms (`HeatCaller/HeatCaller/Assets/Legal/HeatCaller-Terms.md` on the `next` branch, "2.0 preview, revision 2") add two parts to Part 2: **The co-announcer's microphone** and **How a driver's name is said**.
+
+27. **Talkback and juniors.** While the announcer holds the talkback button, their voice goes to ElevenLabs' speech to text, with the names of tonight's drivers sent as hints, juniors' names included. This is on to begin with, and a club can untick **Juniors too (sent to ElevenLabs)**. Is on by default acceptable for under-13s' names, given the ElevenLabs question in 6? Is the club telling the announcer and having their agreement (the terms require it) enough for the announcer's own voice?
+28. **Families confirm names.** With the club's tick on, a short recording of each checked-in driver's name, in the announcer's voice, sits on the relay for a week under the driver's badge code, playable only from their badge-linked night page. The phone can answer "That's right" or "Not quite". The badge link alone is enough to answer, so for an under-13 the answer may come from the child, not a parent. Is that answer (one of two fixed words, about their own name) "collecting personal information from a child" under COPPA? Does the recording of a child's name, made by a synthetic voice and kept a week behind a private link, need the parent's consent beyond what the club already records?
+29. **Names to a voice service.** With an online voice, each name clip is made by ElevenLabs, as every spoken race call is. Is that covered by the same answer as question 6, or does a recording made only of a child's name change it?
+
 ## 8. Already done, or the owner's to do (no counsel time needed)
 
 **Done:**
