@@ -461,7 +461,8 @@ public sealed class BugHunt29_PageTests
 
         // Read before Stop runs (it ends the piece and OBS's stream), and the end noted only then.
         var stop = Between(Source("MainForm.StreamPage.cs"), "private void StreamStop(Button? button)", "private readonly StreamPageLayout.StopHold");
-        var read = stop.IndexOf("var tonightsOn = StreamPageLayout.StopNotesTheEnd(since is not null, _obsLink?.Status.Streaming == true);", StringComparison.Ordinal);
+        // Bug hunt 32 N5: through StreamWiring.StopNotesTonightsEnd, which also leaves out a Stop that only ends Test the stream.
+        var read = stop.IndexOf("var tonightsOn = StreamWiring.StopNotesTonightsEnd(since is not null, _obsLink?.Status.Streaming == true, Flow.StopEndsOnlyTheTest);", StringComparison.Ordinal);
         Assert.True(read >= 0 && read < stop.IndexOf("await Flow.StopStreamAsync(ct)", StringComparison.Ordinal), stop);
         Assert.Contains("_stopAsked = true;", Between(stop, "if (tonightsOn)", "_streamPage?.RunTailDropped();"));
     }

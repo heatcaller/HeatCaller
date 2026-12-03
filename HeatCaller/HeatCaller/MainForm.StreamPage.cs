@@ -773,7 +773,12 @@ public sealed partial class MainForm
                     var since = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null)?.StartedUtc;
 
                     // Bug hunt 29 lookback: read before Stop, which ends the piece and OBS's stream.
-                    var tonightsOn = StreamPageLayout.StopNotesTheEnd(since is not null, _obsLink?.Status.Streaming == true);
+                    // WHY (1 Dec 2026, bug hunt 32 N5): a Stop during Test the
+                    // stream, before tonight's stream, counted the test's own
+                    // piece and stream as tonight's, so the guide said "Stream
+                    // ended" with the test's run time. A Stop that only ends
+                    // the test notes nothing (StreamNightFlow.StopEndsOnlyTheTest).
+                    var tonightsOn = StreamWiring.StopNotesTonightsEnd(since is not null, _obsLink?.Status.Streaming == true, Flow.StopEndsOnlyTheTest);
 
                     // WHY (1 Dec 2026, bug hunt 29 lookback): the strip's
                     // Stop was noted only once Stop's whole run came back
