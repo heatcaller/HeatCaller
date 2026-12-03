@@ -128,7 +128,12 @@ describe("push: only the push services", () => {
     const p = phone();
     assert.ok(pushSubFrom(p.json, "now"));
     assert.equal(pushSubFrom({ ...p.json, keys: { ...p.json.keys, auth: b64url(randomBytes(8)) } }, "now"), undefined);
-    assert.equal(pushSubFrom({ ...p.json, keys: { ...p.json.keys, p256dh: b64url(randomBytes(65)) } }, "now"), undefined);
+    // WHY (2 Dec 2026, bug hunt 32): 65 random bytes start with 0x04 about one run in 256, and that IS a
+    // key of the right shape, so the bug hunt 32 relay suite failed here once by chance. The wrong key
+    // now never starts with 0x04.
+    const notAPoint = randomBytes(65);
+    notAPoint[0] = 0x05;
+    assert.equal(pushSubFrom({ ...p.json, keys: { ...p.json.keys, p256dh: b64url(notAPoint) } }, "now"), undefined);
     assert.equal(pushSubFrom({ ...p.json, endpoint: "https://evil.example/x" }, "now"), undefined);
     assert.equal(pushSubFrom("a sub", "now"), undefined);
   });
