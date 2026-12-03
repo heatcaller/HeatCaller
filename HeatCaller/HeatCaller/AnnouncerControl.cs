@@ -499,6 +499,11 @@ public sealed partial class AnnouncerControl : UserControl
             new ButtonBar(alignRight: true).With(btnRaceControl)));
         now.Add(_lblOnDeck, gapBelow: 0);
 
+        // Tonight's names nobody has checked by ear (2 Dec 2026, co-announcer
+        // plan section 10), hidden while there are none.
+        BuildNameReminder();
+        now.Add(_lnkNamesToCheck, gapBelow: 0);
+
         var order = new Section("Running order");
 
         order.AddFill(_gridOrder, LeastOrderHeight, gapBelow: 0);
@@ -1171,6 +1176,9 @@ public sealed partial class AnnouncerControl : UserControl
         // Ahead of the visibility check, so a page opened during the break
         // never flashes the last race's quote for a tick before it goes.
         DropStaleSuggestion();
+
+        // Tonight's unchecked names - throttled inside (RefreshNameReminder).
+        RefreshNameReminder();
 
         // Also ahead of it, and for a stronger reason: the broadcast
         // segments are spoken over the PA rather than shown here, so a

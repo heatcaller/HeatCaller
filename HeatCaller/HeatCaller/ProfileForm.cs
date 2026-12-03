@@ -73,6 +73,20 @@ public sealed class ProfileForm : Form
     /// </summary>
     private readonly Action<string>? _speakName;
 
+    /// <summary>How the app hears a name, for That's Right beside Hear It. Null leaves That's Right off.</summary>
+    private readonly NameEar? _ear;
+
+    /// <summary>
+    /// The heard-and-right mark as it will be saved: the profile's own, or a
+    /// new one from That's Right. Kept whatever the boxes say - it only
+    /// counts while the name still sounds the way it was heard
+    /// (NameChecks.IsHeardRight).
+    /// </summary>
+    private NameHeardRight? _nameHeard;
+
+    /// <summary>Says whether the name as the boxes stand has been heard right. Null without an ear.</summary>
+    private Label? _lblHeardRight;
+
     private readonly TextBox _txtTransponder = new();
     private readonly TextBox _txtDriverName = new();
     private readonly ComboBox _cmbCars = new();
@@ -205,14 +219,20 @@ public sealed class ProfileForm : Form
     /// them (MainForm.CrewVoicesForDesk), or null when there are none to
     /// offer - then the voices are only described, as before (19 Nov 2026).
     /// </param>
-    internal ProfileForm(DriverProfile? existing, RaceClassStore classStore, string? fixedTransponder = null, UndoService? undo = null, ProfileStore? profiles = null, Action<string>? speakName = null, IReadOnlyList<CrewVoiceOption>? crewVoices = null)
+    /// <param name="ear">
+    /// How the app hears a name (MainForm's desk ear), for That's Right
+    /// beside Hear It. Null leaves That's Right off.
+    /// </param>
+    internal ProfileForm(DriverProfile? existing, RaceClassStore classStore, string? fixedTransponder = null, UndoService? undo = null, ProfileStore? profiles = null, Action<string>? speakName = null, IReadOnlyList<CrewVoiceOption>? crewVoices = null, NameEar? ear = null)
     {
         _classStore = classStore;
         _undo = undo;
         _profiles = profiles;
         _speakName = speakName;
+        _ear = speakName is null ? null : ear;
         _editingTransponder = existing?.Transponder;
         Result = existing ?? new DriverProfile { Transponder = fixedTransponder ?? string.Empty };
+        _nameHeard = Result.NameHeard;
         _otherClasses = (Result.Classes ?? new List<string>())
             .Where(c => !string.IsNullOrWhiteSpace(c))
             .Select(c => c.Trim())
@@ -286,7 +306,26 @@ public sealed class ProfileForm : Form
             // runs to the column's right-hand edge like every other one
             // here, and narrowing it to make room for a button would single
             // this field out for no reason a club would understand.
-            voice.AddField(new ButtonBar().With(btnHearName));
+            var bar = new ButtonBar().With(btnHearName);
+
+            // WHY (2 Dec 2026, co-announcer plan section 10): That's Right
+            // marks the name heard and right, in the words and the voice just
+            // heard, so the co-announcer may say it to the room. Hearing it
+            // was all the profile could do before; nothing remembered that
+            // somebody had listened and found it right.
+            if (_ear is not null)
+            {
+                var btnRight = new Button { Text = "That's Right" };
+                btnRight.Click += (_, _) => MarkNameHeardRight();
+
+                _lblHeardRight = new Label { AutoSize = true, ForeColor = AppTheme.TextMuted, Anchor = AnchorStyles.Left };
+                _txtAnnouncerName.TextChanged += (_, _) => ShowHeardRight();
+                _txtDriverName.TextChanged += (_, _) => ShowHeardRight();
+
+                bar = bar.With(btnRight, _lblHeardRight);
+            }
+
+            voice.AddField(bar);
         }
 
         var announcerHint =
@@ -296,6 +335,12 @@ public sealed class ProfileForm : Form
         if (btnHearName is not null)
         {
             announcerHint += " Hear It plays it as the announcer will say it.";
+        }
+
+        if (_ear is not null)
+        {
+            announcerHint += " If it sounds right, press That's Right.";
+            ShowHeardRight();
         }
 
         voice.AddHint(announcerHint);
@@ -1459,6 +1504,50 @@ public sealed class ProfileForm : Form
         _speakName?.Invoke(name);
     }
 
+    /// <summary>The words the room would hear for the name as the boxes stand, or empty without an ear.</summary>
+    private string HeardAsShown() => _ear is null ? string.Empty : _ear.HeardAs(NameAsAnnounced()).Trim();
+
+    /// <summary>
+    /// That's Right: the name as the boxes stand, in the voice in use, marked
+    /// heard and right. Saved with the profile, like everything else here.
+    /// Internal so the tests can press it without a window on screen.
+    /// </summary>
+    internal void MarkNameHeardRight()
+    {
+        if (_ear is null)
+        {
+            return;
+        }
+
+        var heard = HeardAsShown();
+
+        if (heard.Length == 0)
+        {
+            AppDialog.Show(this,
+                "Fill in a driver name or an announcer name first, then press Hear It and listen.",
+                "Nothing to check", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        _nameHeard = NameChecks.Mark(heard, _ear.VoiceKey(), DateTime.UtcNow, NameChecks.FromProfile);
+        ShowHeardRight();
+    }
+
+    /// <summary>Says under the name whether it has been heard right as the boxes stand now.</summary>
+    private void ShowHeardRight()
+    {
+        if (_lblHeardRight is null || _ear is null)
+        {
+            return;
+        }
+
+        var right = _nameHeard is { } mark
+                    && string.Equals(mark.Heard, HeardAsShown(), StringComparison.Ordinal)
+                    && string.Equals(mark.Voice, _ear.VoiceKey(), StringComparison.Ordinal);
+
+        _lblHeardRight.Text = right ? "Heard and right." : "Not checked yet.";
+    }
+
     private void BtnSave_Click(object? sender, EventArgs e)
     {
         var transponder = _txtTransponder.Text.Trim();
@@ -1550,6 +1639,11 @@ public sealed class ProfileForm : Form
             Notes = _txtNotes.Text,
 
             AnnouncerName = _txtAnnouncerName.Text.Trim(),
+
+            // Kept as it was, or as That's Right set it: it only counts
+            // while the name sounds the way it was heard, so a changed
+            // respelling needs no clearing here (NameChecks.IsHeardRight).
+            NameHeard = _nameHeard,
             Pronouns = Pronouns.Clean(_cmbPronouns.Text),
             RaceNumber = _txtRaceNumber.Text.Trim(),
             BodyColour = _bodyColour,

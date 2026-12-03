@@ -231,6 +231,20 @@ public sealed class DriverProfile
     public string AnnouncerName { get; set; } = string.Empty;
 
     /// <summary>
+    /// The name as it was last heard and confirmed right, in Name Check or
+    /// with Hear It on the profile: the words, the voice, when and where.
+    /// Null until somebody confirms it. Only counts while the words and the
+    /// voice still match (NameChecks.IsHeardRight), so a new respelling or a
+    /// new voice needs it checked again.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, Asher: "do step 2"): the co-announcer must not say a
+    /// name to the room that nobody has listened to (plans/co-announcer-plan.md,
+    /// section 10), and nothing remembered which names had been checked.
+    /// </remarks>
+    public NameHeardRight? NameHeard { get; set; }
+
+    /// <summary>
     /// The driver's pronouns - "he/him", "she/her", "they/them", or their
     /// own - set under the Announcer name on their profile (21 Oct 2026).
     ///

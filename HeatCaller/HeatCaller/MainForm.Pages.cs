@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 
 namespace HeatCaller;
 
@@ -516,6 +516,7 @@ public partial class MainForm
         // said as the race will say it - see that method.
         driverProfiles.SpeakName = text => _announcer.SpeakTest(_announcer.NameAsTheRoomHearsIt(text), _voiceStore.Current.Speed);
         driverProfiles.CrewVoices = CrewVoicesForDesk;
+        driverProfiles.Ear = NameEarForDesk();
         WireUnknownTransponders();
     }
 
@@ -2246,7 +2247,17 @@ public partial class MainForm
         // window opens would start every race with an empty page and lose
         // the lot each time the window was closed.
         // WHY (23 Oct 2026, bug hunt 10): the director's personal-best check honours the club's resets.
-        _announcerControl = new AnnouncerControl(_race, _profiles, _sessionHistory, _daySchedule, _announcer, _commentary, _settings, _undo) { Dock = DockStyle.Fill, PersonalBestResets = _pbResets };
+        _announcerControl = new AnnouncerControl(_race, _profiles, _sessionHistory, _daySchedule, _announcer, _commentary, _settings, _undo)
+        {
+            Dock = DockStyle.Fill,
+            PersonalBestResets = _pbResets,
+
+            // Tonight's names nobody has checked by ear (2 Dec 2026,
+            // co-announcer plan section 10) - see MainForm.NameChecks.
+            Ear = NameEarForDesk(),
+            DriversTonight = DriversCheckedInTonight,
+            CheckNames = CheckTonightsNames,
+        };
         var announcer = _announcerControl;
 
         // The broadcast segments' own console lines. Every refusal says
