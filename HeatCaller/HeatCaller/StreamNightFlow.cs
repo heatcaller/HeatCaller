@@ -122,6 +122,9 @@ internal sealed class StreamNightParts
 
     public Func<IYouTubeNightStore> NightStore { get; init; } = () => new YouTubeNightFile();
 
+    /// <summary>Where tonight's most-watching figure is kept across a restart (bug hunt 32 N7, ViewersPeakNote).</summary>
+    public Func<string> PeakNotePath { get; init; } = () => ViewersPeakNote.DefaultPath;
+
     /// <summary>HeatCaller's scene collection is the one OBS is using (the once-a-minute look).</summary>
     public Func<bool> ObsCollectionCurrent { get; init; } = () => false;
 
@@ -233,6 +236,11 @@ internal sealed class StreamNightFlow
     // Bug hunt 29 #Y8: ends the running Test the stream, and its end (after its tidy-up). Window's thread only.
     private CancellationTokenSource? _testStop;
     private Task _testDone = Task.CompletedTask;
+
+    // Bug hunt 32 N4: the running test asked OBS to start its own stream
+    // (so whatever OBS sends is the test's), and when the test began.
+    private volatile bool _testOwnStream;
+    private DateTime _testBegan;
     private (string NightId, int Peak) _peak = (string.Empty, 0);
 
     // Bug hunt 25 #12, #16: the video this laptop's own Stop ended, and the
@@ -248,6 +256,12 @@ internal sealed class StreamNightFlow
     {
         _p = parts;
         _screen = screen;
+
+        // WHY (1 Dec 2026, bug hunt 32 N7): the peak was kept in memory only,
+        // so a restart mid-stream started it again from 0, and one after Stop
+        // left none: the sponsor report and the closing checklist undercounted
+        // the night or left the viewers out. Read back from its note.
+        _peak = ViewersPeakNote.Read(_p.PeakNotePath());
     }
 
     private AppSettings S => _p.Settings;
@@ -260,6 +274,22 @@ internal sealed class StreamNightFlow
 
     /// <summary>Test the stream is running: the relay is asked every 5 s instead of 30.</summary>
     public bool Testing => _testing;
+
+    /// <summary>
+    /// Stop now would only end Test the stream (bug hunt 32 N4, N5): a test
+    /// runs and nothing of tonight's does - OBS sends only the test's own
+    /// stream (or nothing), no piece was open before the test began, and
+    /// nothing of tonight's or yesterday's is going out on YouTube. The
+    /// Stream page reads it before Stop, so no Stream ended line follows.
+    /// </summary>
+    public bool StopEndsOnlyTheTest =>
+        StreamNightRules.StopEndsOnlyTheTest(
+            _testStop is not null,
+            _testOwnStream,
+            _p.Obs()?.Status.Streaming == true,
+            _p.Tonight()?.Pieces.Any(piece => piece.EndedUtc is null && piece.StartedUtc < _testBegan) == true,
+            _night?.State,
+            YesterdaysStillLive);
 
     /// <summary>When Test the stream last passed, for Ready to race's stream line.</summary>
     public DateTime? TestedUtc { get; private set; }
@@ -482,7 +512,14 @@ internal sealed class StreamNightFlow
         {
             // S5.17: kept here, for the race night, so a broadcast object made
             // again (a new sign-in, a changed setting) doesn't lose it.
-            _peak = StreamWiring.KeepPeak(_peak, plan.NightId, night.PeakViewers);
+            var peak = StreamWiring.KeepPeak(_peak, plan.NightId, night.PeakViewers);
+
+            // Bug hunt 32 N7: kept on disk whenever it rises, so a restart keeps it.
+            if (peak != _peak)
+            {
+                _peak = peak;
+                ViewersPeakNote.Write(_p.PeakNotePath(), peak);
+            }
 
             if (night.Words is { Length: > 0 } w && ReferenceEquals(night, _night))
             {
@@ -1827,7 +1864,7 @@ internal sealed class StreamNightFlow
         // the race's scene switches were held: viewers sat on Starting soon
         // through the racing. OBS shows Starting soon now, or a new stream
         // is about to start, so Be right back is not on.
-        if (BeRightBack && StreamNightRules.GoLiveTakesBeRightBackOff(startingSoon, status.Connected, status.Streaming))
+        if (BeRightBack && StreamNightRules.GoLiveTakesBeRightBackOff(startingSoon, status.Connected, status.Streaming, cameBack))
         {
             SetBeRightBack(false);
         }
@@ -1929,20 +1966,45 @@ internal sealed class StreamNightFlow
 
         var tonightsOn = _p.Tonight() is { Live: true } || _p.Obs()?.Status.Streaming == true;
 
-        if (!_screen.Confirm(StreamNightRules.StopQuestion(yesterdays, tonightsOn), "Stop"))
+        // WHY (1 Dec 2026, bug hunt 32 N4, N5): a Stop pressed during Test the
+        // stream, with nothing of tonight's running, asked "Stop tonight's
+        // stream?", put OBS on That's it for tonight, sent OBS a second stop
+        // for the test stream the test had just stopped ("Stopping the stream
+        // didn't work."), and the page then wrote a Stream ended summary for
+        // the test. It only ends the test now (StopEndsOnlyTheTest).
+        var testOnly = StopEndsOnlyTheTest;
+        var testsOwnStream = _testOwnStream;
+
+        if (!_screen.Confirm(testOnly ? StreamNightRules.StopTheTestQuestion : StreamNightRules.StopQuestion(yesterdays, tonightsOn), "Stop"))
         {
             return false;
         }
 
-        Interlocked.Increment(ref _stopsGoneAhead); // Bug hunt 30 N3: a Go live still working stops where it is.
+        if (!testOnly)
+        {
+            Interlocked.Increment(ref _stopsGoneAhead); // Bug hunt 30 N3: a Go live still working stops where it is.
+        }
 
         // Bug hunt 29 #Y8: a test still running ends first, and its tidy-up
         // (OBS's test stream stopped, its piece marked a test) is done before
         // OBS and the pieces are read below.
         await EndTheTestAsync();
 
+        if (testOnly)
+        {
+            SayLive(StreamNightRules.TestStoppedWords);
+            return true;
+        }
+
         var obs = _p.Obs();
         var status = obs?.Status ?? ObsStatus.Off;
+
+        // Bug hunt 32 N4: the test stopped its own stream just now, and OBS's
+        // word that it stopped can come after this read.
+        if (testsOwnStream)
+        {
+            status = status with { Streaming = false };
+        }
         var piece = _p.Tonight()?.Pieces.LastOrDefault(p => !p.Test);
 
         // Bug hunt 27 lookback: the night wants That's it for tonight now, reachable or not (TopTailWanted).
@@ -1969,7 +2031,8 @@ internal sealed class StreamNightFlow
 
         // Bug hunt 26 #12, lookback: or yesterday's, left on and not taken as
         // tonight's - the page says "Press Stop to end it".
-        if (TierTwo && night is not null && (night.Broadcast ?? night.Yesterdays) is { } onYouTube)
+        // Bug hunt 32 N2: or tonight's, named only by the saved record (SavedGoLiveId).
+        if (TierTwo && night is not null && ((night.Broadcast ?? night.Yesterdays)?.Id ?? night.SavedGoLiveId) is { } onYouTube)
         {
             // WHY (29 Nov 2026, bug hunt 25 #12): the Stream page's
             // once-a-minute look could not tell this Stop from YouTube ending
@@ -1980,7 +2043,7 @@ internal sealed class StreamNightFlow
             // checklist then wanted a link for. The video is remembered as
             // ended here - from before the call, as the look can see the end
             // while this still waits on YouTube - and let go if it didn't end.
-            var video = night.Yesterdays?.Id ?? night.VideoId ?? onYouTube.Id;
+            var video = night.Yesterdays?.Id ?? night.VideoId ?? onYouTube;
             _stoppedVideo = video;
             endedOnYouTube = await Task.Run(() => night.StopAsync(token), token);
 
@@ -2209,7 +2272,11 @@ internal sealed class StreamNightFlow
         // hold the stream, and let go of it if it still does, so trying again
         // and deleting it both work. When YouTube can't be asked, the
         // director is asked instead.
-        var hold = _night is { } night ? await night.LetGoOfTheStreamAsync(token) : YouTubeStreamHold.Free;
+        // WHY (1 Dec 2026, bug hunt 32 N1): signed in, but before the
+        // start-up look-up had made tonight's night, nothing was asked and the
+        // test went out with tonight's saved broadcast still bound. The night
+        // is made here, as Go live makes it, so its saved record is asked about.
+        var hold = (TierTwo ? NightFor() : _night) is { } night ? await night.LetGoOfTheStreamAsync(token) : YouTubeStreamHold.Free;
 
         if (StreamNightRules.TestHeldFor(_night?.State, hold) is { } held
             && (StreamNightRules.TestAskWithoutYouTube(_night?.State, hold) is not { } ask || !_screen.Confirm(ask, "Test the stream")))
@@ -2241,11 +2308,14 @@ internal sealed class StreamNightFlow
 
         // Bug hunt 26 #7: from before OBS is asked to start, so the piece the test's own stream opens is after it.
         var testBegan = _p.UtcNow();
+        _testBegan = testBegan;
+        _testOwnStream = false;
 
         if (obs is { Status: { Connected: true, Streaming: false } })
         {
             if (S.ObsStartStopWithGoLive)
             {
+                _testOwnStream = true; // Bug hunt 32 N4: from before OBS is asked, so a Stop while it starts knows.
                 startedObs = (await Task.Run(() => ObsSetup.StartStreamAsync(obs, token), token)).Done;
             }
             else
@@ -2372,6 +2442,7 @@ internal sealed class StreamNightFlow
         finally
         {
             _testing = false;
+            _testOwnStream = false;
 
             if (startedObs && obs is not null)
             {
@@ -2938,8 +3009,17 @@ internal static class StreamNightRules
     /// streaming, so whatever stream Be right back was put on for has ended.
     /// With OBS not reachable nothing is known, and it is left as it is.
     /// </summary>
-    internal static bool GoLiveTakesBeRightBackOff(bool startingSoonShown, bool obsConnected, bool obsStreaming) =>
-        startingSoonShown || (obsConnected && !obsStreaming);
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 N6): coming back after OBS gave up, OBS
+    /// is connected and not streaming but still shows Be right back, and Go
+    /// live leaves its picture alone. Be right back was taken off here all
+    /// the same: the stream restarted on Be right back with the page's
+    /// button saying "Be right back", and the race's own scene switch then
+    /// took the stream off it by itself while the camera was still being
+    /// fixed. It stays on then, as for a stream still sending.
+    /// </remarks>
+    internal static bool GoLiveTakesBeRightBackOff(bool startingSoonShown, bool obsConnected, bool obsStreaming, bool cameBackAfterObsGaveUp = false) =>
+        !cameBackAfterObsGaveUp && (startingSoonShown || (obsConnected && !obsStreaming));
 
     /// <summary>
     /// How long a finished Set up OBS stands in for the look (bug hunt 26
@@ -3094,6 +3174,22 @@ internal static class StreamNightRules
     /// </summary>
     internal static bool HoldsTheStream(YouTubeBroadcast? broadcast) =>
         broadcast is { IsOver: false, IsOnAir: false, BoundStreamId.Length: > 0 };
+
+    /// <summary>
+    /// Whether a Stop pressed now only ends Test the stream (bug hunt 32 N4,
+    /// N5): a test is running; OBS sends only the test's own stream, or
+    /// nothing; no piece was open before the test began; and YouTube has
+    /// nothing of tonight's going live or live, nor yesterday's left on. A
+    /// test over tonight's live stream is not one: Stop stops the stream. Pure.
+    /// </summary>
+    internal static bool StopEndsOnlyTheTest(
+        bool testRunning, bool testsOwnStream, bool obsStreaming, bool pieceOpenBeforeTest, YouTubeNightState? state, bool yesterdays) =>
+        testRunning && (testsOwnStream || !obsStreaming) && !pieceOpenBeforeTest && !yesterdays
+        && state is not (YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live);
+
+    internal const string StopTheTestQuestion = "Stop testing the stream? Tonight's stream hasn't started, so nothing else stops.";
+
+    internal const string TestStoppedWords = "Testing stopped. Nothing went out on tonight's broadcast.";
 
     internal const string TestWaitsForStop =
         "Tonight's broadcast on YouTube is waiting for the stream, so a test now would put it on air. Press Stop first, then Test the stream.";

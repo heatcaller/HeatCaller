@@ -1826,12 +1826,75 @@ internal static class StreamWiring
     }
 
     /// <summary>
+    /// Whether a Stop that goes ahead waits to write the Stream ended line
+    /// (StreamPageLayout.StopNotesTheEnd), never for a Stop that only ends
+    /// Test the stream (bug hunt 32 N5). Pure.
+    /// </summary>
+    internal static bool StopNotesTonightsEnd(bool pieceOpen, bool obsSending, bool stopEndsOnlyTheTest) =>
+        !stopEndsOnlyTheTest && StreamPageLayout.StopNotesTheEnd(pieceOpen, obsSending);
+
+    /// <summary>
     /// The peak to put in the sponsor report and the closing checklist, or
     /// null: only signed in (the number is YouTube's), only for tonight, and
     /// only once someone watched. A zero isn't something to tell a sponsor.
     /// </summary>
     internal static int? PeakToSay(bool signedIn, (string NightId, int Peak) kept, string tonightId) =>
         signedIn && kept.Peak > 0 && string.Equals(kept.NightId, tonightId, StringComparison.Ordinal) ? kept.Peak : null;
+}
+
+/// <summary>
+/// TONIGHT'S MOST WATCHING (1 Dec 2026, bug hunt 32 N7): the race night and
+/// its peak viewers, kept in youtube-peak.txt as "yyyy-MM-dd peak", so a
+/// HeatCaller restart mid-stream, or after Stop, still has the night's
+/// figure for the sponsor report and the closing checklist. Not in
+/// youtube-tonight.json: that is let go at Stop. Never throws: a note that
+/// can't be read or written is the same as none, as it was before it was
+/// kept on disk.
+/// </summary>
+internal static class ViewersPeakNote
+{
+    public static string DefaultPath => Path.Combine(AppPaths.Root, "youtube-peak.txt");
+
+    /// <summary>The note's night and peak, or (empty, 0) for no note (or one that can't be read).</summary>
+    public static (string NightId, int Peak) Read(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? Parse(File.ReadAllText(path)) : (string.Empty, 0);
+        }
+        catch (Exception)
+        {
+            return (string.Empty, 0);
+        }
+    }
+
+    /// <summary>The note's text read back, or (empty, 0) when it isn't one. Pure.</summary>
+    internal static (string NightId, int Peak) Parse(string? text)
+    {
+        var parts = (text ?? string.Empty).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 2 && parts[0].Length > 0 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var peak)
+            ? (parts[0], peak)
+            : (string.Empty, 0);
+    }
+
+    /// <summary>The note's text for a night and its peak. Pure.</summary>
+    internal static string Text((string NightId, int Peak) kept) =>
+        kept.NightId + " " + Math.Max(0, kept.Peak).ToString(CultureInfo.InvariantCulture);
+
+    public static void Write(string path, (string NightId, int Peak) kept)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, Text(kept));
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception)
+        {
+            // Kept in memory for this run all the same.
+        }
+    }
 }
 
 /// <summary>
