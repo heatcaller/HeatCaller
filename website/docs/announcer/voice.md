@@ -871,9 +871,9 @@ The earpiece is used only if it's plugged in and isn't the output the speakers p
 
 #### Hearing what you say
 
-Tick **Hear what I say (on this PC only)** and HeatCaller listens for the words in what the mic hears, with Whisper, a speech recognizer that runs on this PC and comes with HeatCaller. It's told tonight's drivers' names, so it writes "Siobhan" as she is on file. Only what Silero takes for talk is listened to, and the words it hears stay on the PC, except a question you ask it on air (below), which is asked like a typed one. It needs a mic picked above.
+Tick **Hear what I say (on this PC only)** and HeatCaller listens for the words in what the mic hears, with Whisper, a speech recognizer that runs on this PC and comes with HeatCaller. It's told tonight's drivers' names, so it writes "Siobhan" as she is on file. Whisper listens only to what Silero takes for talk, and the words it hears stay on the PC, except a question you ask it on air (below), which is asked like a typed one. It needs a mic picked above.
 
-Whisper needs a processor from about 2013 or later. On an older one, or if it's too slow to keep up on this PC, HeatCaller hears with Windows' own speech recognition instead, for the rest of the night, which needs an English speech recognizer in Windows. If the PC can't do either, the line under the ticks says "This PC can't recognise speech, so HeatCaller isn't hearing words." Words that come back more than 10 seconds after you began saying them are dropped rather than used late.
+Whisper needs a processor from about 2013 or later. On an older one, if it's too slow to keep up on this PC, or if Silero stops, HeatCaller hears with Windows' own speech recognition instead until 6am, which needs an English speech recognizer in Windows. If the PC can't do either, the line under the ticks says "This PC can't recognise speech, so HeatCaller isn't hearing words." The first time you tick it, the line says "Getting ready to hear words..." for a few seconds while Whisper loads. Words Whisper gives back more than 10 seconds after you began saying them are dropped rather than used late, and so is a line that is only a name with nothing else, which Whisper can make up in a quiet moment.
 
 With it on:
 

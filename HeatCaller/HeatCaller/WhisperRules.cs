@@ -41,11 +41,16 @@ internal static class WhisperText
         }
 
         // Mostly the prompt's names one after another: the prompt, read back.
+        // WHY (3 Dec 2026, lookback of the phase 2c build): a line of nothing
+        // but names - one name, "Mia Torres.", is the likeliest thing Whisper
+        // makes up in near-silence - was kept when it was under three words,
+        // and counted Mia as named. A name on its own says nothing a card
+        // needs, so it goes too.
         var nameParts = promptNames
             .SelectMany(n => AskNames.Clean(n).Split(' ', StringSplitOptions.RemoveEmptyEntries))
             .ToHashSet(StringComparer.Ordinal);
         var words = plain.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length >= 3 && words.Count(nameParts.Contains) >= words.Length * 0.8)
+        if (words.All(nameParts.Contains) || (words.Length >= 3 && words.Count(nameParts.Contains) >= words.Length * 0.8))
         {
             return null;
         }
@@ -114,6 +119,10 @@ internal sealed class TalkPieces
     private int _quietSamples;
     private bool _inPiece;
 
+    /// <summary>Whether no frame came for long enough that the piece under way should be dropped.</summary>
+    public static bool IsGap(DateTime lastFrameUtc, DateTime nowUtc, TimeSpan gap) =>
+        lastFrameUtc != default && (nowUtc - lastFrameUtc > gap || nowUtc < lastFrameUtc);
+
     /// <summary>Whether words from a piece begun at this time can still be used.</summary>
     public static bool StillFresh(DateTime startedUtc, DateTime nowUtc) =>
         nowUtc >= startedUtc && nowUtc - startedUtc <= FreshFor;
@@ -179,7 +188,7 @@ internal sealed class TalkPieces
 
 /// <summary>
 /// Whether Whisper keeps up on this PC (co-announcer plan, phase 2c): after
-/// the first run, which includes loading, two runs in a row over three
+/// the first run, which warms the model up, two runs in a row over three
 /// seconds and hearing goes back to Windows' recognition for the night.
 /// </summary>
 /// <remarks>

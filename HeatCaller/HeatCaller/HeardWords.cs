@@ -172,6 +172,9 @@ internal static class HeardWords
         winner is not null && !string.IsNullOrWhiteSpace(words) && BoothLive.Says(words, winner.Name);
 
     /// <summary>The mark beside the mic while words are heard: it says they stay on this PC, and whether they are kept.</summary>
+    /// <summary>The mark while Whisper loads, which takes a few seconds on the first tick of the night.</summary>
+    public const string StartingMark = "Getting ready to hear words...";
+
     public static string ListeningMark(bool keptForTheNight) => keptForTheNight
         ? "Words heard stay on this PC, kept until 6am."
         : "Words heard stay on this PC and aren't kept.";

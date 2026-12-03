@@ -37,8 +37,11 @@ internal sealed class HumanHearing : IDisposable
     private IReadOnlyList<string> _listening = Array.Empty<string>();
     private readonly List<(DateTime AtUtc, string Words)> _kept = new();
     private readonly object _gate = new();
+    private readonly object _swap = new();
     private ITranscriber? _transcriber;
     private DateTime _keptNight;
+    private DateTime? _gaveUpNight;
+    private Func<DateTime> _now = () => DateTime.Now;
 
     /// <param name="start">Starts the recogniser, or null when this PC can't recognise speech.</param>
     /// <param name="fallback">Starts the recogniser to use when the first gives up (IGivesUp), or null for none.</param>
@@ -63,6 +66,18 @@ internal sealed class HumanHearing : IDisposable
 
     /// <summary>The recogniser in use went back to Windows' for the night; why, in plain words. Raised on any thread.</summary>
     public event Action<string>? FellBack;
+
+    /// <summary>On, Problem or Starting may have changed. Raised on any thread.</summary>
+    public event Action? StateChanged;
+
+    /// <summary>The recogniser is still getting ready (Whisper loading).</summary>
+    public bool Starting => _transcriber is IStarts { Starting: true };
+
+    /// <summary>The clock, for tests of the 6am rule.</summary>
+    internal Func<DateTime> Now
+    {
+        set => _now = value;
+    }
 
     /// <summary>Whether words are being heard now.</summary>
     public bool On => _transcriber is not null;
@@ -109,20 +124,38 @@ internal sealed class HumanHearing : IDisposable
 
         if (!on)
         {
-            _transcriber?.Dispose();
-            _transcriber = null;
-            Problem = null;
+            ITranscriber? old;
+            lock (_swap)
+            {
+                old = _transcriber;
+                _transcriber = null;
+                Problem = null;
+            }
+
+            old?.Dispose();
             lock (_gate)
             {
                 _kept.Clear();
             }
 
+            StateChanged?.Invoke();
             return;
         }
 
-        Begin(_start());
+        // WHY (3 Dec 2026, lookback of the phase 2c build): "for the rest of
+        // tonight" was not kept - unticking and ticking again brought back
+        // the recogniser that had given up. Until 6am it starts as the
+        // fallback.
+        bool gaveUpTonight = _gaveUpNight == TonightAtTheTrack.NightOf(_now()) && _fallback is not null;
+        lock (_swap)
+        {
+            Begin(gaveUpTonight ? _fallback!() : _start());
+        }
+
+        StateChanged?.Invoke();
     }
 
+    /// <summary>Called with _swap held.</summary>
     private void Begin(ITranscriber? transcriber)
     {
         _transcriber = transcriber;
@@ -133,6 +166,12 @@ internal sealed class HumanHearing : IDisposable
         }
 
         transcriber.Heard += OnHeard;
+        if (transcriber is IStarts { Starting: true } starts)
+        {
+            // The mark says "starting" until it is ready.
+            starts.Ready.ContinueWith(_ => StateChanged?.Invoke(), TaskScheduler.Default);
+        }
+
         if (transcriber is IGivesUp gives)
         {
             gives.GaveUp += why => FallBack(transcriber, why);
@@ -148,19 +187,48 @@ internal sealed class HumanHearing : IDisposable
     /// The recogniser gave up (Whisper too slow, or failing): Windows' takes
     /// over, with the same names, the kept words and the same listeners.
     /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 2c build): the swap is made
+    /// under a lock and only while the one giving up is still in use, so a
+    /// recogniser that gives up as hearing is turned off doesn't start
+    /// another that nothing would ever close.
+    /// </remarks>
     private void FallBack(ITranscriber from, string why)
     {
-        if (!ReferenceEquals(_transcriber, from) || _fallback is null)
+        lock (_swap)
         {
-            return;
-        }
+            if (!ReferenceEquals(_transcriber, from) || _fallback is null)
+            {
+                return;
+            }
 
-        from.Heard -= OnHeard;
-        Begin(_fallback());
+            from.Heard -= OnHeard;
+            _gaveUpNight = TonightAtTheTrack.NightOf(_now());
+            Begin(_fallback());
+        }
 
         // Off the giving-up thread: Dispose waits for that thread to end.
         _ = Task.Run(from.Dispose);
         FellBack?.Invoke(why);
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Goes to the fallback now, when the recogniser in use can give up -
+    /// because what feeds it has changed under it.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 2c build): Whisper is only
+    /// handed what Silero takes for talk. When Silero stops and the mic goes
+    /// by loudness, Whisper would be handed engine noise as talk, so hearing
+    /// goes to Windows' recognition too.
+    /// </remarks>
+    public void FallBackNow(string why)
+    {
+        if (_transcriber is { } current and IGivesUp)
+        {
+            FallBack(current, why);
+        }
     }
 
     /// <summary>Tonight's names and race words, for the recogniser.</summary>
@@ -184,7 +252,7 @@ internal sealed class HumanHearing : IDisposable
             return;
         }
 
-        _transcriber?.Feed(frame, sampleRate, talking);
+        Volatile.Read(ref _transcriber)?.Feed(frame, sampleRate, talking);
     }
 
     private void OnHeard(string words)

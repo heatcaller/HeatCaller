@@ -3,6 +3,25 @@ using Whisper.net;
 
 namespace HeatCaller;
 
+/// <summary>What one Whisper run gave: the words (null for none), and whether it ran at all.</summary>
+/// <param name="Words">The cleaned words, or null when nothing worth using was heard.</param>
+/// <param name="Ran">False when Whisper couldn't be used, or was busy, so nothing was listened to.</param>
+internal readonly record struct WhisperHeard(string? Words, bool Ran)
+{
+    public static readonly WhisperHeard DidNotRun = new(null, false);
+
+    /// <summary>
+    /// Whether talkback should ask Windows' recognition instead.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 2c build): asking Windows after
+    /// Whisper had rightly heard nothing let Windows put back the made-up
+    /// words Whisper was brought in to stop. Windows hears only when Whisper
+    /// couldn't listen.
+    /// </remarks>
+    public bool AskWindowsInstead => !Ran;
+}
+
 /// <summary>
 /// Whisper on this PC (co-announcer plan, phase 2c): one model, loaded once,
 /// used by one caller at a time - talkback's fallback first, then the words
@@ -17,14 +36,15 @@ namespace HeatCaller;
 /// A ggml build using instructions the PC lacks kills the process, which
 /// can't be caught, so it loads only on a PC with AVX2 and FMA, and a
 /// marker written before the first load keeps a PC that died loading it on
-/// Windows' recognition from then on.
+/// Windows' recognition - for that version of HeatCaller and that model.
 /// </remarks>
 internal static class WhisperEngine
 {
     private static readonly SemaphoreSlim OneAtATime = new(1, 1);
     private static readonly object LoadGate = new();
-    private static WhisperFactory? _factory;
-    private static string? _problem;
+    private static Task<WhisperFactory?>? _loading;
+    private static volatile string? _problem;
+    private static bool? _diedLoadingBefore;
     private static int _talkbackWaiting;
 
     /// <summary>The file the installer puts beside the exe.</summary>
@@ -65,12 +85,9 @@ internal static class WhisperEngine
     {
         get
         {
-            lock (LoadGate)
+            if (_problem is { } problem)
             {
-                if (_problem is not null)
-                {
-                    return _problem;
-                }
+                return problem;
             }
 
             if (ModelPath is null)
@@ -83,14 +100,43 @@ internal static class WhisperEngine
                 return "this PC's processor is too old for Whisper";
             }
 
-            return DiedLoadingBefore ? "Whisper stopped HeatCaller while loading once before, so it isn't used on this PC" : null;
+            return DiedLoadingBefore ? "Whisper stopped HeatCaller while loading once before, so this version doesn't use it on this PC" : null;
         }
     }
 
-    private static bool? _diedLoadingBefore;
+    /// <summary>Whisper can be used here.</summary>
+    public static bool Usable => WhyNot is null;
+
+    /// <summary>Whisper is loading now.</summary>
+    public static bool Loading
+    {
+        get
+        {
+            lock (LoadGate)
+            {
+                return _loading is { IsCompleted: false };
+            }
+        }
+    }
+
+    /// <summary>What the marker holds: this version of HeatCaller and the model's size.</summary>
+    internal static string MarkerText(string appVersion, long modelBytes) => appVersion + "|" + modelBytes;
+
+    /// <summary>Whether a marker left on disk counts against this version and model.</summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 2c build): a marker that never
+    /// went away kept Whisper off a PC for good - after a power cut while it
+    /// loaded, or a test run stopped part way. It now counts only for the
+    /// same version and the same model, so an update tries Whisper once more.
+    /// </remarks>
+    internal static bool MarkerCounts(string? markerText, string appVersion, long modelBytes) =>
+        markerText is not null && markerText.Trim() == MarkerText(appVersion, modelBytes);
+
+    private static long ModelBytes => ModelPath is { } path ? new FileInfo(path).Length : 0;
 
     /// <summary>
-    /// The marker was there before this run first loaded Whisper.
+    /// The marker was there, for this version and model, before this run
+    /// first loaded Whisper.
     /// </summary>
     /// <remarks>
     /// WHY (3 Dec 2026, build of phase 2c): read once, before this run writes
@@ -104,69 +150,115 @@ internal static class WhisperEngine
         {
             lock (LoadGate)
             {
-                return _diedLoadingBefore ??= File.Exists(LoadingMarker);
+                if (_diedLoadingBefore is { } known)
+                {
+                    return known;
+                }
+
+                string? text = null;
+                try
+                {
+                    if (File.Exists(LoadingMarker))
+                    {
+                        text = File.ReadAllText(LoadingMarker);
+                    }
+                }
+                catch (IOException)
+                {
+                    text = null;
+                }
+
+                bool counts = MarkerCounts(text, AppVersion.Number, ModelBytes);
+                if (text is not null && !counts)
+                {
+                    // Left by another version or model: it says nothing about this one.
+                    TryDelete(LoadingMarker);
+                }
+
+                _diedLoadingBefore = counts;
+                return counts;
             }
         }
     }
 
-    /// <summary>Whisper can be used here.</summary>
-    public static bool Usable => WhyNot is null;
-
-    /// <summary>Loads the model, once. Slow (a 148 MB file): never on the window's thread.</summary>
-    private static WhisperFactory? Factory()
+    /// <summary>
+    /// Starts loading the model, once, on a background thread, and returns
+    /// the load. Never waits for it.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 2c build): the first build
+    /// loaded the 148 MB model inside the lock every check took, so ticking
+    /// Hear what I say again during the first load froze the window until it
+    /// had finished. Checks now read a flag; only the load itself waits.
+    /// </remarks>
+    public static Task<WhisperFactory?> StartLoading()
     {
         lock (LoadGate)
         {
-            if (_factory is not null || _problem is not null)
-            {
-                return _factory;
-            }
-
-            if (WhyNot is { } why || ModelPath is not { } path)
-            {
-                _problem ??= "the Whisper model isn't on this PC";
-                return null;
-            }
-
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(LoadingMarker)!);
-                File.WriteAllText(LoadingMarker, DateTime.UtcNow.ToString("O"));
-                _factory = WhisperFactory.FromPath(path);
-                File.Delete(LoadingMarker);
-                return _factory;
-            }
-            catch (Exception ex)
-            {
-                // A managed failure is not the crash the marker is for.
-                try
-                {
-                    File.Delete(LoadingMarker);
-                }
-                catch
-                {
-                    // Left: Whisper is then off on this PC, the safe side.
-                }
-
-                _problem = "Whisper wouldn't load - " + ex.Message;
-                return null;
-            }
+            return _loading ??= Task.Run(Load);
         }
     }
 
-    /// <summary>Threads for one run: half the cores, one to four.</summary>
-    public static int Threads => Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+    private static WhisperFactory? Load()
+    {
+        if (WhyNot is { } why)
+        {
+            _problem ??= why;
+            return null;
+        }
+
+        var path = ModelPath!;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LoadingMarker)!);
+            File.WriteAllText(LoadingMarker, MarkerText(AppVersion.Number, ModelBytes));
+            var factory = WhisperFactory.FromPath(path);
+            TryDelete(LoadingMarker);
+            return factory;
+        }
+        catch (Exception ex)
+        {
+            // A managed failure is not the crash the marker is for.
+            TryDelete(LoadingMarker);
+            _problem = "Whisper wouldn't load - " + ex.Message;
+            return null;
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch
+        {
+            // Left: Whisper is then off on this PC for this version, the safe side.
+        }
+    }
 
     /// <summary>
-    /// The words in 16 kHz sound, or null. Talkback waits for its turn (up
-    /// to the time given); the human's words don't wait at all, so they
-    /// never hold a talkback question up and are never used late.
+    /// Threads for one run: a quarter of the cores, one to three.
     /// </summary>
-    public static async Task<string?> HearAsync(float[] samples16k, IReadOnlyCollection<string> names, bool talkback, TimeSpan wait, CancellationToken cancel = default)
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 2c build): whisper.cpp's
+    /// workers are native threads, which don't take the worker's lower
+    /// priority, so they run alongside the timing engine at normal priority.
+    /// Fewer of them leaves cores free for timing; a club PC that can't keep
+    /// up within the budget goes back to Windows' recognition.
+    /// </remarks>
+    public static int Threads => Math.Clamp(Environment.ProcessorCount / 4, 1, 3);
+
+    /// <summary>
+    /// The words in 16 kHz sound. Talkback waits for its turn (up to the
+    /// time given); the human's words don't wait at all, so they never hold
+    /// a talkback question up and are never used late.
+    /// </summary>
+    public static async Task<WhisperHeard> HearAsync(float[] samples16k, IReadOnlyCollection<string> names, bool talkback, TimeSpan wait, CancellationToken cancel = default)
     {
         if (!Usable)
         {
-            return null;
+            return WhisperHeard.DidNotRun;
         }
 
         if (talkback)
@@ -191,17 +283,30 @@ internal static class WhisperEngine
 
         if (!got)
         {
-            return null;
+            return WhisperHeard.DidNotRun;
         }
 
         try
         {
-            if (Factory() is not { } factory)
+            var load = StartLoading();
+            if (!load.IsCompleted)
             {
-                return null;
+                // Talkback waits for the load, within its time; the human's words don't.
+                if (!talkback || await Task.WhenAny(load, Task.Delay(wait, cancel)).ConfigureAwait(false) != load)
+                {
+                    return WhisperHeard.DidNotRun;
+                }
             }
 
-            using var processor = factory.CreateBuilder()
+            if (await load.ConfigureAwait(false) is not { } factory)
+            {
+                return WhisperHeard.DidNotRun;
+            }
+
+            // WHY (3 Dec 2026, lookback of the phase 2c build): Whisper.net
+            // refuses a plain Dispose while it is still working, which a
+            // cancel part way through left it doing.
+            await using var processor = factory.CreateBuilder()
                 .WithLanguage("en")
                 .WithPrompt(WhisperText.Prompt(names))
                 .WithThreads(Threads)
@@ -221,7 +326,7 @@ internal static class WhisperEngine
                 parts.Add(segment.Text);
             }
 
-            return WhisperText.Clean(string.Join(" ", parts), names);
+            return new WhisperHeard(WhisperText.Clean(string.Join(" ", parts), names), Ran: true);
         }
         finally
         {
@@ -239,9 +344,10 @@ internal static class WhisperEngine
         {
             try
             {
-                if (HearAsync(MicResampler.FromPcm16(pcm16k), names, talkback: true, TimeSpan.FromSeconds(5)).GetAwaiter().GetResult() is { } words)
+                var heard = HearAsync(MicResampler.FromPcm16(pcm16k), names, talkback: true, TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                if (!heard.AskWindowsInstead)
                 {
-                    return words;
+                    return heard.Words;
                 }
             }
             catch
@@ -261,6 +367,16 @@ internal interface IGivesUp
     event Action<string>? GaveUp;
 }
 
+/// <summary>A recogniser that takes a while to be ready.</summary>
+internal interface IStarts
+{
+    /// <summary>Still getting ready: what it hears now isn't heard yet.</summary>
+    bool Starting { get; }
+
+    /// <summary>Done when it is ready, or has found it can't be.</summary>
+    Task Ready { get; }
+}
+
 /// <summary>
 /// The human's words heard by Whisper (co-announcer plan, phase 2c), in place
 /// of Windows' recognition when the Whisper model and the Silero model are
@@ -272,10 +388,14 @@ internal interface IGivesUp
 /// seconds, on one worker thread, one piece at a time. A piece waiting when
 /// a newer one is ready is dropped, and words from a piece begun more than
 /// ten seconds ago are dropped rather than used late: a late word would put
-/// a stale card right.
+/// a stale card right. The model starts loading as soon as hearing is
+/// turned on, so the first words of the night aren't late.
 /// </remarks>
-internal sealed class WhisperTranscriber : ITranscriber, IGivesUp
+internal sealed class WhisperTranscriber : ITranscriber, IGivesUp, IStarts
 {
+    /// <summary>No frame for this long means a gap (deaf, or a talkback question): the piece under way is dropped.</summary>
+    public static readonly TimeSpan Gap = TimeSpan.FromSeconds(0.5);
+
     private readonly MicResampler _resampler = new();
     private readonly TalkPieces _pieces = new();
     private readonly WhisperBudget _budget = new();
@@ -284,10 +404,21 @@ internal sealed class WhisperTranscriber : ITranscriber, IGivesUp
     private readonly Thread _worker;
     private TalkPiece? _next;
     private IReadOnlyList<string> _names = Array.Empty<string>();
+    private DateTime _lastFrameUtc;
     private int _gaveUp;
 
     private WhisperTranscriber()
     {
+        // A load that fails gives up straight away, rather than at the first word.
+        WhisperEngine.StartLoading().ContinueWith(
+            load =>
+            {
+                if (load.IsFaulted || load.Result is null)
+                {
+                    GiveUp(WhisperEngine.WhyNot ?? "Whisper wouldn't load");
+                }
+            },
+            TaskScheduler.Default);
         _worker = new Thread(Work) { IsBackground = true, Name = "HeatCaller Whisper", Priority = ThreadPriority.BelowNormal };
         _worker.Start();
     }
@@ -300,6 +431,10 @@ internal sealed class WhisperTranscriber : ITranscriber, IGivesUp
     public static WhisperTranscriber? TryStart() =>
         WhisperEngine.Usable && SileroModel.Shared() is not null ? new WhisperTranscriber() : null;
 
+    public bool Starting => WhisperEngine.Loading;
+
+    public Task Ready => WhisperEngine.StartLoading();
+
     public void Listen(IReadOnlyList<string> words) => Volatile.Write(ref _names, words);
 
     public void Feed(float[] frame, int sampleRate, bool talking)
@@ -309,7 +444,18 @@ internal sealed class WhisperTranscriber : ITranscriber, IGivesUp
             return;
         }
 
-        if (_pieces.Add(_resampler.To16k(frame, sampleRate), talking, DateTime.UtcNow) is { } piece)
+        // WHY (3 Dec 2026, lookback of the phase 2c build): after a gap the
+        // piece under way was joined to the talk after it, with the time it
+        // began, so the new words were dropped as stale.
+        var now = DateTime.UtcNow;
+        if (TalkPieces.IsGap(_lastFrameUtc, now, Gap))
+        {
+            _pieces.Reset();
+            _resampler.Reset();
+        }
+
+        _lastFrameUtc = now;
+        if (_pieces.Add(_resampler.To16k(frame, sampleRate), talking, now) is { } piece)
         {
             // A newer piece replaces one still waiting: the older one would be heard late.
             Interlocked.Exchange(ref _next, piece);
@@ -346,13 +492,14 @@ internal sealed class WhisperTranscriber : ITranscriber, IGivesUp
             }
 
             var took = System.Diagnostics.Stopwatch.StartNew();
-            string? words;
+            WhisperHeard heard;
             try
             {
-                words = WhisperEngine.HearAsync(piece.Samples, Volatile.Read(ref _names), talkback: false, TimeSpan.Zero, _stop.Token).GetAwaiter().GetResult();
+                heard = WhisperEngine.HearAsync(piece.Samples, Volatile.Read(ref _names), talkback: false, TimeSpan.Zero, _stop.Token).GetAwaiter().GetResult();
             }
-            catch (OperationCanceledException)
+            catch (Exception) when (_stop.IsCancellationRequested)
             {
+                // Hearing was turned off part way: a stop, not a failure.
                 return;
             }
             catch (Exception ex)
@@ -367,13 +514,14 @@ internal sealed class WhisperTranscriber : ITranscriber, IGivesUp
                 return;
             }
 
-            if (_budget.GiveUpAfter(took.Elapsed))
+            // Only a run that ran counts against the budget.
+            if (heard.Ran && _budget.GiveUpAfter(took.Elapsed))
             {
                 GiveUp("Whisper is too slow on this PC to keep up");
                 return;
             }
 
-            if (words is not null && TalkPieces.StillFresh(piece.StartedUtc, DateTime.UtcNow))
+            if (heard.Words is { } words && TalkPieces.StillFresh(piece.StartedUtc, DateTime.UtcNow))
             {
                 Heard?.Invoke(words);
             }
@@ -391,6 +539,9 @@ internal sealed class WhisperTranscriber : ITranscriber, IGivesUp
     public void Dispose()
     {
         _stop.Cancel();
-        _worker.Join(TimeSpan.FromSeconds(2));
+        if (Thread.CurrentThread != _worker)
+        {
+            _worker.Join(TimeSpan.FromSeconds(2));
+        }
     }
 }

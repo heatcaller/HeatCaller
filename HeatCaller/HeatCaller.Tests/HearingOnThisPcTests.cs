@@ -364,6 +364,122 @@ public class HearingOnThisPcTests
     }
 
     [Fact]
+    public void After_giving_up_it_stays_on_Windows_until_6am()
+    {
+        var now = new DateTime(2026, 12, 3, 21, 0, 0);
+        int whisperStarted = 0;
+        Recogniser? whisper = null;
+        using var hearing = new HumanHearing(() =>
+        {
+            whisperStarted++;
+            return whisper = new Recogniser();
+        }, () => new Recogniser()) { Now = () => now };
+        hearing.Use(true);
+        whisper!.GiveUp("too slow");
+
+        hearing.Use(false);
+        hearing.Use(true);
+        Assert.Equal(1, whisperStarted);
+
+        now = new DateTime(2026, 12, 4, 6, 30, 0);
+        hearing.Use(false);
+        hearing.Use(true);
+        Assert.Equal(2, whisperStarted);
+    }
+
+    [Fact]
+    public void When_Silero_stops_hearing_goes_to_Windows_too()
+    {
+        var whisper = new Recogniser();
+        var windows = new Recogniser();
+        using var hearing = new HumanHearing(() => whisper, () => windows);
+        string? why = null;
+        hearing.FellBack += w => why = w;
+        hearing.Use(true);
+
+        hearing.FallBackNow("the Silero model stopped");
+        hearing.Feed(new float[320], 16000, true);
+
+        Assert.Equal("the Silero model stopped", why);
+        Assert.Equal(1, windows.Fed);
+    }
+
+    [Fact]
+    public void A_fall_back_as_hearing_is_turned_off_starts_nothing()
+    {
+        var whisper = new Recogniser();
+        int windowsStarted = 0;
+        using var hearing = new HumanHearing(() => whisper, () =>
+        {
+            windowsStarted++;
+            return new Recogniser();
+        });
+        hearing.Use(true);
+        hearing.Use(false);
+
+        whisper.GiveUp("Whisper failed");
+
+        Assert.Equal(0, windowsStarted);
+        Assert.False(hearing.On);
+    }
+
+    [Fact]
+    public void The_mark_is_told_when_hearing_falls_back()
+    {
+        var whisper = new Recogniser();
+        using var hearing = new HumanHearing(() => whisper, () => null);
+        hearing.Use(true);
+        int changed = 0;
+        hearing.StateChanged += () => changed++;
+
+        whisper.GiveUp("too slow");
+
+        Assert.True(changed >= 1);
+        Assert.False(hearing.On);
+        Assert.NotNull(hearing.Problem);
+    }
+
+    private sealed class SlowStarter : ITranscriber, IStarts
+    {
+        public readonly TaskCompletionSource Loaded = new();
+
+        public event Action<string>? Heard { add { } remove { } }
+
+        public bool Starting => !Loaded.Task.IsCompleted;
+
+        public Task Ready => Loaded.Task;
+
+        public void Listen(IReadOnlyList<string> words)
+        {
+        }
+
+        public void Feed(float[] frame, int sampleRate, bool talking)
+        {
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    [Fact]
+    public void While_Whisper_loads_hearing_says_it_is_starting_and_says_so_again_when_ready()
+    {
+        var slow = new SlowStarter();
+        using var hearing = new HumanHearing(() => slow);
+        hearing.Use(true);
+        Assert.True(hearing.Starting);
+        int changed = 0;
+        hearing.StateChanged += () => Interlocked.Increment(ref changed);
+
+        slow.Loaded.SetResult();
+
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref changed) > 0, 2000));
+        Assert.False(hearing.Starting);
+        Assert.Equal("Getting ready to hear words...", HeardWords.StartingMark);
+    }
+
+    [Fact]
     public void Giving_up_twice_only_falls_back_once()
     {
         var whisper = new Recogniser();
@@ -410,6 +526,21 @@ public class HearingOnThisPcTests
     public void Words_Whisper_makes_up_in_noise_are_dropped(string text)
     {
         Assert.Null(WhisperText.Clean(text, new[] { "Mia Torres" }));
+    }
+
+    [Theory]
+    [InlineData("Mia Torres.")]
+    [InlineData("Mia")]
+    [InlineData("Torres, Mia")]
+    public void A_line_of_nothing_but_a_name_is_dropped(string text)
+    {
+        Assert.Null(WhisperText.Clean(text, new[] { "Mia Torres", "Sam Lee" }));
+    }
+
+    [Fact]
+    public void A_name_with_a_place_is_kept()
+    {
+        Assert.Equal("Mia into third", WhisperText.Clean("Mia into third", new[] { "Mia Torres" }));
     }
 
     [Fact]
@@ -499,6 +630,35 @@ public class HearingOnThisPcTests
     }
 
     [Fact]
+    public void Half_a_second_with_no_frames_is_a_gap()
+    {
+        Assert.False(TalkPieces.IsGap(default, T0, WhisperTranscriber.Gap));
+        Assert.False(TalkPieces.IsGap(T0, T0.AddMilliseconds(40), WhisperTranscriber.Gap));
+        Assert.True(TalkPieces.IsGap(T0, T0.AddSeconds(0.6), WhisperTranscriber.Gap));
+        Assert.True(TalkPieces.IsGap(T0, T0.AddSeconds(-1), WhisperTranscriber.Gap));
+    }
+
+    [Fact]
+    public void A_crash_marker_counts_only_for_the_same_version_and_model()
+    {
+        var text = WhisperEngine.MarkerText("2.0.0", 147964211);
+        Assert.True(WhisperEngine.MarkerCounts(text, "2.0.0", 147964211));
+        Assert.True(WhisperEngine.MarkerCounts(text + "\r\n", "2.0.0", 147964211));
+        Assert.False(WhisperEngine.MarkerCounts(text, "2.0.1", 147964211));
+        Assert.False(WhisperEngine.MarkerCounts(text, "2.0.0", 1));
+        Assert.False(WhisperEngine.MarkerCounts(null, "2.0.0", 147964211));
+        Assert.False(WhisperEngine.MarkerCounts("2026-12-03T20:00:00Z", "2.0.0", 147964211));
+    }
+
+    [Fact]
+    public void Talkback_asks_Windows_only_when_Whisper_couldnt_listen()
+    {
+        Assert.True(WhisperHeard.DidNotRun.AskWindowsInstead);
+        Assert.False(new WhisperHeard(null, Ran: true).AskWindowsInstead);
+        Assert.False(new WhisperHeard("gap to second", Ran: true).AskWindowsInstead);
+    }
+
+    [Fact]
     public void Two_slow_runs_in_a_row_after_the_first_go_back_to_Windows()
     {
         var budget = new WhisperBudget();
@@ -519,9 +679,11 @@ public class HearingOnThisPcTests
             return; // No model (CI), an old processor, or no Windows voice to speak the line.
         }
 
-        var words = await WhisperEngine.HearAsync(voice, new[] { "Siobhan Kelly", "Mia Torres" }, talkback: true, TimeSpan.FromSeconds(30));
-        Assert.NotNull(words);
-        Assert.Contains("Torres", words);
+        var heard = await WhisperEngine.HearAsync(voice, new[] { "Siobhan Kelly", "Mia Torres" }, talkback: true, TimeSpan.FromSeconds(60));
+        Assert.True(heard.Ran);
+        Assert.NotNull(heard.Words);
+        Assert.Contains("Siobhan", heard.Words);
+        Assert.Contains("Torres", heard.Words);
     }
 
     [Fact]
@@ -532,8 +694,10 @@ public class HearingOnThisPcTests
             return;
         }
 
-        var words = await WhisperEngine.HearAsync(new float[16000 * 2], new[] { "Siobhan Kelly", "Mia Torres" }, talkback: true, TimeSpan.FromSeconds(30));
-        Assert.Null(words);
+        var heard = await WhisperEngine.HearAsync(new float[16000 * 2], new[] { "Siobhan Kelly", "Mia Torres" }, talkback: true, TimeSpan.FromSeconds(60));
+        Assert.True(heard.Ran);
+        Assert.Null(heard.Words);
+        Assert.False(heard.AskWindowsInstead);
     }
 
     [Fact]
@@ -544,8 +708,12 @@ public class HearingOnThisPcTests
         Assert.Contains("File.Exists(LoadingMarker)", source);
 
         // Read once, before this run writes its own marker while loading.
-        Assert.Contains("_diedLoadingBefore ??= File.Exists(LoadingMarker)", source);
+        Assert.Contains("if (_diedLoadingBefore is { } known)", source);
+        Assert.Contains("_diedLoadingBefore = counts;", source);
         Assert.Equal(1, source.Split("File.Exists(LoadingMarker)").Length - 1);
+
+        // The load runs outside the lock the checks take.
+        Assert.Contains("_loading ??= Task.Run(Load)", source);
     }
 
     [Fact]
@@ -555,6 +723,7 @@ public class HearingOnThisPcTests
         {
             var source = AppSource(file);
             Assert.DoesNotContain("HttpClient", source);
+            Assert.DoesNotContain("WhisperGgmlDownloader", source);
             Assert.DoesNotContain("http://", source);
             Assert.DoesNotContain("https://", source);
         }
@@ -574,16 +743,39 @@ public class HearingOnThisPcTests
     public void Whispers_engine_is_in_the_build_and_shares_no_file_name_with_the_commentary_engine()
     {
         var x64 = Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64");
-        Assert.True(File.Exists(Path.Combine(x64, "whisper.dll")), x64);
+        foreach (var dll in new[] { "whisper.dll", "ggml-whisper.dll", "ggml-base-whisper.dll", "ggml-cpu-whisper.dll" })
+        {
+            Assert.True(File.Exists(Path.Combine(x64, dll)), dll);
+        }
 
-        var whisper = Directory.GetFiles(x64, "*.dll", SearchOption.TopDirectoryOnly).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var native = Path.Combine(x64, "native");
-        var llama = Directory.Exists(native)
-            ? Directory.GetFiles(native, "*.dll", SearchOption.AllDirectories).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string?>();
-        Assert.NotEmpty(llama);
-        Assert.Empty(whisper.Where(n => n!.Contains("whisper", StringComparison.OrdinalIgnoreCase)).Intersect(llama, StringComparer.OrdinalIgnoreCase));
-        Assert.Empty(llama.Where(n => n!.Contains("whisper", StringComparison.OrdinalIgnoreCase)));
+        // Every native file anywhere in the build, by name: no two different
+        // files may share one, or one engine could load the other's.
+        var byName = Directory.GetFiles(AppContext.BaseDirectory, "*.dll", SearchOption.AllDirectories)
+            .Where(f => f.Contains(Path.DirectorySeparatorChar + "runtimes" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            .Where(f => f.Contains("win-x64", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase);
+        var whisperNames = Directory.GetFiles(x64, "*.dll").Select(Path.GetFileName).ToList();
+        foreach (var name in whisperNames)
+        {
+            var same = byName.Single(g => string.Equals(g.Key, name, StringComparison.OrdinalIgnoreCase));
+            Assert.Single(same);
+        }
+    }
+
+    [Fact]
+    public async Task Whisper_and_the_commentary_engine_load_in_one_process()
+    {
+        if (!WhisperEngine.Usable)
+        {
+            return; // No model here (CI): the frozen suite copies it in.
+        }
+
+        // llama.cpp's natives first, as on a night the offline commentary ran before hearing was ticked.
+        _ = LLama.Native.NativeApi.llama_max_devices();
+        Assert.NotNull(await WhisperEngine.StartLoading());
+        var heard = await WhisperEngine.HearAsync(new float[16000], Array.Empty<string>(), talkback: true, TimeSpan.FromSeconds(60));
+        Assert.True(heard.Ran);
+        Assert.True(LLama.Native.NativeApi.llama_max_devices() >= 1);
     }
 
     [Fact]
