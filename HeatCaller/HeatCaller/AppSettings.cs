@@ -2600,6 +2600,19 @@ public sealed class AppSettings
     /// </summary>
     public bool CoAnnouncerMicCantHearSpeakers { get; set; }
 
+    /// <summary>
+    /// The announcer's earpiece, by its Windows id: nudges are said in it.
+    /// Empty for none, the default.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, Asher: "Start the next phase and move from phase to
+    /// phase without seeking approval"; co-announcer plan phase 2 step 4): by
+    /// id, never by "the default", so a nudge can't end up on the speakers
+    /// when Windows changes its default output. An earpiece that isn't there
+    /// is never swapped for another output.
+    /// </remarks>
+    public string CoAnnouncerEarId { get; set; } = string.Empty;
+
     // The last relay settings that were PROVED to work, by a test that
     // came back connected. Kept beside the live ones rather than instead
     // of them: the live ones are what publishing uses and may be

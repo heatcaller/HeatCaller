@@ -104,6 +104,9 @@ public sealed partial class AnnouncerControl
 
         // The announcer's mic (phase 2): what HeatCaller listens to, to keep off them.
         BuildMicRow(card);
+
+        // And the earpiece nudges are said in (phase 2 step 4).
+        BuildEarRow(card);
         card.Visible = false;
 
         _boothCard = card;
@@ -138,6 +141,7 @@ public sealed partial class AnnouncerControl
             _boothNight = night;
             _booth.NewNight();
             _hands.NewNight();
+            Earpiece?.NewNight();
         }
 
         LoadBoothWeights();
@@ -207,6 +211,7 @@ public sealed partial class AnnouncerControl
         }
 
         ShowBooth(view, role);
+        FeedEar(role.Human, nudge);
         RefreshCorrection();
 
         if (_hands.RoomLinesAllowed)

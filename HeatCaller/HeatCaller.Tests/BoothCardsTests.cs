@@ -469,7 +469,40 @@ public class BoothCardsTests
         Assert.Contains("brief.favourite:Jake", used);
     }
 
-    private static AnnouncerControl Announcer(List<SessionRecord> history, Func<IReadOnlyList<UpcomingRace>>? nextRaces)
+    [Fact]
+    public void The_brief_stays_on_the_card_and_never_goes_to_the_ear()
+    {
+        // WHY (2 Dec 2026, co-announcer plan phase 2 step 4): only nudges go to
+        // the earpiece; the brief is read off the card between races.
+        var history = new List<SessionRecord>
+        {
+            Race(DateTime.UtcNow.AddDays(-1), "Jake", "Mia"),
+            Race(DateTime.UtcNow.AddDays(-2), "Jake", "Mia"),
+            Race(DateTime.UtcNow.AddDays(-3), "Jake", "Mia"),
+        };
+        var said = new List<string>();
+        var earpiece = new SoundDevice("{ear}", "Headphones (USB Earpiece)");
+        var ear = new BoothEar(
+            t => Task.FromResult(new byte[] { 1 }),
+            (_, _) => { lock (said) { said.Add("played"); } return Task.CompletedTask; },
+            () => new[] { earpiece },
+            () => "{speakers}",
+            () => DateTime.UtcNow)
+        { EarId = earpiece.Id };
+
+        var (big, waiting) = StaThread.Run(() =>
+        {
+            using var announcer = Announcer(history, () => new[] { new UpcomingRace("Heat 4", new[] { "Jake", "Mia" }, OnTrack: false) }, ear);
+            announcer.RefreshBooth();
+            return (announcer.BoothCardShown!.Big, ear.Waiting);
+        }, TimeSpan.FromMinutes(2), () => "the brief with an earpiece picked");
+
+        Assert.Equal("JAKE - won 3 of the last 3", big);
+        Assert.Null(waiting);
+        Assert.Empty(said);
+    }
+
+    private static AnnouncerControl Announcer(List<SessionRecord> history, Func<IReadOnlyList<UpcomingRace>>? nextRaces, BoothEar? ear = null)
     {
         var profiles = ProfileStore.Load();
 
@@ -485,6 +518,7 @@ public class BoothCardsTests
         {
             NextRaces = nextRaces,
             SayToRoom = _ => true,
+            Earpiece = ear,
         };
     }
 }
