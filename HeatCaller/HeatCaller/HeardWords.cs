@@ -6,7 +6,21 @@ namespace HeatCaller;
 /// <param name="Transponder">The car.</param>
 /// <param name="Name">The name the room hears for its driver.</param>
 /// <param name="Place">Where it is now, 1 for the lead.</param>
-internal sealed record HeardCar(string Transponder, string Name, int Place);
+/// <param name="Laps">Laps it has completed: a slip waits for this to go up.</param>
+internal sealed record HeardCar(string Transponder, string Name, int Place, int Laps = 0);
+
+/// <summary>What happens to a place the human gave, checked again now.</summary>
+internal enum SlipState
+{
+    /// <summary>The car hasn't crossed the line since: the human may have called a pass the loop hasn't seen yet.</summary>
+    Wait,
+
+    /// <summary>It has crossed the line and the place is still wrong: a card.</summary>
+    Show,
+
+    /// <summary>The place is right now, the car has gone, or it waited too long.</summary>
+    Drop,
+}
 
 /// <summary>
 /// What the human's own words mean to the co-announcer (plan phase 2b): the
@@ -120,6 +134,29 @@ internal static class HeardWords
         return slips;
     }
 
+    /// <summary>The longest a place the human gave waits for its car to cross the line.</summary>
+    public static readonly TimeSpan SlipWaitsAtMost = TimeSpan.FromSeconds(45);
+
+    /// <summary>
+    /// A place the human gave, checked again: shown only once the car has
+    /// crossed the line since and is still not where they said.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, review of phase 2b): the order only changes when a
+    /// car crosses the loop, but the human calls a pass the moment they see
+    /// it. Checked at once, "Tom into second" said mid-lap was a slip on the
+    /// card and in the ear while the announcer was right.
+    /// </remarks>
+    public static SlipState SlipNow(HeardCar then, int saidPlace, HeardCar? now, TimeSpan waited)
+    {
+        if (now is null || now.Place == saidPlace || waited > SlipWaitsAtMost)
+        {
+            return SlipState.Drop;
+        }
+
+        return now.Laps > then.Laps ? SlipState.Show : SlipState.Wait;
+    }
+
     /// <summary>The card for a slip: private, never said to the room.</summary>
     public static Nudge SlipNudge(HeardCar car, int saidPlace, int generation, DateTime nowUtc) => new(
         NudgeKind.HumansSlip,
@@ -139,13 +176,18 @@ internal static class HeardWords
         ? "Words heard stay on this PC, kept until 6am."
         : "Words heard stay on this PC and aren't kept.";
 
-    /// <summary>The words the recogniser listens for: tonight's names, then the race's own words.</summary>
+    /// <summary>Tonight's names for the recogniser, trimmed, each once.</summary>
     public static IReadOnlyList<string> Grammar(IEnumerable<string> names) =>
         names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim())
-            .Concat(OrdinalWords.Skip(1))
-            .Concat(new[] { "leads", "leading", "in the lead", "wins", "winner", "takes the win", "fastest lap", "track record", "personal best", "gap", "seconds", "lap", "laps" })
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    /// <summary>What may come after a name in a call: a place, or the lead or the win.</summary>
+    public static IReadOnlyList<string> CallWords { get; } =
+        OrdinalWords.Skip(1).Concat(new[] { "leads", "leading", "in the lead", "wins", "wins it", "takes it", "takes the win" }).ToList();
+
+    /// <summary>The small words between a name and a place ("into", "up to").</summary>
+    public static IReadOnlyList<string> LinkWords { get; } = PlaceLinks.ToList();
 
     private static HeardCar? CarNamedAt(List<string> tokens, int at, IReadOnlyList<HeardCar> field, out int length)
     {

@@ -90,9 +90,10 @@ public class HeardWordsTests
         var words = HeardWords.Grammar(new[] { "Jake", "jake", " Mia ", "" });
         Assert.Contains("Jake", words);
         Assert.Contains("Mia", words);
-        Assert.Contains("third", words);
-        Assert.Contains("leads", words);
-        Assert.Single(words, w => w.Equals("jake", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(2, words.Count);
+        Assert.Contains("third", HeardWords.CallWords);
+        Assert.Contains("leads", HeardWords.CallWords);
+        Assert.Contains("into", HeardWords.LinkWords);
     }
 
     [Fact]
@@ -117,20 +118,57 @@ public class HeardWordsTests
     }
 
     [Fact]
-    public void A_slip_is_offered_while_the_place_is_still_wrong()
+    public void A_slip_waits_for_the_car_to_cross_the_line_and_shows_only_if_still_wrong()
     {
         var booth = new BoothLive();
         booth.FollowRace(1);
-        booth.HumanSaid("Tom into second", Field.Take(3).ToList(), finished: false, Now);
-
         string NameOf(string t) => Field.First(c => c.Transponder == t).Name;
         var order = new List<BoothCar> { new("t1", 1, null), new("t2", 2, 900), new("t3", 3, 900) };
+        var onLap5 = new List<HeardCar> { new("t1", "Jake", 1, 5), new("t2", "Mia", 2, 5), new("t3", "Tom", 3, 5) };
+
+        booth.HumanSaid("Tom into second", onLap5, finished: false, Now);
+
+        // Mid-lap: the human may have seen a pass the loop hasn't. Nothing yet.
+        booth.CheckSlips(onLap5, Now.AddSeconds(2));
+        Assert.Equal(1, booth.SlipsWaiting);
+        Assert.DoesNotContain(booth.Candidates(order, NameOf, Array.Empty<SessionRecord>(), 0.1, Now), n => n.Kind == NudgeKind.HumansSlip);
+
+        // Tom crosses the line still 3rd: now it is a slip.
+        var onLap6 = new List<HeardCar> { new("t1", "Jake", 1, 6), new("t2", "Mia", 2, 6), new("t3", "Tom", 3, 6) };
+        booth.CheckSlips(onLap6, Now.AddSeconds(6));
+        Assert.Equal(0, booth.SlipsWaiting);
         Assert.Contains(booth.Candidates(order, NameOf, Array.Empty<SessionRecord>(), 0.1, Now), n => n.Kind == NudgeKind.HumansSlip);
 
         // Tom gets past Mia: what the human said is true now, and the slip goes.
         var later = new List<BoothCar> { new("t1", 1, null), new("t3", 2, 900), new("t2", 3, 900) };
         Assert.DoesNotContain(booth.Candidates(later, NameOf, Array.Empty<SessionRecord>(), 0.1, Now), n => n.Kind == NudgeKind.HumansSlip);
     }
+
+    [Fact]
+    public void A_pass_the_human_called_before_the_loop_saw_it_is_never_a_slip()
+    {
+        var booth = new BoothLive();
+        booth.FollowRace(1);
+        string NameOf(string t) => Field.First(c => c.Transponder == t).Name;
+        var onLap5 = new List<HeardCar> { new("t1", "Jake", 1, 5), new("t2", "Mia", 2, 5), new("t3", "Tom", 3, 5) };
+        booth.HumanSaid("Tom into second", onLap5, finished: false, Now);
+
+        // Tom crosses the line in 2nd: the human was right.
+        var onLap6 = new List<HeardCar> { new("t1", "Jake", 1, 6), new("t3", "Tom", 2, 6), new("t2", "Mia", 3, 5) };
+        booth.CheckSlips(onLap6, Now.AddSeconds(5));
+
+        Assert.Equal(0, booth.SlipsWaiting);
+        var order = new List<BoothCar> { new("t1", 1, null), new("t3", 2, 900), new("t2", 3, 900) };
+        Assert.DoesNotContain(booth.Candidates(order, NameOf, Array.Empty<SessionRecord>(), 0.1, Now), n => n.Kind == NudgeKind.HumansSlip);
+    }
+
+    [Theory]
+    [InlineData(3, 5, 3, 6, 10, "Show")]
+    [InlineData(3, 5, 3, 5, 10, "Wait")]
+    [InlineData(3, 5, 2, 5, 10, "Drop")]
+    [InlineData(3, 5, 3, 5, 50, "Drop")]
+    public void A_slip_is_shown_waits_or_goes(int placeThen, int lapsThen, int placeNow, int lapsNow, int waitedSeconds, string expected) =>
+        Assert.Equal(Enum.Parse<SlipState>(expected), HeardWords.SlipNow(new HeardCar("t3", "Tom", placeThen, lapsThen), 2, new HeardCar("t3", "Tom", placeNow, lapsNow), TimeSpan.FromSeconds(waitedSeconds)));
 
     [Fact]
     public void The_human_naming_the_winner_hands_over_the_after_the_flag_card_at_once()

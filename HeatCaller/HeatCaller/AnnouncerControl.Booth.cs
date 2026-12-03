@@ -171,6 +171,7 @@ public sealed partial class AnnouncerControl
             case HumanRole.SpotterOnly:
                 var order = field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
                     i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
+                _booth.CheckSlips(field.Select((s, i) => new HeardCar(s.TransponderId, NameFor(s.TransponderId), i + 1, s.Laps)).ToList(), nowUtc);
                 var candidates = _booth.Candidates(order, NameFor, _history.All, RaceDone(leaderLaps), nowUtc);
                 nudge = _booth.Pick(candidates, _booth.Context(nowUtc, role.Human, JuniorIn(drivers)));
                 break;
