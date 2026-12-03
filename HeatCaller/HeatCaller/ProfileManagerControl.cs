@@ -137,6 +137,14 @@ public sealed partial class ProfileManagerControl : UserControl
     public Action<string>? SpeakName { get; set; }
 
     /// <summary>
+    /// How the app hears a name: the words the room hears and the voice in
+    /// use (2 Dec 2026, co-announcer plan section 10). With SpeakName, it
+    /// puts That's Right in Check Names... and beside Hear It on the profile,
+    /// so a name can be marked heard and right. Null leaves both off.
+    /// </summary>
+    internal NameEar? Ear { get; set; }
+
+    /// <summary>
     /// The voices a driver may pick for their crew, as their phone is
     /// offered them, for the profile dialog's voice drop-downs (19 Nov 2026);
     /// null, or a null answer, leaves the drop-downs off. Wired to
@@ -2273,7 +2281,7 @@ public sealed partial class ProfileManagerControl : UserControl
 
     private void AddNew()
     {
-        using var form = new ProfileForm(existing: null, _classStore, undo: _undo, profiles: _store, speakName: SpeakName, crewVoices: CrewVoices?.Invoke());
+        using var form = new ProfileForm(existing: null, _classStore, undo: _undo, profiles: _store, speakName: SpeakName, crewVoices: CrewVoices?.Invoke(), ear: Ear);
         if (form.ShowDialog(this) == DialogResult.OK)
         {
             // TryAdd, not Upsert: Upsert replaces whatever is stored under
@@ -2308,7 +2316,7 @@ public sealed partial class ProfileManagerControl : UserControl
         // puts back, and the live profile can be changed in place elsewhere.
         var before = ProfileStore.Snapshot(existing);
 
-        using var form = new ProfileForm(existing, _classStore, fixedTransponder: transponder, undo: _undo, profiles: _store, speakName: SpeakName, crewVoices: CrewVoices?.Invoke());
+        using var form = new ProfileForm(existing, _classStore, fixedTransponder: transponder, undo: _undo, profiles: _store, speakName: SpeakName, crewVoices: CrewVoices?.Invoke(), ear: Ear);
         if (form.ShowDialog(this) == DialogResult.OK)
         {
             var afterPhoto = form.Result.PhotoFileName;
@@ -2378,8 +2386,15 @@ public sealed partial class ProfileManagerControl : UserControl
             .Select(item => _store.Get((string)item.Tag!))
             .ToList();
 
-        NameCheckForm.ShowFor(this, drivers, SpeakName, _sources?.CheckIns);
+        NameCheckForm.ShowFor(this, drivers, SpeakName, _sources?.CheckIns, Ear, KeepNameHeardRight);
     }
+
+    /// <summary>
+    /// Keeps a heard-and-right mark from Check Names... on the driver's
+    /// profile. A copy is saved, as the profile dialog saves one, so the
+    /// store sees an edit rather than the same object changed under it.
+    /// </summary>
+    private void KeepNameHeardRight(string transponder, NameHeardRight mark) => NameChecks.KeepOn(_store, transponder, mark);
 
     /// <summary>
     /// The drivers Delete acts on: the roster's highlighted rows only while

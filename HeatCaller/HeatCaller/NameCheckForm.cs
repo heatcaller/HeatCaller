@@ -67,7 +67,7 @@ public sealed class NameCheckForm : Form
     /// types the real name into that box has still had a go at this driver,
     /// and the column exists to show which ones have been looked at.
     /// </param>
-    public sealed record NameToCheck(string Transponder, string DriverName, string Spoken, bool Respelled)
+    public sealed record NameToCheck(string Transponder, string DriverName, string Spoken, bool Respelled, bool HeardRight = false)
     {
         /// <summary>
         /// Who the row is about. A driver with no name at all is shown by
@@ -97,7 +97,14 @@ public sealed class NameCheckForm : Form
     /// match two of the same driver's transponders, and hearing the same
     /// name twice while walking the list reads as the button misfiring.
     /// </summary>
-    public static IReadOnlyList<NameToCheck> NamesToCheck(IEnumerable<DriverProfile?>? drivers)
+    public static IReadOnlyList<NameToCheck> NamesToCheck(IEnumerable<DriverProfile?>? drivers) => NamesToCheck(drivers, null);
+
+    /// <summary>
+    /// The same, each row saying whether its name has been heard right in
+    /// the words and the voice the room would hear now (co-announcer plan,
+    /// section 10). Without an ear nothing is marked heard right.
+    /// </summary>
+    internal static IReadOnlyList<NameToCheck> NamesToCheck(IEnumerable<DriverProfile?>? drivers, NameEar? ear)
     {
         var rows = new List<NameToCheck>();
 
@@ -133,7 +140,8 @@ public sealed class NameCheckForm : Form
                 transponder,
                 driver.DriverName?.Trim() ?? string.Empty,
                 spoken,
-                !string.IsNullOrWhiteSpace(driver.AnnouncerName)));
+                !string.IsNullOrWhiteSpace(driver.AnnouncerName),
+                ear is not null && NameChecks.IsHeardRight(driver, ear)));
         }
 
         return rows;
@@ -170,6 +178,23 @@ public sealed class NameCheckForm : Form
     private readonly Button _btnSay = new() { Text = "Say It" };
     private readonly Button _btnNext = new() { Text = "Say the Next One" };
 
+    /// <summary>
+    /// That's Right: the picked name marked heard and right (2 Dec 2026,
+    /// co-announcer plan section 10). Only built with an ear and somewhere to
+    /// keep the mark; without them the window hears names and keeps nothing,
+    /// as it always did.
+    /// </summary>
+    private readonly Button? _btnRight;
+
+    /// <summary>How the app hears a name. Null leaves That's Right off.</summary>
+    private readonly NameEar? _ear;
+
+    /// <summary>Keeps a mark on the driver's profile, by main transponder.</summary>
+    private readonly Action<string, NameHeardRight>? _keepMark;
+
+    /// <summary>The drivers marked heard right in this window, by main transponder.</summary>
+    private readonly HashSet<string> _markedHere = new(StringComparer.OrdinalIgnoreCase);
+
     /// <param name="drivers">
     /// Whose names to check, in the order they should be walked. Nulls are
     /// allowed, so a caller can hand over the answers of a store lookup
@@ -185,15 +210,25 @@ public sealed class NameCheckForm : Form
     /// names are actually going to be read. Null leaves the tick box off
     /// and checks everyone given.
     /// </param>
-    public NameCheckForm(IEnumerable<DriverProfile?>? drivers, Action<string>? speakName = null, CheckInStore? checkIns = null)
+    /// <param name="ear">How the app hears a name, for That's Right. Null leaves it off.</param>
+    /// <param name="keepMark">Keeps a heard-and-right mark on the driver with this main transponder. Null leaves That's Right off.</param>
+    internal NameCheckForm(IEnumerable<DriverProfile?>? drivers, Action<string>? speakName = null, CheckInStore? checkIns = null,
+        NameEar? ear = null, Action<string, NameHeardRight>? keepMark = null)
     {
+        if (speakName is not null && ear is not null && keepMark is not null)
+        {
+            _ear = ear;
+            _keepMark = keepMark;
+            _btnRight = new Button { Text = "That's Right" };
+        }
+
         Text = "Check How Names Are Read";
         Font = AppTheme.BodyFont;
         BackColor = AppTheme.Background;
         ForeColor = AppTheme.TextDark;
 
         _speak = speakName;
-        _all = NamesToCheck(drivers);
+        _all = NamesToCheck(drivers, _ear);
 
         // The main transponder only, as every other "is this driver racing
         // tonight" test in the app asks it (RaceProgramControl's roster,
@@ -215,7 +250,8 @@ public sealed class NameCheckForm : Form
                   + "window, so they can't be heard here."
                 : "Press Say It for the picked driver, or Say the Next One to work down the list - exactly as the "
                   + "announcer will say it tonight. To fix one, close this and type how the name sounds in that "
-                  + "driver's Announcer name box.",
+                  + "driver's Announcer name box."
+                  + (_btnRight is null ? string.Empty : " If a name sounds right, press That's Right."),
         };
 
         _grid.ReadOnly = true;
@@ -231,6 +267,13 @@ public sealed class NameCheckForm : Form
             new DataGridViewTextBoxColumn { Name = "driver", HeaderText = "Driver", FillWeight = 100 },
             new DataGridViewTextBoxColumn { Name = "spoken", HeaderText = "What the announcer says", FillWeight = 100 },
             new DataGridViewTextBoxColumn { Name = "set", HeaderText = "Spelling set", FillWeight = 40 });
+
+        // Only where a name can be marked heard right: without That's Right
+        // the column could only ever say what nobody here can change.
+        if (_btnRight is not null)
+        {
+            _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "heard", HeaderText = "Heard right", FillWeight = 40 });
+        }
 
         // Reading a name is the obvious thing to do to a row, so the obvious
         // gesture does it.
@@ -292,6 +335,11 @@ public sealed class NameCheckForm : Form
         _btnSay.Click += (_, _) => SayThisOne();
         _btnNext.Click += (_, _) => SayTheNextOne();
 
+        if (_btnRight is not null)
+        {
+            _btnRight.Click += (_, _) => MarkThisOneRight();
+        }
+
         var btnClose = new Button { Text = "Close", DialogResult = DialogResult.OK };
 
         // The tick box and the count level with the middle of the buttons:
@@ -306,11 +354,18 @@ public sealed class NameCheckForm : Form
         // were added.
         var footer = new SplitBar(
             new ButtonBar().With(_chkTonight, _lblCount),
-            new ButtonBar(alignRight: true).With(btnClose, _btnNext, _btnSay));
+            _btnRight is null
+                ? new ButtonBar(alignRight: true).With(btnClose, _btnNext, _btnSay)
+                : new ButtonBar(alignRight: true).With(btnClose, _btnRight, _btnNext, _btnSay));
 
         _btnSay.TabIndex = 0;
         _btnNext.TabIndex = 1;
-        btnClose.TabIndex = 2;
+        btnClose.TabIndex = 3;
+
+        if (_btnRight is not null)
+        {
+            _btnRight.TabIndex = 2;
+        }
 
         // No row of tiles over it: at 1280x720 the window is as tall as the
         // screen lets it be, and tiles there came out of the list - two
@@ -360,9 +415,10 @@ public sealed class NameCheckForm : Form
     /// Opens it, owned, so it centres on the page that asked - as
     /// RacingWordsForm.ShowFor does.
     /// </summary>
-    public static void ShowFor(IWin32Window? owner, IEnumerable<DriverProfile?>? drivers, Action<string>? speakName = null, CheckInStore? checkIns = null)
+    internal static void ShowFor(IWin32Window? owner, IEnumerable<DriverProfile?>? drivers, Action<string>? speakName = null, CheckInStore? checkIns = null,
+        NameEar? ear = null, Action<string, NameHeardRight>? keepMark = null)
     {
-        using var form = new NameCheckForm(drivers, speakName, checkIns);
+        using var form = new NameCheckForm(drivers, speakName, checkIns, ear, keepMark);
         form.ShowDialog(owner);
     }
 
@@ -392,19 +448,29 @@ public sealed class NameCheckForm : Form
             // The row carries what it is about: a click on a column heading
             // re-sorts the grid, so a row's index is not its place in the
             // list it came from (the bug RacerPinsForm's Tag exists for).
-            var index = _grid.Rows.Add(row.Who, row.Spoken, row.Respelled ? "Yes" : string.Empty);
+            var index = _btnRight is null
+                ? _grid.Rows.Add(row.Who, row.Spoken, row.Respelled ? "Yes" : string.Empty)
+                : _grid.Rows.Add(row.Who, row.Spoken, row.Respelled ? "Yes" : string.Empty, IsHeardRight(row) ? "Yes" : string.Empty);
             _grid.Rows[index].Tag = row;
         }
 
         var respelled = rows.Count(row => row.Respelled);
+        var heardRight = rows.Count(IsHeardRight);
 
         _lblCount.Text = rows.Count == 0
             ? "Nobody to check."
-            : $"{Plural.Of(rows.Count, "driver")} - {respelled} with a spelling set.";
+            : _btnRight is null
+                ? $"{Plural.Of(rows.Count, "driver")} - {respelled} with a spelling set."
+                : $"{Plural.Of(rows.Count, "driver")} - {heardRight} heard right.";
 
         var canSay = _speak is not null && rows.Count > 0;
         _btnSay.Enabled = canSay;
         _btnNext.Enabled = canSay;
+
+        if (_btnRight is not null)
+        {
+            _btnRight.Enabled = canSay;
+        }
 
         // A name read from the old list is no longer on screen, so the line
         // saying it was read would be about a row nobody can see.
@@ -502,5 +568,47 @@ public sealed class NameCheckForm : Form
         }
 
         SayRow(next);
+    }
+
+    /// <summary>Whether a row's name is heard right: marked so on the profile, or here, in this window.</summary>
+    private bool IsHeardRight(NameToCheck row) =>
+        row.HeardRight || (row.Transponder.Length > 0 && _markedHere.Contains(row.Transponder));
+
+    /// <summary>
+    /// That's Right: the picked driver's name, in the words the room hears
+    /// and the voice in use, marked heard and right and kept on their
+    /// profile. Then on to the next name, so a roster is walked with Say It
+    /// and That's Right. Internal so the tests can press it without a
+    /// window on screen.
+    /// </summary>
+    internal void MarkThisOneRight()
+    {
+        var index = Picked();
+
+        if (_ear is null || _keepMark is null || index < 0 || index >= _grid.Rows.Count
+            || _grid.Rows[index].Tag is not NameToCheck row || row.Transponder.Length == 0)
+        {
+            return;
+        }
+
+        var heard = _ear.HeardAs(row.Spoken).Trim();
+
+        if (heard.Length == 0)
+        {
+            return;
+        }
+
+        _keepMark(row.Transponder, NameChecks.Mark(heard, _ear.VoiceKey(), DateTime.UtcNow, NameChecks.FromNameCheck));
+        _markedHere.Add(row.Transponder);
+
+        _grid.Rows[index].Cells["heard"].Value = "Yes";
+
+        var rows = RowsOnShow();
+        _lblCount.Text = $"{Plural.Of(rows.Count, "driver")} - {rows.Count(IsHeardRight)} heard right.";
+
+        if (index + 1 < _grid.Rows.Count)
+        {
+            Highlight(index + 1);
+        }
     }
 }
