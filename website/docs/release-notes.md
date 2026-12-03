@@ -13,6 +13,7 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
   - **Quiet** stops everything now and keeps HeatCaller silent. **You Take It** hands HeatCaller the full race call when you step away, and **I'm Back** stops it at once. <kbd>F13</kbd> and <kbd>F14</kbd> do the same, for a USB macro pad.
   - **Correction** on a line HeatCaller said works the figure out again and says "Correction: ...", or nothing if it was right.
   - **Names checked by ear.** **That's Right** beside **Hear It** and in **Check Names** marks a name heard and right, and the Announcer screen counts tonight's names not checked yet. HeatCaller never says a name nobody has checked.
+  - **The relay's commentary is written by Claude Haiku 5.5**, which costs a tenth of what Haiku 4.5 did. A relay you host yourself picks it up when you update it, unless its config names `claude-haiku-4-5-20251001`: change that to `claude-haiku-5-5`.
   - See [The co-announcer card](announcer/voice.md#the-co-announcer-card).
 
 - **Set up streaming comes first.** On the **Stream** page, the setup guide is now straight under the buttons, above **What people see**, so the step to do now is beside **Go live** and **Test the stream**, not under the pictures.

@@ -237,10 +237,10 @@ describe("the brain's long pieces", () => {
   it("lets a recap run past maxWords up to maxLongWords, and keeps a normal line capped", async () => {
     const config: BrainConfig = { model: "m", monthlyLines: 5, maxWords: 120, maxLongWords: 450 };
 
-    assert.equal(await budgets(config, 60), 60 * 2 + 40);
-    assert.equal(await budgets(config, 120), 120 * 2 + 40);
-    assert.equal(await budgets(config, 400), 400 * 2 + 40);
-    assert.equal(await budgets(config, 900), 450 * 2 + 40);
+    assert.equal(await budgets(config, 60), Math.ceil(60 * 2.6) + 40);
+    assert.equal(await budgets(config, 120), Math.ceil(120 * 2.6) + 40);
+    assert.equal(await budgets(config, 400), Math.ceil(400 * 2.6) + 40);
+    assert.equal(await budgets(config, 900), Math.ceil(450 * 2.6) + 40);
   });
 
   it("reads maxLongWords from the config, with a default", () => {

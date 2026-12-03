@@ -406,12 +406,12 @@ Add a `"brain"` block beside `"clubs"` in `relay.config.json`:
 
 ```json
 "brain": {
-  "model": "claude-haiku-4-5-20251001",
+  "model": "claude-haiku-5-5",
   "monthlyLines": 1000
 }
 ```
 
-Leave out `model` and the relay uses `claude-haiku-4-5-20251001`. With no `"brain"` block at all, the relay doesn't offer commentary. Then switch each club on in its own entry, as with the voice:
+Leave out `model` and the relay uses `claude-haiku-5-5`. With no `"brain"` block at all, the relay doesn't offer commentary. A config that names `claude-haiku-4-5-20251001` keeps using it; change the name to `claude-haiku-5-5`, which costs a tenth as much, and set the config again. Then switch each club on in its own entry, as with the voice:
 
 ```json
 "brain": { "enabled": true }
@@ -428,7 +428,7 @@ fly secrets set RELAY_BRAIN_KEY=sk-ant-...
 Give the key a spend limit in Anthropic's console. A race night of commentary costs cents, but the limit is what stops a mistake. The startup log says which you have:
 
 ```
-[relay] commentary brain: claude-haiku-4-5-20251001, 3 club(s) included
+[relay] commentary brain: claude-haiku-5-5, 3 club(s) included
 [relay] commentary brain: a model is configured but RELAY_BRAIN_KEY is not set, so it is switched off
 ```
 
@@ -928,7 +928,7 @@ To throw it away: <kbd>Ctrl</kbd>+<kbd>C</kbd>, then delete `relay.config.voice-
 | `voice.maxChars` | Longest line the relay will speak at once. 40 to 5,000. | `600` |
 | `voice.previewDailyChars` | Characters one club may spend on **Preview** in a day (UTC), kept apart from its month. 0 to 1,000,000; `0` switches previews off and leaves the samples working. | `3000` |
 | `voice.previewMaxChars` | Longest one preview may be. 40 to 600. The relay uses this or `maxChars`, whichever is smaller. | `200` |
-| `brain.model` | The Anthropic model that writes commentary. With no `"brain"` block, the relay offers no commentary. | `claude-haiku-4-5-20251001` |
+| `brain.model` | The Anthropic model that writes commentary. With no `"brain"` block, the relay offers no commentary. | `claude-haiku-5-5` |
 | `brain.monthlyLines` | The default commentary allowance per club, a calendar month. 0 to 1,000,000. | `1000` |
 | `brain.maxWords` | Longest ordinary line, in words. 10 to 500. | `120` |
 | `brain.maxLongWords` | Longest recap or preview, in words. 10 to 1,000. | `450` |
