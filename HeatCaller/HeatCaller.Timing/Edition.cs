@@ -61,6 +61,20 @@ public static class Edition
     public const string ObsCollection = "HeatCaller Next";
 
     /// <summary>
+    /// The word before the version on the splash screen, About and the logs
+    /// ("PREVIEW 2.0.0"). The beta's is "BETA".
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, Asher: "Yes, change it"): the preview's title bar read
+    /// "HeatCaller - BETA 2.0.0", the beta's own wording, so a preview window
+    /// beside the beta's was easy to take for the beta.
+    /// </remarks>
+    public const string Stage = "PREVIEW";
+
+    /// <summary>The title bar. The beta's is "HeatCaller - BETA &lt;version&gt;".</summary>
+    public const string WindowName = "HeatCaller 2.0 Preview";
+
+    /// <summary>
     /// The 2.0 preview's name for a folder the beta calls "HeatCaller ..." in
     /// Documents or beside the data folder: "HeatCaller Backups" becomes
     /// "HeatCaller Next Backups", "HeatCaller Race Audio" becomes "HeatCaller
