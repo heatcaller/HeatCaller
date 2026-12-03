@@ -818,6 +818,30 @@ internal static class StreamPageLayout
     public static string ChangeButtonWords(bool changing) => changing ? "Close the setup" : "Change the setup";
 
     /// <summary>
+    /// Pure (3 Dec 2026, Asher, of the header's "Race video is off" and Turn
+    /// it on above Set up streaming: "during setup the circled buttons and
+    /// info should be presented. doubling up is confusing"): whether the
+    /// header's line and main button step aside for the guide, which then
+    /// has the step's own button. Before, the guide hid its button whenever
+    /// it read the same as the header's, so the step said "Now: Turn on
+    /// race video" with its button somewhere else, and the header's line
+    /// said the same thing again. While live the header is the night's.
+    /// </summary>
+    public static bool HeaderStepsAside(bool setUpMode, bool live) => setUpMode && !live;
+
+    /// <summary>Whether the guide's step button shows: it has work, and the header isn't showing the same button.</summary>
+    public static bool GuideDoShown(string doText, bool hasWork, bool headerAside, string mainText) =>
+        doText.Length > 0 && hasWork && (headerAside || doText != mainText);
+
+    /// <summary>
+    /// The small Go live while the header steps aside (setup): the main
+    /// button is hidden, so when it would have been Go live the small one
+    /// stands in, as it does beside a fix.
+    /// </summary>
+    public static bool GoLiveShownBeside(bool videoOn, bool live, MainButton main, bool headerAside) =>
+        SmallGoLiveShown(videoOn, live, main) || (headerAside && videoOn && !live && main.Action == MainAction.GoLive);
+
+    /// <summary>
     /// Pure (3 Dec 2026, Asher: "sign out of everything. this is a tempoary
     /// button I want to use to see the onboarding experience. once I'm done
     /// updating the UI I will remove it."): what Start the setup again

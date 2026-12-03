@@ -844,9 +844,31 @@ internal sealed class StreamPageControl : UserControl
     private StreamChain.Fix _stepFix;
     private StreamPageLayout.MainAction? _stepAction;
 
+    /// <summary>The step's button is Test the stream (step 6, 3 Dec 2026).</summary>
+    private bool _stepTest;
+
+    /// <summary>The guide's Test the stream was pressed: MainForm runs it as the header's does.</summary>
+    public event Action? TestRequested;
+
+    /// <summary>The guide's step button: shown, words, can be pressed (the tests).</summary>
+    internal (bool Shown, string Text, bool Enabled) GuideDoLook => (_shownNow.TryGetValue(_guideDo, out var on) && on, _guideDo.Text, _guideDo.Enabled);
+
+    /// <summary>Whether the header's line and main button show (the tests).</summary>
+    internal (bool Line, bool Main, bool Test) HeaderLook => (
+        _shownNow.TryGetValue(_headerLine, out var line) && line,
+        _shownNow.TryGetValue(_main, out var m) && m,
+        _shownNow.TryGetValue(TestButton, out var t) && t);
+
+    /// <summary>Presses the guide's step button (the tests).</summary>
+    internal void PressGuideDo() => DoStep();
+
     private void DoStep()
     {
-        if (_stepAction is { } action)
+        if (_stepTest)
+        {
+            TestRequested?.Invoke();
+        }
+        else if (_stepAction is { } action)
         {
             MainRequested?.Invoke(new StreamPageLayout.MainButton(_guideDo.Text, action));
         }
@@ -1332,14 +1354,17 @@ internal sealed class StreamPageControl : UserControl
         // (option C), to the end of the run (StreamPageLayout.GoingShown):
         // live, Stop and Be right back show beside it.
         var going = StreamPageLayout.GoingShown(Run.Working, Run.Tail);
-        Show(_main, !going);
+        // During setup the guide has the step's button and words (StreamPageLayout.HeaderStepsAside).
+        var aside = StreamPageLayout.HeaderStepsAside(!setUp, live);
+        Show(_headerLine, !aside);
+        Show(_main, !going && !aside);
         Show(_going, going);
 
         // D1: only for Go live and Fix all, which run step after step - and
         // only while there is work to stop (not in the wait on YouTube).
         Show(_stopTrying, Run.Working && Run.Kind is StreamPageLayout.LongRun.GoLive or StreamPageLayout.LongRun.FixAll);
         // Bug hunt 29 #P7: not beside a main button that is Go live itself (StreamPageLayout.SmallGoLiveShown).
-        Show(GoLiveButton, StreamPageLayout.SmallGoLiveShown(input.VideoOn, live, main));
+        Show(GoLiveButton, StreamPageLayout.GoLiveShownBeside(input.VideoOn, live, main, aside));
         Show(TestButton, input.VideoOn && !live);
         Show(BeRightBackButton, live && (main.Action != StreamPageLayout.MainAction.BeRightBack || going));
         // Bug hunt 26 #12, lookback: and while yesterday's broadcast is still on YouTube, live or not (StopShown).
@@ -1439,6 +1464,7 @@ internal sealed class StreamPageControl : UserControl
     {
         _guideVisible = true;
         _stepAction = null;
+        _stepTest = false;
         _stepFix = StreamChain.Fix.None;
         var fixMode = setUp && steps.Count > 0;
         var setUpMode = !setUp;
@@ -1494,15 +1520,24 @@ internal sealed class StreamPageControl : UserControl
                 doText = FixWords(rowLook.Fix);
             }
 
-            // Not twice: when the step's button is the header's main button, the header's is the one.
-            Show(_guideDo, doText.Length > 0 && (_stepAction is not null || _stepFix != StreamChain.Fix.None) && doText != _mainShown.Text);
+            // WHY (3 Dec 2026, Asher: "doubling up is confusing"): Test the
+            // stream was a header button the step pointed up to ("Press Test
+            // the stream above"). It is the step's own button now, and the
+            // header's steps aside while it shows.
+            var headerAside = StreamPageLayout.HeaderStepsAside(setUpMode, live);
+
+            if (step == StreamPageLayout.Step.Test && !done.Contains(step) && videoOn && !live && doText.Length == 0)
+            {
+                _stepTest = true;
+                doText = TestButton.Text;
+                Show(TestButton, !headerAside);
+            }
+
+            // Not twice: during setup the guide has the step's button (the header's steps aside); otherwise the header's is the one.
+            Show(_guideDo, StreamPageLayout.GuideDoShown(doText, _stepAction is not null || _stepFix != StreamChain.Fix.None || _stepTest, headerAside, _mainShown.Text));
+            _guideDo.Enabled = !_stepTest || TestButton.Enabled;
             SetText(_guideDo, doText);
             Show(_guideBack, step != StreamPageLayout.AllSteps[0]);
-
-            if (step == StreamPageLayout.Step.Test && !done.Contains(step))
-            {
-                nowWords += " Press Test the stream above.";
-            }
 
             SetText(_guideNow, nowWords);
 

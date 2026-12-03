@@ -42,6 +42,8 @@ The **Race video (YouTube)** settings used to be on the **Club Website** page. T
 | **Be right back** | You're live and viewers are looking at a problem: the camera has gone black or frozen, or OBS has lost YouTube. |
 | **Stop** | You're live. |
 
+While you're setting up, the top line and the main button step aside: **Set up streaming** has the step's own button instead, for example **Turn it on** on step 1 and **Test the stream** on step 6. When the main button would read **Go live**, a smaller **Go live** stays at the top.
+
 Under the buttons are a thin line and the six lights, **Camera**, **Sound**, **Upload**, **YouTube**, **HeatCaller** and **Phones**, in the order the picture travels. They're always there. Each light is its row's light, and clicking one opens its row. While **Go live**, **Test the stream** or another long button is working, the line and the lights show what it's doing (see [While it works](#while-it-works)).
 
 Under the lights, a strip says what **Go live** and **Test the stream** are doing as they go, with the stream key (behind **Show**) when OBS is on a second PC, and **Copy chapters** after the stream.

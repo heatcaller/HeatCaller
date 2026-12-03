@@ -483,6 +483,8 @@ public sealed partial class MainForm
         // running (a test stream started in OBS while tonight's broadcast
         // was being made), and Go live on top of a test. One at a time now.
         page.TestButton.Click += (_, _) => StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream);
+        // The guide's step 6 button (3 Dec 2026): the same run, held by the same button.
+        page.TestRequested += () => StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream);
 
         // Print the notice is at the top of the page (1 Dec 2026, Asher); it was a button in the Sound row.
         page.PrintNoticeButton.Click += (_, _) => PrintStreamedNotice();
