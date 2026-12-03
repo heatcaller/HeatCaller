@@ -127,6 +127,21 @@ public sealed class TermsTests : IDisposable
     }
 
     [Fact]
+    public void The_2_0_terms_say_what_the_co_announcers_microphone_sends_and_keeps()
+    {
+        // WHY (2 Dec 2026, Asher: "put it in the terms"): the co-announcer
+        // plan (section 9) sends talkback to ElevenLabs, includes juniors
+        // unless the club turns that off, and keeps the text only by choice.
+        Assert.Contains("**The co-announcer's microphone**", Terms.Text, StringComparison.Ordinal);
+        Assert.Contains("Only while the announcer holds the talkback button", Terms.Text, StringComparison.Ordinal);
+        Assert.Contains("none of it is sent anywhere", Terms.Text, StringComparison.Ordinal);
+        Assert.Contains("A club can turn that off", Terms.Text, StringComparison.Ordinal);
+        Assert.Contains("HeatCaller never keeps the sound", Terms.Text, StringComparison.Ordinal);
+        Assert.Contains("deleted when the race night ends (6am)", Terms.Text, StringComparison.Ordinal);
+        Assert.Contains("2.0 preview", Terms.Edition, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_terms_keep_the_promises_the_IP_and_childrens_privacy_review_asked_for()
     {
         // 15 Nov 2026 (revision 2, plans/children-privacy-and-ip-plan.md

@@ -1,6 +1,6 @@
 # HeatCaller beta terms
 
-**Beta version of 25 November 2026 (revision 4).** These terms cover the HeatCaller beta. This revision replaces revision 3 of 19 November 2026. It makes clear that the beta is a private, confidential test: you keep how HeatCaller works to yourselves, you don't pass it on or use it to build or compare a rival product, the ideas you send us become ours, and we can end the agreement straight away if these rules are broken (sections 1, 2, 2A, 9, 10 and 11). Revision 3 added **anonymous usage totals**: once a day, through your club's relay, HeatCaller tells us which of its pages were used and for how long, so we know what to improve. No driver information goes with them. They are on to begin with in the United States and off elsewhere, and you can change that on **Backup & Restore** (see **Usage totals** in Part 2). Revision 2 added rules for juniors, your content and music, a licence for the open-source video player, and how long information is kept. They will be revised again before HeatCaller is generally released, and HeatCaller will ask you to accept the revised version before it opens again.
+**Beta version of 2 December 2026 (2.0 preview, revision 1).** These terms cover the HeatCaller 2.0 preview, a test copy that is not given to clubs. They are the beta's revision 4 of 25 November 2026 with one addition: what happens to what the announcer says to the **co-announcer**, if the club turns its microphone on (see **The co-announcer's microphone** in Part 2). Revision 4 replaced revision 3 of 19 November 2026. It makes clear that the beta is a private, confidential test: you keep how HeatCaller works to yourselves, you don't pass it on or use it to build or compare a rival product, the ideas you send us become ours, and we can end the agreement straight away if these rules are broken (sections 1, 2, 2A, 9, 10 and 11). Revision 3 added **anonymous usage totals**: once a day, through your club's relay, HeatCaller tells us which of its pages were used and for how long, so we know what to improve. No driver information goes with them. They are on to begin with in the United States and off elsewhere, and you can change that on **Backup & Restore** (see **Usage totals** in Part 2). Revision 2 added rules for juniors, your content and music, a licence for the open-source video player, and how long information is kept. They will be revised again before HeatCaller is generally released, and HeatCaller will ask you to accept the revised version before it opens again.
 
 There are three parts. **Part 1** is the license agreement for the software. **Part 2** is the privacy notice: what HeatCaller does with information about drivers, and where it sends it. **Part 3** covers the cookies on your club's online pages: where the cookie policy for your drivers is, and your part in it. You must accept all three to install and use HeatCaller.
 
@@ -177,6 +177,14 @@ The relay also sees the internet address of every phone or computer that opens t
 
 **Anthropic** (an AI model provider), only if the club uses online AI commentary. The race facts the commentary is written from, including drivers' names, positions and lap times, are sent through the relay to Anthropic's model. We use Anthropic's commercial service, whose terms say it does not train its models on what we send. Commentary written by the model built into HeatCaller, on the club's computer, sends nothing.
 
+**The co-announcer's microphone**, only if the club turns it on. HeatCaller's co-announcer can take questions from the announcer by voice and listen for what the announcer has already said, so it doesn't repeat it.
+
+- **Asking a question.** Only while the announcer holds the talkback button, what they say is sent to **ElevenLabs** to be turned into text, with the names of the drivers in this heat and the next so they are heard right. Nothing is sent while the button is up. To answer, the question and the race facts it needs may go to **Anthropic**, as for online commentary. ElevenLabs keeps what it receives as its own terms allow; asking it not to is honoured only on its enterprise plans.
+- **Listening.** If the club also turns on listening, the microphone is turned into text on the club's computer, and none of it is sent anywhere. HeatCaller shows a listening mark whenever it is on.
+- **Juniors.** A question that names a junior is handled like any other, and juniors' names are among the names sent to help. A club can turn that off; then a question about a junior is turned into text on the club's computer, or can't be asked by voice, and no junior's name is sent.
+- **Recordings.** HeatCaller never keeps the sound. The text is kept only if the club chooses to keep it (see **How long it is kept**).
+- **The announcer.** Before turning the microphone on, the club must tell whoever announces what is sent and kept, and have their agreement.
+
 **Neither we nor HeatCaller train AI models** on drivers' information.
 
 **Updates.** HeatCaller checks GitHub for new versions. This sends no driver information.
@@ -190,6 +198,7 @@ We do not sell driver information or use it for advertising.
 ## How long it is kept
 
 - **On the club's computer:** until the club deletes it, or forgets the driver. Race recordings and highlight videos are kept for the number of race nights the club chooses on **Club Website > Recording**.
+- **What the announcer said to the co-announcer, as text:** not kept, unless the club chooses to keep it for the night; then it is deleted when the race night ends (6am). The sound is never kept.
 - **Freeze reports** (saved if HeatCaller stops responding): 14 days, then deleted.
 - **Usage totals on the relay:** 13 months, then deleted, and deleted with the rest of a club's relay data when the club leaves.
 - **Podium highlight videos on the relay:** one week, then deleted.
