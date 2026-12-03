@@ -39,7 +39,8 @@ internal static class Terms
     internal const string AcceptanceFileName = "terms-accepted.json";
 
     /// <summary>The terms' own date, as their first line after the title gives it. Kept in the record beside the hash.</summary>
-    internal const string Edition = "Beta, 25 November 2026 (revision 4)";
+    /// <remarks>On next (2 Dec 2026, Asher: "put it in the terms"): the 2.0 preview's own revision, adding the co-announcer's microphone.</remarks>
+    internal const string Edition = "Beta, 2 December 2026 (2.0 preview, revision 1)";
 
     private static string? _text;
 
