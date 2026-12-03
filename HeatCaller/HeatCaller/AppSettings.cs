@@ -2575,6 +2575,31 @@ public sealed class AppSettings
     /// </remarks>
     public bool CoAnnouncerTalksToRoom { get; set; }
 
+    /// <summary>
+    /// Where the announcer's mic comes in, on the Announcer window's
+    /// co-announcer card: off, a headset or desk mic, the mixer's aux send,
+    /// or its main mix. Off by default.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, Asher: "Start the next phase and move from phase to
+    /// phase without seeking approval"; co-announcer plan phase 2 step 2):
+    /// HeatCaller only keeps off the human if it can hear them, and what the
+    /// mic hears decides how much it can trust it - the main mix has
+    /// HeatCaller's own voice in it too. Listening is the club's choice, so
+    /// nothing listens until a mic is picked.
+    /// </remarks>
+    public MicMode CoAnnouncerMicMode { get; set; } = MicMode.Off;
+
+    /// <summary>The announcer's mic, by its Windows id. Never swapped for another mic if it goes.</summary>
+    public string CoAnnouncerMicId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// "This mic can't hear the speakers": the mic still counts while
+    /// HeatCaller is talking. Off by default, because a mic that does hear
+    /// the speakers would take HeatCaller for the human.
+    /// </summary>
+    public bool CoAnnouncerMicCantHearSpeakers { get; set; }
+
     // The last relay settings that were PROVED to work, by a test that
     // came back connected. Kept beside the live ones rather than instead
     // of them: the live ones are what publishing uses and may be

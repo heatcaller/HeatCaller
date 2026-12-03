@@ -42,6 +42,11 @@ internal static class SettingsTable
             // lines to the room (2 Dec 2026, co-announcer plan step 5).
             nameof(AppSettings.CoAnnouncerTalksToRoom),
 
+            // And the announcer's mic on the same card (2 Dec 2026, co-announcer plan phase 2).
+            nameof(AppSettings.CoAnnouncerMicMode),
+            nameof(AppSettings.CoAnnouncerMicId),
+            nameof(AppSettings.CoAnnouncerMicCantHearSpeakers),
+
             // Connection: connect when HeatCaller starts.
             nameof(AppSettings.DirectDecoderAutoConnect),
             nameof(AppSettings.ConnectDecodersAtStartup),
