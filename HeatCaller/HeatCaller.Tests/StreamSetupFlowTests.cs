@@ -1058,6 +1058,8 @@ public sealed class StreamSetupFlowTests
         // with 0.0 in the box; measuring only before a first Set up OBS skipped him.
         using var rig = SpeedRig(measured: 20);
         rig.CollectionCurrent = true;
+        // Set up before: its camera source has the camera picked (bug hunt 32 C3: the quality alone goes in now, not a whole Set up OBS that filled it).
+        rig.Fake.Answers["GetInputSettings"] = (true, 100, "", new { inputKind = "dshow_input", inputSettings = new { video_device_id = Facecam } });
 
         await rig.Flow.GoLiveAsync(CancellationToken.None);
 
@@ -1067,6 +1069,47 @@ public sealed class StreamSetupFlowTests
         Assert.Single(rig.Sent("StartStream"));
         var types = rig.Fake.RequestTypes.ToList();
         Assert.True(types.IndexOf("SetProfileParameter") < types.IndexOf("StartStream"));
+    }
+
+    [Fact]
+    public async Task BugHunt32_C3_Go_lives_nightly_quality_leaves_scene_switching_and_the_mutes_as_the_director_left_them()
+    {
+        // Before: the whole of Set up OBS ran, ticking scene switching again and muting Mic/Aux again.
+        using var rig = SpeedRig(measured: 20);
+        rig.CollectionCurrent = true;
+        // Set up before: its camera source has the camera picked (bug hunt 32 C3: the quality alone goes in now, not a whole Set up OBS that filled it).
+        rig.Fake.Answers["GetInputSettings"] = (true, 100, "", new { inputKind = "dshow_input", inputSettings = new { video_device_id = Facecam } });
+        rig.Settings.StreamMixEnabled = true;
+        rig.Settings.ObsSwitchScenes = false;
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Contains("Putting 1080p30 into OBS...", rig.Screen.Live);
+        Assert.False(rig.Settings.ObsSwitchScenes);
+        Assert.Empty(rig.Sent("SetInputMute"));
+        Assert.Empty(rig.Sent("CreateScene"));
+        Assert.Equal("6000", VideoBitrate(rig));
+        Assert.Single(rig.Sent("SetVideoSettings"));
+        Assert.Single(rig.Sent("StartStream"));
+    }
+
+    [Fact]
+    public async Task BugHunt32_C4_Go_live_with_the_virtual_camera_on_and_OBS_already_at_the_quality_goes_live()
+    {
+        // Before: refused with "OBS's Virtual Camera is on", though nothing needed changing.
+        using var rig = SpeedRig(measured: 12);
+        rig.CollectionCurrent = true;
+        // Set up before: its camera source has the camera picked (bug hunt 32 C3: the quality alone goes in now, not a whole Set up OBS that filled it).
+        rig.Fake.Answers["GetInputSettings"] = (true, 100, "", new { inputKind = "dshow_input", inputSettings = new { video_device_id = Facecam } });
+        rig.Fake.Answers["GetVirtualCamStatus"] = (true, 100, "", new { outputActive = true });
+        rig.Fake.Answers["GetVideoSettings"] = (true, 100, "", new { baseWidth = 1920, baseHeight = 1080, outputWidth = 1920, outputHeight = 1080, fpsNumerator = 30, fpsDenominator = 1 });
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Contains("Putting 1080p30 into OBS...", rig.Screen.Live);
+        Assert.DoesNotContain(rig.Screen.Live, w => w.Contains("Virtual Camera", StringComparison.Ordinal));
+        Assert.Empty(rig.Sent("SetVideoSettings"));
+        Assert.Single(rig.Sent("StartStream"));
     }
 
     [Fact]

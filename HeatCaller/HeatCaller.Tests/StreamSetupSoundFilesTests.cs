@@ -183,11 +183,24 @@ public sealed class StreamSetupSoundFilesTests
         Assert.Contains("room only", StreamMusic.Hint, StringComparison.Ordinal);
     }
 
+    // WHY (2 Dec 2026, bug hunt 32): the listener slots are app-wide, and an earlier test in the full
+    // suite can leave HeatCaller's real sound output reading on its device thread. That output hands its
+    // silence to whatever listens, so this catcher heard zeros ahead of the test's own read, and
+    // "listening along is given what it always was" failed in the full suite only (it passed alone).
+    // Only the test's own thread's reads count.
     private sealed class Catcher : AudioBus.IMixListener
     {
+        private readonly int _thread = Environment.CurrentManagedThreadId;
+
         public List<float> Heard { get; } = new();
 
-        public void Mixed(float[] buffer, int offset, int count) => Heard.AddRange(buffer.Skip(offset).Take(count));
+        public void Mixed(float[] buffer, int offset, int count)
+        {
+            if (Environment.CurrentManagedThreadId == _thread)
+            {
+                Heard.AddRange(buffer.Skip(offset).Take(count));
+            }
+        }
     }
 
     private sealed class Steady : ISampleProvider

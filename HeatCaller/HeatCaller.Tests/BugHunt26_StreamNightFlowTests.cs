@@ -1024,24 +1024,26 @@ public sealed class BugHunt26_StreamNightFlowTests
     }
 
     [Fact]
-    public async Task BugHunt26_23_Lookback_Set_up_obs_refused_inside_go_live_is_said_in_its_own_words()
+    public async Task BugHunt26_23_Lookback_An_obs_pc_set_up_already_gets_the_new_quality_with_no_address_to_give()
     {
         // OBS on another PC, set up already, the server running, and no address that PC can reach.
-        using var rig = new ObsRig(new FakeObs(), samePc: false);
+        using var fake = new FakeObs();
+        using var rig = new ObsRig(fake, samePc: false);
         rig.Laptop = null;
         rig.CollectionCurrent = true;
         rig.Whole = true;
         await rig.ConnectedAsync();
 
-        // The upload is measured, so Go live goes to put the new quality into OBS: Set up OBS, which is refused.
+        // The upload is measured, so Go live puts the new quality into OBS.
+        // Bug hunt 32 C3: this pinned the whole of Set up OBS running here and
+        // being refused for want of an address. Only the quality goes in now,
+        // which needs no address (the OBS PC has its own already).
         rig.Upload = 12;
-        Assert.False(await rig.Flow.FixWhatItCanAsync(CancellationToken.None));
+        await rig.Flow.FixWhatItCanAsync(CancellationToken.None);
 
-        // Before: "Set up OBS didn't finish: " and whatever the last Set up OBS had ended on.
-        Assert.Equal(StreamNightRules.NoAddressForObsPc, rig.Flow.LastSetUpRefusal);
-        Assert.Equal(string.Empty, rig.Flow.LastSetUpWords);
-        Assert.Equal(StreamNightRules.NoAddressForObsPcGoLive, rig.Flow.LiveWords);
-        Assert.Equal(StreamNightRules.NoAddressForObsPcGoLive, rig.Screen.Told[^1]);
+        Assert.Contains(fake.RequestTypes, t => t == "SetVideoSettings");
+        Assert.Equal(string.Empty, rig.Flow.LastSetUpRefusal);
+        Assert.DoesNotContain(rig.Screen.Told, w => w == StreamNightRules.NoAddressForObsPcGoLive);
         Assert.DoesNotContain(rig.Screen.Told, w => w.StartsWith("Set up OBS didn't finish", StringComparison.Ordinal));
     }
 
