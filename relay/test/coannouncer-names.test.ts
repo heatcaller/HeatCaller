@@ -234,6 +234,13 @@ describe("the clips on disk", () => {
       await vault.put("acme-rc", one, mp3(500, 1));
       await vault.put("acme-rc", two, mp3(600, 2));
       assert.deepEqual((await vault.list("acme-rc")).sort((a, b) => (a.id < b.id ? -1 : 1)), [one, two]);
+      // WHY (3 Dec 2026, review of phase 3c): the list is kept between
+      // reads now, so a put after a read must still show at once.
+      const three: NameClipMeta = { id: "c".repeat(32), badge: "1".repeat(20), key: KEY, at: "2026-12-03T19:02:00.000Z" };
+      await vault.put("acme-rc", three, mp3(400, 3));
+      assert.equal((await vault.list("acme-rc")).length, 3, "a put drops the kept list");
+      await vault.remove("acme-rc", three.id);
+      assert.equal((await vault.list("acme-rc")).length, 2);
       assert.deepEqual(await vault.meta("acme-rc", one.id), one);
       assert.deepEqual(await vault.read("acme-rc", two.id), mp3(600, 2));
       assert.equal(await vault.read("acme-rc", "../../etc"), undefined);
@@ -243,9 +250,12 @@ describe("the clips on disk", () => {
       // A meta edited by hand into something that is not one is not trusted.
       await writeFile(join(dir, ".nameclips", "acme-rc", `${one.id}.json`), JSON.stringify({ ...one, key: "<script>" }), "utf8");
       assert.equal(await vault.meta("acme-rc", one.id), undefined);
-      assert.deepEqual(await vault.list("acme-rc"), [two]);
+      // The list is kept per club (only this relay writes the folder), so a
+      // hand edit is seen by a relay started afresh.
+      assert.deepEqual(await new DiskNameClipVault(dir).list("acme-rc"), [two]);
 
       await vault.remove("acme-rc", two.id);
+      assert.ok(!(await vault.list("acme-rc")).some((m) => m.id === two.id), "a removed clip leaves the kept list at once");
       assert.equal(await vault.read("acme-rc", two.id), undefined, "the mp3 goes with its meta");
       assert.equal(await vault.meta("acme-rc", two.id), undefined);
 

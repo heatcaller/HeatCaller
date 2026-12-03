@@ -32,6 +32,12 @@ public sealed partial class AnnouncementService
         return LooksLikeWav(result.Audio) ? CrewSamples.WavToMp3(result.Audio) : result.Audio;
     }
 
+    /// <summary>
+    /// Nothing is being said, queued or held, so a name clip rendered now
+    /// keeps no call waiting (3 Dec 2026, review of phase 3c).
+    /// </summary>
+    internal bool VoiceIsFree => !_isVoiceSpeaking && !QueueHasAnything() && !_heldOver.IsHolding;
+
     private static bool LooksLikeWav(byte[] audio) =>
         audio.Length > 12 && audio[0] == (byte)'R' && audio[1] == (byte)'I' && audio[2] == (byte)'F' && audio[3] == (byte)'F';
 }

@@ -42,9 +42,9 @@ Neither answer goes through the **Inbox**: HeatCaller files them by itself.
 
 A few things worth knowing:
 
-- HeatCaller makes the clips on the laptop and sends a few every two minutes, and none while a race is running. A driver who has just checked in may wait a few minutes for theirs.
+- HeatCaller makes the clips on the laptop and sends a few every two minutes, only between races and only while the announcer voice has nothing to say: never during staging, the countdown or a race. A driver who has just checked in may wait a few minutes for theirs. A name the voice couldn't say is tried again 15 minutes later, then hourly, and the console says so once.
 - If the club's voice is an online one (the HeatCaller voice or your own ElevenLabs account), each name is sent to ElevenLabs to be spoken, as any announcer line is. With **Offline voices for juniors** ticked, a junior's name is said on the laptop instead. A name that only a stand-in voice could say isn't sent, because it isn't the voice the room hears.
-- The relay deletes each clip after a week. Unticking the box, forgetting the driver or **Delete Everything Published** takes clips away sooner, and a driver who isn't checked in tonight has theirs taken away within a few minutes.
+- The relay deletes each clip after a week. Unticking the box, forgetting the driver or **Delete Everything Published** takes clips away sooner. After unticking, HeatCaller keeps asking the relay to take them away, every two minutes and each time it starts, until the relay says they're gone; with the relay turned off it can't ask, and the clips go at the end of their week. While the box is ticked, a driver who isn't checked in tonight has theirs taken away within a few minutes.
 
 ## What the driver sees
 

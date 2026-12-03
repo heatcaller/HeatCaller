@@ -171,6 +171,19 @@ export class MemoryNameClipVault implements NameClipVault {
 export class DiskNameClipVault implements NameClipVault {
   private readonly root: string;
 
+  // WHY (3 Dec 2026, review of phase 3c): every night answer looked up its
+  // badge's clip by reading every clip's meta in the club's folder - up to
+  // 500 files for each phone poll on a busy night. Only this relay writes
+  // the folder, so the list is kept per club and dropped on every put,
+  // remove and wipe.
+  private readonly listed = new Map<string, NameClipMeta[]>();
+  private changes = 0;
+
+  private forget(club: string): void {
+    this.changes++;
+    this.listed.delete(club);
+  }
+
   constructor(dataDir: string) {
     this.root = join(dataDir, NAME_CLIP_DIR);
   }
@@ -196,6 +209,7 @@ export class DiskNameClipVault implements NameClipVault {
   }
 
   async put(club: string, meta: NameClipMeta, bytes: Buffer): Promise<void> {
+    this.forget(club);
     await mkdir(this.folder(club), { recursive: true, mode: 0o700 });
 
     // The audio before its meta, as clips.ts does: a meta with nothing
@@ -203,9 +217,17 @@ export class DiskNameClipVault implements NameClipVault {
     // never offered and never served.
     await writeFileAtomically(this.file(club, meta.id, "mp3"), bytes);
     await writeFileAtomically(this.file(club, meta.id, "json"), Buffer.from(JSON.stringify(meta), "utf8"));
+    this.forget(club);
   }
 
   async list(club: string): Promise<NameClipMeta[]> {
+    const cached = this.listed.get(club);
+
+    if (cached !== undefined) {
+      return [...cached];
+    }
+
+    const changesAtStart = this.changes;
     let names: string[];
 
     try {
@@ -230,7 +252,11 @@ export class DiskNameClipVault implements NameClipVault {
       }
     }
 
-    return found;
+    if (this.changes === changesAtStart) {
+      this.listed.set(club, found);
+    }
+
+    return [...found];
   }
 
   async meta(club: string, id: string): Promise<NameClipMeta | undefined> {
@@ -264,11 +290,15 @@ export class DiskNameClipVault implements NameClipVault {
     }
 
     // The meta first, so a clip half removed is never offered.
+    this.forget(club);
     await unlink(this.file(club, id, "json")).catch(() => {});
     await unlink(this.file(club, id, "mp3")).catch(() => {});
+    this.forget(club);
   }
 
   async removeClub(club: string): Promise<void> {
+    this.forget(club);
     await rm(this.folder(club), { recursive: true, force: true });
+    this.forget(club);
   }
 }

@@ -185,7 +185,7 @@ The relay also sees the internet address of every phone or computer that opens t
 - **Recordings.** HeatCaller never keeps the sound. The text is kept only if the club chooses to keep it (see **How long it is kept**).
 - **The announcer.** Before turning the microphone on, the club must tell whoever announces what is sent and kept, and have their agreement.
 
-**How a driver's name is said**, only if the club ticks **Let drivers hear how their name is said**. For each driver checked in tonight, HeatCaller makes a short recording of their name in the announcer's voice and puts it on the relay, where only that driver's own night page (opened with their badge link) can play it. If the club's voice is an online one, the name is sent to **ElevenLabs** to be spoken, as for any announcer line. The driver, or their family, can answer **That's right** or **Not quite**. The answer, and when it was given, is kept on the driver's profile on the club's computer. A **Not quite** stops the co-announcer saying the name to the room until the club has listened to it again. No other driver's information goes with it.
+**How a driver's name is said**, only if the club ticks **Let drivers hear how their name is said**. For each driver checked in tonight, HeatCaller makes a short recording of their name in the announcer's voice and puts it on the relay, where it can be played only from that driver's own night page, which opens only with their private badge link. If the club's voice is an online one, the name is sent to **ElevenLabs** to be spoken, as for any announcer line. The driver, or their family, can answer **That's right** or **Not quite**. The answer, and when it was given, is kept on the driver's profile on the club's computer. A **Not quite** stops the co-announcer saying the name to the room until the club has listened to it again. No other driver's information goes with it.
 
 **Neither we nor HeatCaller train AI models** on drivers' information.
 
@@ -204,7 +204,7 @@ We do not sell driver information or use it for advertising.
 - **Freeze reports** (saved if HeatCaller stops responding): 14 days, then deleted.
 - **Usage totals on the relay:** 13 months, then deleted, and deleted with the rest of a club's relay data when the club leaves.
 - **Podium highlight videos on the relay:** one week, then deleted.
-- **Recordings of how a driver's name is said, on the relay:** one week, then deleted; sooner if the club unticks **Let drivers hear how their name is said**, forgets the driver, or uses **Delete Everything Published**.
+- **Recordings of how a driver's name is said, on the relay:** one week, then deleted; sooner if the club forgets the driver or uses **Delete Everything Published**, or unticks **Let drivers hear how their name is said** while the relay is on.
 - **Online check-ins on the relay:** ignored after 12 hours.
 - **Online sign-ups on the relay:** 14 days. The club's own record stays on its computer.
 - **Spoken announcer lines on the relay:** a line that names a driver is kept for that club alone and never shared with another club.

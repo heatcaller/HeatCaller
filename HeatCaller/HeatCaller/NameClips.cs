@@ -20,6 +20,17 @@ public sealed class NameFamilySays
     public DateTime AtUtc { get; set; }
 }
 
+/// <summary>What one pass over the name clips does - see NameClips.PassNow.</summary>
+public enum NameClipsStep
+{
+    Nothing,
+    RemoveAll,
+    Send,
+}
+
+/// <summary>A clip key that couldn't be made or sent: how many times, and when it may be tried again.</summary>
+internal sealed record NameClipMiss(int Times, DateTime UntilUtc);
+
 /// <summary>
 /// Drivers checking how their name is said (co-announcer plan, phase 3c),
 /// as pure rules: the clip's key, which clips to send the relay or take
@@ -103,6 +114,64 @@ internal static class NameClips
         NotQuite => "Not quite",
         _ => string.Empty,
     };
+
+    /// <summary>
+    /// What one pass does: nothing, ask the relay to drop every clip, or
+    /// render and send the clips that are missing.
+    /// </summary>
+    /// <param name="wanted">The club's tick, and everything it needs, are on.</param>
+    /// <param name="relayOn">The relay is on, so it can be asked.</param>
+    /// <param name="removedSinceOff">The relay has said every clip is gone since the tick went off (or this run began).</param>
+    /// <param name="state">The race now.</param>
+    /// <param name="voiceFree">The room's voice has nothing speaking, queued or held.</param>
+    /// <remarks>
+    /// WHY (3 Dec 2026, review of phase 3c): the first build asked the relay
+    /// to drop the clips only if this run had seen the tick on, once, and
+    /// never again if that failed - so unticking and closing HeatCaller
+    /// within two minutes, or unticking offline, left clips on the relay
+    /// for a week though the docs and terms say unticking takes them away.
+    /// Now it asks on every pass until the relay says they're gone, from the
+    /// first pass of every run. And it rendered during Staging and
+    /// Countdown, the busiest calling moments, where a name clip could keep
+    /// a call-up waiting: now only between races with the voice idle.
+    /// </remarks>
+    public static NameClipsStep PassNow(bool wanted, bool relayOn, bool removedSinceOff, RaceState state, bool voiceFree)
+    {
+        if (!wanted)
+        {
+            return relayOn && !removedSinceOff ? NameClipsStep.RemoveAll : NameClipsStep.Nothing;
+        }
+
+        return RendersNow(state, voiceFree) ? NameClipsStep.Send : NameClipsStep.Nothing;
+    }
+
+    /// <summary>A name clip may be rendered now: no race being called, and the voice idle.</summary>
+    public static bool RendersNow(RaceState state, bool voiceFree) =>
+        state is RaceState.Idle or RaceState.Finished && voiceFree;
+
+    /// <summary>How long a clip that couldn't be made or sent waits: 15 minutes the first time, then an hour.</summary>
+    public static TimeSpan BackOff(int times) => times <= 1 ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(1);
+
+    /// <summary>A clip key that failed once more, now.</summary>
+    public static NameClipMiss Missed(NameClipMiss? before, DateTime nowUtc)
+    {
+        var times = (before?.Times ?? 0) + 1;
+        return new NameClipMiss(times, nowUtc + BackOff(times));
+    }
+
+    /// <summary>
+    /// The clips to try this pass: those to send whose key isn't waiting
+    /// after a failure, at most <paramref name="most"/>.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, review of phase 3c): the same first four were tried
+    /// every pass, so four names that kept failing (a junior with the
+    /// offline voice missing, say) meant no other driver ever got a clip,
+    /// and a used-up voice was asked four times every two minutes all night.
+    /// </remarks>
+    public static IReadOnlyList<(string Badge, string Key)> PickToSend(
+        IEnumerable<(string Badge, string Key)> toSend, IReadOnlyDictionary<string, NameClipMiss> misses, DateTime nowUtc, int most) =>
+        toSend.Where(s => !misses.TryGetValue(s.Key, out var miss) || miss.UntilUtc <= nowUtc).Take(most).ToList();
 
     /// <summary>The answer a phone sent, if it is one: a verdict and a key.</summary>
     public static NameFamilySays? Read(string verdict, string key, DateTime atUtc) =>

@@ -192,7 +192,13 @@ internal sealed partial class DriverRequestDesk
             return false;
         }
 
-        if (NameClips.Read(request.Text("verdict"), request.Text("key"), request.AskedUtc) is not { } answer)
+        // WHY (3 Dec 2026, review of phase 3c): stamped with this PC's clock
+        // when it is filed, not the relay's AskedUtc. The desk's "That's
+        // Right" mark is on this PC's clock, so with the two clocks a few
+        // minutes apart a "not quite" sent just after the desk's mark was
+        // taken for older and ignored, or a re-mark didn't clear it. The desk
+        // can't have heard the name again before the answer reached it.
+        if (NameClips.Read(request.Text("verdict"), request.Text("key"), DateTime.UtcNow) is not { } answer)
         {
             said = "That didn't come through right - try again.";
             return false;

@@ -132,7 +132,12 @@ public sealed partial class RelayPublisher
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", target.Token);
 
             using var response = await UploadHttp.SendAsync(request, cancel).ConfigureAwait(false);
-            return response.IsSuccessStatusCode;
+
+            // WHY (3 Dec 2026, review of phase 3c): the laptop now asks on
+            // every pass until the clips are gone, from every start with the
+            // tick off. A relay older than name clips answers 404 or 405 and
+            // holds none, so that counts as gone rather than asking forever.
+            return response.IsSuccessStatusCode || (int)response.StatusCode is 404 or 405;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancel.IsCancellationRequested)
         {
