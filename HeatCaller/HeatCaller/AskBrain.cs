@@ -94,7 +94,16 @@ internal static class AskBrain
         CancellationToken cancel,
         Func<bool>? monthSpent = null)
     {
-        var names = entries.Select(e => e.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // WHY (3 Dec 2026, co-announcer plan phase 4): a driver who raced
+        // earlier tonight but isn't on a grid still to run can be asked about
+        // between races ("how did Jake do tonight?"), so the night's names
+        // go too. A junior taken out shows as "a junior driver", never sent.
+        var names = entries.Select(e => e.Name)
+            .Concat(race.Night?.Names() ?? Enumerable.Empty<string>())
+            .Where(n => !string.IsNullOrWhiteSpace(n) && n != JuniorStandIn)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(MaxNames) // the relay refuses more (lookback of the phase 4 build); tonight's grids come first
+            .ToList();
 
         // WHY (3 Dec 2026, review of phase 3): the relay refuses a question
         // with no names in it, and one past 300 characters, and the human
@@ -197,6 +206,9 @@ internal static class AskBrain
         }
     }
 
+    /// <summary>The most names the relay takes with a question (ASK_MAX_NAMES).</summary>
+    internal const int MaxNames = 80;
+
     /// <summary>The longest question the relay takes.</summary>
     internal const int MaxQuestionChars = 300;
 
@@ -241,7 +253,11 @@ internal static class AskBrain
     /// right) under "a junior driver", which no lookup can be asked about.
     /// </summary>
     internal static (AskRace Race, IReadOnlyList<AskEntry> Entries) WithoutJuniors(AskRace race, IReadOnlyList<AskEntry> entries, Func<string, bool> isJunior) =>
-        (race with { Order = race.Order.Select(c => isJunior(c.Transponder) ? c with { Name = JuniorStandIn } : c).ToList() },
+        (race with
+        {
+            Order = race.Order.Select(c => isJunior(c.Transponder) ? c with { Name = JuniorStandIn } : c).ToList(),
+            Night = race.Night?.WithoutJuniors(isJunior),
+        },
          entries.Where(e => !isJunior(e.Transponder)).ToList());
 
     /// <summary>What a junior is called in anything sent to the relay with "Offline voices for juniors" on.</summary>
@@ -300,6 +316,31 @@ internal static class AskBrain
                         : $"{p.DriverA} and {p.DriverB} have raced each other {together} times; {p.DriverA} finished ahead {aAhead} times and {p.DriverB} {together - aAhead} times.");
                     break;
 
+                // WHY (3 Dec 2026, co-announcer plan phase 4): the lookups for
+                // chatting between races - the race coming up, the one just
+                // run, and one driver's night since 6am.
+                case "next_race":
+                    lines.Add(race.Night?.Next is { } next
+                        ? $"Next race: {next.Title}. Grid, pole first: {string.Join(", ", next.Grid.Select((e, i) => $"{i + 1}. {e.Name}"))}."
+                        : "No race is lined up next.");
+                    break;
+
+                case "last_result":
+                    lines.Add(race.Night?.Tonight.LastOrDefault() is { } last
+                        ? $"Last race: {last.Title}. Finish: {string.Join("; ", last.Finish.Take(AskNight.MostFinishers).Select(Finished))}."
+                        : "No race has finished tonight yet.");
+                    break;
+
+                case "driver_tonight" when p.DriverA is { } driver:
+                    var mine = (race.Night?.Tonight ?? Array.Empty<AskRaceRun>())
+                        .Select(run => (run, finish: run.Finish.FirstOrDefault(f => string.Equals(f.Name, driver, StringComparison.OrdinalIgnoreCase))))
+                        .Where(x => x.finish is not null)
+                        .ToList();
+                    lines.Add(mine.Count == 0
+                        ? $"{driver} hasn't raced tonight."
+                        : $"{driver} tonight: {string.Join("; ", mine.Select(x => $"{x.run.Title}, {AMainLegs.Ordinal(x.finish!.Place)} of {x.run.Finish.Count}{BestLap(x.finish.BestLapMs)}"))}.");
+                    break;
+
                 case "race_state":
                     if (race.Order.FirstOrDefault(c => c.Place == 1) is { } leader)
                     {
@@ -327,6 +368,12 @@ internal static class AskBrain
 
         return string.Join("\n", lines.Distinct());
     }
+
+    private static string Finished(AskFinish f) =>
+        $"{AMainLegs.Ordinal(f.Place)} {f.Name} ({f.Laps} laps{BestLap(f.BestLapMs)})";
+
+    private static string BestLap(long? ms) =>
+        ms is { } best ? $", best lap {best / 1000.0:0.000} seconds (said \"{StatWords.LapTime(best)}\")" : string.Empty;
 
     private static string WhereIs(AskCar car, AskRace race)
     {

@@ -102,6 +102,39 @@ public sealed partial class AnnouncerControl
         card.Add(new ButtonBar().With(_btnSayIt, _btnNotNow));
         card.Add(_chkBoothRoom, gapBelow: UiLayout.RowGap);
 
+        // The mic, earpiece, hearing and ask rows come at the first refresh
+        // (BuildBoothRowsOnce), once MainForm has handed them in.
+        card.Visible = false;
+
+        _boothCard = card;
+        return card;
+    }
+
+    private bool _boothRowsBuilt;
+
+    /// <summary>
+    /// The rows that need what MainForm hands in - the mic, the earpiece,
+    /// hearing words, talkback and chat - built once, at the card's first refresh.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 4 build): these were built in
+    /// the constructor, and Mic, Earpiece, Hearing and Talk are init
+    /// properties, set only after it. So in the real app the mic row, the
+    /// earpiece row, the hearing row, Hold to ask and Chat were never on the
+    /// card (each saw null and left itself out), and the hearing's hooks were
+    /// never made. Tests set the same properties and called the rows' code
+    /// directly, so nothing failed.
+    /// </remarks>
+    private void BuildBoothRowsOnce()
+    {
+        if (_boothRowsBuilt || _boothCard is not { } card)
+        {
+            return;
+        }
+
+        _boothRowsBuilt = true;
+        card.SuspendLayout();
+
         // The announcer's mic (phase 2): what HeatCaller listens to, to keep off them.
         BuildMicRow(card);
 
@@ -111,13 +144,13 @@ public sealed partial class AnnouncerControl
         // And hearing the human's words (phase 2b).
         BuildHearingRow(card);
 
-        // And a question typed to HeatCaller (phase 3 step 2).
+        // And a question typed to HeatCaller (phase 3 step 2), Hold to ask and Chat.
         BuildAskRow(card);
-        card.Visible = false;
-
-        _boothCard = card;
-        return card;
+        card.ResumeLayout();
     }
+
+    /// <summary>Whether the rows MainForm hands in are on the card, for tests.</summary>
+    internal bool ChatButtonOnCard => _btnChat.Parent is not null;
 
     /// <summary>A line went out over the PA: the drivers it names count as named this race.</summary>
     private void BoothHeard(string text)
@@ -139,6 +172,7 @@ public sealed partial class AnnouncerControl
             return;
         }
 
+        BuildBoothRowsOnce();
         var nowUtc = DateTime.UtcNow;
         var night = TonightAtTheTrack.NightOf(DateTime.Now);
 
@@ -364,7 +398,10 @@ public sealed partial class AnnouncerControl
     {
         text = line;
 
-        if (SayToRoom is not { } say)
+        // WHY (3 Dec 2026, lookback of the phase 4 plan): while the announcer
+        // chats with HeatCaller, the co-announcer says nothing to the room.
+        // Race calls aren't the co-announcer's and aren't stopped.
+        if (SayToRoom is not { } say || Chatting)
         {
             return false;
         }

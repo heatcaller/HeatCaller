@@ -22,6 +22,9 @@ public sealed partial class AnnouncerControl
     private readonly Label _lblAskAnswer = new() { AutoSize = true, UseMnemonic = false };
     private AskMemory? _askMemory;
 
+    /// <summary>The last question and when it was asked, for a follow-up's context (phase 4).</summary>
+    private (string Question, DateTime AtUtc)? _lastQuestion;
+
     /// <summary>Asks the brain a question the fixed answers don't cover (AskBrain's two legs); null when there is no brain to ask.</summary>
     internal Func<string, AskRace, IReadOnlyList<AskEntry>, CancellationToken, Task<AskBrainAnswer>>? AskTheBrain { get; init; }
 
@@ -50,6 +53,7 @@ public sealed partial class AnnouncerControl
         row.Add(null, _txtAsk, () => UiLayout.AtTextSize(320));
         row.Add(null, _btnAsk);
         BuildTalkback(row);
+        BuildChat(row);
         card.Add(row, gapBelow: 0);
         card.Add(_lblAskAnswer);
         return row;
@@ -63,8 +67,22 @@ public sealed partial class AnnouncerControl
     /// </summary>
     /// <param name="question">The words asked.</param>
     /// <param name="thrown">Asked on air ("HeatCaller, ..."), so the answer is for the room.</param>
-    internal async Task<AskResult> AskAsync(string question, bool thrown = false)
+    /// <param name="chat">Asked in a chat between races: the answer is only for the ear or the card.</param>
+    internal async Task<AskResult> AskAsync(string question, bool thrown = false, bool chat = false)
     {
+        // WHY (3 Dec 2026, lookback of the phase 4 plan): a chat question
+        // heard while a typed one is being answered waits for it, rather
+        // than being turned away with "still working".
+        var askedInChat = chat ? _chat : null;
+        if (chat)
+        {
+            var waitUntil = DateTime.UtcNow + ChatSession.FreshFor;
+            while (_asking && DateTime.UtcNow < waitUntil)
+            {
+                await Task.Delay(100);
+            }
+        }
+
         bool earReady = Earpiece is { } ear && !string.IsNullOrWhiteSpace(ear.EarId) && ear.CheckDevice();
 
         // WHY (3 Dec 2026, review of phase 3): a second question while the
@@ -82,16 +100,27 @@ public sealed partial class AnnouncerControl
         try
         {
             var nowUtc = DateTime.UtcNow;
-            var race = AskRaceNow();
+            // WHY (3 Dec 2026, lookback of the phase 4 build): after the flag
+            // the finished race's order is still the standings, and a chat
+            // question like "who's third in the next one?" was answered from
+            // it as if it were live. In a chat a finished race is the last
+            // race, which last_result answers, labelled so.
+            var race = chat && _race.State is RaceState.Finished or RaceState.Idle ? null : AskRaceNow();
             var entries = AskEntriesNow();
             var memory = _askMemory is { } m && m.StillFresh(nowUtc) ? m : null;
 
-            var result = AskChain.Answer(question, race, entries, memory, _boothRole.Room, earReady, thrown: thrown);
+            var result = AskChain.Answer(question, race, entries, memory, _boothRole.Room, earReady, thrown: thrown && !chat);
 
             if (result.ForTheBrain)
             {
-                var asked = race ?? new AskRace(Array.Empty<AskCar>(), null, null);
-                result = await AskBrainAsync(question, asked, entries, earReady, result.AskedForRoom);
+                // A follow-up goes with the question before it (phase 4), so
+                // "and second?" or "has he beaten Tom?" means something.
+                var withContext = AskFollowUps.WithContext(question, _lastQuestion, nowUtc);
+
+                // The night goes with it (phase 4): the race coming up and
+                // the ones run tonight, for the lookups between races.
+                var asked = (race ?? new AskRace(Array.Empty<AskCar>(), null, null)) with { Night = AskNightNow() };
+                result = await AskBrainAsync(withContext, asked, entries, earReady, result.AskedForRoom && !chat);
 
                 // WHY (3 Dec 2026, review of phase 3): the brain's facts are the
                 // race as it was when asked. If the order has changed by the
@@ -107,9 +136,38 @@ public sealed partial class AnnouncerControl
                 _askMemory = AskMemory.Of(answer, nowUtc);
             }
 
-            result = Deliver(result, entries, earReady);
+            _lastQuestion = (question, nowUtc);
+
+            // WHY (3 Dec 2026, lookback of the phase 4 build): the brain can
+            // take seconds. An answer that comes back after its chat ended
+            // (the next race staged, Quiet) is dropped: said then, it cut
+            // into the call-up and wrote over why the chat ended.
+            if (chat && (askedInChat is null || !ReferenceEquals(_chat, askedInChat)))
+            {
+                LastAsk = result with { To = AskTo.Card };
+                return LastAsk;
+            }
+
+            // WHY (3 Dec 2026, co-announcer plan phase 4): a chat answer never
+            // goes to the room, whatever it says - the chat isn't on air. An
+            // answer still being said in the ear stops for the new one.
+            if (chat)
+            {
+                if (result.To == AskTo.Room)
+                {
+                    result = result with { To = earReady ? AskTo.Ear : AskTo.Card };
+                }
+            }
+
+            result = Deliver(result, entries, earReady, chat);
             LastAsk = result;
-            _txtAsk.Clear();
+
+            // A chat question never clears what's being typed.
+            if (!chat)
+            {
+                _txtAsk.Clear();
+            }
+
             return result;
         }
         finally
@@ -170,7 +228,7 @@ public sealed partial class AnnouncerControl
     /// Sends an answer where it goes. A room answer that any room check
     /// refuses goes to the ear or the card instead, never nowhere.
     /// </summary>
-    private AskResult Deliver(AskResult result, IReadOnlyList<AskEntry> entries, bool earReady)
+    private AskResult Deliver(AskResult result, IReadOnlyList<AskEntry> entries, bool earReady, bool chat = false)
     {
         var line = result.Line;
         if (string.IsNullOrWhiteSpace(line))
@@ -195,7 +253,7 @@ public sealed partial class AnnouncerControl
             }
         }
 
-        if (to == AskTo.Ear && Earpiece?.Answer(line) != true)
+        if (to == AskTo.Ear && Earpiece?.Answer(line, interrupt: chat) != true)
         {
             to = AskTo.Card;
         }
@@ -229,6 +287,20 @@ public sealed partial class AnnouncerControl
         TimeSpan? timeLeft = _race.TimeLimit is { } limit ? Max(TimeSpan.Zero, limit - _race.ElapsedRaceTime) : null;
         int? lapsLeft = _race.LapLimit is { } laps and > 0 ? Math.Max(0, laps - leaderLaps) : null;
         return new AskRace(order, timeLeft, lapsLeft);
+    }
+
+    /// <summary>The race coming up and tonight's races, as a question sees them.</summary>
+    private AskNight AskNightNow()
+    {
+        try
+        {
+            return AskNight.Of(NextRaces?.Invoke(), RacesTonight?.Invoke(), NameFor);
+        }
+        catch (Exception)
+        {
+            // A question still gets the race on track if the night can't be read.
+            return AskNight.Empty;
+        }
     }
 
     /// <summary>Tonight's drivers a name could mean: the race on track, then the grids coming up.</summary>

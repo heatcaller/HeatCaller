@@ -45,7 +45,9 @@ public sealed partial class AnnouncerControl
         _chkHearWords.CheckedChanged += (_, _) => SaveHearing();
         _chkKeepWords.CheckedChanged += (_, _) => SaveHearing();
         _chkThrowWord.CheckedChanged += (_, _) => SaveHearing();
-        hearing.Ignoring = () => TalkbackHearing;
+        // A chat (phase 4) is talk to HeatCaller, not the night's commentary,
+        // and isn't kept; "HeatCaller, ..." doesn't fire during it either.
+        hearing.Ignoring = () => TalkbackHearing || Chatting;
         hearing.Heard += words => RunOnUiThread(() =>
         {
             HumanSaid(words);
@@ -92,6 +94,8 @@ public sealed partial class AnnouncerControl
     /// <summary>What the mark under the switches says: listening and kept or not, or why it can't.</summary>
     internal string HearingMarkNow => Hearing switch
     {
+        // Shown while a chat is on, even with hearing words off (phase 4 lookback).
+        _ when Chatting => ChatRules.OnLine,
         { Problem: { } problem } => problem,
         { On: true } when Mic is not { Listening: true } => "Pick a mic above to hear words.",
         { On: true, Starting: true } => HeardWords.StartingMark,
