@@ -495,6 +495,13 @@ internal static class ScribeWords
     /// club keeping juniors' names on this PC and a junior racing tonight.
     /// </summary>
     public static bool CloudAllowed(bool juniorsStayHere, bool juniorTonight) => !(juniorsStayHere && juniorTonight);
+
+    /// <summary>
+    /// Juniors' names stay on this PC for talkback only when the club unticks
+    /// "Juniors too (sent to ElevenLabs)" - not because of Offline voices for
+    /// juniors, which is about the room's voice (3 Dec 2026, Asher).
+    /// </summary>
+    public static bool JuniorsStayHere(bool talkbackJuniors) => !talkbackJuniors;
 }
 
 /// <summary>A connection to the realtime speech to text. A seam so talkback is tested without the internet.</summary>

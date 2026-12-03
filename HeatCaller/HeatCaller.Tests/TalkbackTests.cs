@@ -422,3 +422,53 @@ public class TalkbackPressTests
         Assert.Equal("local words", talk.ReleaseAsync().GetAwaiter().GetResult());
     }
 }
+
+/// <summary>
+/// Talkback's own juniors switch (3 Dec 2026, Asher: "the junior questions
+/// turn it on and send to elevenlabs. make it an option to turn it off").
+/// </summary>
+public sealed class TalkbackJuniorsSwitchTests
+{
+    [Fact]
+    public void Juniors_are_in_for_talkback_to_begin_with()
+    {
+        Assert.True(new AppSettings().CoAnnouncerTalkbackJuniors);
+        Assert.False(ScribeWords.JuniorsStayHere(new AppSettings().CoAnnouncerTalkbackJuniors));
+        Assert.True(ScribeWords.CloudAllowed(ScribeWords.JuniorsStayHere(true), juniorTonight: true));
+    }
+
+    [Fact]
+    public void Unticked_no_juniors_name_is_sent_and_a_night_with_a_junior_is_heard_on_this_pc()
+    {
+        var entries = new[] { new AskEntry("J1", "Sam Parker", "7", true), new AskEntry("A1", "Alex Jones", "8", true) };
+        var stay = ScribeWords.JuniorsStayHere(false);
+
+        Assert.DoesNotContain("Sam Parker", ScribeWords.Keyterms(entries, t => t == "J1", stay));
+        Assert.Contains("Alex Jones", ScribeWords.Keyterms(entries, t => t == "J1", stay));
+        Assert.False(ScribeWords.CloudAllowed(stay, juniorTonight: true));
+        Assert.True(ScribeWords.CloudAllowed(stay, juniorTonight: false));
+    }
+
+    [Fact]
+    public void Talkback_follows_its_own_switch_not_offline_voices_for_juniors()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "check.cmd")))
+        {
+            dir = dir.Parent;
+        }
+
+        Assert.NotNull(dir);
+        var source = File.ReadAllText(Path.Combine(dir!.FullName, "HeatCaller", "HeatCaller", "AnnouncerControl.Talkback.cs"));
+        Assert.Contains("ScribeWords.JuniorsStayHere(_settings.CoAnnouncerTalkbackJuniors)", source);
+        Assert.DoesNotContain("OfflineVoicesForJuniors", source);
+    }
+
+    [Fact]
+    public void A_settings_file_from_before_the_switch_keeps_juniors_in()
+    {
+        var read = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"CoAnnouncerThrowWord\":true}");
+        Assert.NotNull(read);
+        Assert.True(read!.CoAnnouncerTalkbackJuniors);
+    }
+}

@@ -644,6 +644,69 @@ What is built without anything new on the PC, and what waits for Asher:
 
 *Not doing.* Recording audio from the phone (section 9.2: a confirmation, not a recording). Letting a family's yes unlock a name for the room. Family links, which carry no badge and stay read-only. The existing under-13 announcer-name gap is fixed separately (privacy plan 2.1).
 
+**Phase 2c, the detailed plan (3 Dec 2026, revised after its lookback): the models phase 2 waited for.** Asher said yes to the downloads on 3 Dec 2026 ("1-yes"). Phase 2 built talk detection on voice-band loudness, and phase 2b built hearing on Windows' own recognition, because each model needed his yes first. This phase swaps both models in behind the seams already built, and keeps the old ways as the fallback. Explored against the code first: `TalkTurns.cs` (`ITalkDetector`), `EnergyTalkDetector.cs`, `BoothMic.cs` (`ForThisPc` makes the detector), `HumanHearing.cs` (`ITranscriber`, `WindowsTranscriber.TryStart` and `RecogniseOnce`), `Talkback.cs` (the on-PC fallback `Func<byte[], IReadOnlyList<string>, string?>`), `MainForm.Mic.cs`, `KokoroSpeech.cs` (how a model file is found), the `PublishKokoroModel` and `PublishLocalModel` targets in the csproj, `fetch-llm.cmd`, and `.gitignore`.
+
+*The two files* (both downloaded 3 Dec 2026, to check them before planning):
+
+| | Silero VAD | Whisper base.en |
+|---|---|---|
+| What | `silero_vad.onnx` (v5) | `ggml-base.en.bin` (whisper.cpp format) |
+| From | github.com/snakers4/silero-vad, `src/silero_vad/data/` | huggingface.co/ggerganov/whisper.cpp |
+| Size | 2,204,103 bytes | 147,964,211 bytes |
+| SHA-256 | `f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31` | `a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002` |
+| Licence | MIT (Silero Team) | MIT (OpenAI's weights; whisper.cpp and Whisper.net also MIT) |
+| Runs on | the ONNX Runtime the app already ships for Kokoro | Whisper.net 1.9.1 and its CPU runtime (new NuGet packages) |
+| Where it lives | in git, `Assets/Silero/`, copied to the output: 2 MB is small, and tests and CI need it | not in git (`.gitignore`), fetched by `fetch-whisper.cmd` into `Assets/Whisper/whisper.bin`, shipped beside the exe by the publish |
+
+*Step 0: check before building (lookback).*
+- **Native files.** List Whisper.net.Runtime's win-x64 natives and what they import. LLamaSharp.Backend.Cpu already ships `ggml.dll`, `ggml-base.dll` and `ggml-cpu.dll`. Two different DLLs with one name in one process bind to whichever loaded first, which can crash the app outright. If the names clash, Whisper is not shipped in this phase: Silero goes ahead alone, and the clash goes to Asher. A `PublishLayoutTests` check says no two native DLLs in the output share a name.
+- **Interfaces.** Check that Silero's inputs and outputs are what this plan says, from the model's own metadata, and that Whisper.net 1.9.1 has the calls this plan uses, by compiling against it.
+- **Packages.** Pin `Microsoft.ML.OnnxRuntime` to the version KokoroSharp brings, and pin Whisper.net and its runtime to one version.
+
+*Step 1: Silero talk detection.*
+- `SileroTalkDetector : ITalkDetector`. Each frame is brought to 16 kHz by one resampler that keeps its place between frames and filters before it thins. Windows Transcriber's straight-line `To16k` is replaced by it too, not joined by a second. Then it is cut into 512-sample windows with the 64 samples before each as context, and run through the model with its state carried from window to window. A 20 ms frame often completes no window: it keeps the last answer. The state and context are cleared after the mic has been deaf, and on `Reset`. *(lookback)* At load, the input and output names and shapes are checked against the model's metadata. Any mismatch, or any error while running, means the energy detector for that session, because a wrong input fails quietly toward "never talking". The probability goes through `TalkHysteresis.Next(probability, wasTalking)`: talk starts at 0.5 and ends below 0.35, Silero's own advice, so a breath doesn't flicker the turn. `IsTalking` returns the state after the frame's last window.
+- `BoothMic.ForThisPc` makes a Silero detector when the model loads, and the energy detector when it doesn't. The console says once which one is listening, and why when it's the fallback.
+- The model is loaded once and shared. Each mic session gets its own state. One `InferenceSession` is run from the mic's capture thread only, with one thread for ONNX Runtime and no spinning, so it never spreads across the cores the timing engine uses. `IsTalking` is called outside `BoothMic`'s lock, and an exception from it never reaches NAudio, which would stop the capture and look like an unplugged mic. *(lookback)*
+- Cost: one window every 32 ms, well under a millisecond each on a laptop. A test measures it.
+- `TalkTurns` doesn't change: the 90-second limit stays as the backstop.
+
+*Step 2: Whisper for hearing on this PC.*
+- **Talkback's fallback.** When the relay can't hear a question (no plan, no internet, or a junior kept here), the held audio goes to `WhisperHearing.RecogniseOnce(pcm16k, names)` instead of Windows. The prompt is tonight's names, so "Siobhan" and "Jaden" come out as spelled on file. Windows remains the fallback when the model isn't there.
+- **"Hear what I say".** `WhisperTranscriber : ITranscriber` replaces `WindowsTranscriber` only when the model is there **and** Silero is the talk detector, because the energy detector can take an engine for talk for 90 seconds. *(lookback)* `ITranscriber.Feed` gains the frame's talk verdict, which `BoothMic` passes after running the detector. The transcriber keeps only talk, plus a little either side. It cuts a piece at a breath (0.7 s quiet) or at 5 seconds, whichever comes first, and pads a piece under a second. Each piece is transcribed on one background worker, with this heat's and the next heat's names in the prompt (Whisper takes about 224 tokens). A piece still waiting when a newer one is ready is dropped. Words are dropped if more than 10 seconds have passed since the piece *started*, because late words would put a stale card right; a stale call is a trust bug. *(lookback: the first draft cut at 12 s against a 10 s rule, so a full piece was stale before its first word.)*
+- **Talkback stays out.** Frames heard while talkback is held, or in its quiet window, are never fed to the transcriber at all. Before, they were dropped only when the words came back, and a piece queued behind talkback's own Whisper run could come back after the window and be kept as commentary. *(lookback)*
+- **One Whisper at a time.** Talkback's fallback and the transcriber share one processor behind a lock, with talkback first, on `Clamp(ProcessorCount / 2, 1, 4)` threads. *(lookback)*
+- **Made-up words.** Whisper writes words into noise ("Thank you.", "[BLANK_AUDIO]", "(engine revving)"), and when prompted with names it can write the names themselves into near-silence. So a piece is only transcribed when Silero heard talk in it. Bracketed and parenthesised text is removed, and so are the known filler lines. Text that is mostly the prompt's names in a row is dropped. A segment Whisper rates as probably no speech (or with a low probability) is dropped. Temperature is 0, and nothing is carried from one piece to the next. These rules are pure functions with tests: `WhisperText.Clean`. A handover ("you take it") is only acted on from a piece gated as talk. *(lookback)*
+- **Keeping up.** whisper.cpp pads each piece to its 30-second window, so a piece costs about the same however short it is. So the budget is fixed: after the first run (which includes the load), two runs in a row over 3 seconds send hearing back to Windows' recognition for the rest of the run, and the console says so once. `HumanHearing` swaps its transcriber, keeping its kept words and its `Heard` handlers. Timing always comes first. *(lookback)*
+- **Older PCs.** A ggml build using instructions the PC lacks kills the process, and that can't be caught. Whisper loads only when the PC has AVX2 and FMA. A marker file is written before the first load and removed after it, so a PC that died loading it uses Windows' recognition from then on. *(lookback)*
+- **Loading and closing.** The 148 MB load runs off the window's thread, and the mark says "starting" meanwhile. On close or untick: cancel, wait for the worker for at most 2 seconds, then free the processor, then the factory. *(lookback)*
+- **Where the file is found.** Beside the exe (`whisper.bin`, what the installer puts). In a source build, `Assets/Whisper/whisper.bin` above the exe, found the way the tests find the repo root. Nothing is downloaded by the app: a test checks that the code never calls Whisper.net's downloader or opens an HTTP client. *(lookback)*
+- **The PA's other voices.** Imaging and music with voices in them, played through the PA, can be heard as talk; the mic's deaf window covers only HeatCaller's own voice. This is unchanged from phase 2: a headset is the advice, and the 90-second limit is the backstop.
+- No new setting: Whisper when its file is there, Windows otherwise. The listening mark stays as it is ("on this PC").
+
+*Step 3: shipping and paperwork.*
+- `fetch-whisper.cmd` checks the size and SHA-256 of what it fetched (with `certutil`, since this PC has no Python). A `PublishWhisperModel` target ships it as `whisper.bin` beside the exe. It warns rather than fails without it, because Windows recognition still works. The installer grows by about 150 MB and stays well under GitHub's 2 GiB limit.
+- Whisper.net's native runtimes for other platforms are trimmed as the ONNX Runtime's are.
+- The licences go in `Assets/Licences`, and About lists Silero VAD, whisper.cpp, Whisper.net and the Whisper weights.
+- Docs: the mic and the hearing parts of `voice.md`, and the release notes. The terms already say listening is turned into text on the club's computer and none of it is sent anywhere; this stays true, and a test pins it.
+
+*Tests.*
+- Resampling and windowing, the hysteresis, and `WhisperText.Clean`.
+- Silero on the app's own sound files: a sound pack's Ambience (engines and crowd) is talk in at most a fifth of its windows, an imaging sweeper with a spoken voice is talk in at least a fifth, and silence is never talk. The thresholds are set from a first measured run and written into the test.
+- The fallbacks: a model that won't load gives the energy detector, and a missing Whisper file gives Windows.
+- Where the Kokoro and Whisper models are on the machine, Kokoro says "Mia Torres takes the lead" and Whisper, prompted with the names, writes "Mia Torres". These tests return early without the files, as the Kokoro tests do.
+- The talk detector's cost per window, reported but loose (under 5 ms on average), because a tight timing check flakes in the parallel suite.
+- Whisper and LLamaSharp loaded in one process, where both models are on the machine.
+
+*Done when:*
+- Engine noise from the sound packs isn't taken for talk.
+- A spoken line is.
+- Whisper writes a name right from the names in its prompt.
+- Both fallbacks work without the files.
+- The full suite passes.
+- Not proven until a real night: a headset in a real pit lane.
+
+*Not doing.* A Whisper model larger than base.en (small.en is 488 MB, and CPU next to timing matters more). Whisper for the cloud path: talkback still goes to ElevenLabs first when allowed. A picker for the engine.
+
 ## 14. Lookback (1 Dec 2026, first draft)
 
 - Every file, class and line cited was looked up with `git grep`.
