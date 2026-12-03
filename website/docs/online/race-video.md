@@ -142,7 +142,7 @@ Before YouTube, **Go live** first says what it's about to do ("Go live will star
 | The internet | Signed in, HeatCaller checks the laptop reaches Google first. A venue Wi-Fi with a sign-in page, or no internet, stops it here, before anything is made. |
 | Phone pages server | Started, since OBS's graphics and sound come from it. |
 | OBS | Started on this laptop if it's closed. HeatCaller waits up to 45 seconds for it to answer. |
-| The upload speed | Measured, in about ten seconds, when **Upload speed (Mbps):** is blank or was measured on an earlier night, and no quality is picked. A speed you typed is kept. If OBS was set up before, the new quality goes into it. Not while OBS is streaming. |
+| The upload speed | Measured, in about ten seconds, when **Upload speed (Mbps):** is blank or was measured on an earlier night, and no quality is picked. A speed you typed is kept. If OBS was set up before, the new quality goes into it: only the picture size and bitrate, and only if OBS doesn't have them already. Scene switching and OBS's mutes stay as you left them. Not while OBS is streaming. |
 | Set up OBS | Run without its usual question, when HeatCaller's scenes aren't in use yet. If the upload couldn't be measured and no quality is picked, it streams at 720p30 and says so. Not while OBS is already streaming or recording. |
 | The camera | When OBS's **HeatCaller camera** has no camera in it, HeatCaller picks the one it's saved, or the only real camera (never a virtual one, and a plug-in camera before the laptop's own). |
 

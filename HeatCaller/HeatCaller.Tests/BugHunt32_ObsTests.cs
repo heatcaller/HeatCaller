@@ -113,6 +113,103 @@ public sealed class BugHunt32_ObsTests
         Assert.Equal(ObsSetupPlan.Racing, settings.ObsSceneRacing);
     }
 
+    // ================================================================ C3 and C4: only the quality, only when it differs
+
+    private static readonly StreamQualityChoice P1080p30 = StreamQuality.For(12, true);
+
+    private static ObsSetupInputs AtQuality(StreamQualityChoice q) => new()
+    {
+        SamePc = true,
+        OverlayUrl = "http://localhost:8080/overlay/auto",
+        Quality = q,
+        OutputMode = ObsOutputMode.Simple,
+        CurrentCollection = ObsSetupPlan.Collection,
+        Collections = [ObsSetupPlan.Collection],
+        Scenes = ObsSetupPlan.AllScenes,
+        Canvas = (1920, 1080),
+        Output = (q.Width, q.Height),
+        Fps = q.Fps,
+        StreamAudioUrl = "http://localhost:8080/stream-audio",
+    };
+
+    [Fact]
+    public void C4_OBS_at_the_quality_is_known_only_when_it_said_its_canvas_size_and_frame_rate()
+    {
+        Assert.Equal("1080p30", P1080p30.Name);
+        Assert.True(ObsSetupPlan.HasQuality(AtQuality(P1080p30), P1080p30));
+        Assert.False(ObsSetupPlan.HasQuality(AtQuality(P1080p30) with { Fps = 60 }, P1080p30));
+        Assert.False(ObsSetupPlan.HasQuality(AtQuality(P1080p30) with { Fps = null }, P1080p30));
+        Assert.False(ObsSetupPlan.HasQuality(AtQuality(P1080p30) with { Output = (1280, 720) }, P1080p30));
+        Assert.False(ObsSetupPlan.HasQuality(AtQuality(P1080p30) with { Canvas = (2560, 1440) }, P1080p30));
+        Assert.False(ObsSetupPlan.HasQuality(AtQuality(P1080p30) with { Canvas = null }, P1080p30));
+    }
+
+    [Fact]
+    public void C4_Set_up_OBS_with_the_virtual_camera_on_and_OBS_already_at_the_quality_is_not_refused_or_sent_it()
+    {
+        var plan = ObsSetupPlan.Build(AtQuality(P1080p30) with { ObsVirtualCamera = true });
+
+        Assert.Null(plan.Refusal);
+        Assert.DoesNotContain(plan.Steps, s => s.RequestType == "SetVideoSettings");
+        Assert.Contains(plan.Steps, s => s.RequestType == "SetProfileParameter" && s.Words == "Set the video bitrate to 6000 Kbps");
+
+        // A picture that has to change is still refused, as bug hunt 26 #24 decided.
+        Assert.Equal(ObsSetupPlan.VirtualCameraOn, ObsSetupPlan.Build(AtQuality(P1080p30) with { ObsVirtualCamera = true, Fps = 60 }).Refusal);
+        Assert.Contains(ObsSetupPlan.Build(AtQuality(P1080p30) with { Fps = 60 }).Steps, s => s.RequestType == "SetVideoSettings");
+    }
+
+    [Fact]
+    public void C3_Go_lives_nightly_quality_plans_only_the_picture_and_the_bitrate()
+    {
+        var plan = ObsSetupPlan.QualityOnly(AtQuality(P1080p30) with { Fps = 60 }, P1080p30, simpleKbps: 9000);
+
+        Assert.Null(plan.Refusal);
+        Assert.Equal(new[] { "SetVideoSettings", "SetProfileParameter" }, plan.Steps.Select(s => s.RequestType));
+        Assert.DoesNotContain(plan.Steps, s => s.RequestType is "SetInputMute" or "SetCurrentProgramScene" or "CreateScene");
+    }
+
+    [Fact]
+    public void C3_An_OBS_that_has_the_quality_and_bitrate_already_is_sent_nothing()
+    {
+        Assert.Empty(ObsSetupPlan.QualityOnly(AtQuality(P1080p30), P1080p30, simpleKbps: 6000).Steps);
+        Assert.Empty(ObsSetupPlan.QualityOnly(AtQuality(P1080p30) with { ObsVirtualCamera = true }, P1080p30, simpleKbps: 6000).Steps);
+
+        // Same picture, another bitrate (the 720p30 choices differ only by it): just the bitrate.
+        Assert.Equal(new[] { "SetProfileParameter" }, ObsSetupPlan.QualityOnly(AtQuality(P1080p30), P1080p30, simpleKbps: 4500).Steps.Select(s => s.RequestType));
+
+        // Advanced mode: the bitrate to set by hand only when the picture changed.
+        Assert.Empty(ObsSetupPlan.QualityOnly(AtQuality(P1080p30) with { OutputMode = ObsOutputMode.Advanced }, P1080p30, null).Steps);
+        Assert.Contains(ObsSetupPlan.QualityOnly(AtQuality(P1080p30) with { OutputMode = ObsOutputMode.Advanced, Fps = 60 }, P1080p30, null).Steps, s => s.RequestType == ObsStep.Manual);
+    }
+
+    [Fact]
+    public void C3_Go_lives_nightly_quality_is_still_refused_while_OBS_streams_or_records_or_the_virtual_camera_needs_stopping()
+    {
+        Assert.Equal("Stop the stream first.", ObsSetupPlan.QualityOnly(AtQuality(P1080p30) with { ObsStreaming = true }, P1080p30, 0).Refusal);
+        Assert.Equal("Stop OBS's recording first.", ObsSetupPlan.QualityOnly(AtQuality(P1080p30) with { ObsRecording = true }, P1080p30, 0).Refusal);
+        Assert.Equal(ObsSetupPlan.VirtualCameraOn, ObsSetupPlan.QualityOnly(AtQuality(P1080p30) with { ObsVirtualCamera = true, Output = (1280, 720) }, P1080p30, 6000).Refusal);
+    }
+
+    [Fact]
+    public async Task C3_Putting_the_quality_in_reads_OBS_and_sends_only_what_differs()
+    {
+        using var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.Answers["GetVideoSettings"] = (true, 100, "", new { baseWidth = 1920, baseHeight = 1080, outputWidth = 1920, outputHeight = 1080, fpsNumerator = 60, fpsDenominator = 1 });
+        using var link = TestLinks.Make(TestLinks.Settings(obs.Port));
+        link.Start();
+        Assert.True(await TestLinks.Within(Wait, () => link.Status.Connected), link.State);
+
+        var report = await ObsSetup.PutQualityAsync(link, P1080p30, CancellationToken.None);
+
+        Assert.True(report.Done, report.Words);
+        var sent = obs.RequestTypes.Where(t => !t.StartsWith("Get", StringComparison.Ordinal)).ToList();
+        Assert.Equal(new[] { "SetVideoSettings", "SetProfileParameter" }, sent);
+    }
+
+    [Fact]
+    public void C3_Go_live_no_longer_runs_the_whole_of_Set_up_OBS_to_put_a_new_quality_in() =>
+        Assert.DoesNotContain("SetUpObsAsync(askFirst: false, token, fresh)", Source("StreamNightFlow.cs"), StringComparison.Ordinal);
+
     [Fact]
     public void C2_The_finished_run_hands_its_scenes_to_the_scene_names() =>
         Assert.Contains("StreamWiring.FillSceneNames(S, report.Scenes);", Source("StreamNightFlow.cs"), StringComparison.Ordinal);

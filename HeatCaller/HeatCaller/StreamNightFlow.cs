@@ -1759,12 +1759,26 @@ internal sealed class StreamNightFlow
         }
         else if (measured is not null && !recording && !SetUpThisRun && PickedQuality() is { } fresh)
         {
-            // OBS set up already: the new quality goes in as Lower the quality puts one in, by Set up OBS.
+            // OBS set up already: only the new quality goes in.
+            // WHY (1 Dec 2026, bug hunt 32 C3): this ran the whole of Set up
+            // OBS about once a race night (the measure goes stale after 8
+            // hours), with nobody pressing it. That ticked "Switch OBS scenes
+            // with the race" again after the director unticked it, and muted
+            // OBS's Desktop Audio and Mic/Aux again after a club unmuted its
+            // commentator's mic, with no word. Now only the picture and the
+            // bitrate are put in, and only where OBS doesn't have them yet.
             SayLive($"Putting {fresh.Name} into OBS...");
+            var put = await Task.Run(() => ObsSetup.PutQualityAsync(obs, fresh, token), token);
 
-            if (!await SetUpObsAsync(askFirst: false, token, fresh))
+            if (!put.Done)
             {
-                return Stop(StreamNightRules.SetUpStoppedGoLive(LastSetUpRefusal, LastSetUpWords));
+                return Stop(StreamNightRules.SetUpStoppedGoLive(put.Refusal, put.Words));
+            }
+
+            if (put.Steps.Count > 0)
+            {
+                // What changed, and in Advanced output mode the bitrate to set by hand, on the OBS row.
+                _screen.SayObs(put.Words);
             }
         }
 
