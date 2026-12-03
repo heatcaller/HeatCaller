@@ -518,6 +518,27 @@ Every phase updates the user guide (`website/docs/`, after reading `website/STYL
 
 Phase 1 is worth having on its own: no new service, no hardware, and it delivers the nudges Asher said matter most, the brief, the silent finish, Quiet, Correction and "You take it". Phase 0b is the cheapest way to find out whether phase 3 is worth building.
 
+**Phase 1 status (2 Dec 2026): built and on `next`.** One PR per step: #421, #422, #423, #425, #427, #428, #429 (replay harness) and #430 (user guide). A lookback with a fresh review fixed these on `claude/2.0-lookback`, and the full suite passed (13,173 tests):
+- Room lines carry the voice queue's freshness stamp.
+- Quiet spares the countdown.
+- First names count for the name check.
+- HeatCaller says the Announcer name.
+- There's no brief after the flag.
+- PBs are per layout and respect resets.
+- Correction only works while the race is running.
+
+Still open, for Asher or for later:
+- Name marks are kept against the announcer's voice, while HeatCaller speaks in the co-host's voice.
+- Lines rendered ahead stay in the announcer's voice during a hand-over.
+- Quiet outside the countdown still cuts a flag call that is being said.
+- I'm Back cuts at once, not at the end of a word.
+- Not Now weights are per PC.
+- `HandedOverTonight` and the corrections fault aren't shown to anyone.
+- `WordsPerSecond` hasn't been measured.
+- The replay harness has never run on a real saved race night.
+- Practice and qualifying order by best lap, and the booth doesn't allow for it.
+- The after-the-flag 45 seconds run from the checkered, not from when the last car is in.
+
 ## 14. Lookback (1 Dec 2026, first draft)
 
 - Every file, class and line cited was looked up with `git grep`.
