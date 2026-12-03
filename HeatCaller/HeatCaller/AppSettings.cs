@@ -2632,6 +2632,18 @@ public sealed class AppSettings
     /// </summary>
     public bool CoAnnouncerKeepHeardWords { get; set; }
 
+    /// <summary>
+    /// Answer "HeatCaller, ..." said on the mic (co-announcer plan, phase 3b):
+    /// a question after it is asked, and "HeatCaller, you take it" hands the
+    /// race over. Needs hearing words on.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, Asher: "Start the next phase and move from phase to
+    /// phase without seeking approval"): the on-air throw is for show and
+    /// risks a false wake from the PA, so it is off until the club ticks it.
+    /// </remarks>
+    public bool CoAnnouncerThrowWord { get; set; }
+
     // The last relay settings that were PROVED to work, by a test that
     // came back connected. Kept beside the live ones rather than instead
     // of them: the live ones are what publishing uses and may be

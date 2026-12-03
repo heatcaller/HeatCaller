@@ -882,6 +882,8 @@ What's heard is used as it comes and then dropped. Tick **Keep what's heard unti
 
 Windows' recognition works best with a headset mic or the mixer's aux send. It listens hardest for tonight's drivers' names and a place after them ("Mia into third"); other words are heard less surely, and an unusual name can still be missed.
 
+Tick **Answer "HeatCaller, ..." said on the mic** as well to ask HeatCaller on air, for show. Start with its name and go straight into a question: "HeatCaller, what's the gap to second?" is answered the same way as a typed question (see [Asking HeatCaller](#asking-heatcaller)). "HeatCaller, you take it" hands HeatCaller the race, the same as **You Take It**; to take it back, press **I'm Back** or <kbd>F14</kbd>, because no spoken words do that. The name only counts at the start of what you say and with a question or a hand-over straight after it, so a sponsor read that mentions HeatCaller doesn't set it off. It's off until you tick it, and it needs **Hear what I say (on this PC only)** ticked too.
+
 #### Asking HeatCaller
 
 Type a question in the box at the bottom of the card and press **Ask** (or Enter): "gap to second", "where's Mia", "what's Jake's best lap", "has Tom ever beaten Sam". The answer shows under the box and goes where it may:

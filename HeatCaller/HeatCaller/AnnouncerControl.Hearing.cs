@@ -12,11 +12,15 @@ namespace HeatCaller;
 /// </remarks>
 public sealed partial class AnnouncerControl
 {
+    /// <summary>The last question thrown on the mic, for tests.</summary>
+    internal Task<AskResult>? LastThrow { get; private set; }
+
     /// <summary>The human's words, heard on this PC. Null leaves the row off.</summary>
     internal HumanHearing? Hearing { get; init; }
 
     private readonly CheckBox _chkHearWords = new() { Text = "Hear what I say (on this PC only)", AutoSize = true };
     private readonly CheckBox _chkKeepWords = new() { Text = "Keep what's heard until 6am", AutoSize = true };
+    private readonly CheckBox _chkThrowWord = new() { Text = "Answer \"HeatCaller, ...\" said on the mic", AutoSize = true };
     private readonly Label _lblHearingMark = new() { AutoSize = true, UseMnemonic = false };
     private string _hearingMarkShown = string.Empty;
     private string _hearingNamesKey = string.Empty;
@@ -31,13 +35,16 @@ public sealed partial class AnnouncerControl
 
         _textSize.Wear(_chkHearWords, () => AppTheme.BodyFont);
         _textSize.Wear(_chkKeepWords, () => AppTheme.BodyFont);
+        _textSize.Wear(_chkThrowWord, () => AppTheme.BodyFont);
         _textSize.Wear(_lblHearingMark, () => AppTheme.BodyFont);
         _lblHearingMark.ForeColor = AppTheme.TextMuted;
 
         _chkHearWords.Checked = _settings?.CoAnnouncerHearWords == true;
         _chkKeepWords.Checked = _settings?.CoAnnouncerKeepHeardWords == true;
+        _chkThrowWord.Checked = _settings?.CoAnnouncerThrowWord == true;
         _chkHearWords.CheckedChanged += (_, _) => SaveHearing();
         _chkKeepWords.CheckedChanged += (_, _) => SaveHearing();
+        _chkThrowWord.CheckedChanged += (_, _) => SaveHearing();
         hearing.Heard += words => RunOnUiThread(() =>
         {
             HumanSaid(words);
@@ -47,6 +54,7 @@ public sealed partial class AnnouncerControl
 
         card.Add(_chkHearWords, gapBelow: 0);
         card.Add(_chkKeepWords, gapBelow: 0);
+        card.Add(_chkThrowWord, gapBelow: 0);
         card.Add(_lblHearingMark);
         RefreshHearingMark();
         return _chkHearWords;
@@ -59,10 +67,13 @@ public sealed partial class AnnouncerControl
             return;
         }
 
-        if (settings.CoAnnouncerHearWords != _chkHearWords.Checked || settings.CoAnnouncerKeepHeardWords != _chkKeepWords.Checked)
+        if (settings.CoAnnouncerHearWords != _chkHearWords.Checked
+            || settings.CoAnnouncerKeepHeardWords != _chkKeepWords.Checked
+            || settings.CoAnnouncerThrowWord != _chkThrowWord.Checked)
         {
             settings.CoAnnouncerHearWords = _chkHearWords.Checked;
             settings.CoAnnouncerKeepHeardWords = _chkKeepWords.Checked;
+            settings.CoAnnouncerThrowWord = _chkThrowWord.Checked;
             settings.Save();
         }
 
@@ -123,6 +134,29 @@ public sealed partial class AnnouncerControl
         if (!BoothOn || TalkbackHearing)
         {
             return;
+        }
+
+        // The on-air throw (phase 3b), when ticked: see ThrowWord.
+        if (_settings?.CoAnnouncerThrowWord == true)
+        {
+            var (kind, question) = ThrowWord.Read(words);
+            if (kind == ThrowKind.Question)
+            {
+                LastThrow = AskAsync(question!);
+                return;
+            }
+
+            if (kind == ThrowKind.YouTakeIt)
+            {
+                // Only ever hands over: I'm Back is a press, never a word
+                // the PA could say by accident.
+                if (!_hands.TakenOver)
+                {
+                    PressYouTakeIt();
+                }
+
+                return;
+            }
         }
 
         _booth.FollowRace(_race.SessionGeneration);
