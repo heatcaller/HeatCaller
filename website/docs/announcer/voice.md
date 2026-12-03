@@ -875,12 +875,12 @@ With it on:
 
 - A driver you name counts as named, so the card doesn't hand you a name you said a moment ago.
 - A card you've just said goes. A "not named yet" card goes when you say the name; any other card goes when you say the name and one of its facts ("Tom up into third").
-- If you give a driver a place the order doesn't back ("Tom into second" with Tom in 3rd), the card and the earpiece say so: "TOM - not 2nd - 3rd". It's only ever for you. **Say It** is off on that card, and HeatCaller never corrects you to the room. It goes as soon as what you said is true.
+- If you give a driver a place the order doesn't back ("Tom into second" with Tom in 3rd), HeatCaller waits until that car next crosses the line, because you may have seen a pass before the timing has. If it's still not where you said, the card and the earpiece say so: "TOM - not 2nd - 3rd". It's only ever for you. **Say It** is off on that card, and HeatCaller never corrects you to the room. It goes as soon as what you said is true.
 - After the flag, saying the winner's name hands you the after-the-flag card straight away, instead of 5 seconds after the leader crosses the line.
 
-What's heard is used as it comes and then dropped. Tick **Keep what's heard until 6am** to keep the night's words on this PC until the race night ends at 6am; they're never saved to a file or sent anywhere. Either way, the line under the ticks says HeatCaller is hearing words: "Words heard stay on this PC and aren't kept." or "Words heard stay on this PC, kept until 6am."
+What's heard is used as it comes and then dropped. Tick **Keep what's heard until 6am** to keep the night's words on this PC until the race night ends at 6am; they're never saved to a file or sent anywhere, and the last thing heard shows under the ticks. Either way, the line under the ticks says HeatCaller is hearing words: "Words heard stay on this PC and aren't kept." or "Words heard stay on this PC, kept until 6am."
 
-Windows' recognition works best with a headset mic or the mixer's aux send. It listens for tonight's drivers' names, but an unusual name can still be missed.
+Windows' recognition works best with a headset mic or the mixer's aux send. It listens hardest for tonight's drivers' names and a place after them ("Mia into third"); other words are heard less surely, and an unusual name can still be missed.
 
 !!! tip "A three-button pad"
     A cheap USB macro pad or foot switch can be set to send <kbd>F13</kbd> and <kbd>F14</kbd>, which no keyboard sends by accident. They work on any page of the main window as well as on the Announcer screen, but not while a dialog is open. They don't work while the laptop is locked with **Desk View...**.

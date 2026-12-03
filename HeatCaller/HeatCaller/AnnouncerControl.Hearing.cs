@@ -38,7 +38,11 @@ public sealed partial class AnnouncerControl
         _chkKeepWords.Checked = _settings?.CoAnnouncerKeepHeardWords == true;
         _chkHearWords.CheckedChanged += (_, _) => SaveHearing();
         _chkKeepWords.CheckedChanged += (_, _) => SaveHearing();
-        hearing.Heard += words => RunOnUiThread(() => HumanSaid(words));
+        hearing.Heard += words => RunOnUiThread(() =>
+        {
+            HumanSaid(words);
+            RefreshHearingMark();
+        });
         mic.StateChanged += () => RunOnUiThread(RefreshHearingMark);
 
         card.Add(_chkHearWords, gapBelow: 0);
@@ -73,6 +77,8 @@ public sealed partial class AnnouncerControl
     {
         { Problem: { } problem } => problem,
         { On: true } when Mic is not { Listening: true } => "Pick a mic above to hear words.",
+        // Kept words are shown, the last of them, so keeping them is something you can see.
+        { On: true, KeepForTheNight: true, KeptTonight: [.., var last] } => $"{HeardWords.ListeningMark(true)} Last heard: \"{last.Words}\"",
         { On: true } h => HeardWords.ListeningMark(h.KeepForTheNight),
         _ => string.Empty,
     };
@@ -120,7 +126,7 @@ public sealed partial class AnnouncerControl
 
         _booth.FollowRace(_race.SessionGeneration);
         var field = RacingField(_race.GetOrderedStandings())
-            .Select((s, i) => new HeardCar(s.TransponderId, NameFor(s.TransponderId), i + 1))
+            .Select((s, i) => new HeardCar(s.TransponderId, NameFor(s.TransponderId), i + 1, s.Laps))
             .ToList();
         var finished = _race.State == RaceState.Finished || (_race.State == RaceState.Racing && _race.Flag == FlagState.Checkered);
 

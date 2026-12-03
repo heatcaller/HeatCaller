@@ -193,7 +193,25 @@ internal sealed class WindowsTranscriber : ITranscriber
 
         try
         {
-            var grammar = new Grammar(new GrammarBuilder(new Choices(words.ToArray())) { Culture = _engine.RecognizerInfo.Culture }) { Weight = 1.0f };
+            // WHY (2 Dec 2026, review of phase 2b): a plain list of names only
+            // matches an utterance that is one name and nothing else, so a
+            // name inside a sentence fell to dictation, which doesn't know
+            // unusual names. This matches a name anywhere in what is said,
+            // with the call after it when there is one: "... Tom into third ...".
+            var culture = _engine.RecognizerInfo.Culture;
+            var call = new GrammarBuilder { Culture = culture };
+            call.Append(new GrammarBuilder(new Choices(HeardWords.LinkWords.ToArray())), 0, 2);
+            call.Append(new Choices(HeardWords.CallWords.ToArray()));
+
+            var anything = new GrammarBuilder { Culture = culture };
+            anything.AppendWildcard();
+
+            var builder = new GrammarBuilder { Culture = culture };
+            builder.Append(anything, 0, 1);
+            builder.Append(new Choices(words.ToArray()));
+            builder.Append(call, 0, 1);
+            builder.Append(anything, 0, 1);
+            var grammar = new Grammar(builder) { Weight = 1.0f, Name = "tonight's names" };
             if (_names is not null)
             {
                 _engine.UnloadGrammar(_names);
