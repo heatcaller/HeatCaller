@@ -53,15 +53,17 @@ describe("the brain on Haiku 5.5", () => {
     }
   });
 
-  it("sends Haiku 5.5 no temperature, at low effort, with room for thinking", () => {
+  it("sends Haiku 5.5 no temperature and no thinking, with the line's own token cap", () => {
     const body = anthropicRequest("claude-haiku-5-5", "The announcer's rules.", "The facts.", 200, 0.7);
 
     assert.equal("temperature" in body, false);
     assert.equal("top_p" in body, false);
     assert.equal("top_k" in body, false);
-    assert.equal("thinking" in body, false);
-    assert.deepEqual(body.output_config, { effort: "low" });
-    assert.equal(body.max_tokens, 200 + BRAIN_THINKING_ROOM);
+    // WHY (3 Dec 2026, timing on Haiku 5.5): thinking made the long pieces 2.4-3.8 s; off, about 1 s.
+    assert.deepEqual(body.thinking, { type: "disabled" });
+    assert.equal("output_config" in body, false);
+    assert.equal(body.max_tokens, 200);
+    assert.notEqual(body.max_tokens, 200 + BRAIN_THINKING_ROOM);
     assert.equal(body.system, "The announcer's rules.");
     assert.deepEqual(body.messages, [{ role: "user", content: "The facts." }]);
   });
@@ -98,7 +100,7 @@ describe("the brain on Haiku 5.5", () => {
 
     assert.equal(seen.body?.model, "claude-haiku-5-5");
     assert.equal("temperature" in (seen.body ?? {}), false);
-    assert.deepEqual(seen.body?.output_config, { effort: "low" });
+    assert.deepEqual(seen.body?.thinking, { type: "disabled" });
   });
 
   it("reads the line past any thinking block at the front", async () => {
