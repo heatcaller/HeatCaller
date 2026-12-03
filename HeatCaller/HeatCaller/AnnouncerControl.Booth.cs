@@ -22,9 +22,9 @@ public sealed partial class AnnouncerControl
     internal Func<IReadOnlyList<UpcomingRace>>? NextRaces { get; init; }
 
     /// <summary>
-    /// Says a line to the room; false when it was not sent. Null leaves Say
-    /// It off. Wired to the announcer's voice now; the co-announcer's own
-    /// voice comes in step 5.
+    /// Says a line to the room as HeatCaller, in the co-host's voice and a
+    /// calmer delivery (MainForm.SayCoAnnouncerLine); false when it was not
+    /// sent. Null leaves Say It and the room lines off.
     /// </summary>
     internal Func<string, bool>? SayToRoom { get; init; }
 
@@ -34,6 +34,11 @@ public sealed partial class AnnouncerControl
     private readonly Label _lblBoothSmall = new() { AutoSize = true, UseMnemonic = false };
     private readonly Button _btnSayIt = new() { Text = "Say It" };
     private readonly Button _btnNotNow = new() { Text = "Not Now" };
+    private readonly CheckBox _chkBoothRoom = new() { Text = "HeatCaller talks to the room", AutoSize = true };
+
+    // When the PA last went quiet, as ticks (UTC); 0 while something is
+    // being said. Written by SpeakingChanged, which can fire off the UI thread.
+    private long _paQuietSinceTicks = DateTime.UtcNow.Ticks;
     private Section? _boothCard;
     private BoothCardView? _boothView;
     private DateTime _boothNight = DateTime.MinValue;
@@ -66,10 +71,27 @@ public sealed partial class AnnouncerControl
         _btnSayIt.Click += (_, _) => SayBoothCard();
         _btnNotNow.Click += (_, _) => PutBoothCardAway();
 
+        // HeatCaller's own lines to the room, off until the club turns them
+        // on (step 5). Say It works either way: the human pressed it.
+        _chkBoothRoom.Checked = _settings?.CoAnnouncerTalksToRoom == true;
+        _textSize.Wear(_chkBoothRoom, () => AppTheme.BodyFont);
+        _chkBoothRoom.CheckedChanged += (_, _) =>
+        {
+            if (_settings is { } settings && settings.CoAnnouncerTalksToRoom != _chkBoothRoom.Checked)
+            {
+                settings.CoAnnouncerTalksToRoom = _chkBoothRoom.Checked;
+                settings.Save();
+            }
+        };
+
+        _announcer.SpeakingChanged += speaking =>
+            Interlocked.Exchange(ref _paQuietSinceTicks, speaking ? 0 : DateTime.UtcNow.Ticks);
+
         card.Add(_lblBoothHeading, gapBelow: UiLayout.HeadingGap);
         card.Add(_lblBoothBig, gapBelow: 0);
         card.Add(_lblBoothSmall);
-        card.Add(new ButtonBar().With(_btnSayIt, _btnNotNow), gapBelow: 0);
+        card.Add(new ButtonBar().With(_btnSayIt, _btnNotNow));
+        card.Add(_chkBoothRoom, gapBelow: 0);
         card.Visible = false;
 
         _boothCard = card;
@@ -162,6 +184,7 @@ public sealed partial class AnnouncerControl
         }
 
         ShowBooth(view, role);
+        MaybeTalkToTheRoom(role, field, nowUtc);
     }
 
     /// <summary>The drivers the brief or the after-the-flag card is about.</summary>
@@ -247,6 +270,7 @@ public sealed partial class AnnouncerControl
     private void ShowBooth(BoothCardView view, BoothRole role)
     {
         _boothView = view;
+        _boothRole = role;
 
         // Say It only while the room may hear the co-announcer at all, and
         // only a line short enough for this part of the race.
@@ -275,6 +299,91 @@ public sealed partial class AnnouncerControl
         }
     }
 
+    /// <summary>The part of the race the card was last worked out for.</summary>
+    private BoothRole _boothRole;
+
+    /// <summary>
+    /// A line to the room as HeatCaller: the first of the night says who it
+    /// is ("HeatCaller here."), when that still fits the part of the race.
+    /// </summary>
+    private bool SayAsHeatCaller(string line, TimeSpan limit)
+    {
+        if (SayToRoom is not { } say)
+        {
+            return false;
+        }
+
+        var introduced = BoothRoomLines.Introduce(line, _booth.IntroducedTonight);
+        var text = StatWords.Fits(introduced, limit) ? introduced : line;
+
+        if (!say(text))
+        {
+            return false;
+        }
+
+        _booth.IntroducedTonight |= !ReferenceEquals(text, line);
+        _booth.LastRoomLineUtc = DateTime.UtcNow;
+        return true;
+    }
+
+    /// <summary>
+    /// HeatCaller's own line to the room, with the switch on: a number in a
+    /// pause mid-race, the framing line and the moment down the order after
+    /// the flag. Never a line naming a driver nobody has checked by ear, never
+    /// a line the booth rules keep out, never over anyone else.
+    /// </summary>
+    private void MaybeTalkToTheRoom(BoothRole role, IReadOnlyList<RacerStanding> field, DateTime nowUtc)
+    {
+        var quietTicks = Interlocked.Read(ref _paQuietSinceTicks);
+        DateTime? quietSince = quietTicks > 0 ? new DateTime(quietTicks, DateTimeKind.Utc) : null;
+
+        if (!BoothRoomLines.MaySpeak(_settings?.CoAnnouncerTalksToRoom == true && SayToRoom is not null,
+                role, ShowFloor.Busy, quietSince, _booth.LastRoomLineUtc, nowUtc))
+        {
+            return;
+        }
+
+        (string Key, string Line)? next;
+        IReadOnlyList<string> drivers;
+
+        if (role.Room == RoomRole.FramingThenDownTheOrder)
+        {
+            next = BoothRoomLines.AfterTheFlag(_boothLines, _booth.RoomSaid, role);
+            drivers = _boothGrid;
+        }
+        else
+        {
+            var order = field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
+                i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
+            (string, long)? fastest = _race.RaceFastestLapMs > 0 && !string.IsNullOrWhiteSpace(_race.RaceFastestLapTransponder)
+                                      && !Ghosts.IsGhost(_race.RaceFastestLapTransponder)
+                ? (_race.RaceFastestLapTransponder, _race.RaceFastestLapMs)
+                : null;
+            next = BoothRoomLines.InThePause(role, order, NameFor, fastest, _booth.RoomSaid);
+            drivers = order.Select(c => c.Transponder).ToList();
+        }
+
+        if (next is not { } said
+            || !BoothLineRules.MayUse(said.Line, JuniorIn(drivers))
+            || (Ear is { } ear && BoothCard.NamesNotChecked(said.Line, drivers.Select(t => (t, NameFor(t))),
+                t => NameChecks.IsHeardRight(_profiles.Get(t), ear)).Count > 0))
+        {
+            return;
+        }
+
+        // Kept as said even when it was refused, so a line that can't go out
+        // isn't offered again every half second.
+        _booth.RoomSaid.Add(said.Key);
+
+        if (SayAsHeatCaller(said.Line, role.RoomLineLimit)
+            && _boothLines.FirstOrDefault(l => l.Long == said.Line) is { } onCard)
+        {
+            // Said by HeatCaller: off the card, so Say It can't say it twice.
+            _booth.UsedTonight.Add(LineKey(onCard));
+            _boothLines.Remove(onCard);
+        }
+    }
+
     private static void SetText(Label label, string text)
     {
         if (!string.Equals(label.Text, text, StringComparison.Ordinal))
@@ -286,12 +395,12 @@ public sealed partial class AnnouncerControl
     /// <summary>Say It: the card's line to the room, then the card is used.</summary>
     internal void SayBoothCard()
     {
-        if (_boothView?.SayIt is not { } line || SayToRoom is not { } say || !_btnSayIt.Enabled)
+        if (_boothView?.SayIt is not { } line || SayToRoom is null || !_btnSayIt.Enabled)
         {
             return;
         }
 
-        if (!say(line))
+        if (!SayAsHeatCaller(line, _boothRole.RoomLineLimit))
         {
             return;
         }
@@ -368,6 +477,9 @@ public sealed partial class AnnouncerControl
 
     /// <summary>What the card shows now - for the tests.</summary>
     internal BoothCardView? BoothCardShown => _boothShown ? _boothView : null;
+
+    /// <summary>Whether "HeatCaller talks to the room" is ticked - for the tests.</summary>
+    internal bool BoothTalksToRoomTicked => _chkBoothRoom.Checked;
 
     /// <summary>The booth's memory - for the tests.</summary>
     internal BoothLive Booth => _booth;

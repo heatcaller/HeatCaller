@@ -2562,6 +2562,19 @@ public sealed class AppSettings
     /// </remarks>
     public Dictionary<string, double> CoAnnouncerNotNowWeights { get; set; } = new();
 
+    /// <summary>
+    /// "HeatCaller talks to the room", on the Announcer window's co-announcer
+    /// card: HeatCaller says a number in the pauses mid-race and frames the
+    /// result after the flag, in the co-host's voice. Off by default.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, Asher: "proceed from step to step"; co-announcer plan
+    /// step 5): a second voice in the room is the club's choice, not
+    /// something an update turns on. Say It on the card works either way,
+    /// because the human pressed it. The finish call is never HeatCaller's.
+    /// </remarks>
+    public bool CoAnnouncerTalksToRoom { get; set; }
+
     // The last relay settings that were PROVED to work, by a test that
     // came back connected. Kept beside the live ones rather than instead
     // of them: the live ones are what publishing uses and may be
