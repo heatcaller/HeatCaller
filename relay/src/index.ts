@@ -2,6 +2,7 @@ import { lchown, lstat, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { anthropicWriter, BrainService } from "./brain.js";
+import { anthropicPicker } from "./ask.js";
 import { loadConfig, redirectOriginFrom } from "./config.js";
 import { mint } from "./mint.js";
 import { Relay } from "./server.js";
@@ -151,6 +152,8 @@ async function serve(): Promise<number> {
           config: config.brain,
           dataDir: config.dataDir,
           write: brainKey.length > 0 ? anthropicWriter(brainKey, config.brain.model) : undefined,
+          // The announcer's questions (co-announcer plan, phase 3 step 3).
+          pick: brainKey.length > 0 ? anthropicPicker(brainKey, config.brain.model) : undefined,
           log: (line) => console.log(line),
         });
 

@@ -88,6 +88,7 @@ import { garagePage } from "./garagepage.js";
 import { DEFAULT_LOOK, lookFrom, type Look } from "./site.js";
 import { sunIcon, sunSmallIcon } from "./sun.js";
 import { BRAIN_LONG_WORDS_CEILING, BRAIN_PLAN_OFF, type BrainService } from "./brain.js";
+import { readAskBody } from "./ask.js";
 import { LapVoiceLibrary } from "./lapvoice.js";
 import { STREAM_FORMAT, VOICE_PLAN_OFF, type MeterUsage, type VoicePlan, type VoiceService } from "./voice.js";
 import { isMeterName, type TopUpRequests } from "./topuprequests.js";
@@ -3477,6 +3478,12 @@ export class Relay {
       return;
     }
 
+    // The announcer's question, first leg: which lookups answer it (ask.ts).
+    if (method === "POST" && rest.length === 2 && rest[0] === "brain" && rest[1] === "ask") {
+      await this.brainAsk(request, response, club);
+      return;
+    }
+
     // How much of each monthly allowance this club has used, and asking for
     // more - the laptop with its token, the manager's phone with its pass.
     // Read only: nothing here spends a line or a character.
@@ -5477,6 +5484,80 @@ export class Relay {
       allowance: result.usage.allowance,
       resetsAt: result.usage.resetsAt,
     });
+  }
+
+  /**
+   * The announcer's question, first leg (co-announcer plan, phase 3 step
+   * 3): the lookups that answer it, checked. The question and the names are
+   * never kept or logged; the usage log keeps counts and tokens only.
+   */
+  private async brainAsk(request: IncomingMessage, response: ServerResponse, club: string): Promise<void> {
+    const who = this.authorise(request, club);
+
+    if (who === "no-token") {
+      sendJson(response, 401, { ok: false, error: "A publish token is required." });
+      return;
+    }
+
+    if (who === "wrong-club") {
+      this.log(`[relay] refused: a token asked "${club}" a question, which is not its club.`);
+      sendJson(response, 403, { ok: false, error: "That token does not belong to this club." });
+      return;
+    }
+
+    const whoFrom = `${club}|${clientAddress(request)}`;
+
+    if (this.voiceTraffic.blocked(whoFrom)) {
+      sendJson(response, 429, { ok: false, error: "Too many questions at once. Wait a moment and try again." });
+      return;
+    }
+
+    this.voiceTraffic.hit(whoFrom);
+
+    const body = await readBody(request, response, 8 * 1024);
+
+    if (body === "too-big" || body === "unreadable" || !isPlainObject(body)) {
+      sendJson(response, 400, { ok: false, error: "That request could not be read." });
+      return;
+    }
+
+    const asked = readAskBody(body);
+
+    if (typeof asked === "string") {
+      sendJson(response, 400, { ok: false, refusal: "text", error: asked });
+      return;
+    }
+
+    if (this.brain === undefined) {
+      sendJson(response, 503, { ok: false, refusal: "off", error: "The commentary brain isn't switched on for this relay." });
+      return;
+    }
+
+    const started = Date.now();
+    const result = await this.brain.ask(club, who.brain ?? BRAIN_PLAN_OFF, asked.question, asked.names);
+
+    void this.usageLog?.record({
+      at: this.now().toISOString(),
+      club,
+      meter: "commentary",
+      kind: "ask",
+      units: 0,
+      outcome: result.ok ? "ok" : result.fromModel === true ? "upstream" : result.refusal,
+      ms: Date.now() - started,
+      model: this.brain.model,
+      ...(result.ok && result.picked.inputTokens !== undefined && result.picked.outputTokens !== undefined
+        ? { in: result.picked.inputTokens, out: result.picked.outputTokens }
+        : {}),
+    });
+
+    if (!result.ok) {
+      sendJson(response, result.status, { ok: false, refusal: result.refusal, error: result.message });
+      return;
+    }
+
+    sendJson(response, 200, result.picked.kind === "picks"
+      ? { ok: true, picks: result.picked.picks }
+      : { ok: true, picks: [], cantAnswer: true });
   }
 
   /**

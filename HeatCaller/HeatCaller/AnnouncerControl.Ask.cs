@@ -22,8 +22,8 @@ public sealed partial class AnnouncerControl
     private readonly Label _lblAskAnswer = new() { AutoSize = true, UseMnemonic = false };
     private AskMemory? _askMemory;
 
-    /// <summary>Asks the brain a question the fixed answers don't cover; null when there is no brain to ask (step 3).</summary>
-    internal Func<string, AskRace, IReadOnlyList<AskEntry>, CancellationToken, Task<string?>>? AskTheBrain { get; init; }
+    /// <summary>Asks the brain a question the fixed answers don't cover (AskBrain's two legs); null when there is no brain to ask.</summary>
+    internal Func<string, AskRace, IReadOnlyList<AskEntry>, CancellationToken, Task<AskBrainAnswer>>? AskTheBrain { get; init; }
 
     /// <summary>The last answer and where it went, for tests.</summary>
     internal AskResult? LastAsk { get; private set; }
@@ -77,7 +77,7 @@ public sealed partial class AnnouncerControl
             _askMemory = AskMemory.Of(answer, nowUtc);
         }
 
-        result = Deliver(result, race, earReady);
+        result = Deliver(result, entries, earReady);
         LastAsk = result;
         _txtAsk.Clear();
         return result;
@@ -93,13 +93,34 @@ public sealed partial class AnnouncerControl
             return new AskResult(AskFailures.BasicsOffline, Private(), null);
         }
 
+        // WHY (2 Dec 2026, Asher: "juniors use but can be turned off"; the
+        // children's privacy plan): with "Offline voices for juniors" on, no
+        // junior's name goes to the relay. A question that names one is
+        // answered as the basics only; any other has the juniors taken out
+        // of the names and the race before it leaves this PC.
+        if (_settings.OfflineVoicesForJuniors)
+        {
+            bool IsJunior(string transponder) => _profiles.Get(transponder)?.IsJunior == true;
+            if (AskBrain.NamesAJunior(question, entries.Where(e => IsJunior(e.Transponder)).Select(e => e.Name)))
+            {
+                return new AskResult(AskFailures.BasicsOffline, Private(), null);
+            }
+
+            (race, entries) = AskBrain.WithoutJuniors(race, entries, IsJunior);
+        }
+
         try
         {
             using var cancel = new CancellationTokenSource(AskTiming.BrainLimit);
-            var line = await brain(question, race, entries, cancel.Token);
-            return string.IsNullOrWhiteSpace(line)
-                ? new AskResult(AskFailures.DontKnowThat, Private(), null)
-                : new AskResult(line.Trim(), AskChain.To(_boothRole.Room, earReady, askedForEar: false), null);
+            var answer = await brain(question, race, entries, cancel.Token);
+
+            // WHY (2 Dec 2026, Asher: "Start the next phase and move from phase
+            // to phase without seeking approval"): a brain line with a figure
+            // or a name the lookups didn't find never reaches the room; the
+            // announcer still gets it privately, to judge for themselves.
+            return answer.Failed || string.IsNullOrWhiteSpace(answer.Line)
+                ? new AskResult(answer.Failed ? answer.Line : AskFailures.DontKnowThat, Private(), null)
+                : new AskResult(answer.Line.Trim(), answer.RoomSafe ? AskChain.To(_boothRole.Room, earReady, askedForEar: false) : Private(), null);
         }
         catch (Exception)
         {
@@ -111,7 +132,7 @@ public sealed partial class AnnouncerControl
     /// Sends an answer where it goes. A room answer that any room check
     /// refuses goes to the ear or the card instead, never nowhere.
     /// </summary>
-    private AskResult Deliver(AskResult result, AskRace? race, bool earReady)
+    private AskResult Deliver(AskResult result, IReadOnlyList<AskEntry> entries, bool earReady)
     {
         var line = result.Line;
         if (string.IsNullOrWhiteSpace(line))
@@ -122,7 +143,9 @@ public sealed partial class AnnouncerControl
         var to = result.To;
         if (to == AskTo.Room)
         {
-            var drivers = race?.Order.Select(c => c.Transponder).ToList() ?? new List<string>();
+            // Every driver tonight, not just the race on track: a brain line
+            // may name someone from the next grid or a head-to-head.
+            var drivers = entries.Select(e => e.Transponder).ToList();
             var notChecked = Ear is { } nameEar
                 ? BoothCard.NamesNotChecked(line, drivers.Select(t => (t, NameFor(t))), t => NameChecks.IsHeardRight(_profiles.Get(t), nameEar)).Count
                 : 0;
@@ -188,7 +211,8 @@ public sealed partial class AnnouncerControl
 internal static class AskTiming
 {
     /// <summary>The longest the brain is waited for before saying it can't be reached.</summary>
-    public static readonly TimeSpan BrainLimit = TimeSpan.FromSeconds(6);
+    /// <remarks>Room for AskBrain's two legs of four seconds each; each leg also stops itself.</remarks>
+    public static readonly TimeSpan BrainLimit = TimeSpan.FromSeconds(9);
 
     /// <summary>An asked answer to the room is one short sentence.</summary>
     public static readonly TimeSpan RoomLimit = TimeSpan.FromSeconds(6);

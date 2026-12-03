@@ -1,0 +1,270 @@
+using HeatCaller;
+using Xunit;
+
+namespace HeatCaller.Tests;
+
+/// <summary>
+/// Asking HeatCaller a question the fixed answers don't cover (co-announcer
+/// plan, phase 3 step 3).
+/// </summary>
+/// <remarks>
+/// WHY (2 Dec 2026, Asher: "Start the next phase and move from phase to phase
+/// without seeking approval"): the relay's model only picks lookups; this PC
+/// works out every figure; and a line with a figure or a name the lookups
+/// didn't find never reaches the room. These pin each of those, and that a
+/// relay that is off, down or slow is said plainly rather than guessed past.
+/// </remarks>
+public class AskBrainTests
+{
+    private static readonly AskRace Race = new(
+        new[]
+        {
+            new AskCar("t1", "Jake Lee", 1, null, 14_210),
+            new AskCar("t2", "Mia Torres", 2, 1_500, 14_330),
+            new AskCar("t3", "Lily Chen", 3, 2_300, 14_900),
+            new AskCar("t4", "Tom Hart", 4, null, null),
+        },
+        TimeSpan.FromSeconds(95),
+        null);
+
+    private static readonly AskEntry[] Entries =
+    {
+        new("t1", "Jake Lee", null, true),
+        new("t2", "Mia Torres", null, true),
+        new("t3", "Lily Chen", null, true),
+        new("t4", "Tom Hart", null, true),
+        new("t5", "Sam Ray", null, false),
+    };
+
+    private static readonly IReadOnlyList<SessionRecord> NoHistory = Array.Empty<SessionRecord>();
+
+    private static Func<string, IReadOnlyList<string>, CancellationToken, Task<AskPicked>> Picks(params AskPick[] picks) =>
+        (_, _, _) => Task.FromResult(new AskPicked(AskPickOutcome.Picks, picks));
+
+    private static Func<string, IReadOnlyList<string>, CancellationToken, Task<AskPicked>> Says(AskPickOutcome outcome) =>
+        (_, _, _) => Task.FromResult(AskPicked.Of(outcome));
+
+    private static Func<string, string, CancellationToken, Task<string?>> Writes(string? line, List<string>? seen = null) =>
+        (_, user, _) =>
+        {
+            seen?.Add(user);
+            return Task.FromResult(line);
+        };
+
+    private static AskBrainAnswer Ask(
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<AskPicked>> pick,
+        Func<string, string, CancellationToken, Task<string?>> write,
+        IReadOnlyList<SessionRecord>? history = null) =>
+        AskBrain.AnswerAsync("how far back is Mia", Race, Entries, history ?? NoHistory, pick, write, CancellationToken.None)
+            .GetAwaiter().GetResult();
+
+    private static SessionRecord Finished(int day, params string[] order) => new()
+    {
+        SessionType = RaceSessionType.Race,
+        StartedAtUtc = new DateTime(2026, 11, day, 20, 0, 0, DateTimeKind.Utc),
+        TrackLayoutName = "Club layout",
+        Results = order.Select((t, i) => new SessionResultEntry { Position = i + 1, Transponder = t }).ToList(),
+    };
+
+    // ---- What the relay said ---------------------------------------------
+
+    [Fact]
+    public void A_relay_with_no_brain_on_the_plan_answers_the_basics_only()
+    {
+        var answer = Ask(Says(AskPickOutcome.NotOn), Writes("never asked"));
+
+        Assert.True(answer.Failed);
+        Assert.Equal(AskFailures.BasicsOffline, answer.Line);
+    }
+
+    [Fact]
+    public void A_relay_that_fails_or_throws_says_it_can_not_be_reached()
+    {
+        Assert.Equal(AskFailures.CantReachTheVoiceService, Ask(Says(AskPickOutcome.Failed), Writes("x")).Line);
+        Assert.Equal(AskFailures.CantReachTheVoiceService, Ask((_, _, _) => throw new HttpRequestException("down"), Writes("x")).Line);
+    }
+
+    [Fact]
+    public void A_question_no_lookup_answers_is_I_do_not_know_that_one()
+    {
+        var answer = Ask(Says(AskPickOutcome.CantAnswer), Writes("never asked"));
+
+        Assert.True(answer.Failed);
+        Assert.Equal(AskFailures.DontKnowThat, answer.Line);
+    }
+
+    [Fact]
+    public void A_first_leg_slower_than_its_limit_is_cut_short_not_waited_for()
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var answer = Ask(async (_, _, ct) => { await Task.Delay(Timeout.Infinite, ct); return AskPicked.Of(AskPickOutcome.Picks); }, Writes("x"));
+
+        Assert.Equal(AskFailures.CantReachTheVoiceService, answer.Line);
+        Assert.True(watch.Elapsed < AskBrain.LegLimit + TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public void The_names_sent_are_tonights_drivers_and_nothing_about_the_race()
+    {
+        IReadOnlyList<string>? sent = null;
+        Ask((_, names, _) => { sent = names; return Task.FromResult(AskPicked.Of(AskPickOutcome.CantAnswer)); }, Writes("x"));
+
+        Assert.Equal(new[] { "Jake Lee", "Mia Torres", "Lily Chen", "Tom Hart", "Sam Ray" }, sent);
+    }
+
+    // ---- The line and its checks -------------------------------------------
+
+    [Fact]
+    public void A_line_whose_figures_are_all_in_the_facts_may_go_to_the_room()
+    {
+        var seen = new List<string>();
+        var answer = Ask(Picks(new AskPick("where_is", "Mia Torres")), Writes("Mia Torres is 2nd, 1.5 seconds behind Jake Lee.", seen));
+
+        Assert.False(answer.Failed);
+        Assert.True(answer.RoomSafe);
+        Assert.Contains("1.5 seconds behind Jake Lee", Assert.Single(seen));
+    }
+
+    [Fact]
+    public void A_line_with_a_figure_the_lookups_did_not_find_stays_out_of_the_room()
+    {
+        var answer = Ask(Picks(new AskPick("where_is", "Mia Torres")), Writes("Mia Torres is 2nd, 3.8 seconds behind Jake Lee."));
+
+        Assert.False(answer.Failed);
+        Assert.False(answer.RoomSafe);
+    }
+
+    [Fact]
+    public void A_line_naming_a_driver_the_lookups_did_not_find_stays_out_of_the_room()
+    {
+        var answer = Ask(Picks(new AskPick("where_is", "Mia Torres")), Writes("Mia Torres is 2nd, chasing Lily Chen."));
+
+        Assert.False(answer.RoomSafe);
+        Assert.Equal("Lily Chen", AskBrain.UnknownName("Mia is chasing Lily.", "Mia Torres is 2nd.", Entries.Select(e => e.Name)));
+    }
+
+    [Fact]
+    public void A_model_that_says_it_does_not_know_is_I_do_not_know_that_one()
+    {
+        Assert.Equal(AskFailures.DontKnowThat, Ask(Picks(new AskPick("race_state")), Writes("I don't know that one.")).Line);
+    }
+
+    [Fact]
+    public void A_second_leg_that_writes_nothing_says_it_can_not_be_reached()
+    {
+        Assert.Equal(AskFailures.CantReachTheVoiceService, Ask(Picks(new AskPick("race_state")), Writes(null)).Line);
+    }
+
+    // ---- The lookups ------------------------------------------------------
+
+    [Fact]
+    public void Where_is_gives_the_place_and_the_gap_to_the_car_ahead()
+    {
+        var facts = AskBrain.Facts(new[] { new AskPick("where_is", "Mia Torres") }, Race, Entries, NoHistory);
+
+        Assert.StartsWith("Mia Torres is 2nd, 1.5 seconds behind Jake Lee", facts);
+    }
+
+    [Fact]
+    public void The_gap_between_two_drivers_adds_up_the_cars_between_them()
+    {
+        var facts = AskBrain.Facts(new[] { new AskPick("gap_between", "Lily Chen", "Jake Lee") }, Race, Entries, NoHistory);
+
+        Assert.StartsWith("Lily Chen (3rd) is 3.8 seconds behind Jake Lee (1st)", facts);
+    }
+
+    [Fact]
+    public void A_driver_a_lap_or_more_down_is_said_as_that_not_as_a_gap()
+    {
+        var facts = AskBrain.Facts(new[] { new AskPick("gap_between", "Jake Lee", "Tom Hart") }, Race, Entries, NoHistory);
+
+        Assert.Equal("Tom Hart is a lap or more behind Jake Lee.", facts);
+    }
+
+    [Fact]
+    public void Who_is_at_a_place_nobody_holds_says_how_many_cars_there_are()
+    {
+        var facts = AskBrain.Facts(new[] { new AskPick("who_is_at", Place: 9) }, Race, Entries, NoHistory);
+
+        Assert.Equal("Nobody is in place 9; there are 4 cars.", facts);
+    }
+
+    [Fact]
+    public void The_race_as_a_whole_gives_the_leader_the_time_left_and_the_fastest_lap()
+    {
+        var facts = AskBrain.Facts(new[] { new AskPick("race_state") }, Race, Entries, NoHistory);
+
+        Assert.Contains("Jake Lee leads.", facts);
+        Assert.Contains("Time left: 1 minutes 35 seconds.", facts);
+        Assert.Contains("Fastest lap so far: Jake Lee, 14.210 seconds", facts);
+    }
+
+    [Fact]
+    public void A_head_to_head_counts_the_clubs_saved_races_with_both_in()
+    {
+        var history = new[]
+        {
+            Finished(1, "t2", "t1"),
+            Finished(8, "t1", "t2"),
+            Finished(15, "t2", "t3", "t1"),
+            Finished(22, "t3", "t5"),
+        };
+
+        var facts = AskBrain.Facts(new[] { new AskPick("head_to_head", "Mia Torres", "Jake Lee") }, Race, Entries, history);
+
+        Assert.Equal("Mia Torres and Jake Lee have raced each other 3 times; Mia Torres finished ahead 2 times and Jake Lee 1 times.", facts);
+    }
+
+    [Fact]
+    public void A_lookup_about_a_driver_not_in_the_race_says_so_and_never_guesses()
+    {
+        var facts = AskBrain.Facts(new[] { new AskPick("where_is", "Sam Ray"), new AskPick("best_lap", "Sam Ray") }, Race, Entries, NoHistory);
+
+        Assert.Equal("Sam Ray isn't in the race on track.", facts);
+    }
+
+    // ---- Juniors ------------------------------------------------------------
+
+    [Fact]
+    public void With_juniors_kept_on_this_PC_no_junior_name_is_sent()
+    {
+        var (race, entries) = AskBrain.WithoutJuniors(Race, Entries, t => t == "t2");
+
+        Assert.DoesNotContain(entries, e => e.Name == "Mia Torres");
+        Assert.Equal(AskBrain.JuniorStandIn, race.Order[1].Name);
+        Assert.Equal(2, race.Order[1].Place);
+        Assert.DoesNotContain("Mia", AskBrain.Facts(new[] { new AskPick("race_state"), new AskPick("where_is", "Lily Chen") }, race, entries, NoHistory));
+    }
+
+    [Theory]
+    [InlineData("how far back is Mia", true)]
+    [InlineData("where's mia torres", true)]
+    [InlineData("where's Jake", false)]
+    [InlineData("how's Miami going", false)]
+    public void A_question_naming_a_junior_is_told_apart_by_whole_words(string question, bool names) =>
+        Assert.Equal(names, AskBrain.NamesAJunior(question, new[] { "Mia Torres" }));
+
+    // ---- Reading the relay ------------------------------------------------
+
+    [Fact]
+    public void The_relays_picks_are_read_with_their_drivers_and_places()
+    {
+        var picked = RelayCommentaryClient.ReadAskAnswer(200, """{"ok":true,"picks":[{"tool":"gap_between","args":{"driver_a":"Mia Torres","driver_b":"Jake Lee"}},{"tool":"who_is_at","args":{"place":3}}]}""");
+
+        Assert.Equal(AskPickOutcome.Picks, picked.Outcome);
+        Assert.Equal(new AskPick("gap_between", "Mia Torres", "Jake Lee"), picked.Picks[0]);
+        Assert.Equal(new AskPick("who_is_at", Place: 3), picked.Picks[1]);
+    }
+
+    [Theory]
+    [InlineData(200, """{"ok":true,"picks":[],"cantAnswer":true}""", "CantAnswer")]
+    [InlineData(403, """{"ok":false,"refusal":"not-included"}""", "NotOn")]
+    [InlineData(503, """{"ok":false,"refusal":"off"}""", "NotOn")]
+    [InlineData(429, """{"ok":false,"refusal":"busy"}""", "Failed")]
+    [InlineData(500, "upstream", "Failed")]
+    [InlineData(200, """{"ok":true}""", "Failed")]
+    [InlineData(200, """{"ok":true,"picks":[{"tool":"where_is"}]}""", "Failed")]
+    [InlineData(200, "[1,2]", "Failed")]
+    public void Anything_else_from_the_relay_is_read_plainly_and_never_as_a_pick(int status, string body, string outcome) =>
+        Assert.Equal(Enum.Parse<AskPickOutcome>(outcome), RelayCommentaryClient.ReadAskAnswer(status, body).Outcome);
+}

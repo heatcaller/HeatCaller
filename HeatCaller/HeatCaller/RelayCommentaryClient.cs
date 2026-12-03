@@ -720,6 +720,109 @@ public sealed class RelayCommentaryClient : ICommentaryBrain
     }
 
     /// <summary>
+    /// The first leg of asking HeatCaller a question (co-announcer plan,
+    /// phase 3 step 3): the question and tonight's names go to the relay's
+    /// brain/ask, and the lookups its model picked come back. Never throws.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, Asher: "Start the next phase and move from phase to
+    /// phase without seeking approval"): one try, no retry - the announcer
+    /// is waiting mid-race, and AskBrain's own limit cuts it short anyway.
+    /// "off" and "not-included" are told apart from a failure so the answer
+    /// can say the basics are all there is, not that the relay is down.
+    /// </remarks>
+    internal async Task<AskPicked> AskPicksAsync(string question, IReadOnlyList<string> names, CancellationToken ct)
+    {
+        if (Target() is not { } target)
+        {
+            return AskPicked.Of(AskPickOutcome.NotOn);
+        }
+
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"{target.Root}/api/v1/c/{Uri.EscapeDataString(target.Club)}/brain/ask")
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { question, names }), Encoding.UTF8, "application/json"),
+            };
+
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", target.Token);
+
+            using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return ReadAskAnswer((int)response.StatusCode, body);
+        }
+        catch (Exception)
+        {
+            return AskPicked.Of(AskPickOutcome.Failed);
+        }
+    }
+
+    /// <summary>The relay's answer to brain/ask, read. Anything unexpected is a failure, never a pick.</summary>
+    internal static AskPicked ReadAskAnswer(int status, string body)
+    {
+        if (body.Length > MaxBodyChars)
+        {
+            return AskPicked.Of(AskPickOutcome.Failed);
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return AskPicked.Of(AskPickOutcome.Failed);
+            }
+
+            var refusal = root.TryGetProperty("refusal", out var kind) && kind.ValueKind == JsonValueKind.String ? kind.GetString() : null;
+            if (refusal is "off" or "not-included")
+            {
+                return AskPicked.Of(AskPickOutcome.NotOn);
+            }
+
+            if (status is < 200 or > 299 || refusal is not null)
+            {
+                return AskPicked.Of(AskPickOutcome.Failed);
+            }
+
+            if (root.TryGetProperty("cantAnswer", out var cant) && cant.ValueKind == JsonValueKind.True)
+            {
+                return AskPicked.Of(AskPickOutcome.CantAnswer);
+            }
+
+            if (!root.TryGetProperty("picks", out var picks) || picks.ValueKind != JsonValueKind.Array)
+            {
+                return AskPicked.Of(AskPickOutcome.Failed);
+            }
+
+            var read = new List<AskPick>();
+            foreach (var p in picks.EnumerateArray().Take(3))
+            {
+                if (p.ValueKind != JsonValueKind.Object
+                    || !p.TryGetProperty("tool", out var tool) || tool.ValueKind != JsonValueKind.String
+                    || !p.TryGetProperty("args", out var args) || args.ValueKind != JsonValueKind.Object)
+                {
+                    return AskPicked.Of(AskPickOutcome.Failed);
+                }
+
+                string? Text(string name) => args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                int? place = args.TryGetProperty("place", out var pl) && pl.ValueKind == JsonValueKind.Number && pl.TryGetInt32(out var n) ? n : null;
+
+                read.Add(new AskPick(tool.GetString()!, Text("driver") ?? Text("driver_a"), Text("driver_b"), place));
+            }
+
+            return read.Count == 0 ? AskPicked.Of(AskPickOutcome.CantAnswer) : new AskPicked(AskPickOutcome.Picks, read);
+        }
+        catch (JsonException)
+        {
+            return AskPicked.Of(AskPickOutcome.Failed);
+        }
+    }
+
+    /// <summary>
     /// The relay has nothing to load, so this only asks whether it would
     /// write at all - and says so in the console, where a club that turned
     /// commentary on and heard nothing will look first.
