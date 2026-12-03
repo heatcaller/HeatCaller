@@ -2196,6 +2196,28 @@ internal sealed class StreamNightFlow
             return;
         }
 
+        // WHY (1 Dec 2026, bug hunt 31 N4): the test never looked at tonight's
+        // broadcast. Go live had bound it to the club's key, set to start and
+        // stop by itself, so a test with it still waiting (OBS failed to
+        // start, or Stop before it went live) put it on air under tonight's
+        // title, and YouTube ended it when the test stopped.
+        // WHY (1 Dec 2026, bug hunt 31 lookback NL1, NL2): held by the
+        // night's own copy of the broadcast, which was never let go, so one
+        // deleted in YouTube Studio or found over held the test all night;
+        // and the words said to try again or delete it, which changed
+        // nothing. YouTube is asked at the press now, whenever anything may
+        // hold the stream, and let go of it if it still does, so trying again
+        // and deleting it both work. When YouTube can't be asked, the
+        // director is asked instead.
+        var hold = _night is { } night ? await night.LetGoOfTheStreamAsync(token) : YouTubeStreamHold.Free;
+
+        if (StreamNightRules.TestHeldFor(_night?.State, hold) is { } held
+            && (StreamNightRules.TestAskWithoutYouTube(_night?.State, hold) is not { } ask || !_screen.Confirm(ask, "Test the stream")))
+        {
+            SayLive(held);
+            return;
+        }
+
         // L23: the test hides the open piece from phones while it runs.
         if (tonight.Pieces.LastOrDefault() is { EndedUtc: null, Test: false, VideoId.Length: > 0 }
             && !_screen.Confirm(
@@ -3024,6 +3046,72 @@ internal static class StreamNightRules
     internal static bool YouTubeBusyFor(YouTubeNightState? state, bool pieceOpen) =>
         state is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive or YouTubeNightState.Live
         || (state == YouTubeNightState.QuotaGone && pieceOpen);
+
+    /// <summary>
+    /// Why Test the stream is held, or null when it may run (bug hunt 31 N4):
+    /// tonight's broadcast is being made or waits on YouTube for the club's
+    /// stream, or YouTube, asked just now, still holds it ready for the
+    /// stream or couldn't be asked. A test sends on that stream, and would
+    /// put tonight's broadcast on air. A live night's test asks first (L23). Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 lookback NL1, NL2): the hold was read
+    /// off the night's own copy of the broadcast, never asked about again,
+    /// and every hold said "try again in a minute, delete it in YouTube
+    /// Studio, or press Go live": none of which freed a test held by that
+    /// copy, and Go live is the opposite of a test. Only YouTube's answer
+    /// at the press (<paramref name="hold"/>) holds it now, and the words
+    /// say what does free it.
+    /// </remarks>
+    internal static string? TestHeldFor(YouTubeNightState? state, YouTubeStreamHold hold = YouTubeStreamHold.Free) =>
+        state is YouTubeNightState.Preparing or YouTubeNightState.WaitingForLive ? TestWaitsForStop
+        : state == YouTubeNightState.Live ? null
+        : hold switch
+        {
+            YouTubeStreamHold.Held => TestWaitsForStudio,
+            YouTubeStreamHold.NoAnswer => TestWaitsForAnAnswer,
+            YouTubeStreamHold.AllowanceGone => TestWaitsForTheAllowance,
+            _ => null,
+        };
+
+    /// <summary>
+    /// The question asked when YouTube couldn't be asked whether tonight's
+    /// broadcast still holds the stream (bug hunt 31 lookback NL2), or null
+    /// when there is nothing to ask. Under the allowance, YouTube can't be
+    /// asked again until its day starts over, so a broadcast deleted in
+    /// YouTube Studio would hold the test all night without this. Pure.
+    /// </summary>
+    internal static string? TestAskWithoutYouTube(YouTubeNightState? state, YouTubeStreamHold hold) =>
+        TestHeldFor(state, hold) is not (TestWaitsForAnAnswer or TestWaitsForTheAllowance) ? null
+        : hold == YouTubeStreamHold.AllowanceGone ? TestAskUnderTheAllowance
+        : TestAskWithNoAnswer;
+
+    /// <summary>
+    /// Whether this broadcast, as HeatCaller last read it, is Upcoming and
+    /// bound to a stream, so a stream sent on the club's key would start it
+    /// by itself (bug hunt 31 N4). Only a reason to ask YouTube; YouTube's
+    /// answer holds the test (bug hunt 31 lookback NL1). Pure.
+    /// </summary>
+    internal static bool HoldsTheStream(YouTubeBroadcast? broadcast) =>
+        broadcast is { IsOver: false, IsOnAir: false, BoundStreamId.Length: > 0 };
+
+    internal const string TestWaitsForStop =
+        "Tonight's broadcast on YouTube is waiting for the stream, so a test now would put it on air. Press Stop first, then Test the stream.";
+
+    internal const string TestWaitsForStudio =
+        "YouTube is still holding tonight's broadcast ready for the stream and wouldn't let go of it, so a test now would put it on air. Try again in a minute, or delete tonight's broadcast in YouTube Studio and press Test the stream again.";
+
+    internal const string TestWaitsForAnAnswer =
+        "Test the stream is waiting: YouTube didn't answer, so HeatCaller couldn't check that tonight's broadcast has let go of the stream. Try again in a minute.";
+
+    internal const string TestWaitsForTheAllowance =
+        "Test the stream is waiting: YouTube's allowance for today is used up, so HeatCaller can't check that tonight's broadcast has let go of the stream until YouTube's day starts over. If you delete tonight's broadcast in YouTube Studio, press Test the stream and say yes.";
+
+    internal const string TestAskWithNoAnswer =
+        "YouTube didn't answer, so HeatCaller couldn't check that tonight's broadcast has let go of the stream. A test would put it on air unless you've deleted it in YouTube Studio. Test anyway?";
+
+    internal const string TestAskUnderTheAllowance =
+        "YouTube's allowance for today is used up, so HeatCaller can't check that tonight's broadcast has let go of the stream. A test would put it on air unless you've deleted it in YouTube Studio. Test anyway?";
 
     /// <summary>
     /// Whether a Stop went ahead since Go live began (bug hunt 30 N3):

@@ -886,6 +886,38 @@ internal static class StreamWiring
         : (false, false);
 
     /// <summary>
+    /// Whether this run has had its first look at OBS's program scene for
+    /// Be right back (bug hunt 30 N2), after a camera watch: the camera in
+    /// the program scene is a look too, as Be right back has no camera.
+    /// Not shown leaves it to the tick, which reads the scene. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 N1): only a read scene counted, so a run
+    /// that began on a race scene never had its first look, and the first
+    /// reconnect onto a Be right back picked in OBS's own window was taken
+    /// up as "from before HeatCaller restarted".
+    /// </remarks>
+    internal static bool BeRightBackLookedAfterWatch(bool lookedBefore, bool? cameraShown) =>
+        lookedBefore || cameraShown == true;
+
+    /// <summary>
+    /// Whether the open piece's link is checked with YouTube again on this
+    /// pass of the stream watch (S4.2): a new video; one not playable, every
+    /// two minutes; or one playable that the relay still counts refused,
+    /// every two minutes, so the ask to the relay to look again (S4.5) is
+    /// sent again until it takes. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 N6): a playable video was never due
+    /// again, so the one ask that followed was all there was. Lost to a
+    /// full upload, the relay kept the video refused, maybe for a day, and
+    /// Check again did nothing.
+    /// </remarks>
+    internal static bool LinkCheckDue(string id, string checkedId, YouTubeVerdict? verdict, bool relayRefusesIt, TimeSpan sinceChecked) =>
+        id != checkedId
+        || ((verdict != YouTubeVerdict.Playable || relayRefusesIt) && sinceChecked >= TimeSpan.FromMinutes(2));
+
+    /// <summary>
     /// Whether the pre-live decision is used up by this tick's look, from
     /// what the rule says with the long run left out of it.
     /// </summary>

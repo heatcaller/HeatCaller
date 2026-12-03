@@ -49,13 +49,18 @@ if errorlevel 1 (
 
 echo.
 echo Sending the new config to Fly...
-if not exist fly-set-config.cmd (
+if not exist "%~dp0fly-set-config.cmd" (
   echo fly-set-config.cmd is not in this folder. Run it yourself once it is,
   echo or the live relay will not know about this token.
   exit /b 1
 )
 
-call fly-set-config.cmd
+rem WHY (2 Dec 2026, Asher, setting up the 2.0 relay): called by its full
+rem path. By bare name it failed "is not recognized" wherever the command
+rem prompt does not look in the current folder for programs
+rem (NoDefaultCurrentDirectoryInExePath=1, which this PC's terminals have),
+rem so the club was made and its token shown but the live relay never got it.
+call "%~dp0fly-set-config.cmd"
 if errorlevel 1 (
   echo fly-set-config.cmd failed. relay.config.json HAS the new club, but the
   echo live relay does not yet. Fix the problem and run fly-set-config.cmd again.

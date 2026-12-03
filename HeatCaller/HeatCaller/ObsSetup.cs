@@ -211,6 +211,77 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
     public static string CanvasLeftForVirtualCamera((int Width, int Height) canvas) =>
         $"OBS's picture size was left at {canvas.Width}×{canvas.Height}, because OBS won't change it while its Virtual Camera is on. To make it {CanvasWidth}×{CanvasHeight}, press Stop Virtual Camera in OBS, then press Set up OBS again.";
 
+    /// <summary>What Set up OBS says when the Virtual Camera is on and only OBS's sent size needs changing (bug hunt 31 C3).</summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 lookback CL1): these words always said the
+    /// sent size was "a different shape from the picture, so the stream may
+    /// look stretched", but OutputToSet also asks for a change when a 16:9
+    /// output is only bigger than the picture (2560×1440), or when OBS gives
+    /// no size at all (0×0). Both were told about a stretch that isn't there.
+    /// Now "different shape" is only said when the shape is off 16:9.
+    /// </remarks>
+    public static string OutputLeftForVirtualCamera((int Width, int Height) output)
+    {
+        const string StopFirst = "OBS won't change it while its Virtual Camera is on: press Stop Virtual Camera in OBS, then press Set up OBS again.";
+
+        if (output.Width <= 0 || output.Height <= 0)
+        {
+            return $"OBS has no size set to send the picture at. {StopFirst}";
+        }
+
+        return IsSixteenByNine(output)
+            ? $"OBS sends the picture at {output.Width}×{output.Height}, bigger than the picture itself, so it is blown up on the way out. {StopFirst}"
+            : $"OBS sends the picture at {output.Width}×{output.Height}, a different shape from the picture, so the stream may look stretched. {StopFirst}";
+    }
+
+    /// <summary>True when a size is 16:9 to within 1% (so 1366×768 counts). Pure.</summary>
+    public static bool IsSixteenByNine((int Width, int Height) size) =>
+        size.Width > 0 && size.Height > 0
+        && Math.Abs((long)size.Width * 9 - (long)size.Height * 16) * 100 <= (long)size.Height * 16;
+
+    /// <summary>The 16:9 sizes Set up OBS sends at, biggest first (bug hunt 31 C3).</summary>
+    public static readonly IReadOnlyList<(int Width, int Height)> SendSizes = [(1920, 1080), (1600, 900), (1280, 720), (960, 540), (640, 360)];
+
+    /// <summary>
+    /// The size OBS should send the 1920×1080 picture at, when OBS's output
+    /// (scaled) size, as GetVideoSettings gave it, needs changing; null to
+    /// leave it. Bigger than the picture: 1920×1080. Not 16:9 (more than 1%
+    /// out, so 1366×768 is left): the biggest of SendSizes that fits inside
+    /// it, or the smallest. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 C3): with no quality known, Set up OBS
+    /// made the picture 16:9 but only changed the output when it was bigger,
+    /// so OBS's own first-run sizes on a 16:10 laptop (1920×1200 picture,
+    /// 1280×800 output) became a 1920×1080 picture squashed into 1280×800:
+    /// the stream went out stretched, and nothing the director sees showed
+    /// it. A 1920×1080 picture with an output of another shape was never
+    /// looked at at all. A recording or a stream in progress is never
+    /// touched: Build refuses while either is on.
+    /// </remarks>
+    public static (int Width, int Height)? OutputToSet((int Width, int Height) output)
+    {
+        if (output.Width > CanvasWidth || output.Height > CanvasHeight || output.Width <= 0 || output.Height <= 0)
+        {
+            return (CanvasWidth, CanvasHeight);
+        }
+
+        if (IsSixteenByNine(output))
+        {
+            return null;
+        }
+
+        foreach (var size in SendSizes)
+        {
+            if (size.Width <= output.Width && size.Height <= output.Height)
+            {
+                return size;
+            }
+        }
+
+        return SendSizes[^1];
+    }
+
     /// <summary>
     /// What "Set the picture to ..." says when OBS refuses it because
     /// something is still running that the look before didn't see (bug hunt
@@ -488,7 +559,7 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
                     $"OBS is in Advanced output mode, so set these yourself in Settings → Output → Streaming: Bitrate {quality.VideoKbps} Kbps, Keyframe Interval {quality.KeyframeSeconds} s."));
             }
         }
-        else if (CanvasNeedsSetting(inputs.Canvas))
+        else if (CanvasNeedsSetting(inputs.Canvas) || (inputs.Output is { } shown && OutputToSet(shown) is not null))
         {
             // WHY (1 Dec 2026, bug hunt 29 #C3): the canvas was only set to
             // 1920×1080 with a quality known, so with the upload check failed
@@ -498,11 +569,19 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
             // is unless it is bigger than the canvas (OBS would blow the
             // picture up to send it).
             var video = new Dictionary<string, object?> { ["baseWidth"] = CanvasWidth, ["baseHeight"] = CanvasHeight };
+            var words = $"Set OBS's picture size to {CanvasWidth}×{CanvasHeight}";
 
-            if (inputs.Output is not { } output || output.Width > CanvasWidth || output.Height > CanvasHeight)
+            // Bug hunt 31 C3: an output of another shape is set too (OutputToSet).
+            var sendAt = inputs.Output is { } output ? OutputToSet(output) : (CanvasWidth, CanvasHeight);
+            if (sendAt is { } send)
             {
-                video["outputWidth"] = CanvasWidth;
-                video["outputHeight"] = CanvasHeight;
+                video["outputWidth"] = send.Width;
+                video["outputHeight"] = send.Height;
+
+                if (send != (CanvasWidth, CanvasHeight))
+                {
+                    words += $", sent at {send.Width}×{send.Height}";
+                }
             }
 
             // WHY (1 Dec 2026, bug hunt 29 lookback): this step wasn't
@@ -515,11 +594,13 @@ public sealed record ObsSetupPlan(IReadOnlyList<ObsStep> Steps, string? Refusal,
             // asked for at all, and the words say why.
             if (inputs.ObsVirtualCamera)
             {
-                steps.Add(new ObsStep(ObsStep.Manual, null, CanvasLeftForVirtualCamera(inputs.Canvas!.Value)));
+                steps.Add(new ObsStep(ObsStep.Manual, null, CanvasNeedsSetting(inputs.Canvas)
+                    ? CanvasLeftForVirtualCamera(inputs.Canvas!.Value)
+                    : OutputLeftForVirtualCamera(inputs.Output!.Value)));
             }
             else
             {
-                steps.Add(new ObsStep("SetVideoSettings", video, $"Set OBS's picture size to {CanvasWidth}×{CanvasHeight}", Optional: true));
+                steps.Add(new ObsStep("SetVideoSettings", video, words, Optional: true));
             }
         }
 
