@@ -27,6 +27,12 @@ public sealed class StreamSetupHeaderAsideTests
         Assert.True(StreamPageLayout.GoLiveShownBeside(true, false, goLive, headerAside: true));
         Assert.False(StreamPageLayout.GoLiveShownBeside(true, false, goLive, headerAside: false));
         Assert.False(StreamPageLayout.GoLiveShownBeside(false, false, goLive, headerAside: true));
+
+        // Be right back is left out during setup; the other scenes stay.
+        Assert.False(StreamPageLayout.SceneButtonShown(ObsSetupPlan.BeRightBack, headerAside: true));
+        Assert.True(StreamPageLayout.SceneButtonShown(ObsSetupPlan.BeRightBack, headerAside: false));
+        Assert.True(StreamPageLayout.SceneButtonShown(ObsSetupPlan.StartingSoon, headerAside: true));
+        Assert.True(StreamPageLayout.SceneButtonShown(ObsSetupPlan.Racing, headerAside: true));
     }
 
     [Fact]
@@ -37,6 +43,8 @@ public sealed class StreamSetupHeaderAsideTests
             var (line, main, _) = page.HeaderLook;
             Assert.False(line);
             Assert.False(main);
+            Assert.False(page.SceneShown(ObsSetupPlan.BeRightBack));
+            Assert.True(page.SceneShown(ObsSetupPlan.Racing));
 
             var (shown, text, enabled) = page.GuideDoLook;
             Assert.True(shown);
@@ -58,6 +66,7 @@ public sealed class StreamSetupHeaderAsideTests
             var (line, main, _) = page.HeaderLook;
             Assert.True(line);
             Assert.True(main);
+            Assert.True(page.SceneShown(ObsSetupPlan.BeRightBack));
         }, Ready, () => new StreamPageControl.PageFacts
         {
             SavedSteps = StreamPageLayout.AllSteps.Select(s => s.ToString()).ToList(),

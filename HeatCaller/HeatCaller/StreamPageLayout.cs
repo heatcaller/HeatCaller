@@ -829,6 +829,16 @@ internal static class StreamPageLayout
     /// </summary>
     public static bool HeaderStepsAside(bool setUpMode, bool live) => setUpMode && !live;
 
+    /// <summary>
+    /// Pure (3 Dec 2026, Asher: "the be right back button should not be
+    /// visible during setup"): the scene buttons under What people see,
+    /// with Be right back left out while the guide is setting up. Nobody is
+    /// watching a stream to be told it's coming back; it returns once the
+    /// setup is done.
+    /// </summary>
+    public static bool SceneButtonShown(string scene, bool headerAside) =>
+        !(headerAside && scene == ObsSetupPlan.BeRightBack);
+
     /// <summary>Whether the guide's step button shows: it has work, and the header isn't showing the same button.</summary>
     public static bool GuideDoShown(string doText, bool hasWork, bool headerAside, string mainText) =>
         doText.Length > 0 && hasWork && (headerAside || doText != mainText);

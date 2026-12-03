@@ -859,6 +859,9 @@ internal sealed class StreamPageControl : UserControl
         _shownNow.TryGetValue(_main, out var m) && m,
         _shownNow.TryGetValue(TestButton, out var t) && t);
 
+    /// <summary>Whether a scene button under What people see shows (the tests).</summary>
+    internal bool SceneShown(string scene) => _scenes.Any(b => (string)b.Tag! == scene && (!_shownNow.TryGetValue(b, out var on) || on));
+
     /// <summary>Presses the guide's step button (the tests).</summary>
     internal void PressGuideDo() => DoStep();
 
@@ -1381,6 +1384,7 @@ internal sealed class StreamPageControl : UserControl
             // The scene on air is ticked, not a second main button (rule 4).
             var name = (string)b.Tag!;
             SetText(b, (name == facts.OnAirScene ? "✓ " : string.Empty) + name);
+            Show(b, StreamPageLayout.SceneButtonShown(name, aside));
         }
 
         DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture, viewersSeeIt, input.Racing, input.CameraUnplugged);
