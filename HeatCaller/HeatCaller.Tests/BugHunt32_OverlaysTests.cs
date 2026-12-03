@@ -253,6 +253,89 @@ public sealed class BugHunt32_OverlaysTests
         Assert.Contains("PART = partOf(d.state, DEMO ? 0 : Date.now() - finishedSince, CARD);", page, StringComparison.Ordinal);
     }
 
+    // --- Lookback ----------------------------------------------------------------------------------
+
+    [Fact]
+    public void BugHunt32_OL1_TheMarkIsDrawnInItsOwnCornerWhileTheTowerIsDown()
+    {
+        var page = Page(OverlayLayouts.BroadcastId);
+
+        // Drawn, not just wanted: the page draws it through markShows now.
+        Assert.Contains("show('mark', markShows(want('mark'), placed('mark'), towerShowing));", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("!towerShowing && !PARTS.tower", page, StringComparison.Ordinal);
+
+        var parts = OverlayLayouts.ScriptJson(OverlayLayouts.BuiltIn(OverlayLayouts.BroadcastId)!);
+        var script = Rules(page) + "\nconst hide = [];\nconst PARTS = (" + parts + ").elements;\nlet PART = 'between';\n" + Want(page)
+            + "\nfunction placed(part){ const e = PARTS[part]; return !!(e && e.placed); }\n";
+
+        var result = Run(script, """
+            (() => {
+              const out = [];
+              // Broadcast, the result has had its time: the tower is down, the mark on.
+              PART = partOf('Finished', RESULT_MS, false);
+              out.push(markShows(want('mark'), placed('mark'), false));
+              // While the tower shows, the mark is in its foot, not its own box.
+              PART = partOf('Racing', 0, false);
+              out.push(markShows(want('mark'), placed('mark'), true));
+              // Placed by the layout: always its own box. Not wanted: never.
+              out.push(markShows(true, true, true), markShows(false, false, false));
+              return out;
+            })()
+            """);
+
+        if (result is { } r)
+        {
+            Assert.Equal([true, false, true, false], Bools(r));
+        }
+    }
+
+    [Fact]
+    public void BugHunt32_OL2_LocalScreensEditIsOffForTheResultsTableAndSaysWhy()
+    {
+        var results = OverlayLayouts.BuiltIn(OverlayLayouts.ResultsId)!;
+        var broadcast = OverlayLayouts.BuiltIn(OverlayLayouts.BroadcastId)!;
+
+        Assert.EndsWith("It has no graphics of its own to edit.", WebServerControl.StreamOverlayAbout(results), StringComparison.Ordinal);
+        Assert.Equal(broadcast.About, WebServerControl.StreamOverlayAbout(broadcast));
+        Assert.Equal(string.Empty, WebServerControl.StreamOverlayAbout(null));
+
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "WebServerControl.cs"));
+        var show = source.IndexOf("private void ShowStreamOverlay()", StringComparison.Ordinal);
+        var off = source.IndexOf("_btnEditStream.Enabled = layout is null || editable;", show, StringComparison.Ordinal);
+
+        Assert.True(show > 0 && off > show, "Local Screens' Edit... must be set off for the Results table when a layout is picked.");
+        Assert.Contains("var editable = MainForm.CanEditLook(layout);", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BugHunt32_OL3_TheGraphicsRowDoesNotSayZeroOfZeroForTheResultsTable()
+    {
+        var row = StreamPageLayout.GraphicsRow(new StreamPageLayout.GraphicsFacts(true, true, "Results table", false, 0, 0));
+
+        Assert.DoesNotContain("0 of 0", row.Words, StringComparison.Ordinal);
+        Assert.Equal("Results table · no graphics of its own", row.Words);
+        Assert.Equal("Broadcast · 8 of 9 graphics showing",
+            StreamPageLayout.GraphicsRow(new StreamPageLayout.GraphicsFacts(true, true, "Broadcast", false, 8, 9)).Words);
+    }
+
+    [Fact]
+    public void BugHunt32_OL4_ALeadChangeOnAutoKeepsToWhatTheStudioSays()
+    {
+        var calls = string.Join(",", new[] { false, true }.SelectMany(custom => Parts.Select(p =>
+            $"momentWanted('lead', {{ on: true, during: [] }}, false, '{p.Name}', {(custom ? "true" : "false")})")));
+        var milestones = string.Join(",", new[] { false, true }.SelectMany(custom => Parts.Select(p =>
+            $"momentWanted('milestone', {{ on: true, during: [] }}, false, '{p.Name}', {(custom ? "true" : "false")})")));
+        var result = Run(Rules(Page(OverlayLayouts.BroadcastId)), "[" + calls + "," + milestones + "]");
+
+        if (result is { } r)
+        {
+            var lead = new[] { false, true }.SelectMany(_ => Parts.Select(p => OverlayEditorForm.NaturalParts(OverlayElementKind.Moment).HasFlag(p.Part)));
+
+            // A milestone comes once the race is over, so on Auto it still shows whenever it comes (bug hunt 30 O3).
+            Assert.Equal(lead.Concat(Enumerable.Repeat(true, 8)).ToArray(), Bools(r));
+        }
+    }
+
     private static string RepoRoot()
     {
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)

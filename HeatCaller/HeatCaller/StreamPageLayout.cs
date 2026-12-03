@@ -137,7 +137,12 @@ internal static class StreamPageLayout
                 "The graphics come from the phone pages server, which isn't running.", StreamChain.Fix.StartWebServer);
         }
 
-        var how = g.FollowsTheRace ? "follows the race by itself" : $"{g.Showing} of {g.Of} graphics showing";
+        // WHY (1 Dec 2026, bug hunt 32 lookback OL3): the Results table has
+        // no graphics, so this read "Results table · 0 of 0 graphics
+        // showing", next to Look: saying it has none of its own.
+        var how = g.FollowsTheRace ? "follows the race by itself"
+            : g.Of == 0 ? "no graphics of its own"
+            : $"{g.Showing} of {g.Of} graphics showing";
         return new RowLook(Row.Graphics, RowName(Row.Graphics), StreamChain.Light.Green, $"{g.LookName} · {how}", StreamChain.Fix.None);
     }
 

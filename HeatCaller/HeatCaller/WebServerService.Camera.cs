@@ -666,10 +666,19 @@ public sealed partial class WebServerService
         // to some parts of the night on purpose, and the editor gave no sign
         // the choice had stopped applying. Only the built-in looks show a
         // milestone whatever their setting says; a club's own look keeps to it.
+        // WHY (1 Dec 2026, bug hunt 32 lookback OL4): on Auto every kind of
+        // moment showed in every part, so a lead change could still come up
+        // on the grid, over the result or between races while the Studio's
+        // dashes say Auto means racing only. A lead change on Auto keeps to
+        // autoShows('moment') now, as every other graphic does. A milestone
+        // on Auto still shows whenever it comes: it is posted once the race
+        // is over, so keeping it to racing would drop every one (bug hunt 30 O3).
         function momentWanted(kind, e, hidden, part, custom){
           if (hidden || !e || !e.on) return false;
           if (kind === 'milestone' && !custom) return true;
-          return !Array.isArray(e.during) || e.during.length === 0 || e.during.includes(part);
+          const auto = !Array.isArray(e.during) || e.during.length === 0;
+          if (auto) return kind === 'milestone' || autoShows('moment', part);
+          return e.during.includes(part);
         }
         // What the corner bug shows: 'race' (the race, its clock and the
         // leader), 'next' (Up next) or '' (nothing).
@@ -704,7 +713,9 @@ public sealed partial class WebServerService
         // box stayed up all break - over Up next on a copy that turned it on,
         // with no overlap warning, because the Studio says the podium shows
         // only at the result. Auto keeps to these parts now, so the result
-        // goes once it has had its time, as on Race night (auto).
+        // goes once it has had its time, as on Race night (auto). The Moment
+        // banner asks here through momentWanted, which lets a milestone
+        // through at any part (bug hunt 32 lookback OL4).
         function autoShows(name, part){
           switch (name){
             case 'tower': case 'ticker': return part === 'racing' || part === 'finished';
@@ -732,6 +743,20 @@ public sealed partial class WebServerService
           if (state !== 'Finished') return null;
           if (saved && saved.since > 0 && saved.since <= now) return saved;
           return { since: now };
+        }
+        // Whether HeatCaller's mark is drawn in its own box: wanted, and
+        // either placed by the layout or the tower (with the mark in its
+        // foot) is not up.
+        // WHY (1 Dec 2026, bug hunt 32 lookback OL1): an unplaced mark was
+        // drawn only in the tower's foot, or on its own when the layout had
+        // no tower at all. Since O1 the tower on Auto goes once the result
+        // has had its time, so on Broadcast and its copies (and Battle cam)
+        // the mark was off the stream for the whole of every break - and
+        // before the first race, and all night on a look with the tower
+        // turned off - while the Studio says it is always on. It goes to its
+        // own corner whenever the tower isn't showing it.
+        function markShows(wanted, placed, towerShowing){
+          return !!wanted && (!!placed || !towerShowing);
         }
         /* part rules: end */
         // When this page first saw the race Finished (0: it isn't).
@@ -1360,9 +1385,10 @@ public sealed partial class WebServerService
           sponsorShowing = showSponsor && !DEMO;
 
           // HeatCaller's mark, always somewhere on the stream: in the
-          // tower's foot while the tower shows, or here, where the layout put it.
+          // tower's foot while the tower shows, or here, where the layout put
+          // it, or in its own corner while the tower is down (bug hunt 32 lookback OL1).
           const towerShowing = document.getElementById('tower').style.opacity === '1';
-          show('mark', want('mark') && (placed('mark') || !towerShowing && !PARTS.tower));
+          show('mark', markShows(want('mark'), placed('mark'), towerShowing));
         }
 
         // A CLUB'S OWN LAYOUT REDRAWS AS IT IS EDITED (section 4): every three
