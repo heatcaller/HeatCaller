@@ -597,6 +597,11 @@ internal static class SettingsTable
         {
             nameof(AppSettings.StartMaximized),
 
+            // What Not Now on the co-announcer's card has learned about this
+            // announcer (2 Dec 2026, co-announcer plan section 5): kept by a
+            // restore of defaults, which is about settings, not habits.
+            nameof(AppSettings.CoAnnouncerNotNowWeights),
+
             // Auto start turned off for one night (11 Nov 2026).
             nameof(AppSettings.AutoStartOffForNight),
             nameof(AppSettings.CloseNightTicks),

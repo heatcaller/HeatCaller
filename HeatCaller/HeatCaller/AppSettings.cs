@@ -2550,6 +2550,18 @@ public sealed class AppSettings
     /// </summary>
     public bool OfflineVoicesForJuniors { get; set; }
 
+    /// <summary>
+    /// The co-announcer's weight for each kind of nudge, by the kind's name
+    /// (NudgeKind): each Not Now on the Announcer window lowers one, never
+    /// below 0.3 (NudgeRules.AfterNotNow).
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, Asher: "proceed from step to step"; co-announcer plan
+    /// section 5): an announcer who keeps putting away the same kind of card
+    /// should see less of it next week too, not start every night from scratch.
+    /// </remarks>
+    public Dictionary<string, double> CoAnnouncerNotNowWeights { get; set; } = new();
+
     // The last relay settings that were PROVED to work, by a test that
     // came back connected. Kept beside the live ones rather than instead
     // of them: the live ones are what publishing uses and may be

@@ -2257,6 +2257,12 @@ public partial class MainForm
             Ear = NameEarForDesk(),
             DriversTonight = DriversCheckedInTonight,
             CheckNames = CheckTonightsNames,
+
+            // The co-announcer's card (2 Dec 2026, co-announcer plan section
+            // 5): the brief needs the races to come, and Say It speaks in the
+            // announcer's voice until the co-announcer has its own (step 5).
+            NextRaces = () => _raceControlControl?.UpcomingRaces(2) ?? (IReadOnlyList<UpcomingRace>)Array.Empty<UpcomingRace>(),
+            SayToRoom = SayCoAnnouncerLine,
         };
         var announcer = _announcerControl;
 
