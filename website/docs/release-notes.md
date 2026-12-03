@@ -4,6 +4,17 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Not released yet
 
+- **HeatCaller 2.0 preview: a co-announcer for whoever is on the mic (2 December).** The **Announcer screen** has a card from HeatCaller, your co-announcer. It is for the person on the microphone, and it keeps out of the way when the race is theirs.
+  - **The brief.** Between races, the next race's favorite, a fight and a person, from the club's saved races ("JAKE - won 3 of the last 4", "MIA - never beaten Jake", "LILY - first race here").
+  - **One card at a time during the race.** A driver nobody has named yet (from halfway), someone ahead of a driver they've never beaten, a car moving up on the far side, then a close fight for the lead. Nothing from the start, the last minute or two laps, a caution, a red flag or the finish: the card says "The race is yours." A card goes as soon as it stops being true.
+  - **After the flag.** The winner's story and the moment down the order: a personal best or a first finish outside the top three, first for a driver nobody named.
+  - **Say It and Not Now.** HeatCaller says the card's line in the co-host's voice, calmer than the race calls, starting "HeatCaller here." on the first of the night. **Not Now** puts a card away and shows you a little less of that kind from then on.
+  - **HeatCaller talks to the room**, off until you tick it: one number in a pause mid-race, the winner's line after the flag, never over anyone, never in the last minute or the finish. The finish call stays the announcer's.
+  - **Quiet** stops everything now and keeps HeatCaller silent. **You Take It** hands HeatCaller the full race call when you step away, and **I'm Back** stops it at once. <kbd>F13</kbd> and <kbd>F14</kbd> do the same, for a USB macro pad.
+  - **Correction** on a line HeatCaller said works the figure out again and says "Correction: ...", or nothing if it was right.
+  - **Names checked by ear.** **That's Right** beside **Hear It** and in **Check Names** marks a name heard and right, and the Announcer screen counts tonight's names not checked yet. HeatCaller never says a name nobody has checked.
+  - See [The co-announcer card](announcer/voice.md#the-co-announcer-card).
+
 - **Bug hunt 31: the streaming work, a sixth time (2 December).** Another read of every part of streaming, and fixes for the 19 things it found and the 7 a check of those fixes found.
   - **OBS on this laptop with nothing typed.** With no OBS address typed, which is how HeatCaller starts, it never connected to OBS, so **Go live** opened OBS and then said to tick a box that was already ticked. It now connects to OBS on this laptop with nothing to type.
   - **Stream ended stays readable.** After **Stop**, closing OBS or an amber Sound light hid how long the stream ran and the night's problems behind the fix steps. "Stream ended" now stays on top, with the steps under it. On the next race night it is gone. A problem's time in the list counts only from going live, against the light that showed the fix.
