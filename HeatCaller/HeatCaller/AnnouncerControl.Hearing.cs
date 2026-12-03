@@ -53,6 +53,11 @@ public sealed partial class AnnouncerControl
         });
         mic.StateChanged += () => RunOnUiThread(RefreshHearingMark);
 
+        // WHY (3 Dec 2026, lookback of the phase 2c build): a fall back to
+        // Windows' recognition, or Whisper finishing loading, changed what
+        // the mark should say, and nothing refreshed it.
+        hearing.StateChanged += () => RunOnUiThread(RefreshHearingMark);
+
         card.Add(_chkHearWords, gapBelow: 0);
         card.Add(_chkKeepWords, gapBelow: 0);
         card.Add(_chkThrowWord, gapBelow: 0);
@@ -89,6 +94,7 @@ public sealed partial class AnnouncerControl
     {
         { Problem: { } problem } => problem,
         { On: true } when Mic is not { Listening: true } => "Pick a mic above to hear words.",
+        { On: true, Starting: true } => HeardWords.StartingMark,
         // Kept words are shown, the last of them, so keeping them is something you can see.
         { On: true, KeepForTheNight: true, KeptTonight: [.., var last] } => $"{HeardWords.ListeningMark(true)} Last heard: \"{last.Words}\"",
         { On: true } h => HeardWords.ListeningMark(h.KeepForTheNight),

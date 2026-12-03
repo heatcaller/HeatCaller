@@ -53,3 +53,9 @@ Releases/
 # NOTE: signing-metadata.json and signing-metadata-test.json ARE kept. They
 # name the Azure signing account and certificate profile and hold no secret -
 # the signing token comes from `az login` on the machine cutting the release.
+
+# The Whisper model, fetched by fetch-whisper.cmd into
+# HeatCaller\HeatCaller\Assets\Whisper and shipped beside the exe by the
+# publish (see PublishWhisperModel in the csproj). 148 MB of published
+# weights, same reasoning as the Kokoro model above (3 Dec 2026, phase 2c).
+HeatCaller/HeatCaller/Assets/Whisper/

@@ -92,6 +92,18 @@
          the PublishKokoroModel target below; Voice Settings can download it
          again if that copy will not load. -->
     <PackageReference Include="KokoroSharp.CPU" Version="0.8.4" />
+
+    <!-- WHY (3 Dec 2026, Asher said yes to the Silero and Whisper downloads;
+         co-announcer plan phase 2c): Silero's talk detection runs on this
+         ONNX Runtime, so it is pinned here at the version KokoroSharp brings
+         rather than left to come along by chance. Whisper (whisper.cpp
+         through Whisper.net, MIT) hears the announcer's words on this PC.
+         Its native files are named ggml-*-whisper.dll, checked 3 Dec 2026
+         against LLamaSharp's ggml*.dll: no two share a name
+         (PublishLayoutTests). Whisper and its runtime are pinned together. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.22.0" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
     <PackageReference Include="Velopack" Version="1.2.161" />
 
     <!-- The commentary model that runs when the club has no internet
@@ -195,6 +207,11 @@
          own folder instead of all eleven GoodLap.wav files landing on top
          of each other. -->
     <None Include="Assets\SoundPacks\**\*.wav" Link="Assets\SoundPacks\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+
+    <!-- The Silero talk detector's model (2 MB, MIT; co-announcer plan
+         phase 2c). Small enough to keep in git, so builds, tests and CI all
+         have it; SileroModel.ModelPath reads it from beside the exe. -->
+    <None Include="Assets\Silero\silero_vad.onnx" Link="Assets\Silero\silero_vad.onnx" CopyToOutputDirectory="PreserveNewest" />
 
     <!-- The show music that ships with the app - Assets\ShowMusic\Beds\*
          and Assets\ShowMusic\Openers\*. Played straight from beside the
@@ -378,6 +395,19 @@
     </ItemGroup>
   </Target>
 
+  <!-- WHY (3 Dec 2026, co-announcer plan phase 2c): Whisper.net.Runtime
+       hands its Windows natives over as plain None items with a TargetPath
+       under runtimes\win-x64, win-x86 and win-arm64 - not as runtime assets
+       - so even the win-x64 publish would carry all three. HeatCaller ships
+       win-x64 only (publish.cmd), so the other two are dropped before
+       anything is copied. Whisper.net loads runtimes\win-x64 by itself. -->
+  <Target Name="DropWhisperNativesForOtherCpus" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_WhisperOtherCpu Include="@(None)" Condition="$([System.String]::Copy('%(None.TargetPath)').StartsWith('runtimes/win-x86/')) or $([System.String]::Copy('%(None.TargetPath)').StartsWith('runtimes/win-arm64/'))" />
+      <None Remove="@(_WhisperOtherCpu)" />
+    </ItemGroup>
+  </Target>
+
   <!-- Kokoro's voice files (voices\*.npy, and Kokoro's own licence with
        them) are copied beside the exe by KokoroSharp's own targets, whose
        CopyContent target runs AfterTargets="Build" and copies straight into
@@ -463,6 +493,22 @@
          never see it; fetch-kokoro.cmd is the one-line fix and the message
          says so. -->
     <Error Condition="'@(_KokoroModelFile)' == ''" Text="Assets\Kokoro\kokoro.onnx is not there, so the Kokoro voice would NOT be in this publish - and since the Windows voice was retired Kokoro is the only voice that always works, so that installer could not speak at all until a club downloaded 310 MB. Run fetch-kokoro.cmd and publish again." />
+  </Target>
+
+  <!-- The Whisper model (~148 MB, MIT; co-announcer plan phase 2c), shipped
+       beside the exe as whisper.bin so the announcer's words are heard on
+       this PC with tonight's names. NOT IN GIT: fetch-whisper.cmd puts it
+       in Assets\Whisper. A WARNING, not an error: without it HeatCaller
+       hears with Windows' own recognition, as before. -->
+  <Target Name="PublishWhisperModel" BeforeTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_WhisperModelFile Include="Assets\Whisper\whisper.bin" Condition="Exists('Assets\Whisper\whisper.bin')" />
+      <ResolvedFileToPublish Include="@(_WhisperModelFile)">
+        <RelativePath>whisper.bin</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+    <Warning Condition="'@(_WhisperModelFile)' == ''" Text="Assets\Whisper\whisper.bin is not there, so this publish hears the announcer's words with Windows' recognition only, not Whisper. Run fetch-whisper.cmd and publish again." />
   </Target>
 
   <!-- The commentary model (~440 MB), shipped beside the exe so a club with

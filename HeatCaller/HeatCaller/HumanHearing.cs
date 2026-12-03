@@ -14,8 +14,8 @@ internal interface ITranscriber : IDisposable
     /// <summary>The words worth listening for tonight: the names and the race's words.</summary>
     void Listen(IReadOnlyList<string> words);
 
-    /// <summary>A frame of the mic, mono floats at its own rate.</summary>
-    void Feed(float[] frame, int sampleRate);
+    /// <summary>A frame of the mic, mono floats at its own rate, and whether the mic's detector heard talk in it.</summary>
+    void Feed(float[] frame, int sampleRate, bool talking);
 }
 
 /// <summary>
@@ -33,19 +33,51 @@ internal interface ITranscriber : IDisposable
 internal sealed class HumanHearing : IDisposable
 {
     private readonly Func<ITranscriber?> _start;
+    private readonly Func<ITranscriber?>? _fallback;
+    private IReadOnlyList<string> _listening = Array.Empty<string>();
     private readonly List<(DateTime AtUtc, string Words)> _kept = new();
     private readonly object _gate = new();
+    private readonly object _swap = new();
     private ITranscriber? _transcriber;
     private DateTime _keptNight;
+    private DateTime? _gaveUpNight;
+    private Func<DateTime> _now = () => DateTime.Now;
 
     /// <param name="start">Starts the recogniser, or null when this PC can't recognise speech.</param>
-    public HumanHearing(Func<ITranscriber?> start)
+    /// <param name="fallback">Starts the recogniser to use when the first gives up (IGivesUp), or null for none.</param>
+    public HumanHearing(Func<ITranscriber?> start, Func<ITranscriber?>? fallback = null)
     {
         _start = start;
+        _fallback = fallback;
     }
 
-    /// <summary>Hearing on this PC: Windows' own speech recognition, never in the test run.</summary>
-    public static HumanHearing ForThisPc() => new(() => AudioBus.Silent ? null : WindowsTranscriber.TryStart());
+    /// <summary>
+    /// Hearing on this PC: Whisper when its model and Silero's are both
+    /// there, otherwise Windows' own speech recognition; never in the test run.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, Asher said yes to the Whisper download; co-announcer
+    /// plan phase 2c): see WhisperTranscriber. Windows' recognition stays
+    /// underneath, and takes over for the night if Whisper can't keep up.
+    /// </remarks>
+    public static HumanHearing ForThisPc() => new(
+        () => AudioBus.Silent ? null : (ITranscriber?)WhisperTranscriber.TryStart() ?? WindowsTranscriber.TryStart(),
+        () => AudioBus.Silent ? null : WindowsTranscriber.TryStart());
+
+    /// <summary>The recogniser in use went back to Windows' for the night; why, in plain words. Raised on any thread.</summary>
+    public event Action<string>? FellBack;
+
+    /// <summary>On, Problem or Starting may have changed. Raised on any thread.</summary>
+    public event Action? StateChanged;
+
+    /// <summary>The recogniser is still getting ready (Whisper loading).</summary>
+    public bool Starting => _transcriber is IStarts { Starting: true };
+
+    /// <summary>The clock, for tests of the 6am rule.</summary>
+    internal Func<DateTime> Now
+    {
+        set => _now = value;
+    }
 
     /// <summary>Whether words are being heard now.</summary>
     public bool On => _transcriber is not null;
@@ -92,30 +124,136 @@ internal sealed class HumanHearing : IDisposable
 
         if (!on)
         {
-            _transcriber?.Dispose();
-            _transcriber = null;
-            Problem = null;
+            ITranscriber? old;
+            lock (_swap)
+            {
+                old = _transcriber;
+                _transcriber = null;
+                Problem = null;
+            }
+
+            old?.Dispose();
             lock (_gate)
             {
                 _kept.Clear();
             }
 
+            StateChanged?.Invoke();
             return;
         }
 
-        _transcriber = _start();
-        Problem = _transcriber is null ? "This PC can't recognise speech, so HeatCaller isn't hearing words." : null;
-        if (_transcriber is not null)
+        // WHY (3 Dec 2026, lookback of the phase 2c build): "for the rest of
+        // tonight" was not kept - unticking and ticking again brought back
+        // the recogniser that had given up. Until 6am it starts as the
+        // fallback.
+        bool gaveUpTonight = _gaveUpNight == TonightAtTheTrack.NightOf(_now()) && _fallback is not null;
+        lock (_swap)
         {
-            _transcriber.Heard += OnHeard;
+            Begin(gaveUpTonight ? _fallback!() : _start());
+        }
+
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>Called with _swap held.</summary>
+    private void Begin(ITranscriber? transcriber)
+    {
+        _transcriber = transcriber;
+        Problem = transcriber is null ? "This PC can't recognise speech, so HeatCaller isn't hearing words." : null;
+        if (transcriber is null)
+        {
+            return;
+        }
+
+        transcriber.Heard += OnHeard;
+        if (transcriber is IStarts { Starting: true } starts)
+        {
+            // The mark says "starting" until it is ready.
+            starts.Ready.ContinueWith(_ => StateChanged?.Invoke(), TaskScheduler.Default);
+        }
+
+        if (transcriber is IGivesUp gives)
+        {
+            gives.GaveUp += why => FallBack(transcriber, why);
+        }
+
+        if (_listening.Count > 0)
+        {
+            transcriber.Listen(_listening);
+        }
+    }
+
+    /// <summary>
+    /// The recogniser gave up (Whisper too slow, or failing): Windows' takes
+    /// over, with the same names, the kept words and the same listeners.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 2c build): the swap is made
+    /// under a lock and only while the one giving up is still in use, so a
+    /// recogniser that gives up as hearing is turned off doesn't start
+    /// another that nothing would ever close.
+    /// </remarks>
+    private void FallBack(ITranscriber from, string why)
+    {
+        lock (_swap)
+        {
+            if (!ReferenceEquals(_transcriber, from) || _fallback is null)
+            {
+                return;
+            }
+
+            from.Heard -= OnHeard;
+            _gaveUpNight = TonightAtTheTrack.NightOf(_now());
+            Begin(_fallback());
+        }
+
+        // Off the giving-up thread: Dispose waits for that thread to end.
+        _ = Task.Run(from.Dispose);
+        FellBack?.Invoke(why);
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Goes to the fallback now, when the recogniser in use can give up -
+    /// because what feeds it has changed under it.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 2c build): Whisper is only
+    /// handed what Silero takes for talk. When Silero stops and the mic goes
+    /// by loudness, Whisper would be handed engine noise as talk, so hearing
+    /// goes to Windows' recognition too.
+    /// </remarks>
+    public void FallBackNow(string why)
+    {
+        if (_transcriber is { } current and IGivesUp)
+        {
+            FallBack(current, why);
         }
     }
 
     /// <summary>Tonight's names and race words, for the recogniser.</summary>
-    public void Listen(IEnumerable<string> names) => _transcriber?.Listen(HeardWords.Grammar(names));
+    public void Listen(IEnumerable<string> names)
+    {
+        _listening = HeardWords.Grammar(names);
+        _transcriber?.Listen(_listening);
+    }
 
     /// <summary>A mic frame, from BoothMic.FrameHeard.</summary>
-    public void Feed(float[] frame, int sampleRate) => _transcriber?.Feed(frame, sampleRate);
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 2c plan): a talkback question
+    /// was only dropped when its words came back, and words that took longer
+    /// than talkback's quiet window to come back were kept as commentary.
+    /// Talkback's sound is now never handed to the recogniser at all.
+    /// </remarks>
+    public void Feed(float[] frame, int sampleRate, bool talking)
+    {
+        if (Ignoring?.Invoke() == true)
+        {
+            return;
+        }
+
+        Volatile.Read(ref _transcriber)?.Feed(frame, sampleRate, talking);
+    }
 
     private void OnHeard(string words)
     {
@@ -294,31 +432,14 @@ internal sealed class WindowsTranscriber : ITranscriber
         }
     }
 
-    public void Feed(float[] frame, int sampleRate) => _stream.Write(To16k(frame, sampleRate));
+    // WHY (3 Dec 2026, phase 2c): one resampler for the stream, so its
+    // frames join up instead of each starting afresh.
+    private readonly MicResampler _resampler = new();
 
-    /// <summary>A mono frame at any rate as 16 kHz, 16-bit samples, by straight-line resampling.</summary>
-    internal static byte[] To16k(float[] frame, int sampleRate)
-    {
-        if (sampleRate <= 0 || frame.Length == 0)
-        {
-            return Array.Empty<byte>();
-        }
+    public void Feed(float[] frame, int sampleRate, bool talking) => _stream.Write(MicResampler.ToPcm16(_resampler.To16k(frame, sampleRate)));
 
-        int count = (int)((long)frame.Length * Rate / sampleRate);
-        var bytes = new byte[count * 2];
-        for (int i = 0; i < count; i++)
-        {
-            double at = (double)i * sampleRate / Rate;
-            int a = (int)at;
-            int b = Math.Min(a + 1, frame.Length - 1);
-            double s = frame[a] + (frame[b] - frame[a]) * (at - a);
-            short v = (short)Math.Clamp(s * 32767, short.MinValue, short.MaxValue);
-            bytes[i * 2] = (byte)v;
-            bytes[i * 2 + 1] = (byte)(v >> 8);
-        }
-
-        return bytes;
-    }
+    /// <summary>A mono frame at any rate as 16 kHz, 16-bit samples - one frame on its own (see MicResampler).</summary>
+    internal static byte[] To16k(float[] frame, int sampleRate) => MicResampler.ToPcm16(new MicResampler().To16k(frame, sampleRate));
 
     public void Dispose()
     {

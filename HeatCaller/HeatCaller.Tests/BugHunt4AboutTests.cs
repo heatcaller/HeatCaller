@@ -80,6 +80,11 @@ public sealed class BugHunt4AboutTests
         "System.Speech",
         "Velopack",
         "VideoLAN.LibVLC.Windows",
+        "Whisper.net",
+        // Whisper.net.Runtime.Metal, which it depends on, is left out for the
+        // reason the IO.Ports platform packages are: it carries a file only
+        // for Apple PCs (3 Dec 2026, co-announcer plan phase 2c).
+        "Whisper.net.Runtime",
         "runtime.native.System.IO.Ports",
     };
 
