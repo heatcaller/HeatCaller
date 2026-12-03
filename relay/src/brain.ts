@@ -1,4 +1,5 @@
 import type { AskPicked, PickFn } from "./ask.js";
+import type { ListenTokenFn } from "./listen.js";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { AutoTopUps } from "./autotopup.js";
 import { dirname, join } from "node:path";
@@ -217,6 +218,11 @@ export type WriteFn = (
 ) => Promise<string | WrittenLine>;
 
 /** What asking came to: the lookups picked, or a refusal like a line's. */
+/** What minting a talkback token came to. */
+export type ListenOutcome =
+  | { readonly ok: true; readonly token: string }
+  | { readonly ok: false; readonly refusal: BrainRefusal; readonly status: number; readonly message: string; readonly fromModel?: true };
+
 export type AskOutcome =
   | { readonly ok: true; readonly picked: AskPicked }
   | { readonly ok: false; readonly refusal: BrainRefusal; readonly status: number; readonly message: string; readonly fromModel?: true };
@@ -239,6 +245,8 @@ export interface BrainServiceOptions {
   readonly write?: WriteFn | undefined;
   /** The ask's first leg (ask.ts). Absent means asking answers "off". */
   readonly pick?: PickFn | undefined;
+  /** Mints talkback's single-use speech-to-text tokens (listen.ts). Absent: talkback uses the laptop's own speech recognition. */
+  readonly listen?: ListenTokenFn | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly now?: (() => Date) | undefined;
   /** File ownership for the counts, when the relay has given up root. */
@@ -270,6 +278,7 @@ export class BrainService {
   private readonly dataDir: string;
   private readonly writeFn: WriteFn | undefined;
   private readonly pickFn: PickFn | undefined;
+  private readonly listenFn: ListenTokenFn | undefined;
   private readonly log: (line: string) => void;
   private readonly now: () => Date;
   private readonly owner: { readonly uid: number; readonly gid: number } | undefined;
@@ -294,6 +303,7 @@ export class BrainService {
     this.dataDir = options.dataDir;
     this.writeFn = options.write;
     this.pickFn = options.pick;
+    this.listenFn = options.listen;
     this.log = options.log ?? (() => {});
     this.now = options.now ?? (() => new Date());
     this.owner = options.owner;
@@ -563,6 +573,37 @@ export class BrainService {
       } else {
         this.inFlight.set(club, left);
       }
+    }
+  }
+
+  /**
+   * A single-use token for one talkback press (listen.ts), on the same plan
+   * gate as asking: talkback is how a question is asked. Not counted against
+   * the month's lines - a question costs a fraction of a cent of listening.
+   */
+  async listen(club: string, plan: BrainPlan): Promise<ListenOutcome> {
+    if (!this.available || this.listenFn === undefined) {
+      return { ok: false, refusal: "off", status: 503, message: "Talkback isn't switched on for this relay." };
+    }
+
+    if (!plan.enabled) {
+      return { ok: false, refusal: "not-included", status: 403, message: "Commentary isn't included for this club yet." };
+    }
+
+    try {
+      return { ok: true, token: await this.listenFn() };
+    } catch (error) {
+      const upstream = error instanceof BrainUpstreamError;
+      const retryable = upstream && error.retryable;
+      this.log(`[brain] "${club}" talkback token: ${error instanceof Error ? error.message : String(error)}`);
+
+      return {
+        ok: false,
+        refusal: retryable ? "busy" : "upstream",
+        status: retryable ? 429 : 502,
+        ...(upstream ? { fromModel: true as const } : {}),
+        message: "Speech to text couldn't be reached.",
+      };
     }
   }
 

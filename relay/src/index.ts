@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { anthropicWriter, BrainService } from "./brain.js";
 import { anthropicPicker } from "./ask.js";
+import { elevenLabsListenToken } from "./listen.js";
 import { loadConfig, redirectOriginFrom } from "./config.js";
 import { mint } from "./mint.js";
 import { Relay } from "./server.js";
@@ -154,6 +155,9 @@ async function serve(): Promise<number> {
           write: brainKey.length > 0 ? anthropicWriter(brainKey, config.brain.model) : undefined,
           // The announcer's questions (co-announcer plan, phase 3 step 3).
           pick: brainKey.length > 0 ? anthropicPicker(brainKey, config.brain.model) : undefined,
+          // And talkback's ears (phase 3 step 4): on the voice key, and only
+          // with a brain to answer what is heard.
+          listen: brainKey.length > 0 && voiceKey.length > 0 ? elevenLabsListenToken(voiceKey) : undefined,
           log: (line) => console.log(line),
         });
 

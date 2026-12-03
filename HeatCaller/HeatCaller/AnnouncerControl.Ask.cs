@@ -49,6 +49,7 @@ public sealed partial class AnnouncerControl
         var row = new FieldRow();
         row.Add(null, _txtAsk, () => UiLayout.AtTextSize(320));
         row.Add(null, _btnAsk);
+        BuildTalkback(row);
         card.Add(row, gapBelow: 0);
         card.Add(_lblAskAnswer);
         return row;

@@ -89,6 +89,7 @@ import { DEFAULT_LOOK, lookFrom, type Look } from "./site.js";
 import { sunIcon, sunSmallIcon } from "./sun.js";
 import { BRAIN_LONG_WORDS_CEILING, BRAIN_PLAN_OFF, type BrainService } from "./brain.js";
 import { readAskBody } from "./ask.js";
+import { LISTEN_MAX_SECONDS, LISTEN_MODEL } from "./listen.js";
 import { LapVoiceLibrary } from "./lapvoice.js";
 import { STREAM_FORMAT, VOICE_PLAN_OFF, type MeterUsage, type VoicePlan, type VoiceService } from "./voice.js";
 import { isMeterName, type TopUpRequests } from "./topuprequests.js";
@@ -3484,6 +3485,12 @@ export class Relay {
       return;
     }
 
+    // Talkback's single-use speech-to-text token, one per press (listen.ts).
+    if (method === "POST" && rest.length === 2 && rest[0] === "brain" && rest[1] === "listen") {
+      await this.brainListen(request, response, club);
+      return;
+    }
+
     // How much of each monthly allowance this club has used, and asking for
     // more - the laptop with its token, the manager's phone with its pass.
     // Read only: nothing here spends a line or a character.
@@ -5558,6 +5565,60 @@ export class Relay {
     sendJson(response, 200, result.picked.kind === "picks"
       ? { ok: true, picks: result.picked.picks }
       : { ok: true, picks: [], cantAnswer: true });
+  }
+
+  /**
+   * A talkback press's token. The same token check and traffic limit as a
+   * question; the answer carries the model to open the session with.
+   */
+  private async brainListen(request: IncomingMessage, response: ServerResponse, club: string): Promise<void> {
+    const who = this.authorise(request, club);
+
+    if (who === "no-token") {
+      sendJson(response, 401, { ok: false, error: "A publish token is required." });
+      return;
+    }
+
+    if (who === "wrong-club") {
+      this.log(`[relay] refused: a token asked "${club}" for talkback, which is not its club.`);
+      sendJson(response, 403, { ok: false, error: "That token does not belong to this club." });
+      return;
+    }
+
+    const whoFrom = `${club}|${clientAddress(request)}`;
+
+    if (this.voiceTraffic.blocked(whoFrom)) {
+      sendJson(response, 429, { ok: false, error: "Too many questions at once. Wait a moment and try again." });
+      return;
+    }
+
+    this.voiceTraffic.hit(whoFrom);
+
+    if (this.brain === undefined) {
+      sendJson(response, 503, { ok: false, refusal: "off", error: "Talkback isn't switched on for this relay." });
+      return;
+    }
+
+    const started = Date.now();
+    const result = await this.brain.listen(club, who.brain ?? BRAIN_PLAN_OFF);
+
+    void this.usageLog?.record({
+      at: this.now().toISOString(),
+      club,
+      meter: "commentary",
+      kind: "listen",
+      units: 0,
+      outcome: result.ok ? "ok" : result.fromModel === true ? "upstream" : result.refusal,
+      ms: Date.now() - started,
+      model: LISTEN_MODEL,
+    });
+
+    if (!result.ok) {
+      sendJson(response, result.status, { ok: false, refusal: result.refusal, error: result.message });
+      return;
+    }
+
+    sendJson(response, 200, { ok: true, token: result.token, model: LISTEN_MODEL, maxSeconds: LISTEN_MAX_SECONDS });
   }
 
   /**

@@ -759,6 +759,64 @@ public sealed class RelayCommentaryClient : ICommentaryBrain
         }
     }
 
+    /// <summary>
+    /// A single-use token for one talkback press (phase 3 step 4), and the
+    /// model to open the session with - or null when the relay has no
+    /// talkback, the club's plan doesn't include it, or it can't be reached.
+    /// Talkback then hears the question on this PC instead.
+    /// </summary>
+    internal async Task<(string Token, string Model)?> ListenTokenAsync(CancellationToken ct)
+    {
+        if (Target() is not { } target)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"{target.Root}/api/v1/c/{Uri.EscapeDataString(target.Club)}/brain/listen");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", target.Token);
+
+            using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return response.IsSuccessStatusCode ? ReadListenAnswer(body) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The token and model from brain/listen's answer, or null when it isn't one.</summary>
+    internal static (string Token, string Model)? ReadListenAnswer(string body)
+    {
+        if (body.Length > MaxBodyChars)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("token", out var token) || token.ValueKind != JsonValueKind.String
+                || !root.TryGetProperty("model", out var model) || model.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            var (t, m) = (token.GetString()!, model.GetString()!);
+            return t.Length is > 0 and < 600 && System.Text.RegularExpressions.Regex.IsMatch(m, "^[a-z0-9_]{1,60}$") ? (t, m) : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The relay's answer to brain/ask, read. Anything unexpected is a failure, never a pick.</summary>
     internal static AskPicked ReadAskAnswer(int status, string body)
     {
