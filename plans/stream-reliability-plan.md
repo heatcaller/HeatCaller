@@ -182,3 +182,15 @@ Found and fixed in the lookback, by checking the rule against this laptop with E
 - **Held for Asher: one try on real OBS.** In OBS, choose Service: YouTube - RTMPS with the club's key, stream for a minute, and check OBS's log says `keyint: 120` (60 fps) or `60` (30 fps) and YouTube Studio stops warning about keyframes. If both hold, switching the push to that service is a small change with tests. F6 is still unproven as a cause of trouble.
 
 Left: if ExpressVPN's adapter stays Up while the VPN is disconnected, the line would show when it shouldn't. That couldn't be checked without turning Asher's VPN off. It's said once, on the OBS card, so the harm is small. **Held for Asher:** with the VPN off, press Test the stream and check the line isn't there.
+
+### Phase 5 lookback
+
+Built: [stream-clean-machine-checklist.md](stream-clean-machine-checklist.md). It has nine runs: the six the plan named, plus the three its lookback added (OBS not installed, OBS on a second PC, paste a link). It also has what to write down for each run, a table of the checks held from Phases 1, 2 and 4 saying which run each fits, and a results table per release. The rule that no release with streaming changes ships without the pass is written at its top.
+
+Found and fixed in the lookback, checking the checklist against the code:
+- It said HeatCaller "offers OBS's download". The row actually says "OBS isn't installed on this laptop. It's free from obsproject.com: press Get OBS." The run now quotes that, so the tester knows what to expect.
+- The support button is **Save Support Info...**, with the dots, on the **Backup & Restore** page.
+- Added a column that asks whether each stall showed in the `[stream]` record, so the runs check Phase 0 as well as the flow.
+- A second night (run 9) wasn't in the plan's list. It's the night a paying club repeats every week: Go live should be one click.
+
+**Held for Asher: every run.** They need a fresh Windows user, a fresh YouTube channel (live streaming turned on 24 hours before), OBS installed or not, a VPN and a second PC. None of that can be reached from here, and a run makes real broadcasts on a real channel. Google's sign-in also lets in only the Google project's test users until it's verified (plan lookback item 1), so the runs on any channel but asher@heatcaller.com's go through run 7.
