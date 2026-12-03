@@ -1,0 +1,324 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Speech.AudioFormat;
+using System.Speech.Recognition;
+
+namespace HeatCaller;
+
+/// <summary>Speech to text on this PC, fed the mic's frames.</summary>
+internal interface ITranscriber : IDisposable
+{
+    /// <summary>A stretch of words heard. Raised on any thread.</summary>
+    event Action<string>? Heard;
+
+    /// <summary>The words worth listening for tonight: the names and the race's words.</summary>
+    void Listen(IReadOnlyList<string> words);
+
+    /// <summary>A frame of the mic, mono floats at its own rate.</summary>
+    void Feed(float[] frame, int sampleRate);
+}
+
+/// <summary>
+/// The human's words as heard on this PC (co-announcer plan, phase 2b):
+/// turned on and off, the night's words kept or not, and the words handed
+/// on to the Announcer window.
+/// </summary>
+/// <remarks>
+/// WHY (2 Dec 2026, Asher: "Start the next phase and move from phase to phase
+/// without seeking approval"; he chose earlier: "option for keeping
+/// transcript"): the words never leave this PC. They are used as they come
+/// and then dropped, unless the club picks to keep them for the night, and
+/// either way a mark on the card says HeatCaller is listening for words.
+/// </remarks>
+internal sealed class HumanHearing : IDisposable
+{
+    private readonly Func<ITranscriber?> _start;
+    private readonly List<(DateTime AtUtc, string Words)> _kept = new();
+    private readonly object _gate = new();
+    private ITranscriber? _transcriber;
+    private DateTime _keptNight;
+
+    /// <param name="start">Starts the recogniser, or null when this PC can't recognise speech.</param>
+    public HumanHearing(Func<ITranscriber?> start)
+    {
+        _start = start;
+    }
+
+    /// <summary>Hearing on this PC: Windows' own speech recognition, never in the test run.</summary>
+    public static HumanHearing ForThisPc() => new(() => AudioBus.Silent ? null : WindowsTranscriber.TryStart());
+
+    /// <summary>Whether words are being heard now.</summary>
+    public bool On => _transcriber is not null;
+
+    /// <summary>Why words can't be heard, in plain words, when they were asked for and can't be.</summary>
+    public string? Problem { get; private set; }
+
+    /// <summary>Keep what's heard until 6am, rather than use it and drop it.</summary>
+    public bool KeepForTheNight { get; set; }
+
+    /// <summary>Words heard. Raised on any thread.</summary>
+    public event Action<string>? Heard;
+
+    /// <summary>Tonight's kept words, oldest first. Empty unless kept.</summary>
+    public IReadOnlyList<(DateTime AtUtc, string Words)> KeptTonight
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _kept.ToList();
+            }
+        }
+    }
+
+    /// <summary>Turns hearing on or off.</summary>
+    public void Use(bool on)
+    {
+        if (on == On)
+        {
+            return;
+        }
+
+        if (!on)
+        {
+            _transcriber?.Dispose();
+            _transcriber = null;
+            Problem = null;
+            lock (_gate)
+            {
+                _kept.Clear();
+            }
+
+            return;
+        }
+
+        _transcriber = _start();
+        Problem = _transcriber is null ? "This PC can't recognise speech, so HeatCaller isn't hearing words." : null;
+        if (_transcriber is not null)
+        {
+            _transcriber.Heard += OnHeard;
+        }
+    }
+
+    /// <summary>Tonight's names and race words, for the recogniser.</summary>
+    public void Listen(IEnumerable<string> names) => _transcriber?.Listen(HeardWords.Grammar(names));
+
+    /// <summary>A mic frame, from BoothMic.FrameHeard.</summary>
+    public void Feed(float[] frame, int sampleRate) => _transcriber?.Feed(frame, sampleRate);
+
+    private void OnHeard(string words)
+    {
+        if (string.IsNullOrWhiteSpace(words))
+        {
+            return;
+        }
+
+        var nowLocal = DateTime.Now;
+        lock (_gate)
+        {
+            // A race night runs 6am to 6am: kept words go when the next one starts.
+            var night = TonightAtTheTrack.NightOf(nowLocal);
+            if (night != _keptNight)
+            {
+                _keptNight = night;
+                _kept.Clear();
+            }
+
+            if (KeepForTheNight)
+            {
+                _kept.Add((DateTime.UtcNow, words.Trim()));
+            }
+            else
+            {
+                _kept.Clear();
+            }
+        }
+
+        Heard?.Invoke(words.Trim());
+    }
+
+    public void Dispose() => Use(false);
+}
+
+/// <summary>
+/// Windows' own speech recognition (System.Speech), on the mic's frames,
+/// listening for tonight's names and race words, with dictation behind them.
+/// Free, on this PC, and nothing sent anywhere.
+/// </summary>
+internal sealed class WindowsTranscriber : ITranscriber
+{
+    private const int Rate = 16000;
+    private readonly SpeechRecognitionEngine _engine;
+    private readonly FrameStream _stream = new();
+    private Grammar? _names;
+
+    private WindowsTranscriber(SpeechRecognitionEngine engine)
+    {
+        _engine = engine;
+        _engine.SpeechRecognized += (_, e) =>
+        {
+            if (e.Result is { Confidence: >= 0.5f } r)
+            {
+                Heard?.Invoke(r.Text);
+            }
+        };
+        _engine.LoadGrammar(new DictationGrammar());
+        _engine.SetInputToAudioStream(_stream, new SpeechAudioFormatInfo(Rate, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
+        _engine.RecognizeAsync(RecognizeMode.Multiple);
+    }
+
+    public event Action<string>? Heard;
+
+    /// <summary>Starts it, or null when this PC has no English recogniser.</summary>
+    public static WindowsTranscriber? TryStart()
+    {
+        try
+        {
+            var info = SpeechRecognitionEngine.InstalledRecognizers()
+                .FirstOrDefault(r => r.Culture.TwoLetterISOLanguageName == "en");
+            return info is null ? null : new WindowsTranscriber(new SpeechRecognitionEngine(info));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public void Listen(IReadOnlyList<string> words)
+    {
+        if (words.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            // WHY (2 Dec 2026, review of phase 2b): a plain list of names only
+            // matches an utterance that is one name and nothing else, so a
+            // name inside a sentence fell to dictation, which doesn't know
+            // unusual names. This matches a name anywhere in what is said,
+            // with the call after it when there is one: "... Tom into third ...".
+            var culture = _engine.RecognizerInfo.Culture;
+            var call = new GrammarBuilder { Culture = culture };
+            call.Append(new GrammarBuilder(new Choices(HeardWords.LinkWords.ToArray())), 0, 2);
+            call.Append(new Choices(HeardWords.CallWords.ToArray()));
+
+            var anything = new GrammarBuilder { Culture = culture };
+            anything.AppendWildcard();
+
+            var builder = new GrammarBuilder { Culture = culture };
+            builder.Append(anything, 0, 1);
+            builder.Append(new Choices(words.ToArray()));
+            builder.Append(call, 0, 1);
+            builder.Append(anything, 0, 1);
+            var grammar = new Grammar(builder) { Weight = 1.0f, Name = "tonight's names" };
+            if (_names is not null)
+            {
+                _engine.UnloadGrammar(_names);
+            }
+
+            _engine.LoadGrammar(grammar);
+            _names = grammar;
+        }
+        catch
+        {
+            // Dictation still hears them; the names grammar only makes them surer.
+        }
+    }
+
+    public void Feed(float[] frame, int sampleRate) => _stream.Write(To16k(frame, sampleRate));
+
+    /// <summary>A mono frame at any rate as 16 kHz, 16-bit samples, by straight-line resampling.</summary>
+    internal static byte[] To16k(float[] frame, int sampleRate)
+    {
+        if (sampleRate <= 0 || frame.Length == 0)
+        {
+            return Array.Empty<byte>();
+        }
+
+        int count = (int)((long)frame.Length * Rate / sampleRate);
+        var bytes = new byte[count * 2];
+        for (int i = 0; i < count; i++)
+        {
+            double at = (double)i * sampleRate / Rate;
+            int a = (int)at;
+            int b = Math.Min(a + 1, frame.Length - 1);
+            double s = frame[a] + (frame[b] - frame[a]) * (at - a);
+            short v = (short)Math.Clamp(s * 32767, short.MinValue, short.MaxValue);
+            bytes[i * 2] = (byte)v;
+            bytes[i * 2 + 1] = (byte)(v >> 8);
+        }
+
+        return bytes;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            _engine.RecognizeAsyncCancel();
+        }
+        catch
+        {
+        }
+
+        _stream.Close();
+        _engine.Dispose();
+    }
+
+    /// <summary>A stream the recogniser reads, blocking until the mic writes more.</summary>
+    private sealed class FrameStream : Stream
+    {
+        private readonly BlockingCollection<byte[]> _chunks = new(boundedCapacity: 500);
+        private byte[] _current = Array.Empty<byte>();
+        private int _at;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+
+        public void Write(byte[] chunk)
+        {
+            if (chunk.Length > 0 && !_chunks.IsAddingCompleted)
+            {
+                // A recogniser that has fallen behind drops the newest audio rather than hold up the mic's thread.
+                _chunks.TryAdd(chunk);
+            }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            while (_at >= _current.Length)
+            {
+                if (!_chunks.TryTake(out var next, Timeout.Infinite))
+                {
+                    return 0;
+                }
+
+                _current = next;
+                _at = 0;
+            }
+
+            int n = Math.Min(count, _current.Length - _at);
+            Array.Copy(_current, _at, buffer, offset, n);
+            _at += n;
+            return n;
+        }
+
+        public override void Close()
+        {
+            _chunks.CompleteAdding();
+            base.Close();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}

@@ -11,6 +11,9 @@ public sealed partial class MainForm
 
     private System.Windows.Forms.Timer? _boothMicRetry;
 
+    /// <summary>The human's words, heard on this PC when the club ticks it (phase 2b).</summary>
+    private HumanHearing? _humanHearing;
+
     /// <summary>
     /// Starts listening to the mic picked on the Announcer window, if any,
     /// and tries it again every few seconds while it is unplugged.
@@ -35,6 +38,10 @@ public sealed partial class MainForm
             mic.StateChanged += () => _announcer.SetHumanTalking(mic.Talking);
             _announcer.HumanTalkingChanged += DuckForTheHuman;
 
+            // The words in what the mic hears, when hearing words is on (phase 2b).
+            var hearing = HumanHearingNow();
+            mic.FrameHeard += hearing.Feed;
+
             // While HeatCaller is on speakers the mic can hear, the mic isn't
             // heard and the turn stays as it was (HumanTurns.MicHeard).
             _announcer.SpeakingChanged += speaking =>
@@ -57,10 +64,20 @@ public sealed partial class MainForm
                 _boothMicRetry?.Dispose();
                 _boothMicRetry = null;
                 _boothMic?.Dispose();
+                _humanHearing?.Dispose();
             };
         }
 
         return mic;
+    }
+
+    /// <summary>The human's words, started as the settings say. One for the app, like the mic.</summary>
+    private HumanHearing HumanHearingNow()
+    {
+        var hearing = _humanHearing ??= HumanHearing.ForThisPc();
+        hearing.KeepForTheNight = _settings.CoAnnouncerKeepHeardWords;
+        hearing.Use(_settings.CoAnnouncerHearWords);
+        return hearing;
     }
 
     /// <summary>
