@@ -284,6 +284,60 @@ public sealed class StreamSetupFlowTests
     // ---------------------------------------------------------------- Set up OBS
 
     [Fact]
+    public async Task Phase3_Set_up_obs_pressed_while_obs_streams_something_else_stops_it_and_sets_up()
+    {
+        // Stream reliability phase 3 (3 Dec 2026): it used to refuse, and the guide's step stayed undone.
+        var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.FollowsStartStop = true;
+        obs.Streaming = true;
+        using var rig = new Rig(obs);
+        rig.Settings.StreamUploadMbps = 20;
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        await rig.Flow.SetUpObsAsync(askFirst: true, CancellationToken.None, mayStopStream: true);
+
+        Assert.Single(rig.Sent("StopStream"));
+        Assert.Contains(StreamNightFlow.SetUpStopsStrayWords, rig.Screen.Obs);
+        Assert.Single(rig.Sent("CreateSceneCollection"));
+        Assert.Equal(new[] { "Set up OBS" }, rig.Screen.Asked);
+    }
+
+    [Fact]
+    public async Task Phase3_Set_up_obs_asks_before_stopping_tonights_stream_and_a_no_leaves_it_streaming()
+    {
+        var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.FollowsStartStop = true;
+        obs.Streaming = true;
+        using var rig = new Rig(obs);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+        Assert.True(await TestLinks.Within(Wait, () => rig.Tonight.Live));
+        Assert.True(rig.Tonight.SetLink(0, "https://youtu.be/abcdefghijk"));
+        rig.Screen.Answer = false;
+
+        Assert.False(await rig.Flow.SetUpObsAsync(askFirst: true, CancellationToken.None, mayStopStream: true));
+
+        Assert.Equal(new[] { "Set up OBS" }, rig.Screen.Asked);
+        Assert.Empty(rig.Sent("StopStream"));
+        Assert.Empty(rig.Sent("CreateSceneCollection"));
+    }
+
+    [Fact]
+    public async Task Phase3_Go_lives_own_set_up_still_never_stops_a_stream()
+    {
+        var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.FollowsStartStop = true;
+        obs.Streaming = true;
+        using var rig = new Rig(obs);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        Assert.False(await rig.Flow.SetUpObsAsync(askFirst: false, CancellationToken.None));
+        Assert.Empty(rig.Sent("StopStream"));
+    }
+
+    [Fact]
     public async Task Set_up_obs_makes_the_heatcaller_collection_scenes_sources_mutes_and_quality()
     {
         using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out var scenesNow));

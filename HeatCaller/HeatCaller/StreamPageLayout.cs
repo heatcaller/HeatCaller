@@ -875,6 +875,25 @@ internal static class StreamPageLayout
         settings.StreamPasteLinks = false;
     }
 
+    /// <summary>How long a stop stays on the guide's Now line after its run ended.</summary>
+    internal static readonly TimeSpan StopShownOnGuideFor = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The guide's Now line during setup: the step's words, or for a minute
+    /// after a run stopped or left it to the director, why.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 3): a refusal
+    /// (Set up OBS while OBS streamed, Go live stopping at a step) went on the
+    /// OBS card, a box and the strip, but the guide the director was
+    /// following kept saying "Now: ..." as if nothing had happened, so it
+    /// read as a hang.
+    /// </remarks>
+    public static string GuideNowWords(bool stepDone, string stepWords, StreamRun.State? outcome, string? lastWords, DateTime? endedUtc, DateTime nowUtc) =>
+        outcome is StreamRun.State.Stopped or StreamRun.State.Person && lastWords is { Length: > 0 } words && endedUtc is { } ended && nowUtc - ended < StopShownOnGuideFor
+            ? (outcome == StreamRun.State.Stopped ? "Stopped: " : "Your turn: ") + words
+            : (stepDone ? "Done: " : "Now: ") + stepWords;
+
     /// <summary>
     /// Whether the guide's last step is done for good: a test passed, or a
     /// real (not test) piece of tonight's stream went out with a YouTube video.

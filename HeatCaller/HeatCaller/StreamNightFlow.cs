@@ -810,7 +810,22 @@ internal sealed class StreamNightFlow
     /// Refused while streaming (ObsSetupPlan.Build): changing the collection
     /// or the video settings live drops the stream.
     /// </summary>
-    public async Task<bool> SetUpObsAsync(bool askFirst, CancellationToken token, StreamQualityChoice? quality = null)
+    /// <summary>Asked when Set up OBS is pressed while a piece of tonight's stream is out on YouTube (phase 3).</summary>
+    internal const string SetUpStopsLiveQuestion =
+        "OBS is streaming tonight's race to YouTube. Setting up OBS stops the stream for about a minute. Stop it and set up OBS?";
+
+    /// <summary>Said as Set up OBS stops a stream nobody is watching (phase 3).</summary>
+    internal const string SetUpStopsStrayWords = "OBS was streaming, but not tonight's race on YouTube. Stopping it to set up OBS...";
+
+    /// <summary>Said when OBS didn't stop.</summary>
+    internal const string SetUpCouldNotStop = "OBS is streaming and didn't stop. Stop the stream in OBS, then press Set up OBS again.";
+
+    /// <param name="mayStopStream">
+    /// Pressed by the director (the button, the guide's step): an OBS that is
+    /// streaming is stopped first, asking when tonight's stream is out
+    /// (stream reliability phase 3). Go live never stops it this way.
+    /// </param>
+    public async Task<bool> SetUpObsAsync(bool askFirst, CancellationToken token, StreamQualityChoice? quality = null, bool mayStopStream = false)
     {
         // WHY (30 Nov 2026, bug hunt 26 #23, lookback): a Set up OBS that was
         // refused before it began left "what the last Set up OBS ended on"
@@ -840,6 +855,41 @@ internal sealed class StreamNightFlow
                 : "Start the phone pages server on Local Screens first, so OBS has HeatCaller's graphics to show.");
             LastSetUpRefusal = _refusedWith;
             return false;
+        }
+
+        // WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 3, F4; Asher:
+        // "first it hanged on setup on obs (obs was open and streaming)"): Set
+        // up OBS refused whenever OBS was streaming, even a test of HeatCaller's
+        // own or a stream started in OBS that nobody was watching, and the
+        // guide's step stayed undone. A press now stops a stream that isn't
+        // tonight's and carries on, and asks before stopping one that is.
+        if (mayStopStream && obs.Status.Streaming)
+        {
+            var tonightsOut = _p.Tonight()?.Pieces.LastOrDefault() is { EndedUtc: null, Test: false, VideoId.Length: > 0 };
+
+            if (tonightsOut && !_screen.Confirm(SetUpStopsLiveQuestion, "Set up OBS"))
+            {
+                return false;
+            }
+
+            _screen.SayObs(tonightsOut ? "Stopping the stream to set up OBS..." : SetUpStopsStrayWords);
+            StreamJournal.Note(tonightsOut ? "Set up OBS stops tonight's stream (asked)." : "Set up OBS stops a stream that isn't tonight's.");
+            await Task.Run(() => ObsSetup.StopStreamAsync(obs, token), token);
+
+            for (var i = 0; i < 20 && obs.Status.Streaming; i++)
+            {
+                await _p.Delay(TimeSpan.FromMilliseconds(500), token);
+            }
+
+            if (obs.Status.Streaming)
+            {
+                Refuse(SetUpCouldNotStop);
+                LastSetUpRefusal = _refusedWith;
+                return false;
+            }
+
+            // Asked once already: the question below would be a second one.
+            askFirst = askFirst && !tonightsOut;
         }
 
         // Asked before the question, not after the yes: OBS can't be set up mid-stream.

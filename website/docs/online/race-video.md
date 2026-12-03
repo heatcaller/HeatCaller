@@ -290,7 +290,7 @@ Press **Set up OBS**, and say yes to "Set up OBS for HeatCaller? This adds a Hea
 - the picture size and bitrate from **Quality:**, when one is known;
 - OBS's **Automatically reconnect**.
 
-It also ticks scene switching and fills in the four scene names (under **Advanced** in this row) with HeatCaller's own scenes. A name you typed stays only if the HeatCaller collection has a scene called that; one meant for a scene in your own collection is changed, since OBS is no longer on that collection. You can press it again at any time, but not while OBS is streaming or recording.
+It also ticks scene switching and fills in the four scene names (under **Advanced** in this row) with HeatCaller's own scenes. A name you typed stays only if the HeatCaller collection has a scene called that; one meant for a scene in your own collection is changed, since OBS is no longer on that collection. You can press it again at any time. If OBS is streaming something other than tonight's race on YouTube (a test, or a stream started in OBS), **Set up OBS** stops it and carries on. If tonight's stream is out on YouTube, it asks first, since setting up stops the stream for about a minute. It still won't run while OBS is recording. When it stops for any reason, the reason shows on the guide's line ("Stopped: ...") for a minute, as well as on the OBS card.
 
 If OBS is in Advanced output mode, HeatCaller can't set the bitrate, and the row tells you what to set in OBS's **Settings → Output → Streaming**.
 

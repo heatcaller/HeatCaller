@@ -3278,7 +3278,8 @@ public sealed partial class MainForm
             return;
         }
 
-        await Flow.SetUpObsAsync(askFirst: true, token);
+        // Phase 3 (3 Dec 2026): the director's press may stop a stream that isn't tonight's.
+        await Flow.SetUpObsAsync(askFirst: true, token, mayStopStream: true);
     }
 
     /// <summary>

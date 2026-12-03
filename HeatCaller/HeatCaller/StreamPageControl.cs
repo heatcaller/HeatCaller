@@ -1502,7 +1502,8 @@ internal sealed class StreamPageControl : UserControl
                 AppTheme.StyleButton(_stepButtons[i], s == step ? AppTheme.ButtonKind.Primary : AppTheme.ButtonKind.Secondary);
             }
 
-            var nowWords = (done.Contains(step) ? "Done: " : "Now: ") + StreamPageLayout.StepWords(step);
+            // Phase 3 (3 Dec 2026): a stop is said where the director is looking (StreamPageLayout.GuideNowWords).
+            var nowWords = StreamPageLayout.GuideNowWords(done.Contains(step), StreamPageLayout.StepWords(step), Run.Outcome, Run.Current?.Words, Run.EndedUtc, UtcNow());
 
             // The step's own button: what it needs, from its row's fix or the step itself.
             var rowLook = StreamPageLayout.RowFor(step) is { } r ? rows.Single(x => x.Row == r) : null;
