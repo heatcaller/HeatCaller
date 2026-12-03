@@ -70,6 +70,7 @@ internal sealed class BoothMic : IDisposable
     private readonly Func<ITalkDetector> _newDetector;
     private readonly Func<long> _clock;
     private readonly object _gate = new();
+    private bool _wasDeaf;
     private readonly TalkTurns _turns = new();
     private IMicSource? _source;
     private ITalkDetector? _detector;
@@ -85,8 +86,17 @@ internal sealed class BoothMic : IDisposable
         _clock = clock ?? (() => TimingClock.NowMs);
     }
 
-    /// <summary>The app's mic: Windows' own, heard by loudness in the voice band.</summary>
-    public static BoothMic ForThisPc() => new(id => new MicListener(id), () => new EnergyTalkDetector());
+    /// <summary>
+    /// The app's mic: Windows' own, heard by the Silero model, or by
+    /// loudness in the voice band when the model can't be used (phase 2c).
+    /// </summary>
+    public static BoothMic ForThisPc() => new(id => new MicListener(id), SileroTalkDetector.OrEnergy);
+
+    /// <summary>Talk is told by the Silero model this session, not by loudness.</summary>
+    public bool HearsWithSilero => _detector is SileroTalkDetector;
+
+    /// <summary>The detector failed and loudness took over for this session; raised once, with why, on the mic's thread.</summary>
+    public event Action<string>? DetectorFellBack;
 
     public MicMode Mode { get; private set; }
 
@@ -140,8 +150,17 @@ internal sealed class BoothMic : IDisposable
     /// <summary>The level moved; raised at most ten times a second, on the mic's thread.</summary>
     public event Action<double>? LevelChanged;
 
-    /// <summary>A frame the mic heard (not while deaf), with its sample rate. On the mic's thread.</summary>
-    public event Action<float[], int>? FrameHeard;
+    /// <summary>
+    /// A frame the mic heard (not while deaf), with its sample rate and
+    /// whether the detector heard talk in it. On the mic's thread.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 2c plan): the words heard on
+    /// this PC are only worked out from talk, so a transcriber is never
+    /// handed an engine to make words out of. The frame used to be raised
+    /// before the detector ran, with nothing to say whether it was talk.
+    /// </remarks>
+    public event Action<float[], int, bool>? FrameHeard;
 
     /// <summary>
     /// Every frame, deaf or not, for talkback: a question asked while
@@ -231,17 +250,44 @@ internal sealed class BoothMic : IDisposable
 
         if (Deaf)
         {
+            _wasDeaf = true;
             return;
+        }
+
+        // WHY (3 Dec 2026, phase 2c): sound from before HeatCaller spoke says
+        // nothing about the sound after it, so the model starts afresh.
+        if (_wasDeaf)
+        {
+            _wasDeaf = false;
+            (detector as IResettableTalkDetector)?.Reset();
+        }
+
+        // WHY (3 Dec 2026, lookback of the phase 2c plan): the detector runs
+        // outside the lock the window's Talking getter takes, and an error
+        // in it never reaches the mic's capture, which it would stop as if
+        // the mic were unplugged. A failing model hands over to loudness
+        // for the rest of the session.
+        bool talking;
+        try
+        {
+            talking = detector.IsTalking(frame, source.SampleRate);
+        }
+        catch (Exception ex)
+        {
+            var energy = new EnergyTalkDetector();
+            _detector = energy;
+            DetectorFellBack?.Invoke(ex.Message);
+            talking = energy.IsTalking(frame, source.SampleRate);
         }
 
         // Phase 2b: the words in it, when hearing words is on. Never while
         // deaf, so HeatCaller's own voice is not taken for the human's words.
-        FrameHeard?.Invoke(frame, source.SampleRate);
+        FrameHeard?.Invoke(frame, source.SampleRate, talking);
 
         TalkChange change;
         lock (_gate)
         {
-            change = _turns.Feed(detector.IsTalking(frame, source.SampleRate), now);
+            change = _turns.Feed(talking, now);
         }
 
         if (change != TalkChange.None)

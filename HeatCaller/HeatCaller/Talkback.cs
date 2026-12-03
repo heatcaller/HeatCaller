@@ -61,6 +61,9 @@ internal sealed class Talkback : IDisposable
     private sealed class OnePress
     {
         public readonly MemoryStream Audio = new();
+
+        /// <summary>One resampler for the whole press, so its frames join up (3 Dec 2026, phase 2c).</summary>
+        public readonly MicResampler Resampler = new();
         public readonly System.Diagnostics.Stopwatch For = System.Diagnostics.Stopwatch.StartNew();
         public readonly CancellationTokenSource Cancel;
         public readonly IReadOnlyList<string> Names;
@@ -130,11 +133,21 @@ internal sealed class Talkback : IDisposable
         LongestPress = longestPress ?? DefaultLongestPress;
     }
 
-    /// <summary>Talkback on this PC: the relay's token, ElevenLabs' socket, Windows speech.</summary>
+    /// <summary>Talkback on this PC: the relay's token, ElevenLabs' socket, and on this PC Whisper or Windows speech.</summary>
     /// <param name="relay">The club's relay.</param>
     /// <param name="relayAllowed">False when the club keeps commentary off the relay (CommentaryUseRelay).</param>
+    /// <remarks>
+    /// WHY (3 Dec 2026, Asher said yes to the Whisper download; co-announcer
+    /// plan phase 2c): a question heard on this PC - no plan, no internet,
+    /// or a junior kept here - goes to Whisper with tonight's names, and to
+    /// Windows' recognition only when Whisper can't be used. Never in the
+    /// test run (lookback of the plan).
+    /// </remarks>
     public static Talkback ForThisPc(RelayCommentaryClient relay, Func<bool> relayAllowed) =>
-        new(ct => relayAllowed() ? relay.ListenTokenAsync(ct) : Task.FromResult<(string, string)?>(null), () => new ScribeSocket(), WindowsTranscriber.RecogniseOnce);
+        new(
+            ct => relayAllowed() && !AudioBus.Silent ? relay.ListenTokenAsync(ct) : Task.FromResult<(string, string)?>(null),
+            () => new ScribeSocket(),
+            (pcm, names) => AudioBus.Silent ? null : WhisperEngine.RecogniseOnce(pcm, names));
 
     /// <summary>Whether the key is held now.</summary>
     public bool Held
@@ -210,7 +223,7 @@ internal sealed class Talkback : IDisposable
                 return;
             }
 
-            press.Audio.Write(WindowsTranscriber.To16k(frame, sampleRate));
+            press.Audio.Write(MicResampler.ToPcm16(press.Resampler.To16k(frame, sampleRate)));
 
             // Sent as it comes once the socket is open: everything not sent
             // yet, so audio from before it opened (OpenAsync sends what there

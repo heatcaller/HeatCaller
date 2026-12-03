@@ -42,6 +42,13 @@ public sealed partial class MainForm
             var hearing = HumanHearingNow();
             mic.FrameHeard += hearing.Feed;
 
+            // WHY (3 Dec 2026, phase 2c): which model hears the mic is said
+            // once, and so is a fall back, so a club can tell why HeatCaller
+            // hears the room less well than it did.
+            OnClientRawMessage($"{AppTime.LogStampNow()}  [mic] {(SileroModel.Shared() is not null ? "Talk is heard by the Silero model on this PC." : $"Talk is heard by loudness - {SileroModel.LoadProblem ?? "the Silero model couldn't be used"}.")}");
+            mic.DetectorFellBack += why => OnClientRawMessage($"{AppTime.LogStampNow()}  [mic] The Silero model stopped ({why}), so talk is heard by loudness until the mic is picked again.");
+            hearing.FellBack += why => OnClientRawMessage($"{AppTime.LogStampNow()}  [mic] Words are heard by Windows' recognition for the rest of tonight - {why}.");
+
             // While HeatCaller is on speakers the mic can hear, the mic isn't
             // heard and the turn stays as it was (HumanTurns.MicHeard).
             _announcer.SpeakingChanged += speaking =>

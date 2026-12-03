@@ -319,6 +319,40 @@ internal static class ThirdPartyCatalog
             Array.Empty<string>(),
             Note: "By the Qwen team, Alibaba Cloud; quantised to GGUF by Unsloth, unchanged since. Neither publishes a NOTICE. The license, fetched from the Qwen3-0.6B model page on 15 Nov 2026, ships as Assets\\Licences\\Qwen3-LICENSE.txt, as Apache-2.0 4(a) asks. Bundled in the installer by fetch-llm.cmd."),
 
+        // Hearing the announcer on this PC (3 Dec 2026, co-announcer plan
+        // phase 2c, Asher said yes to the Silero and Whisper downloads).
+        new Component(
+            "Whisper.net",
+            "1.9.1",
+            "MIT",
+            "Hears the announcer's words on this PC, with tonight's names.",
+            new[] { "Whisper.net" },
+            Note: "By Sandro Hanea. The package states MIT and carries no license file; the text, fetched from the project on 3 Dec 2026, ships as Assets\\Licences\\Whisper.net-LICENSE.txt."),
+
+        new Component(
+            "whisper.cpp",
+            "Whisper.net.Runtime 1.9.1",
+            "MIT",
+            "The engine underneath Whisper.net (whisper.dll, ggml-*-whisper.dll).",
+            new[] { "Whisper.net.Runtime" },
+            Note: "The ggml authors. The text, fetched from ggml-org/whisper.cpp on 3 Dec 2026, ships as Assets\\Licences\\whisper.cpp-LICENSE.txt. Ships unmodified, the win-x64 build only. Whisper.net.Runtime also names Whisper.net.Runtime.Metal, which only carries a file for Apple PCs and puts nothing in a Windows install."),
+
+        new Component(
+            "Whisper base.en",
+            "ggml-base.en",
+            "MIT",
+            "The Whisper model itself (whisper.bin).",
+            Array.Empty<string>(),
+            Note: "By OpenAI, converted to ggml by the whisper.cpp authors, unchanged since. The text, fetched from openai/whisper on 3 Dec 2026, ships as Assets\\Licences\\OpenAI-Whisper-LICENSE.txt. Bundled in the installer by fetch-whisper.cmd, which checks its size and SHA-256. Nothing it hears leaves the PC."),
+
+        new Component(
+            "Silero VAD v5",
+            "silero_vad.onnx v5",
+            "MIT",
+            "Tells the announcer's talk from engine noise, on this PC.",
+            Array.Empty<string>(),
+            Note: "By the Silero Team. Runs on the ONNX Runtime above. The text, fetched from snakers4/silero-vad on 3 Dec 2026, ships as Assets\\Licences\\SileroVAD-LICENSE.txt; the 2 MB model ships as Assets\\Silero\\silero_vad.onnx."),
+
         new Component(
             "Microsoft and .NET Foundation support libraries",
             "10.0.5 / 10.4.1 / 8.4.2 / 7.0.0",

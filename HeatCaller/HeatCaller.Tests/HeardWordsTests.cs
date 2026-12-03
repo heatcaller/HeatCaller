@@ -248,7 +248,7 @@ public class HeardWordsTests
         var mic = new BoothMic(_ => source, () => new EnergyTalkDetector(), () => 0);
         mic.Use(MicMode.Headset, "mic");
         int frames = 0;
-        mic.FrameHeard += (_, _) => frames++;
+        mic.FrameHeard += (_, _, _) => frames++;
 
         source.Send(new float[960]);
         mic.Deaf = true;
@@ -269,9 +269,9 @@ public class HeardWordsTests
         {
         }
 
-        public void Feed(float[] frame, int sampleRate)
-        {
-        }
+        public int Fed { get; private set; }
+
+        public void Feed(float[] frame, int sampleRate, bool talking) => Fed++;
 
         public void Dispose() => Disposed = true;
     }
