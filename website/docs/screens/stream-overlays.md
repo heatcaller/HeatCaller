@@ -110,7 +110,9 @@ New to RC racing? | Races run for a set time. Most laps wins.
 
 HeatCaller puts OBS on a different scene for each part of the night. **Set up OBS** on the **Stream** page turns this on and fills in its own scenes' names, so there's nothing to do.
 
-To use scenes of your own instead, under **Advanced** in the **Camera and OBS** row of the **Stream** page, tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type each scene's name exactly as OBS has it: **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. See [Switching OBS scenes with the race](../online/race-video.md#switching-obs-scenes-with-the-race).
+**Set up OBS** moves OBS onto the **HeatCaller** scene collection, so a scene name you typed before for a scene in your own collection is changed to HeatCaller's own each time **Set up OBS** runs (**Go live** runs it too when HeatCaller's scenes aren't in use yet). A name stays only if the HeatCaller collection has a scene called that, for example one you made there yourself.
+
+To use scenes of your own instead (in the **HeatCaller** scene collection, if you use **Set up OBS**), under **Advanced** in the **Camera and OBS** row of the **Stream** page, tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type each scene's name exactly as OBS has it: **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. See [Switching OBS scenes with the race](../online/race-video.md#switching-obs-scenes-with-the-race).
 
 It never switches for practice or a demo. If OBS doesn't have a scene of that name, the console says so.
 
