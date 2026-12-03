@@ -175,6 +175,11 @@ internal sealed class BoothLive
     {
         _recent.RemoveAll(n => n.IsStale(nowUtc));
 
+        // WHY (2 Dec 2026, replay harness): an "up to 3rd" card stayed up for
+        // its whole shelf life after the car dropped back to 4th, and "ahead
+        // of Jake" after Jake got back past. A card has to be true while it
+        // is up, so one the order no longer bears out goes.
+        _recent.RemoveAll(n => !StillTrue(n, order));
 
         // Cars moving up outside the top two: the far side.
         foreach (var car in order)
@@ -246,11 +251,35 @@ internal sealed class BoothLive
         return candidates;
     }
 
-    /// <summary>Picks the card to show now, and remembers it.</summary>
+    /// <summary>Picks the card to show now, and remembers it. The card showing goes once it is no longer offered (stale, or no longer true).</summary>
     public Nudge? Pick(IEnumerable<Nudge> candidates, NudgeContext context)
     {
-        Showing = NudgeRules.Pick(candidates, context, Showing);
+        var offered = candidates as IReadOnlyCollection<Nudge> ?? candidates.ToList();
+
+        if (Showing is { } showing && offered.All(c => c.Key != showing.Key))
+        {
+            Showing = null;
+        }
+
+        Showing = NudgeRules.Pick(offered, context, Showing);
         return Showing;
+    }
+
+    /// <summary>Whether a far-side or head-to-head nudge is still true of the order: "up to 3rd" is still 3rd, "ahead of Jake" still ahead.</summary>
+    internal static bool StillTrue(Nudge nudge, IReadOnlyList<BoothCar> order)
+    {
+        var parts = nudge.Key.Split(':');
+
+        BoothCar? Car(string transponder) =>
+            order.Where(c => string.Equals(c.Transponder, transponder, StringComparison.OrdinalIgnoreCase)).Select(c => (BoothCar?)c).FirstOrDefault();
+
+        return nudge.Kind switch
+        {
+            NudgeKind.FarSide when parts.Length >= 4 && int.TryParse(parts[3], out var place) => Car(parts[2])?.Position == place,
+            NudgeKind.FirstsAndHistory when parts.Length >= 4 && parts[0] == "h2h" =>
+                Car(parts[2]) is { } a && Car(parts[3]) is { } b && a.Position < b.Position,
+            _ => true,
+        };
     }
 
     /// <summary>The context NudgeRules weighs a nudge in, from this memory.</summary>

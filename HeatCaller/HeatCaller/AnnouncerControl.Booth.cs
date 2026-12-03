@@ -253,11 +253,11 @@ public sealed partial class AnnouncerControl
     private IReadOnlyList<BoothLine> AfterTheFlagCard()
     {
         var all = _history.All;
-        var race = all.FirstOrDefault(s => s.SessionType != RaceSessionType.Practice && !s.IsDemo && s.Results.Count > 0);
+        // The race just run, matched by its start - not the newest saved race,
+        // which before the save is the one before (lookback, 2 Dec 2026).
+        var race = BoothStories.TheRaceJustRun(all, _race.RaceStartUtc);
 
-        // The newest saved race only if it is the one that just finished:
-        // started within the last two hours.
-        if (race is null || DateTime.UtcNow - race.StartedAtUtc > TimeSpan.FromHours(2))
+        if (race is null)
         {
             _boothRace = string.Empty;
             _boothGrid = Array.Empty<string>();
