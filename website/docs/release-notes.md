@@ -4,6 +4,7 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Not released yet
 
+- **Set up streaming comes first.** On the **Stream** page, the setup guide is now straight under the buttons, above **What people see**, so the step to do now is beside **Go live** and **Test the stream**, not under the pictures.
 - **Bug hunt 32: the streaming work, a seventh time (2 December).** Another read of every part of streaming, and fixes for the 19 things it found and the 9 a check of those fixes found.
   - **Your own scene names.** A club that had typed its own OBS scene names kept them after **Set up OBS**, though the scenes HeatCaller sets up don't have them. The stream then never followed the race, and **Back to the race** left viewers on Be right back. A name now stays only if OBS has that scene.
   - **Be right back over a broken camera.** With **Be right back** up over a frozen or black camera, the camera light went green within seconds and the page said "Racing is on air again". It now stays red until the camera is moving again, and says Be right back is still on air.

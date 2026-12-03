@@ -17,10 +17,10 @@ namespace HeatCaller;
 ///                 (StreamPageLayout.MainButtonFor), with the night's other buttons.
 ///   Going live    MainForm's strip: what Go live / Test the stream are
 ///                 doing, the stream key behind Show, chapters.
-///   Top           What people see (OBS's program, with its scene), the
-///                 Graphics panel beside it, and the camera on its own.
 ///   The guide     set-up (B's six steps) until each has been done once;
 ///                 then folded, or the fix guide for a problem later on.
+///   Top           What people see (OBS's program, with its scene), the
+///                 Graphics panel beside it, and the camera on its own.
 ///   The rows      one per part of the stream, opening to its settings;
 ///                 while live, folded into a line of lights.
 ///
@@ -653,8 +653,14 @@ internal sealed class StreamPageControl : UserControl
 
         // (The streamed-event notice was added here, under the buttons, from
         // 29 Nov 2026; it is the top of the page now - see the constructor.)
-        _page.Add(_top, gapBelow: UiLayout.SectionGap);
+        // WHY (2 Dec 2026, Asher: "The setup bar should be above the what
+        // people see window"): the guide sat under the pictures, so in setup
+        // the step to do now was below a screen-high OBS picture, a scroll
+        // away from the header's Go live, Test the stream and Open Club
+        // Website buttons. It goes straight under the header now, and the
+        // pictures under it.
         _page.Add(_guide, gapBelow: UiLayout.SectionGap);
+        _page.Add(_top, gapBelow: UiLayout.SectionGap);
 
         foreach (var row in StreamPageLayout.AllRows)
         {

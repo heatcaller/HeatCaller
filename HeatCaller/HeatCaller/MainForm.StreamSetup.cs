@@ -455,7 +455,7 @@ public sealed partial class MainForm
         page.HostRow(StreamPageLayout.Row.CameraAndObs, BuildObsCard());
         page.HostRow(StreamPageLayout.Row.Upload, BuildUploadBody());
         page.HostRow(StreamPageLayout.Row.Sound, BuildSoundCard());
-        page.HostRow(StreamPageLayout.Row.Graphics, StreamHint("Pick and edit the look at the top of this page, beside What people see."));
+        page.HostRow(StreamPageLayout.Row.Graphics, StreamHint("Pick and edit the look beside What people see, near the top of this page."));
         page.HostGraphics(BuildGraphicsPanel());
         _cameraPreview.Size = new Size(UiLayout.AtTextSize(220), UiLayout.AtTextSize(124));
         _cameraPreview.BackColor = Color.Black;
