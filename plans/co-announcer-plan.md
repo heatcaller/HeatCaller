@@ -503,6 +503,8 @@ Before ask-by-voice is built (phase 0b), run one race night with a person at a s
 | **3c. Families confirm names** | The relay's driver page name check | No (relay change, deploy) | Families can confirm; "Not quite" reaches the director |
 | **4. Later** | An ElevenLabs Agent for a chat mode between races; pronunciation dictionaries | Maybe Agents | - |
 
+**Phases 2 to 3c status (3 Dec 2026): built and on `next`.** Phase 2: #435-#439. Phase 2b: #440. Phases 3 and 3b: #441, after the brain moved to Haiku 5.5 (#434); their lookback is #442. Phase 3c: #443, with the lookback of its build in the same pull request. Each phase had a fresh review of its plan and of its build, and the full suite passed before each merge (13,549 tests at 3c). Not yet proven on real hardware: the earpiece, the mic and its talk detection, Windows recognition in a noisy room, a live ElevenLabs talkback token and socket, and the name page on a real phone. Phase 4 is not built.
+
 **Phase 1, in the order it is built** (2 Dec 2026, Asher: "start phase 1"). Each step is its own pull request into `next`, with its tests:
 
 1. **`BoothRoles`**: the run of show (section 4) as a pure rule. *Built on `claude/2.0-booth`.*
