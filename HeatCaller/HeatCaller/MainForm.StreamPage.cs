@@ -715,27 +715,35 @@ public sealed partial class MainForm
     /// </summary>
     private void OnStreamStartAgain()
     {
-        if (_streamMainRunning || YouTubeBusy())
+        // Lookback (3 Dec 2026): not only while YouTube is busy. OBS streaming
+        // by itself (a pasted link, or started in OBS) is live too, and race
+        // video off under it leaves the stream going with no Stop, as the
+        // Club Website's own switch refuses (bug hunt 26 #32).
+        if (_streamMainRunning || YouTubeBusy() || _streamTonight?.Live == true || _obsLink?.Status.Streaming == true)
         {
             AppDialog.Show(this, "Stop tonight's stream before starting the setup again.", StreamPageControl.StartAgainText, MessageBoxButtons.OK);
             return;
         }
 
         if (AppDialog.Show(this,
-                "Start the stream setup again? This signs out of YouTube, turns race video off and unticks all six steps, as on a first run.",
+                "Start the stream setup again? This signs out of YouTube, turns race video off and unticks all six steps, as on a first run. "
+                + "Go live then makes a new YouTube stream and gives OBS its key.",
                 StreamPageControl.StartAgainText, MessageBoxButtons.YesNo) != DialogResult.Yes)
         {
             return;
         }
 
-        StreamRun(null, async token =>
-        {
-            await SignOutOfYouTubeAsync(token);
-            StreamPageLayout.ForgetSetup(_settings);
-            _settings.Save();
-            _clubWebsite?.ReloadVideoFields();
-            _streamPage?.SetUpForgotten();
-        });
+        // Lookback: the setup is forgotten first, so a sign-out that fails
+        // (offline, say) still leaves the guide at step 1, and says so. The
+        // test that passed this session goes too, or the page ticked Test the
+        // stream again a second later; and last stream's Stream ended words.
+        StreamPageLayout.ForgetSetup(_settings);
+        _settings.Save();
+        _streamFlow?.ForgetTest();
+        _streamEndedWords = string.Empty;
+        _clubWebsite?.ReloadVideoFields();
+        _streamPage?.SetUpForgotten();
+        StreamRun(null, SignOutOfYouTubeAsync);
     }
 
     /// <summary>The one main button (StreamPageLayout.MainButtonFor).</summary>

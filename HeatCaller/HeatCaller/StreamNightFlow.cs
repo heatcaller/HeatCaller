@@ -299,6 +299,14 @@ internal sealed class StreamNightFlow
     /// <summary>When Test the stream last passed, for Ready to race's stream line.</summary>
     public DateTime? TestedUtc { get; private set; }
 
+    /// <summary>
+    /// Forgets that Test the stream passed (the temporary Start the setup
+    /// again, 3 Dec 2026 lookback): while it was set, the Stream page ticked
+    /// the guide's last step again on its next second, and Ready to race
+    /// still said the stream was tested.
+    /// </summary>
+    public void ForgetTest() => TestedUtc = null;
+
     /// <summary>Tonight's broadcast object, or null before one was needed.</summary>
     public YouTubeNight? Night => _night;
 

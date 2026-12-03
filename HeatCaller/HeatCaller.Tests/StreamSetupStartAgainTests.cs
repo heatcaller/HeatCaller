@@ -92,18 +92,37 @@ public sealed class StreamSetupStartAgainTests
     }
 
     [Fact]
-    public void MainForm_signs_out_before_it_forgets_and_refuses_while_streaming()
+    public void MainForm_forgets_then_signs_out_and_refuses_while_anything_streams()
     {
         var source = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "MainForm.StreamPage.cs"));
         var at = source.IndexOf("private void OnStreamStartAgain()", StringComparison.Ordinal);
         Assert.True(at >= 0);
         var body = source[at..source.IndexOf("private void OnStreamMain(", at, StringComparison.Ordinal)];
 
-        Assert.Contains("if (_streamMainRunning || YouTubeBusy())", body, StringComparison.Ordinal);
-        var signOut = body.IndexOf("await SignOutOfYouTubeAsync(token);", StringComparison.Ordinal);
+        // Lookback: OBS streaming by itself counts as live, not only YouTube being busy.
+        Assert.Contains("if (_streamMainRunning || YouTubeBusy() || _streamTonight?.Live == true || _obsLink?.Status.Streaming == true)", body, StringComparison.Ordinal);
+
+        // Lookback: forgotten first, so a failed sign-out still leaves the guide at step 1.
         var forget = body.IndexOf("StreamPageLayout.ForgetSetup(_settings);", StringComparison.Ordinal);
-        Assert.True(signOut >= 0 && forget > signOut);
+        var signOut = body.IndexOf("StreamRun(null, SignOutOfYouTubeAsync);", StringComparison.Ordinal);
+        Assert.True(forget >= 0 && signOut > forget);
         Assert.Contains("_settings.Save();", body, StringComparison.Ordinal);
+
+        // Lookback: this session's passed test would tick step 6 again a second later.
+        Assert.Contains("_streamFlow?.ForgetTest();", body, StringComparison.Ordinal);
+        Assert.Contains("_streamEndedWords = string.Empty;", body, StringComparison.Ordinal);
+        Assert.Contains("_streamPage?.SetUpForgotten();", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Forgetting_the_test_clears_when_it_passed()
+    {
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "StreamNightFlow.cs"));
+        Assert.Contains("public void ForgetTest() => TestedUtc = null;", source, StringComparison.Ordinal);
+
+        // And the page's facts only set StreamTestPassed from TestedUtc, so a cleared one stays cleared.
+        var facts = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "MainForm.StreamPage.cs"));
+        Assert.Contains("if (_streamFlow?.TestedUtc is not null && !_settings.StreamTestPassed)", facts, StringComparison.Ordinal);
     }
 
     private static string RepoRoot()
