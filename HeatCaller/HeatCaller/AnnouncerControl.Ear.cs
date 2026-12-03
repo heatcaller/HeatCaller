@@ -78,7 +78,7 @@ public sealed partial class AnnouncerControl
         }
 
         _earRole = role;
-        ear.Offer(role is HumanRole.Nudges or HumanRole.SpotterOnly ? nudge : null);
+        ear.Offer(EarRules.MayOffer(role, _hands.Quiet, _hands.TakenOver) ? nudge : null);
         ear.TryNow(role, _announcer.HumanTalking, atABreath: false);
     }
 

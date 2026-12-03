@@ -836,7 +836,7 @@ HeatCaller never talks over anyone: it waits until nothing has been said for a f
 
 #### The mic and the earpiece
 
-Under the card's buttons you can let HeatCaller hear your microphone, so it keeps off you, and give it an earpiece to say its cards into. Both are off until you pick them. The mic is still listened to with the Announcer screen closed; the earpiece only gets cards while it is open.
+Under the card's buttons you can let HeatCaller hear your microphone, so it keeps off you, and give it an earpiece to say its cards into. Both are off until you pick them. Both keep working with the Announcer screen closed.
 
 1. In **Mic:**, pick the microphone the PC hears you on. **No mic** turns listening off.
 2. In **Comes in from:**, say how it reaches the PC:
@@ -860,7 +860,7 @@ While you're talking:
 - The music and the crowd sound go down, as they do under HeatCaller's voice, and come back up when you both stop.
 - If the mic hears something like talking for a minute and a half without a real pause (engines on a desk mic, usually), the line says "The mic sounds like noise. HeatCaller isn't waiting on it." and HeatCaller stops waiting until the mic goes quiet.
 
-In the earpiece, HeatCaller says the card in its free Kokoro voice (the co-host's, from **Voice → Cast**): the name first, then the short line, "Mia. never beaten Jake". It waits for a breath, or speaks straight away while you're quiet, and says at most one every 8 seconds. Only the race-time cards go to the earpiece, never the brief or the after-the-flag card, and a card that has gone from the screen isn't said late. Nothing said in the earpiece goes through HeatCaller's own sound, so it's never heard on the speakers, in the phones' listen-along, on the stream, on a screen or in **Play again**.
+In the earpiece, HeatCaller says the card in its free Kokoro voice (the co-host's, from **Voice → Cast**): the name first, then the short line, "Mia. never beaten Jake". It waits for a breath, or speaks straight away while you're quiet, and says at most one every 8 seconds. Only the race-time cards go to the earpiece, never the brief or the after-the-flag card, and a card that has gone from the screen isn't said late. Nothing goes to the earpiece while **Quiet** is on or HeatCaller has the race after **You Take It**; answers to your own questions still do. Nothing said in the earpiece goes through HeatCaller's own sound, so it's never heard on the speakers, in the phones' listen-along, on the stream, on a screen or in **Play again**.
 
 The earpiece is used only if it's plugged in and isn't the output the speakers play from, and that's checked before every card. If Windows moves its sound to the earpiece, the line under it says "The earpiece is the speakers' output, so the room would hear it. Pick another output." and nothing goes to it. HeatCaller never sends the earpiece's cards to another output instead.
 
