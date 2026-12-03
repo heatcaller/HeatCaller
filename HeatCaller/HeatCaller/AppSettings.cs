@@ -2613,6 +2613,25 @@ public sealed class AppSettings
     /// </remarks>
     public string CoAnnouncerEarId { get; set; } = string.Empty;
 
+    /// <summary>
+    /// "Hear what I say": Windows' speech recognition on the announcer's
+    /// mic, on this PC only. Off by default.
+    /// </summary>
+    /// <remarks>
+    /// WHY (2 Dec 2026, Asher: "Start the next phase and move from phase to
+    /// phase without seeking approval"; co-announcer plan phase 2b): knowing
+    /// the names the human said stops the card handing them one they just
+    /// said, and catches a place they got wrong. Listening for words is the
+    /// club's choice, so it is off until ticked.
+    /// </remarks>
+    public bool CoAnnouncerHearWords { get; set; }
+
+    /// <summary>
+    /// Keep the words heard until 6am, rather than use them and drop them.
+    /// Off by default (Asher, 2 Dec 2026: "option for keeping transcript").
+    /// </summary>
+    public bool CoAnnouncerKeepHeardWords { get; set; }
+
     // The last relay settings that were PROVED to work, by a test that
     // came back connected. Kept beside the live ones rather than instead
     // of them: the live ones are what publishing uses and may be

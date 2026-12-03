@@ -2267,6 +2267,7 @@ public partial class MainForm
             // The announcer's mic (2 Dec 2026, co-announcer plan phase 2): off
             // until one is picked on the card - see MainForm.Mic.
             Mic = StartBoothMic(),
+            Hearing = HumanHearingNow(),
 
             // And the earpiece nudges are said in (phase 2 step 4), in the
             // co-host's Kokoro voice - see BoothEar.

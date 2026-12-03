@@ -41,7 +41,8 @@ internal static class BoothCard
             case HumanRole.SpotterOnly:
                 return nudge is null
                     ? new BoothCardView(Title, NothingNow, string.Empty, null, false)
-                    : new BoothCardView(Title, nudge.Card, nudge.Long, nudge.Long, true);
+                    // A slip is the human's own, put right privately: never Say It (phase 2b).
+                    : new BoothCardView(Title, nudge.Card, nudge.Long, nudge.Kind == NudgeKind.HumansSlip ? null : nudge.Long, true);
 
             case HumanRole.BriefReminder:
             case HumanRole.NextBrief:

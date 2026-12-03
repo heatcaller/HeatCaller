@@ -42,6 +42,7 @@ internal sealed class BoothLive
     private readonly List<Nudge> _recent = new();
     private Dictionary<string, HashSet<string>>? _neverBeaten;
     private DateTime? _finishSeenUtc;
+    private bool _winnerHeard;
 
     /// <summary>Nudge keys used tonight (said, or shown and acted on).</summary>
     public HashSet<string> UsedTonight { get; } = new(StringComparer.Ordinal);
@@ -96,6 +97,7 @@ internal sealed class BoothLive
         _recent.Clear();
         _neverBeaten = null;
         _finishSeenUtc = null;
+        _winnerHeard = false;
         Rested.Clear();
         RoomSaid.Clear();
         RoomLines.Clear();
@@ -125,6 +127,57 @@ internal sealed class BoothLive
         }
     }
 
+    /// <summary>
+    /// The human said these words into the mic (phase 2b): the names in them
+    /// count as named, a card they just covered goes, a place they gave that
+    /// the order doesn't back becomes a slip card, and after the finish the
+    /// winner's name counts as the winner named.
+    /// </summary>
+    /// <param name=words>What the human said.</param>
+    /// <param name=field>The race's cars, each with the name the room hears and its place now.</param>
+    /// <param name=finished>The leader has crossed the line.</param>
+    /// <param name=nowUtc>Now.</param>
+    /// <returns>True when the card showing was covered and taken away.</returns>
+    public bool HumanSaid(string? words, IReadOnlyList<HeardCar> field, bool finished, DateTime nowUtc)
+    {
+        if (string.IsNullOrWhiteSpace(words))
+        {
+            return false;
+        }
+
+        Heard(words, field.Select(c => (c.Transponder, c.Name)));
+
+        if (finished && HeardWords.NamesWinner(words, field.FirstOrDefault(c => c.Place == 1)))
+        {
+            _winnerHeard = true;
+        }
+
+        if (!finished)
+        {
+            foreach (var (car, said) in HeardWords.Slips(words, field))
+            {
+                var slip = HeardWords.SlipNudge(car, said, _generation, nowUtc);
+                if (!UsedTonight.Contains(slip.Key) && _recent.All(n => n.Key != slip.Key))
+                {
+                    _recent.Add(slip);
+                }
+            }
+        }
+
+        if (Showing is { } showing && showing.Kind != NudgeKind.HumansSlip && HeardWords.Covers(words, showing))
+        {
+            UsedTonight.Add(showing.Key);
+            _recent.RemoveAll(n => n.Key == showing.Key);
+            Showing = null;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the winner's name has been heard from the human since the finish.</summary>
+    public bool WinnerHeard => _winnerHeard;
+
     /// <summary>Whether a driver's name has been said this race.</summary>
     public bool NamedThisRace(string transponder) => _namesSaid.TryGetValue(transponder, out var n) && n > 0;
 
@@ -152,7 +205,7 @@ internal sealed class BoothLive
 
         return new BoothMoment(state, flag, leaderLapsDone, timeLeft, lapsLeft,
             BigMoment: false,
-            WinnerNamed: finishing && BoothRoles.WinnerNamedWithoutMic(since),
+            WinnerNamed: finishing && (_winnerHeard || BoothRoles.WinnerNamedWithoutMic(since)),
             SinceFinish: since);
     }
 
@@ -276,6 +329,8 @@ internal sealed class BoothLive
         return nudge.Kind switch
         {
             NudgeKind.FarSide when parts.Length >= 4 && int.TryParse(parts[3], out var place) => Car(parts[2])?.Position == place,
+            // A slip stays up while the human's place is still wrong.
+            NudgeKind.HumansSlip when parts.Length >= 4 && int.TryParse(parts[3], out var said) => Car(parts[2]) is { } c && c.Position != said,
             NudgeKind.FirstsAndHistory when parts.Length >= 4 && parts[0] == "h2h" =>
                 Car(parts[2]) is { } a && Car(parts[3]) is { } b && a.Position < b.Position,
             _ => true,

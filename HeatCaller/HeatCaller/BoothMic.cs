@@ -140,6 +140,9 @@ internal sealed class BoothMic : IDisposable
     /// <summary>The level moved; raised at most ten times a second, on the mic's thread.</summary>
     public event Action<double>? LevelChanged;
 
+    /// <summary>A frame the mic heard (not while deaf), with its sample rate. On the mic's thread.</summary>
+    public event Action<float[], int>? FrameHeard;
+
     /// <summary>
     /// Listens to this mic in this mode, or stops listening for Off or no
     /// mic. Picking the same again changes nothing.
@@ -217,6 +220,10 @@ internal sealed class BoothMic : IDisposable
         {
             return;
         }
+
+        // Phase 2b: the words in it, when hearing words is on. Never while
+        // deaf, so HeatCaller's own voice is not taken for the human's words.
+        FrameHeard?.Invoke(frame, source.SampleRate);
 
         TalkChange change;
         lock (_gate)

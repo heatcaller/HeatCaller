@@ -107,6 +107,9 @@ public sealed partial class AnnouncerControl
 
         // And the earpiece nudges are said in (phase 2 step 4).
         BuildEarRow(card);
+
+        // And hearing the human's words (phase 2b).
+        BuildHearingRow(card);
         card.Visible = false;
 
         _boothCard = card;
@@ -212,6 +215,7 @@ public sealed partial class AnnouncerControl
 
         ShowBooth(view, role);
         FeedEar(role.Human, nudge);
+        FeedHearing(drivers);
         RefreshCorrection();
 
         if (_hands.RoomLinesAllowed)
