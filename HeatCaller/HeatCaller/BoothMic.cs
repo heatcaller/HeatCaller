@@ -144,6 +144,17 @@ internal sealed class BoothMic : IDisposable
     public event Action<float[], int>? FrameHeard;
 
     /// <summary>
+    /// Every frame, deaf or not, for talkback: a question asked while
+    /// HeatCaller is on the speakers is still a question.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, review of phase 3): talkback took FrameHeard, which
+    /// stops while HeatCaller speaks, so a question asked over a HeatCaller
+    /// line lost its middle and came out as nonsense or nothing.
+    /// </remarks>
+    public event Action<float[], int>? FrameForTalkback;
+
+    /// <summary>
     /// Listens to this mic in this mode, or stops listening for Off or no
     /// mic. Picking the same again changes nothing.
     /// </summary>
@@ -215,6 +226,8 @@ internal sealed class BoothMic : IDisposable
             _lastLevelRaisedMs = now;
             LevelChanged?.Invoke(LevelDb);
         }
+
+        FrameForTalkback?.Invoke(frame, source.SampleRate);
 
         if (Deaf)
         {

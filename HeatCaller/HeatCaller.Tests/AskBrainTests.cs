@@ -260,7 +260,10 @@ public class AskBrainTests
     [InlineData(200, """{"ok":true,"picks":[],"cantAnswer":true}""", "CantAnswer")]
     [InlineData(403, """{"ok":false,"refusal":"not-included"}""", "NotOn")]
     [InlineData(503, """{"ok":false,"refusal":"off"}""", "NotOn")]
-    [InlineData(429, """{"ok":false,"refusal":"busy"}""", "Failed")]
+    [InlineData(429, """{"ok":false,"refusal":"busy"}""", "Busy")]
+    [InlineData(429, """{"ok":false,"refusal":"allowance"}""", "MonthSpent")]
+    [InlineData(429, """{"ok":false,"refusal":"day-cap"}""", "DaySpent")]
+    [InlineData(502, """{"ok":false,"refusal":"upstream"}""", "Failed")]
     [InlineData(500, "upstream", "Failed")]
     [InlineData(200, """{"ok":true}""", "Failed")]
     [InlineData(200, """{"ok":true,"picks":[{"tool":"where_is"}]}""", "Failed")]
@@ -354,9 +357,9 @@ public sealed class AskBrainReviewTests : IDisposable
     [Fact]
     public void A_line_naming_the_junior_stand_in_stays_out_of_the_room()
     {
-        var race = new AskRace(new[] { new AskCar("t1", AskBrain.JuniorStandIn, 1, null, 14_000) }, null, null);
+        var race = new AskRace(new[] { new AskCar("t1", AskBrain.JuniorStandIn, 1, null, 14_000), new AskCar("t2", "Sam Ray", 2, 900, 14_100) }, null, null);
         var answer = AskBrain.AnswerAsync(
-            "who leads", race, Array.Empty<AskEntry>(), Array.Empty<SessionRecord>(),
+            "who leads", race, new[] { new AskEntry("t2", "Sam Ray", null, true) }, Array.Empty<SessionRecord>(),
             (_, _, _) => Task.FromResult(new AskPicked(AskPickOutcome.Picks, new[] { new AskPick("race_state") })),
             (_, _, _) => Task.FromResult<string?>("A junior driver leads."),
             CancellationToken.None).GetAwaiter().GetResult();
@@ -377,4 +380,99 @@ public sealed class AskBrainReviewTests : IDisposable
 [CollectionDefinition(AskBrainReviewTests.Name, DisableParallelization = true)]
 public sealed class AskBrainReviewCollection
 {
+}
+
+/// <summary>
+/// The build lookback of phases 3 and 3b (3 Dec 2026): failures said as
+/// what they are, and a busy relay tried once more.
+/// </summary>
+public class AskBrainLookbackTests
+{
+    private static readonly AskRace Race = new(
+        new[] { new AskCar("t1", "Jake Lee", 1, null, 14_210), new AskCar("t2", "Mia Torres", 2, 1_500, 14_330) },
+        TimeSpan.FromSeconds(95),
+        null);
+
+    private static readonly AskEntry[] Entries = { new("t1", "Jake Lee", null, true), new("t2", "Mia Torres", null, true) };
+
+    private static AskBrainAnswer Ask(
+        string question,
+        AskRace race,
+        IReadOnlyList<AskEntry> entries,
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<AskPicked>> pick,
+        Func<string, string, CancellationToken, Task<string?>> write,
+        Func<bool>? monthSpent = null) =>
+        AskBrain.AnswerAsync(question, race, entries, Array.Empty<SessionRecord>(), pick, write, CancellationToken.None, monthSpent)
+            .GetAwaiter().GetResult();
+
+    private static Task<AskPicked> WhereIsMia() =>
+        Task.FromResult(new AskPicked(AskPickOutcome.Picks, new[] { new AskPick("where_is", "Mia Torres") }));
+
+    [Fact]
+    public void A_busy_relay_is_asked_once_more_before_saying_it_cant_be_reached()
+    {
+        // WHY: asks shared the relay's two slots with lines being written, so
+        // a question during a recap came back "can't reach the voice service".
+        int asked = 0;
+        var answer = Ask("where's Mia", Race, Entries,
+            (_, _, _) => ++asked == 1 ? Task.FromResult(AskPicked.Of(AskPickOutcome.Busy)) : WhereIsMia(),
+            (_, _, _) => Task.FromResult<string?>("Mia Torres is 2nd."));
+
+        Assert.Equal(2, asked);
+        Assert.False(answer.Failed);
+    }
+
+    [Fact]
+    public void A_relay_busy_twice_says_it_cant_be_reached()
+    {
+        var answer = Ask("where's Mia", Race, Entries,
+            (_, _, _) => Task.FromResult(AskPicked.Of(AskPickOutcome.Busy)),
+            (_, _, _) => Task.FromResult<string?>("never"));
+
+        Assert.Equal(AskFailures.CantReachTheVoiceService, answer.Line);
+    }
+
+    [Fact]
+    public void A_race_of_juniors_only_with_their_names_kept_here_says_so_rather_than_cant_reach()
+    {
+        // WHY: with every car a junior, no names were left to send, the relay
+        // refused the question, and the human was told "can't reach".
+        var juniors = new AskRace(new[] { new AskCar("t1", AskBrain.JuniorStandIn, 1, null, 14_000) }, null, null);
+        var answer = Ask("who's been quickest tonight", juniors, Array.Empty<AskEntry>(),
+            (_, _, _) => throw new InvalidOperationException("never asked"),
+            (_, _, _) => Task.FromResult<string?>("never"));
+
+        Assert.Equal(AskFailures.JuniorsStayHere, answer.Line);
+    }
+
+    [Fact]
+    public void A_question_too_long_for_the_relay_is_said_to_be_too_long()
+    {
+        var answer = Ask(new string('a', AskBrain.MaxQuestionChars + 1), Race, Entries,
+            (_, _, _) => throw new InvalidOperationException("never asked"),
+            (_, _, _) => Task.FromResult<string?>("never"));
+
+        Assert.Equal(AskFailures.TooLong, answer.Line);
+    }
+
+    [Fact]
+    public void The_month_running_out_between_the_legs_is_said_as_that()
+    {
+        var answer = Ask("where's Mia", Race, Entries, (_, _, _) => WhereIsMia(), (_, _, _) => Task.FromResult<string?>(null), () => true);
+        Assert.Equal(AskFailures.MonthUsedUp, answer.Line);
+    }
+
+    [Fact]
+    public void A_day_of_questions_used_up_is_said_as_that()
+    {
+        var answer = Ask("where's Mia", Race, Entries, (_, _, _) => Task.FromResult(AskPicked.Of(AskPickOutcome.DaySpent)), (_, _, _) => Task.FromResult<string?>("never"));
+        Assert.Equal(AskFailures.DayUsedUp, answer.Line);
+    }
+
+    [Fact]
+    public void I_dont_know_with_a_curly_apostrophe_is_still_I_dont_know()
+    {
+        var answer = Ask("where's Mia", Race, Entries, (_, _, _) => WhereIsMia(), (_, _, _) => Task.FromResult<string?>("I don’t know that one."));
+        Assert.Equal(AskFailures.DontKnowThat, answer.Line);
+    }
 }

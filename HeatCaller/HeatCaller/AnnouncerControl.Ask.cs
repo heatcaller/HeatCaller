@@ -55,37 +55,71 @@ public sealed partial class AnnouncerControl
         return row;
     }
 
+    /// <summary>A question is being answered (the brain can take seconds).</summary>
+    private bool _asking;
+
     /// <summary>
     /// Answers a question, typed or heard, and sends the answer where it may go.
     /// </summary>
-    internal async Task<AskResult> AskAsync(string question)
+    /// <param name="question">The words asked.</param>
+    /// <param name="thrown">Asked on air ("HeatCaller, ..."), so the answer is for the room.</param>
+    internal async Task<AskResult> AskAsync(string question, bool thrown = false)
     {
-        var nowUtc = DateTime.UtcNow;
-        var race = AskRaceNow();
-        var entries = AskEntriesNow();
-        var memory = _askMemory is { } m && m.StillFresh(nowUtc) ? m : null;
         bool earReady = Earpiece is { } ear && !string.IsNullOrWhiteSpace(ear.EarId) && ear.CheckDevice();
 
-        var result = AskChain.Answer(question, race, entries, memory, _boothRole.Room, earReady);
-
-        if (result.ForTheBrain)
+        // WHY (3 Dec 2026, review of phase 3): a second question while the
+        // brain was still on the first ran both, and the first answer could
+        // land after the second, or overwrite its follow-up memory.
+        if (_asking)
         {
-            result = await AskBrainAsync(question, race!, entries, earReady);
+            var busy = new AskResult(AskFailures.StillWorking, earReady ? AskTo.Ear : AskTo.Card, null);
+            SetText(_lblAskAnswer, busy.Line);
+            LastAsk = busy;
+            return busy;
         }
 
-        if (result.Answer is { } answer)
+        _asking = true;
+        try
         {
-            _askMemory = AskMemory.Of(answer, nowUtc);
-        }
+            var nowUtc = DateTime.UtcNow;
+            var race = AskRaceNow();
+            var entries = AskEntriesNow();
+            var memory = _askMemory is { } m && m.StillFresh(nowUtc) ? m : null;
 
-        result = Deliver(result, entries, earReady);
-        LastAsk = result;
-        _txtAsk.Clear();
-        return result;
+            var result = AskChain.Answer(question, race, entries, memory, _boothRole.Room, earReady, thrown: thrown);
+
+            if (result.ForTheBrain)
+            {
+                var asked = race ?? new AskRace(Array.Empty<AskCar>(), null, null);
+                result = await AskBrainAsync(question, asked, entries, earReady, result.AskedForRoom);
+
+                // WHY (3 Dec 2026, review of phase 3): the brain's facts are the
+                // race as it was when asked. If the order has changed by the
+                // time the line is back, it goes to the human, not the room.
+                if (result.To == AskTo.Room && AskChain.OrderMoved(asked, AskRaceNow()))
+                {
+                    result = result with { To = earReady ? AskTo.Ear : AskTo.Card };
+                }
+            }
+
+            if (result.Answer is { } answer)
+            {
+                _askMemory = AskMemory.Of(answer, nowUtc);
+            }
+
+            result = Deliver(result, entries, earReady);
+            LastAsk = result;
+            _txtAsk.Clear();
+            return result;
+        }
+        finally
+        {
+            _asking = false;
+        }
     }
 
     /// <summary>The brain's line for a question the fixed answers don't cover, or a failure that says so.</summary>
-    private async Task<AskResult> AskBrainAsync(string question, AskRace race, IReadOnlyList<AskEntry> entries, bool earReady)
+    private async Task<AskResult> AskBrainAsync(string question, AskRace race, IReadOnlyList<AskEntry> entries, bool earReady, bool askedForRoom)
     {
         AskTo Private() => earReady ? AskTo.Ear : AskTo.Card;
 
@@ -107,7 +141,7 @@ public sealed partial class AnnouncerControl
             var juniors = _profiles.All.Where(p => p.IsJunior).Select(p => p.DriverName).Concat(entries.Where(e => IsJunior(e.Transponder)).Select(e => e.Name));
             if (AskBrain.NamesAJunior(question, juniors))
             {
-                return new AskResult(AskFailures.BasicsOffline, Private(), null);
+                return new AskResult(AskFailures.JuniorsStayHere, Private(), null);
             }
 
             (race, entries) = AskBrain.WithoutJuniors(race, entries, IsJunior);
@@ -124,7 +158,7 @@ public sealed partial class AnnouncerControl
             // announcer still gets it privately, to judge for themselves.
             return answer.Failed || string.IsNullOrWhiteSpace(answer.Line)
                 ? new AskResult(answer.Failed ? answer.Line : AskFailures.DontKnowThat, Private(), null)
-                : new AskResult(answer.Line.Trim(), answer.RoomSafe ? AskChain.To(_boothRole.Room, earReady, askedForEar: false) : Private(), null);
+                : new AskResult(answer.Line.Trim(), answer.RoomSafe ? AskChain.To(_boothRole.Room, earReady, askedForEar: false, askedForRoom) : Private(), null);
         }
         catch (Exception)
         {

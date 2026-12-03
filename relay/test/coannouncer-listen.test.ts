@@ -127,7 +127,7 @@ describe("the brain/listen route", () => {
 
     const capped = await brain.listen("acme-rc", plan);
     assert.equal(capped.ok, false);
-    assert.equal(capped.ok ? "" : capped.refusal, "allowance");
+    assert.equal(capped.ok ? "" : capped.refusal, "day-cap");
     assert.equal((await brain.listen("other-rc", plan)).ok, true);
 
     at = new Date("2026-12-03T20:00:00Z");

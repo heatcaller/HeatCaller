@@ -319,3 +319,106 @@ public class TalkbackStuckKeyTests
         Assert.False(filter.PreFilterMessage(ref message));
     }
 }
+
+/// <summary>
+/// The build lookback of phases 3 and 3b (3 Dec 2026): each press owns its
+/// audio and its connection, and whatever ends a press closes it.
+/// </summary>
+public class TalkbackPressTests
+{
+    private static readonly float[] Frame = Enumerable.Repeat(0.1f, 1600).ToArray(); // 0.1 s at 16 kHz
+
+    private sealed class Socket : IScribeSocket
+    {
+        public readonly ConcurrentQueue<string> Sent = new();
+        public readonly TaskCompletionSource Connected = new();
+        public readonly TaskCompletionSource Closed = new();
+        public TimeSpan ConnectTakes = TimeSpan.Zero;
+
+        public async Task ConnectAsync(Uri address, CancellationToken cancel)
+        {
+            await Task.Delay(ConnectTakes, cancel);
+            Connected.TrySetResult();
+        }
+
+        public Task SendAsync(string message, CancellationToken cancel)
+        {
+            Sent.Enqueue(message);
+            return Task.CompletedTask;
+        }
+
+        public async Task<string?> ReceiveAsync(CancellationToken cancel)
+        {
+            await Task.Delay(Timeout.Infinite, cancel);
+            return null;
+        }
+
+        public void Dispose() => Closed.TrySetResult();
+    }
+
+    private static Talkback Make(Queue<Socket> sockets, TimeSpan? longest = null) =>
+        new(_ => Task.FromResult<(string, string)?>(("sutkn_test1234", "scribe_v2_realtime")), () => sockets.Dequeue(), (_, _) => "local words", longest);
+
+    [Fact]
+    public void Under_a_fifth_of_a_second_is_a_tap()
+    {
+        // WHY: the tap check counted bytes as samples, so a tenth of a second was a question.
+        using var talk = Make(new Queue<Socket>(new[] { new Socket() }));
+
+        talk.Press(Array.Empty<string>(), Array.Empty<string>(), cloudAllowed: false);
+        talk.Feed(Frame, 16_000);
+        talk.Feed(Frame[..800], 16_000);
+
+        Assert.Null(talk.ReleaseAsync().GetAwaiter().GetResult());
+    }
+
+    [Fact]
+    public void A_tap_closes_the_connection_it_opened()
+    {
+        var socket = new Socket();
+        using var talk = Make(new Queue<Socket>(new[] { socket }));
+
+        talk.Press(Array.Empty<string>(), Array.Empty<string>(), cloudAllowed: true);
+        Assert.True(socket.Connected.Task.Wait(TimeSpan.FromSeconds(5)));
+        talk.Feed(Frame[..400], 16_000);
+
+        Assert.Null(talk.ReleaseAsync().GetAwaiter().GetResult());
+        Assert.True(socket.Closed.Task.Wait(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void A_press_dropped_for_being_held_too_long_closes_its_connection_and_says_so()
+    {
+        var socket = new Socket();
+        using var talk = Make(new Queue<Socket>(new[] { socket }), TimeSpan.FromMilliseconds(200));
+
+        talk.Press(Array.Empty<string>(), Array.Empty<string>(), cloudAllowed: true);
+        Assert.True(socket.Connected.Task.Wait(TimeSpan.FromSeconds(5)));
+        Thread.Sleep(400);
+
+        Assert.False(talk.Held);
+        Assert.True(talk.LastPressDropped);
+        Assert.True(socket.Closed.Task.Wait(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void A_slow_connection_from_a_finished_press_never_gets_the_next_press_audio()
+    {
+        var slow = new Socket { ConnectTakes = TimeSpan.FromMilliseconds(400) };
+        using var talk = Make(new Queue<Socket>(new[] { slow }));
+
+        talk.Press(Array.Empty<string>(), Array.Empty<string>(), cloudAllowed: true);
+        Assert.Null(talk.ReleaseAsync().GetAwaiter().GetResult()); // a tap, before it opened
+
+        talk.Press(Array.Empty<string>(), Array.Empty<string>(), cloudAllowed: false);
+        for (var i = 0; i < 5; i++)
+        {
+            talk.Feed(Frame, 16_000);
+        }
+
+        Thread.Sleep(700);
+
+        Assert.Empty(slow.Sent);
+        Assert.Equal("local words", talk.ReleaseAsync().GetAwaiter().GetResult());
+    }
+}

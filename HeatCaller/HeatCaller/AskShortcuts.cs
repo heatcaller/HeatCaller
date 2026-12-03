@@ -112,7 +112,11 @@ internal static class AskShortcuts
     /// <param name="question">The words asked.</param>
     /// <param name="race">The race now.</param>
     /// <param name="memory">The last question, if still fresh.</param>
-    public static AskAnswer? Answer(string question, AskRace race, AskMemory? memory = null)
+    /// <param name="namesADriver">
+    /// The question names a driver, so "gap" and "who" questions are about
+    /// that driver and are left to the name lookups.
+    /// </param>
+    public static AskAnswer? Answer(string question, AskRace race, AskMemory? memory = null, bool namesADriver = false)
     {
         if (string.IsNullOrWhiteSpace(question))
         {
@@ -161,6 +165,11 @@ internal static class AskShortcuts
             return race.TimeLeft is { } t ? TimeLeft(t) : race.LapsLeft is { } laps ? LapsLeft(laps) : null;
         }
 
+        if (namesADriver)
+        {
+            return null;
+        }
+
         if (asksGap && place is { } gapPlace)
         {
             return GapBehind(race, gapPlace == 1 ? 2 : gapPlace);
@@ -179,6 +188,14 @@ internal static class AskShortcuts
 
         return null;
     }
+
+    /// <summary>
+    /// The question is about the race on track now (a gap, a place, laps or
+    /// time left, the fastest lap), so between races it has no answer.
+    /// </summary>
+    internal static bool AboutTheRaceNow(string plain) =>
+        Regex.IsMatch(plain, @"\b(gap|margin|behind|ahead|how far|laps? (left|to go|remaining)|how many laps|time (left|to go|remaining)|how long|how much time|minutes? (left|to go)|fastest lap|quickest lap|best lap|where's|wheres|where is|leader|leading|lead)\b")
+        || (Regex.IsMatch(plain, @"\b(who|who's|whos)\b") && PlaceIn(plain) is not null);
 
     private static AskAnswer? WhoIsAt(AskRace race, int place)
     {
@@ -220,8 +237,11 @@ internal static class AskShortcuts
     internal static string Sentence(string line) =>
         line.Length == 0 ? line : char.ToUpperInvariant(line[0]) + line[1..];
 
+    // WHY (3 Dec 2026, review of phase 3): no laps left means the leader
+    // has finished, but it was said as "Last lap."; and a clock at nought
+    // said "Under ten seconds left." when time was up.
     private static AskAnswer LapsLeft(int laps) => new(
-        laps <= 0 ? "Last lap." : laps == 1 ? "One lap to go." : Sentence($"{StatWords.Number(laps)} laps to go."),
+        laps <= 0 ? "The leader's finished." : laps == 1 ? "One lap to go." : Sentence($"{StatWords.Number(laps)} laps to go."),
         AskKind.LapsLeft, Array.Empty<string>(), null);
 
     private static AskAnswer TimeLeft(TimeSpan left)
@@ -231,6 +251,7 @@ internal static class AskShortcuts
         int seconds = left.Seconds / 10 * 10;
         string line = (minutes, seconds) switch
         {
+            (0, 0) when left <= TimeSpan.Zero => "Time's up.",
             (0, 0) => "Under ten seconds left.",
             (0, _) => $"{StatWords.Number(seconds)} seconds left.",
             (1, 0) => "A minute left.",

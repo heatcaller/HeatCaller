@@ -869,7 +869,7 @@ The earpiece is used only if it's plugged in and isn't the output the speakers p
 
 #### Hearing what you say
 
-Tick **Hear what I say (on this PC only)** and HeatCaller listens for the words in what the mic hears, with Windows' own speech recognition. Nothing you say leaves the PC. It needs a mic picked above, and an English speech recognizer in Windows. If the PC hasn't got one, the line under the ticks says "This PC can't recognise speech, so HeatCaller isn't hearing words."
+Tick **Hear what I say (on this PC only)** and HeatCaller listens for the words in what the mic hears, with Windows' own speech recognition. The words it hears stay on the PC, except a question you ask it on air (below), which is asked like a typed one. It needs a mic picked above, and an English speech recognizer in Windows. If the PC hasn't got one, the line under the ticks says "This PC can't recognise speech, so HeatCaller isn't hearing words."
 
 With it on:
 
@@ -886,19 +886,21 @@ Tick **Answer "HeatCaller, ..." said on the mic** as well to ask HeatCaller on a
 
 #### Asking HeatCaller
 
-Type a question in the box at the bottom of the card and press **Ask** (or Enter): "gap to second", "where's Mia", "what's Jake's best lap", "has Tom ever beaten Sam". The answer shows under the box and goes where it may:
+Type a question in the box at the bottom of the card and press **Ask** (or Enter): "gap to second", "where's Mia", "how far back is Mia from the lead", "what's Jake's best lap", "has Tom ever beaten Sam". The answer is for you:
 
-- **To the room**, in the co-host's voice, when HeatCaller may speak to the room in this part of the race and nothing stops it: not while **Quiet** is on, not in a part of the race that's yours, not a name nobody has checked by ear, and never late. Add "just me" or "in my ear" to a question to keep the answer to yourself.
-- **In your ear**, when you've picked an earpiece and the answer can't or shouldn't go to the room.
-- **On the card** otherwise.
+- **In your ear**, when you've picked an earpiece.
+- **On the card**, under the box, otherwise.
+- **To the room**, in the co-host's voice, only when you ask for that: add "tell the room", "out loud" or "on air" to the question, or ask it on air with "HeatCaller, ...". Even then it only goes to the room when HeatCaller may speak in this part of the race and nothing stops it: not while **Quiet** is on, not in a part of the race that's yours, not a name nobody has checked by ear, and never late. If the order changes while HeatCaller works out an answer, the answer comes to you instead. "Just me" or "in my ear" always keeps it to yourself.
 
-The common questions (gaps, places, best laps, who's where) are answered straight from the timing on this PC. Anything else goes to the relay's commentary brain, which only picks what to look up. HeatCaller works out every figure itself, and a line with a figure or a name the lookups didn't find never goes to the room (you still see it). That needs the commentary brain on your club's plan; without it, HeatCaller says "I can only do the basics offline." If the relay doesn't answer in time it says "Can't reach the voice service.", and a question it can't answer gets "I don't know that one."
+Between races, questions about the race on track get "There's no race on to ask about.", but questions like "has Tom ever beaten Sam" are still answered. Ask one question at a time: a second one while HeatCaller is still working gets "Still working on the last one."
 
-**Hold to ask** asks out loud instead. Hold it (or <kbd>F15</kbd>, which a foot switch or macro pad can send), ask your question into your mic, and let go. Only what you say while it's held is heard, and it doesn't count as something you've said to the room. The words go to ElevenLabs' speech to text through your club's relay, listening hardest for tonight's names. If that isn't on your plan, or it can't be reached, Windows' own speech recognition on this PC hears the question instead, more slowly and less surely. "Didn't catch that." means nothing was made out: hold, ask, then let go.
+The common questions (gaps, places, best laps, who's where) are answered straight from the timing on this PC. Anything else goes to the relay's commentary brain, which only picks what to look up. HeatCaller works out every figure itself, and a line with a figure or a name the lookups didn't find never goes to the room (you still see it). That needs the commentary brain on your club's plan; without it, HeatCaller says "I can only do the basics offline." If the relay doesn't answer in time it says "Can't reach the voice service.", and a question it can't answer gets "I don't know that one." When the club's lines for the month are used up it says "This month's relay lines are used up.", and after a very busy day of questions "That's all the questions for today. I can do the basics."
+
+**Hold to ask** asks out loud instead. Hold it (or <kbd>F15</kbd>, which a foot switch or macro pad can send), ask your question into your mic, and let go. Only what you say while it's held is heard, and it doesn't count as something you've said to the room or get kept with the night's words. A press held for more than half a minute is dropped, and the card says so. The words go to ElevenLabs' speech to text through your club's relay, listening hardest for tonight's names. If that isn't on your plan, or it can't be reached, Windows' own speech recognition on this PC hears the question instead, more slowly and less surely. "Didn't catch that." means nothing was made out: hold, ask, then let go.
 
 Talkback needs a mic picked above. Use a headset, or a mic that doesn't go to the PA: if your PA mic goes straight to the mixer, mute its channel while you ask, or the room hears the question.
 
-With **Offline voices for juniors** on, juniors' names are never sent to the relay. A typed question that names a junior gets the basics only, and on a night with a junior racing, **Hold to ask** uses Windows' recognition only.
+With **Offline voices for juniors** on, juniors' names are never sent to the relay. A question that names a junior gets "Juniors' names stay on this PC, so that one's basics only.", and while any junior has a profile, **Hold to ask** uses Windows' recognition only.
 
 !!! tip "A three-button pad"
     A cheap USB macro pad or foot switch can be set to send <kbd>F13</kbd> and <kbd>F14</kbd>, which no keyboard sends by accident. They work on any page of the main window as well as on the Announcer screen, but not while a dialog is open. They don't work while the laptop is locked with **Desk View...**.

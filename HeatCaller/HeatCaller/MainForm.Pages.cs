@@ -2296,7 +2296,8 @@ public partial class MainForm
                     : askRelay.MonthSpent ? Task.FromResult(AskPicked.Of(AskPickOutcome.MonthSpent))
                     : askRelay.AskPicksAsync(q, names, ct),
                 askRelay.WriteAnswerAsync,
-                cancel),
+                cancel,
+                () => askRelay.MonthSpent),
         };
         var announcer = _announcerControl;
 

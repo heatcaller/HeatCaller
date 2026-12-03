@@ -856,6 +856,19 @@ public sealed class RelayCommentaryClient : ICommentaryBrain
                 return AskPicked.Of(AskPickOutcome.NotOn);
             }
 
+            // WHY (3 Dec 2026, review of phase 3): each of these was shown as
+            // "can't reach the voice service", which sends a director to
+            // check the network when the club had simply used its lines.
+            switch (refusal)
+            {
+                case "allowance":
+                    return AskPicked.Of(AskPickOutcome.MonthSpent);
+                case "day-cap":
+                    return AskPicked.Of(AskPickOutcome.DaySpent);
+                case "busy":
+                    return AskPicked.Of(AskPickOutcome.Busy);
+            }
+
             if (status is < 200 or > 299 || refusal is not null)
             {
                 return AskPicked.Of(AskPickOutcome.Failed);

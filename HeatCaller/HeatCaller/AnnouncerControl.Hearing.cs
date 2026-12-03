@@ -45,6 +45,7 @@ public sealed partial class AnnouncerControl
         _chkHearWords.CheckedChanged += (_, _) => SaveHearing();
         _chkKeepWords.CheckedChanged += (_, _) => SaveHearing();
         _chkThrowWord.CheckedChanged += (_, _) => SaveHearing();
+        hearing.Ignoring = () => TalkbackHearing;
         hearing.Heard += words => RunOnUiThread(() =>
         {
             HumanSaid(words);
@@ -142,7 +143,7 @@ public sealed partial class AnnouncerControl
             var (kind, question) = ThrowWord.Read(words);
             if (kind == ThrowKind.Question)
             {
-                LastThrow = AskAsync(question!);
+                LastThrow = AskAsync(question!, thrown: true);
                 return;
             }
 
