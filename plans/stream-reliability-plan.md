@@ -8,10 +8,10 @@ This plan comes from tonight's logs (HeatCaller's session log, OBS's log, the sa
 
 | Time | What the logs show |
 |---|---|
-| 4:47 | Start the setup again (the temporary button): signed out, race video off, the saved YouTube stream forgotten. |
-| 4:51 | Signed in to YouTube again. OBS closed its link to HeatCaller, then OBS was restarted (4:53). |
-| 4:53, 5:21, 5:23 | Three runs of Test the stream (plus two at 4:37 and 4:41 before the reset). Each streamed about 2 minutes. **None passed.** None of the five test pieces ever got a YouTube video. One test waited 100 s just for OBS to start sending. |
-| 5:25:07 | Go live made a **new** YouTube stream (the reset had forgotten the old one), put its key into OBS, and started OBS at 5:25:10. OBS connected to YouTube and sent frames. |
+| 4:45 | Start the setup again (the temporary button): signed out, race video off, the saved YouTube stream forgotten. (The log shows the stream mix going off at 4:45:28.) |
+| 4:51 | OBS closed its link to HeatCaller at 4:51:22 and wasn't running again until 4:53:15. Who closed it isn't logged. Signed in to YouTube again (the sign-in file was written at 4:51:50). |
+| 4:53, 5:21, 5:23 | Three runs of Test the stream (plus two at 4:37 and 4:41 before the reset). Each streamed about 2 minutes. **None passed.** None of the five test pieces ever got a YouTube video. |
+| by 5:25:07 | Go live made a **new** YouTube stream (the reset had forgotten the old one), put its key into OBS, and started OBS at 5:25:10. OBS connected to YouTube and sent frames. |
 | 5:25 → 5:31+ | Tonight's piece still had **no YouTube video**, and `youtube-tonight.json` (tonight's broadcast record) **did not exist**. On a good night YouTube shows the stream about 11 s after OBS starts sending (`StreamStepHistoryMs.YouTubeShows`). |
 
 What the logs **can't** say: what YouTube answered. HeatCaller writes nothing about YouTube's broadcast or stream state to its log. So whether YouTube never went live, ended the broadcast, or was never given one is unknown. The missing record file narrows it: HeatCaller deletes it when YouTube says the broadcast is over or gone (`YouTubeNight.cs` around lines 1358, 1374 and 1440).
@@ -30,8 +30,8 @@ Even so, findings F1 to F4 below are in the code for every club.
 | F1 | High | `StreamNightFlow.TestTheStreamAsync` (2304), `StreamWiring.TestLines` (1540) | **Test the stream can't pass for a club signed in to YouTube.** It starts by letting go of tonight's broadcast (bug hunt 31 N4), so its stream goes to the club's YouTube stream with no broadcast on it. Two of its checks, "YouTube lets the video play" and "The club's pages are showing it", need a video id, and a piece only gets one when tonight's broadcast goes live (`OnYouTubeWentLive`). The test always runs out at 2 minutes and says it didn't pass. It also waits for a box ticked by hand ("YouTube Studio shows the picture"). Step 6 of the guide only ever ticks because a saved YouTube stream id counts as tested (`MainForm.StreamPage.cs` `Tested = ... || YouTubeReusableStreamId.Length > 0`). That is why "Test" was ticked at 5:25 without any test passing. | Yes: code, and five failed tests tonight |
 | F2 | High | All of streaming | **When it stalls, nothing says why, and nothing is kept to find out afterwards.** The session log only has "The stream went live/stopped". No presses, run steps, refusals, or YouTube answers (broadcast lifecycle, which stream it's bound to, stream status and health) are logged. Tonight's hang can't be diagnosed from the logs. | Yes |
 | F3 | High | `StreamNightFlow.GoLiveAsync` (1356) | **With OBS already streaming, Go live never checks which key OBS is sending to.** If OBS is streaming to the wrong key (an old stream, a key typed by hand, a new stream after a sign-in), YouTube's broadcast never gets the picture and Go live waits on "YouTube shows the stream". | Yes: code. Not shown to be tonight's cause, since OBS was restarted with the new key at 5:25 |
-| F4 | Medium | `StreamNightFlow.SetUpObsAsync` (838) | **Set up OBS refuses while OBS is streaming**, even when the stream is HeatCaller's own test or a stray one nobody is watching. It says so on the OBS card and in a box, but the guide's step just stays undone. To the director this reads as "it hung". | Code yes. What Asher saw on screen isn't confirmed |
-| F5 | Medium | The YouTube wait after Go live | The wait relies on YouTube's auto start alone (`enableAutoStart`). HeatCaller asks "is it live yet?" on a slowing schedule (quick, then once a minute, then every five) and never asks why not. YouTube's stream status (`noData`, `bad` health) would tell it. | Yes |
+| F4 | Medium | `StreamNightFlow.SetUpObsAsync` (838) | **Set up OBS refuses while OBS is streaming**, even when the stream is HeatCaller's own test or a stray one nobody is watching. It says so on the OBS card and in a box, and the guide's step stays undone. A box should have appeared, so this may not be the "hang". Other candidates: the upload speed check that runs before Set up OBS (`MeasureUploadIfNeededAsync`, through the VPN tonight), or OBS being closed and reopened between 4:51 and 4:53. | Code yes. What Asher saw isn't confirmed |
+| F5 | Medium | The YouTube wait after Go live | The wait relies on YouTube's auto start alone (`enableAutoStart`). HeatCaller asks "is it live yet?" on a slowing schedule (quick, then once a minute, then every five) and never asks why not. The page does stop waiting after 60 s (`StreamRun.YouTubeShowsLimit`), but only to say "YouTube hasn't shown the stream yet. Check YouTube Studio.": no reason and no button. YouTube's stream status (`noData`, `bad` health) would give the reason. | Yes |
 | F6 | Low, unproven | `ObsSetup.cs` (662) | In OBS's Simple output mode HeatCaller doesn't set the keyframe interval. OBS's log shows `keyint: 0` (auto). YouTube wants a keyframe every 2 s (4 s at most). Only Advanced mode gets told. | Setting yes; effect on YouTube unproven |
 | F7 | Low | Upload check, OBS | A VPN carries the stream and the speed check through the tunnel. Nothing warns about it. | Yes (OBS log) |
 | F8 | Structural | `StreamNightFlow.cs` (3,450 lines), `YouTubeNight.cs` (2,010) | Eight bug hunts on streaming have each added a guard (`_testOwnStream`, `_stillBoundId`, `_endOnceStarted`, `_stoppedVideo`, ...). Each fix is right on its own, but the flow is now a web of flags that no one can hold in their head, and each new fix risks the next stall. | Yes |
@@ -63,7 +63,7 @@ Without it, the next hang is as hard to explain as tonight's.
 2. **After OBS starts sending, ask YouTube about the stream every 3 s.**
    - `noData` after 20 s: "YouTube isn't getting the picture from OBS." Then the reason (key, network, VPN) and one button.
    - `active` but the broadcast isn't live after 30 s: HeatCaller moves the broadcast live itself (`liveBroadcasts.transition`), instead of waiting on YouTube's auto start.
-3. **Hard limit of 90 s** with a specific reason and one button: no endless "waiting for YouTube".
+3. **Replace the 60-s dead end** ("Check YouTube Studio") with the reason YouTube's own status gives, and one button.
 4. A broadcast YouTube ended or deleted is replaced in the same press, and the log says so (Phase 0).
 
 ### Phase 3: Set up OBS doesn't refuse what it can fix (half a day)
@@ -86,7 +86,29 @@ Without it, the next hang is as hard to explain as tonight's.
 
 Replace the flags in `StreamNightFlow` and `YouTubeNight` with one night state (`Off`, `Ready`, `KeyChecked`, `ObsSending`, `YouTubeReceiving`, `Live`, `Ending`, `Ended`, `Stuck(reason)`). Each move is logged by Phase 0, and each state has one timeout and one way out. The bug hunts' regression tests become tests of moves between states. This is the change that stops the next eight hunts.
 
-## 4. Before anything else
+## 4. Lookback on this plan (3 Dec 2026)
+
+What the first draft got wrong, now corrected above:
+- The reset was at 4:45, not 4:47. The sign-in time is the sign-in file's time, not a logged event.
+- "One test waited 100 s for OBS": that figure is in the step history, which keeps the last five runs of any night. It can't be tied to tonight, so it's gone.
+- The YouTube wait isn't endless. It stops at 60 s with "YouTube hasn't shown the stream yet. Check YouTube Studio." The fault is that this gives no reason and no way on.
+- Set up OBS's refusal comes with a box, so it may not be what looked like a hang (F4 now lists the other candidates).
+
+What it missed:
+1. **A paying club can't sign in with YouTube at all yet.** HeatCaller's Google project is in **Testing**, with asher@heatcaller.com as its only test user. Anyone else is refused at Google's sign-in, and even Asher's sign-in lapses after 7 days in Testing. The YouTube permission is a sensitive scope, so leaving Testing needs Google's verification (privacy wording, a demo video, then review). **This is the first blocker for selling streaming**, ahead of every phase above, and only Asher can do it.
+2. **So, today, every club but Asher's pastes a link each night.** That path needs the same care: the hand-ticked test box, pasting the link, and what Go live says while it waits. Phases 1 and 2 must cover it, not just sign-in.
+3. **The YouTube allowance is shared by every club.** All clubs signed in through HeatCaller's project share one daily allowance of 10,000 units. Making, binding, moving and updating a broadcast cost 50 units each; asking about a stream costs 1. Phase 2's asking every 3 s is cheap per club, but the plan needs a per-night budget per club and a request to Google for more, which also takes a review.
+4. **Phases 1 and 2 rest on two YouTube behaviours nobody has tried:**
+   - whether `liveStreams.list` says "active" for a stream with no broadcast bound to it;
+   - whether HeatCaller can move a broadcast live itself when it was made with `enableAutoStart`.
+
+   Both need a half-day trial against the real API before either phase is built.
+5. **My temporary button caused part of tonight.** It forgets the club's YouTube stream, so each press makes a new stream and key, leaves the old stream on the channel, and makes OBS's key wrong until Go live puts the new one in. It should forget only that the test passed, keep the stream, and never ship.
+6. **Phase 5's list left out** OBS on a second PC, OBS not installed at all, and the paste-a-link path.
+7. **Phase 6 (a week) is optimistic** for about 5,500 lines carrying eight bug hunts' worth of regression tests. It should be planned only once Phases 0 to 2 show where the stalls really are.
+8. **Not asked:** which Google account was signed in tonight. Anything other than asher@heatcaller.com is refused while the project is in Testing.
+
+## 5. Before anything else
 
 - **Tonight's stream is still a live repro.** OBS has been sending since 5:25 with no video attached. Before stopping it, a screenshot of the Stream page (the YouTube row and the line under the buttons) and of YouTube Studio's live dashboard would show what YouTube thinks is going on.
 - Asher decides the order. Phases 0 to 2 are the ones a paying club notices.
