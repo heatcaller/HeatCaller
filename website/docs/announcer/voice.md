@@ -834,6 +834,39 @@ HeatCaller never talks over anyone: it waits until nothing has been said for a f
 
 **Correction**, beside **Clear Points**: pick a line HeatCaller said in the talking points and click **Correction** (or double-click the line). HeatCaller works the figure out again from now and says "Correction: ..." with the right one. If the line was right, or the cars have moved apart so there's no single right figure, it says nothing and you handle it. It only works while the race is running: after the flag, the order is the finish, not the moment the line was about. Each line can be corrected once. One correction a night is honest. More than one is noted in the log as something to look at.
 
+#### The mic and the earpiece
+
+Under the card's buttons you can let HeatCaller hear your microphone, so it keeps off you, and give it an earpiece to say its cards into. Both are off until you pick them. The mic is still listened to with the Announcer screen closed; the earpiece only gets cards while it is open.
+
+1. In **Mic:**, pick the microphone the PC hears you on. **No mic** turns listening off.
+2. In **Comes in from:**, say how it reaches the PC:
+
+    | Choice | When to pick it |
+    |---|---|
+    | **Headset or desk mic** | A mic plugged into the PC, only for you. |
+    | **Mixer aux send (announcer only)** | A send from the mixer with only the announcer's mic in it. |
+    | **Mixer main mix** | The mixer's main output. It has HeatCaller's voice and the music in it too, so it's the least sure. |
+    | **Off** | Not listening. |
+
+3. If the mic can't hear the speakers (a headset mic, or a send that has only your mic in it), tick **This mic can't hear the speakers**. Without it, the mic isn't listened to while HeatCaller is speaking, so HeatCaller doesn't take its own voice for yours. It isn't shown for **Mixer main mix**, which always hears the speakers.
+4. In **Earpiece:**, pick the output your earpiece is plugged into. **No earpiece** turns it off.
+
+The line under the mic says what HeatCaller hears: "Listening.", "Hearing you.", "Hearing you. HeatCaller is waiting." when it has a line held for you, or "The mic isn't plugged in. HeatCaller isn't listening." A mic knocked out of its socket is tried again every few seconds, and it's picked up by itself when it's back. HeatCaller never listens to another mic instead.
+
+While you're talking:
+
+- HeatCaller's lines wait for you, each for 20 seconds at most. Most lines are out of date by then and are dropped rather than said late. The start, the countdown, a jump start, the flags, the end of the time, the finish and the winner, the last seconds and a driver's release never wait.
+- HeatCaller doesn't speak to the room on its own until you've stopped for a few seconds.
+- The music and the crowd sound go down, as they do under HeatCaller's voice, and come back up when you both stop.
+- If the mic hears something like talking for a minute and a half without a real pause (engines on a desk mic, usually), the line says "The mic sounds like noise. HeatCaller isn't waiting on it." and HeatCaller stops waiting until the mic goes quiet.
+
+In the earpiece, HeatCaller says the card in its free Kokoro voice (the co-host's, from **Voice → Cast**): the name first, then the short line, "Mia. never beaten Jake". It waits for a breath, or speaks straight away while you're quiet, and says at most one every 8 seconds. Only the race-time cards go to the earpiece, never the brief or the after-the-flag card, and a card that has gone from the screen isn't said late. Nothing said in the earpiece goes through HeatCaller's own sound, so it's never heard on the speakers, in the phones' listen-along, on the stream, on a screen or in **Play again**.
+
+The earpiece is used only if it's plugged in and isn't the output the speakers play from, and that's checked before every card. If Windows moves its sound to the earpiece, the line under it says "The earpiece is the speakers' output, so the room would hear it. Pick another output." and nothing goes to it. HeatCaller never sends the earpiece's cards to another output instead.
+
+!!! warning "One Bluetooth headset for both"
+    If the mic and the earpiece are the same Bluetooth headset, the line under the earpiece says so. Windows drops a Bluetooth headset to phone-call sound while its mic is open, and the earpiece with it. Use a wired earpiece, or a separate mic.
+
 !!! tip "A three-button pad"
     A cheap USB macro pad or foot switch can be set to send <kbd>F13</kbd> and <kbd>F14</kbd>, which no keyboard sends by accident. They work on any page of the main window as well as on the Announcer screen, but not while a dialog is open. They don't work while the laptop is locked with **Desk View...**.
 
