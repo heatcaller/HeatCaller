@@ -355,6 +355,9 @@ public partial class MainForm : Form
     private int _duckGeneration;
     private readonly object _duckLock = new();
 
+    /// <summary>HeatCaller's voice is on, as SpeakingChanged last said. Guarded by _duckLock.</summary>
+    private bool _voiceSpeakingForDuck;
+
     /// <summary>
     /// Held in a field so it can be taken off AdBreak's static event at
     /// shutdown. A static event holding a handler that closes over this
@@ -1866,11 +1869,15 @@ public partial class MainForm : Form
             lock (_duckLock)
             {
                 generation = ++_duckGeneration;
+                _voiceSpeakingForDuck = speaking;
 
                 if (!speaking)
                 {
-                    _ambience.SetDucked(false);
-                    _music.SetDucked(false);
+                    // Still down while the human at the mic is talking
+                    // (2 Dec 2026, co-announcer plan phase 2) - see DuckForTheHuman.
+                    var ducked = HumanTurns.DuckTheBed(heatCallerSpeaking: false, _announcer.HumanTalking);
+                    _ambience.SetDucked(ducked);
+                    _music.SetDucked(ducked);
                     return;
                 }
             }

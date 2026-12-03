@@ -5,13 +5,41 @@ namespace HeatCaller;
 /// <param name="RoomSwitchOn">"HeatCaller talks to the room".</param>
 /// <param name="HumanSaysNameCards">The human says the name on every "not named yet" card when it shows, as Say It would.</param>
 /// <param name="AfterFlag">How long after the flag the replay carries on.</param>
+/// <param name="HumanTalks">
+/// When the human at the mic talks, from the start of the race (phase 2):
+/// a scripted track, so turn-taking is checked without a real mic.
+/// </param>
+/// <param name="PlaybackDelay">
+/// From deciding a line to it starting on the speakers: the voice's render
+/// and the output's latency. The human can start talking inside it.
+/// </param>
 internal sealed record BoothReplayOptions(
     TimeSpan Tick,
     bool RoomSwitchOn = true,
     bool HumanSaysNameCards = true,
-    TimeSpan? AfterFlag = null)
+    TimeSpan? AfterFlag = null,
+    IReadOnlyList<(TimeSpan From, TimeSpan To)>? HumanTalks = null,
+    TimeSpan PlaybackDelay = default)
 {
     public static BoothReplayOptions Default { get; } = new(TimeSpan.FromMilliseconds(500));
+
+    /// <summary>The human is talking at this moment.</summary>
+    public bool HumanTalkingAt(TimeSpan at) => HumanTalks?.Any(t => at >= t.From && at < t.To) == true;
+
+    /// <summary>When the human last stopped talking, at or before this moment, or null.</summary>
+    public TimeSpan? HumanQuietSince(TimeSpan at) =>
+        HumanTalks?.Where(t => t.To <= at).Select(t => (TimeSpan?)t.To).DefaultIfEmpty(null).Max();
+
+    /// <summary>The first moment from this one when the human isn't talking.</summary>
+    public TimeSpan FirstQuietFrom(TimeSpan at)
+    {
+        while (HumanTalks?.FirstOrDefault(t => at >= t.From && at < t.To) is { } talk && talk != default)
+        {
+            at = talk.To;
+        }
+
+        return at;
+    }
 }
 
 /// <summary>One moment of a replay: the part of the race, the card, and anything said.</summary>
@@ -30,13 +58,21 @@ internal sealed record BoothReplayReport(
     IReadOnlyList<string> NotNamed,
     IReadOnlyList<string> SaidInSilence,
     IReadOnlyList<string> UncheckedNamesSaid,
-    IReadOnlyList<string> UntrueCards)
+    IReadOnlyList<string> UntrueCards,
+    IReadOnlyList<string>? SaidOverHuman = null,
+    IReadOnlyList<string>? DroppedForHuman = null)
 {
     /// <summary>Lines HeatCaller said to the room.</summary>
     public IEnumerable<string> RoomLines => Moments.Where(m => m.RoomLine is not null).Select(m => m.RoomLine!);
 
     /// <summary>Every check passed.</summary>
-    public bool Passed => NotNamed.Count == 0 && SaidInSilence.Count == 0 && UncheckedNamesSaid.Count == 0 && UntrueCards.Count == 0;
+    /// <remarks>
+    /// A line dropped because the human talked through its time is not a
+    /// failure: that is the rule working (DroppedForHuman). A line that
+    /// started while the human was talking is (SaidOverHuman).
+    /// </remarks>
+    public bool Passed => NotNamed.Count == 0 && SaidInSilence.Count == 0 && UncheckedNamesSaid.Count == 0 && UntrueCards.Count == 0
+                          && (SaidOverHuman?.Count ?? 0) == 0;
 }
 
 /// <summary>
@@ -92,6 +128,8 @@ internal static class BoothReplay
         var saidInSilence = new List<string>();
         var uncheckedSaid = new List<string>();
         var untrue = new List<string>();
+        var saidOverHuman = new List<string>();
+        var droppedForHuman = new List<string>();
         DateTime? paQuietSince = StartUtc;
         var nameField = grid.Select(t => (t, nameOf(t))).ToList();
 
@@ -150,7 +188,9 @@ internal static class BoothReplay
                 }
             }
 
-            if (BoothRoomLines.MaySpeak(options.RoomSwitchOn, role, false, paQuietSince, booth.LastRoomLineUtc, nowUtc))
+            var humanQuiet = options.HumanQuietSince(at) is { } q ? StartUtc + q : (DateTime?)null;
+            if (BoothRoomLines.MaySpeak(options.RoomSwitchOn, role, false, paQuietSince, booth.LastRoomLineUtc, nowUtc, timeLeft,
+                    humanTalking: options.HumanTalkingAt(at), humanQuietSinceUtc: humanQuiet))
             {
                 var next = role.Room == RoomRole.FramingThenDownTheOrder
                     ? BoothRoomLines.AfterTheFlag(afterCard, booth.RoomSaid, role)
@@ -164,9 +204,26 @@ internal static class BoothReplay
                     {
                         booth.RoomSaid.Add(said.Key);
                         booth.LastRoomLineUtc = nowUtc;
-                        booth.Heard(said.Line, nameField);
-                        paQuietSince = nowUtc + StatWords.SpokenLength(said.Line);
-                        roomLine = said.Line;
+
+                        // The voice queue waits while the human talks, and a
+                        // line still waiting when its time is up is dropped,
+                        // not said late (phase 2 step 3).
+                        var starts = options.FirstQuietFrom(at + options.PlaybackDelay);
+                        if (starts - at > BoothRoomLines.SayWithin)
+                        {
+                            droppedForHuman.Add($"{at:mm\\:ss} {said.Line}");
+                        }
+                        else
+                        {
+                            if (options.HumanTalkingAt(starts))
+                            {
+                                saidOverHuman.Add($"{at:mm\\:ss} {said.Line}");
+                            }
+
+                            booth.Heard(said.Line, nameField);
+                            paQuietSince = StartUtc + starts + StatWords.SpokenLength(said.Line);
+                            roomLine = said.Line;
+                        }
                     }
                 }
             }
@@ -190,7 +247,7 @@ internal static class BoothReplay
 
         return new BoothReplayReport(moments, brief, afterCard,
             notNamedAtFlag ?? NudgeRules.NotNamedYet(grid, booth.NamesSaid),
-            saidInSilence, uncheckedSaid, untrue);
+            saidInSilence, uncheckedSaid, untrue, saidOverHuman, droppedForHuman);
     }
 
     /// <summary>Each lap's crossing, in ms from the start.</summary>

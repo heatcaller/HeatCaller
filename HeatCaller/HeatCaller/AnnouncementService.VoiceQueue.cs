@@ -1849,6 +1849,13 @@ public sealed partial class AnnouncementService
             // see FinishCallHoldMaxWait.
             await WaitForFinishCallAsync();
 
+            // And nothing speaks over the human at the mic (2 Dec 2026,
+            // co-announcer plan phase 2 step 3): waited for here too, so the
+            // line taken is the front one once they've stopped - and a line
+            // gone stale in the wait is dropped by its freshness check, not
+            // said late. Always ends: see HumanTurns.
+            await WaitForHumanTurnAsync();
+
             Func<Task>? work;
             int? generation;
             int? countdownGeneration;

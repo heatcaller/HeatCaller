@@ -29,6 +29,18 @@ public sealed partial class MainForm
 
         if (_boothMicRetry is null)
         {
+            // Turn-taking (phase 2 step 3): the human's turn holds the voice
+            // queue (AnnouncementService.HumanTurn) and ducks the bed.
+            mic.TurnChanged += _ => _announcer.SetHumanTalking(mic.Talking);
+            mic.StateChanged += () => _announcer.SetHumanTalking(mic.Talking);
+            _announcer.HumanTalkingChanged += DuckForTheHuman;
+
+            // While HeatCaller is on speakers the mic can hear, the mic isn't
+            // heard and the turn stays as it was (HumanTurns.MicHeard).
+            _announcer.SpeakingChanged += speaking =>
+                mic.Deaf = mic.Mode != MicMode.Off
+                           && !HumanTurns.MicHeard(mic.Mode, speaking, _settings.CoAnnouncerMicCantHearSpeakers);
+
             _boothMicRetry = new System.Windows.Forms.Timer { Interval = 3000 };
             _boothMicRetry.Tick += (_, _) =>
             {
@@ -49,5 +61,21 @@ public sealed partial class MainForm
         }
 
         return mic;
+    }
+
+    /// <summary>
+    /// The music and the crowd go down while the human talks, as they do
+    /// under HeatCaller's voice, and come back up once neither is talking.
+    /// No onset delay, unlike the voice's: the human is already talking.
+    /// </summary>
+    private void DuckForTheHuman(bool talking)
+    {
+        lock (_duckLock)
+        {
+            ++_duckGeneration;
+            var ducked = HumanTurns.DuckTheBed(_voiceSpeakingForDuck, talking);
+            _ambience.SetDucked(ducked);
+            _music.SetDucked(ducked);
+        }
     }
 }

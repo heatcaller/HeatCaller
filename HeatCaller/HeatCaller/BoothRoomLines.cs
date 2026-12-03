@@ -147,9 +147,18 @@ internal static class BoothRoomLines
     /// minute, which is the human's. A race line now needs the whole of
     /// <see cref="SayWithin"/> before the last minute begins.
     /// </param>
+    /// <param name="humanTalking">
+    /// The human at the mic is talking, as the mic hears it (phase 2). WHY
+    /// (2 Dec 2026, Asher: "Start the next phase ... without seeking
+    /// approval"): the PA's own quiet only knew about HeatCaller's voice, so a
+    /// line could start over the human. No line of its own while they talk.
+    /// </param>
+    /// <param name="humanQuietSinceUtc">When the human last stopped talking, or null with no mic: they need the same few seconds of quiet as the PA.</param>
     public static bool MaySpeak(bool switchOn, BoothRole role, bool floorBusy, DateTime? paQuietSinceUtc, DateTime? lastRoomLineUtc, DateTime nowUtc,
-        TimeSpan? timeLeft = null) =>
+        TimeSpan? timeLeft = null, bool humanTalking = false, DateTime? humanQuietSinceUtc = null) =>
         switchOn
+        && !humanTalking
+        && (humanQuietSinceUtc is not { } humanQuiet || nowUtc - humanQuiet >= QuietFor)
         && role.Room is RoomRole.GapsAndPace or RoomRole.OneStatIfGap or RoomRole.FramingThenDownTheOrder
         && !(role.Room is RoomRole.GapsAndPace or RoomRole.OneStatIfGap
              && timeLeft is { } left && left <= BoothRoles.ClosingTime + SayWithin)

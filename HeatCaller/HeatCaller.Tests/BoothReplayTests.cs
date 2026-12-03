@@ -162,4 +162,58 @@ public class BoothReplayTests
             Assert.True(StatWords.Fits(moment.RoomLine, BoothRoles.For(moment.Phase).RoomLineLimit), moment.RoomLine);
         }
     }
+
+    // Phase 2 step 3 (2 Dec 2026, Asher: "Start the next phase and move from
+    // phase to phase without seeking approval"): the replay with a human at
+    // the mic. A scripted track of when they talk, and the time a line takes
+    // from being decided to reaching the speakers.
+
+    /// <summary>The human talks for 8 s in every 20 s through the race.</summary>
+    private static IReadOnlyList<(TimeSpan From, TimeSpan To)> Talkative() =>
+        Enumerable.Range(0, 30).Select(n => (TimeSpan.FromSeconds(n * 20 + 5), TimeSpan.FromSeconds(n * 20 + 13))).ToList();
+
+    [Fact]
+    public void With_a_human_talking_no_line_starts_over_them()
+    {
+        var options = BoothReplayOptions.Default with { HumanTalks = Talkative(), PlaybackDelay = TimeSpan.FromSeconds(0.8) };
+        var report = BoothReplay.Run(Heat(DateTime.UtcNow, seed: 9), History(), Name, _ => true, options);
+
+        Assert.Empty(report.SaidOverHuman!);
+        Assert.True(report.Passed);
+        foreach (var moment in report.Moments.Where(m => m.RoomLine is not null))
+        {
+            Assert.False(options.HumanTalkingAt(moment.At), $"{moment.At}: {moment.RoomLine}");
+        }
+    }
+
+    [Fact]
+    public void A_line_the_human_talks_through_is_dropped_not_said_late()
+    {
+        // The human starts talking just after every line is decided, and
+        // talks longer than a line may wait.
+        var silent = BoothReplay.Run(Heat(DateTime.UtcNow, seed: 9), History(), Name, _ => true);
+        var first = silent.Moments.First(m => m.RoomLine is not null).At;
+        var talks = new[] { (first + TimeSpan.FromSeconds(0.3), first + TimeSpan.FromSeconds(30)) };
+
+        var options = BoothReplayOptions.Default with { HumanTalks = talks, PlaybackDelay = TimeSpan.FromSeconds(1) };
+        var report = BoothReplay.Run(Heat(DateTime.UtcNow, seed: 9), History(), Name, _ => true, options);
+
+        Assert.Contains(report.DroppedForHuman!, d => d.StartsWith($"{first:mm\\:ss}", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.Moments, m => m.At == first && m.RoomLine is not null);
+        Assert.Empty(report.SaidOverHuman!);
+    }
+
+    [Fact]
+    public void The_replay_track_says_when_the_human_talks()
+    {
+        var options = BoothReplayOptions.Default with { HumanTalks = new[] { (TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)), (TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(12)) } };
+
+        Assert.False(options.HumanTalkingAt(TimeSpan.FromSeconds(4)));
+        Assert.True(options.HumanTalkingAt(TimeSpan.FromSeconds(5)));
+        Assert.False(options.HumanTalkingAt(TimeSpan.FromSeconds(12)));
+        Assert.Equal(TimeSpan.FromSeconds(12), options.FirstQuietFrom(TimeSpan.FromSeconds(6)));
+        Assert.Equal(TimeSpan.FromSeconds(3), options.FirstQuietFrom(TimeSpan.FromSeconds(3)));
+        Assert.Null(options.HumanQuietSince(TimeSpan.FromSeconds(9)));
+        Assert.Equal(TimeSpan.FromSeconds(12), options.HumanQuietSince(TimeSpan.FromSeconds(20)));
+    }
 }
