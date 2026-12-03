@@ -2005,6 +2005,9 @@ internal sealed class YouTubeNight
         State = state;
         Light = light;
         Words = words;
+
+        // Phase 0 (3 Dec 2026): tonight's YouTube night as HeatCaller sees it, when it changes.
+        StreamJournal.Changed("youtube night", $"YouTube night: {state}, light {light}" + (Broadcast is { } b ? $", broadcast {b.Id}" : string.Empty) + (words is { Length: > 0 } w ? $" - {w}" : string.Empty) + ".");
         Changed?.Invoke();
     }
 }

@@ -1365,6 +1365,10 @@ internal sealed class StreamNightFlow
                 status.Streaming, here, StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey),
                 StreamNightRules.KeyShownBefore(_keyShownForStream, S.YouTubeKeyShownForStreamId, stream.Id, S.VideoObsHost));
 
+            // Phase 0 (3 Dec 2026): what Go live found in OBS, and what it does next - the key masked.
+            StreamJournal.Note(StreamJournal.KeyCheckLine(
+                status.Streaming, here, has is null ? null : StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey), stream.StreamKey, step.ToString()));
+
             // Bug hunt 29 lookback: kept with the OBS PC's address (StreamNightRules.KeyShownFor).
             var shownFor = StreamNightRules.KeyShownFor(stream.Id, S.VideoObsHost);
 
@@ -2456,6 +2460,8 @@ internal sealed class StreamNightFlow
                 };
 
                 var lines = StreamWiring.TestLines(facts);
+                // Phase 0: the test's checks, each time one changes.
+                StreamJournal.Changed("test", "Test the stream: " + string.Join(" ", lines.Select(l => (l.Passed switch { true => "[ok]", false => "[no]", _ => "[..]" }) + " " + l.Words)));
                 _screen.ShowTestLines(
                     string.Join(Environment.NewLine, lines.Select(l => (l.Passed switch { true => "✓ ", false => "✗ ", _ => "… " }) + l.Words)),
                     StreamTonight.TestVideoLink(StreamWiring.LivePageAddress(S.RelayBaseUrl, S.RelayClub), tonight.TestToken));

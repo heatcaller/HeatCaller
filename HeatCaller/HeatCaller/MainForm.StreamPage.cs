@@ -715,6 +715,7 @@ public sealed partial class MainForm
     /// </summary>
     private void OnStreamStartAgain()
     {
+        StreamJournal.Note("Pressed: Start the setup again.");
         // Lookback (3 Dec 2026): not only while YouTube is busy. OBS streaming
         // by itself (a pasted link, or started in OBS) is live too, and race
         // video off under it leaves the stream going with no Stop, as the
@@ -749,6 +750,8 @@ public sealed partial class MainForm
     /// <summary>The one main button (StreamPageLayout.MainButtonFor).</summary>
     private void OnStreamMain(StreamPageLayout.MainButton main)
     {
+        // Phase 0 (3 Dec 2026): every press of the main button, as it read.
+        StreamJournal.Note($"Pressed: {main.Text} (the main button, {main.Action}{(main.Fix != StreamChain.Fix.None ? ", " + main.Fix : string.Empty)}).");
         // Bug hunt 25 #15: Go live or Fix all is still running; not again on top of it.
         // Open items (30 Nov 2026): nor a fix that is long work itself (Set up OBS,
         // Lower the quality, the club's stream key), while any long work runs.
@@ -917,6 +920,7 @@ public sealed partial class MainForm
     /// </summary>
     private void OnSceneRequested(string scene)
     {
+        StreamJournal.Note($"Pressed: {scene} (scene button).");
         if (_obsLink is not { Status.Connected: true } obs)
         {
             return;

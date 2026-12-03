@@ -577,6 +577,12 @@ internal sealed class YouTubeLive
             {
                 _access.ForgetAccessToken();
             }
+            catch (YouTubeException ex)
+            {
+                // Phase 0: every refusal YouTube gives, with its reason, before the caller turns it into words.
+                StreamJournal.Note(StreamJournal.RefusedLine(call, ex));
+                throw;
+            }
         }
     }
 
@@ -590,7 +596,8 @@ internal sealed class YouTubeLive
         var snippet = item["snippet"];
         var status = item["status"];
 
-        return new YouTubeBroadcast(
+        // Phase 0 (3 Dec 2026, plans/stream-reliability-plan.md): every broadcast YouTube describes goes to the flight recorder when it changed.
+        var broadcast = new YouTubeBroadcast(
             id,
             GoogleHttp.Str(snippet?["title"]) ?? string.Empty,
             GoogleHttp.Str(status?["lifeCycleStatus"]) ?? string.Empty,
@@ -606,6 +613,9 @@ internal sealed class YouTubeLive
             MadeForKids = Flag(status?["selfDeclaredMadeForKids"]) ?? Flag(status?["madeForKids"]),
             Latency = GoogleHttp.Str(item["contentDetails"]?["latencyPreference"]) ?? string.Empty,
         };
+
+        StreamJournal.Changed("broadcast " + id, StreamJournal.BroadcastLine(broadcast));
+        return broadcast;
     }
 
     // Google's pages show these as true/false in one place and "true"/"false" in another: either is read.
@@ -624,7 +634,7 @@ internal sealed class YouTubeLive
         var ingestion = item["cdn"]?["ingestionInfo"];
         var status = item["status"];
 
-        return new YouTubeStream(
+        var stream = new YouTubeStream(
             id,
             GoogleHttp.Str(item["snippet"]?["title"]) ?? string.Empty,
             GoogleHttp.Str(ingestion?["streamName"]) ?? string.Empty,
@@ -632,5 +642,9 @@ internal sealed class YouTubeLive
             GoogleHttp.Str(ingestion?["ingestionAddress"]) ?? string.Empty,
             GoogleHttp.Str(status?["streamStatus"]) ?? string.Empty,
             GoogleHttp.Str(status?["healthStatus"]?["status"]) ?? string.Empty);
+
+        // Phase 0: whether YouTube is getting the picture, when it changed (the key masked).
+        StreamJournal.Changed("stream " + id, StreamJournal.StreamLine(stream));
+        return stream;
     }
 }
