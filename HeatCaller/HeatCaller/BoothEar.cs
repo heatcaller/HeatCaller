@@ -20,7 +20,7 @@ namespace HeatCaller;
 internal sealed class BoothEar
 {
     private readonly Func<string, Task<byte[]>> _render;
-    private readonly Func<byte[], string, Task> _play;
+    private readonly Func<byte[], string, CancellationToken, Task> _play;
     private readonly Func<IReadOnlyList<SoundDevice>> _outputs;
     private readonly Func<string?> _speakersId;
     private readonly Func<DateTime> _clock;
@@ -29,6 +29,7 @@ internal sealed class BoothEar
     private (string Key, string Words)? _waiting;
     private DateTime? _lastUtc;
     private bool _saying;
+    private CancellationTokenSource? _sayCancel;
 
     /// <param name="render">Turns words into a WAV (Kokoro).</param>
     /// <param name="play">Plays a WAV on the output with that Windows id, and finishes when it has.</param>
@@ -38,6 +39,17 @@ internal sealed class BoothEar
     public BoothEar(
         Func<string, Task<byte[]>> render,
         Func<byte[], string, Task> play,
+        Func<IReadOnlyList<SoundDevice>> outputs,
+        Func<string?> speakersId,
+        Func<DateTime> clock)
+        : this(render, (wav, id, _) => play(wav, id), outputs, speakersId, clock)
+    {
+    }
+
+    /// <param name="play">Plays a WAV on the output with that Windows id, finishing when it has or when stopped.</param>
+    public BoothEar(
+        Func<string, Task<byte[]>> render,
+        Func<byte[], string, CancellationToken, Task> play,
         Func<IReadOnlyList<SoundDevice>> outputs,
         Func<string?> speakersId,
         Func<DateTime> clock)
@@ -122,6 +134,7 @@ internal sealed class BoothEar
     public bool TryNow(HumanRole role, bool humanTalking, bool atABreath)
     {
         (string Key, string Words) next;
+        CancellationTokenSource cancel;
         var now = _clock();
 
         lock (_gate)
@@ -156,9 +169,10 @@ internal sealed class BoothEar
             _waiting = null;
             _said.Add(next.Key);
             _lastUtc = now;
+            cancel = _sayCancel = new CancellationTokenSource();
         }
 
-        _ = SayAsync(next.Words);
+        _ = SayAsync(next.Words, cancel);
         return true;
     }
 
@@ -167,8 +181,10 @@ internal sealed class BoothEar
     /// for and no 8 s gap, because they asked. The device is still checked
     /// first. Returns false when the ear can't take it (then it goes on the card).
     /// </summary>
-    public bool Answer(string words)
+    /// <param name="interrupt">Stop a line being said for this one (a chat's next answer), rather than refuse.</param>
+    public bool Answer(string words, bool interrupt = false)
     {
+        CancellationTokenSource cancel;
         if (string.IsNullOrWhiteSpace(words) || string.IsNullOrWhiteSpace(EarId) || !CheckDevice())
         {
             return false;
@@ -176,17 +192,47 @@ internal sealed class BoothEar
 
         lock (_gate)
         {
-            if (_saying)
+            if (_saying && !interrupt)
             {
                 return false;
             }
 
+            _sayCancel?.Cancel();
             _saying = true;
             _lastUtc = _clock();
+            cancel = _sayCancel = new CancellationTokenSource();
         }
 
-        _ = SayAsync(words.Trim());
+        _ = SayAsync(words.Trim(), cancel);
         return true;
+    }
+
+    /// <summary>Whether the ear is saying something now.</summary>
+    public bool Saying
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _saying;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Stops the line being said, if any. A nudge waiting to be said waits on.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, lookback of the phase 4 plan): a chat answer still
+    /// playing when the chat ends, or when Quiet is pressed, or when the next
+    /// question is asked, should stop, not finish over what comes next.
+    /// </remarks>
+    public void Stop()
+    {
+        lock (_gate)
+        {
+            _sayCancel?.Cancel();
+        }
     }
 
     /// <summary>Works Problem out again for the picked ear. True when it can be used.</summary>
@@ -205,13 +251,25 @@ internal sealed class BoothEar
         return problem is null && !string.IsNullOrWhiteSpace(EarId);
     }
 
-    private async Task SayAsync(string words)
+    private async Task SayAsync(string words, CancellationTokenSource cancel)
     {
         try
         {
             var wav = await _render(words).ConfigureAwait(false);
-            await _play(wav, EarId).ConfigureAwait(false);
-            Said?.Invoke(words);
+            if (cancel.IsCancellationRequested)
+            {
+                return;
+            }
+
+            await _play(wav, EarId, cancel.Token).ConfigureAwait(false);
+            if (!cancel.IsCancellationRequested)
+            {
+                Said?.Invoke(words);
+            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            // Stopped on purpose: not a problem with the earpiece.
         }
         catch (Exception ex)
         {
@@ -224,13 +282,21 @@ internal sealed class BoothEar
         {
             lock (_gate)
             {
-                _saying = false;
+                // Only the line said last clears these: one stopped for a newer
+                // answer finishes after that answer has started.
+                if (ReferenceEquals(_sayCancel, cancel))
+                {
+                    _sayCancel = null;
+                    _saying = false;
+                }
             }
+
+            cancel.Dispose();
         }
     }
 
     /// <summary>Plays a WAV on one device by id, outside AudioBus, and finishes when it has.</summary>
-    private static async Task PlayOnDeviceAsync(byte[] wav, string deviceId)
+    private static async Task PlayOnDeviceAsync(byte[] wav, string deviceId, CancellationToken cancel)
     {
         var device = SoundDevices.Find(deviceId) ?? throw new InvalidOperationException("The earpiece isn't plugged in.");
         using var reader = new WaveFileReader(new MemoryStream(wav));
@@ -239,6 +305,7 @@ internal sealed class BoothEar
         output.PlaybackStopped += (_, _) => done.TrySetResult();
         output.Init(reader);
         output.Play();
+        using var stopping = cancel.Register(() => output.Stop());
         await done.Task.ConfigureAwait(false);
     }
 }

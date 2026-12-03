@@ -896,7 +896,7 @@ Type a question in the box at the bottom of the card and press **Ask** (or Enter
 - **On the card**, under the box, otherwise.
 - **To the room**, in the co-host's voice, only when you ask for that: add "tell the room", "out loud" or "on air" to the question, or ask it on air with "HeatCaller, ...". Even then it only goes to the room when HeatCaller may speak in this part of the race and nothing stops it: not while **Quiet** is on, not in a part of the race that's yours, not a name nobody has checked by ear, and never late. If the order changes while HeatCaller works out an answer, the answer comes to you instead. "Just me" or "in my ear" always keeps it to yourself.
 
-Between races, questions about the race on track get "There's no race on to ask about.", but questions like "has Tom ever beaten Sam" are still answered. Ask one question at a time: a second one while HeatCaller is still working gets "Still working on the last one."
+Between races, the common questions about the race on track get "There's no race on to ask about.", but HeatCaller can still answer questions about the next race ("who's on pole for the next one?"), the last race ("who won that?"), a driver's night so far ("how's Jake done tonight?") and "has Tom ever beaten Sam". Those need the commentary brain. A follow-up asked within half a minute, like "and second?" or "has he ever won?", is sent with the question before it, so HeatCaller knows who "he" is. Ask one question at a time: a second one while HeatCaller is still working gets "Still working on the last one."
 
 The common questions (gaps, places, best laps, who's where) are answered straight from the timing on this PC. Anything else goes to the relay's commentary brain, which only picks what to look up. HeatCaller works out every figure itself, and a line with a figure or a name the lookups didn't find never goes to the room (you still see it). That needs the commentary brain on your club's plan; without it, HeatCaller says "I can only do the basics offline." If the relay doesn't answer in time it says "Can't reach the voice service.", and a question it can't answer gets "I don't know that one." When the club's lines for the month are used up it says "This month's relay lines are used up.", and after a very busy day of questions "That's all the questions for today. I can do the basics."
 
@@ -907,6 +907,35 @@ Talkback needs a mic picked above. Use a headset, or a mic that doesn't go to th
 Beside **Hold to ask**, **Juniors too (sent to ElevenLabs)** is ticked to begin with: a spoken question about a junior is heard by ElevenLabs like any other, and juniors' names are among tonight's names it listens for. Untick it and no junior's name is sent with talkback; while any junior has a profile, **Hold to ask** then uses the recognizer on this PC only.
 
 With **Offline voices for juniors** on (on the **Voice** page), juniors' names are never sent to the relay's brain: a question that names a junior gets "Juniors' names stay on this PC, so that one's basics only." That doesn't change how talkback hears you; the tick beside **Hold to ask** does.
+
+#### Chatting between races
+
+Between races you can talk to HeatCaller without holding a key. Press **Chat** (or <kbd>F16</kbd>), beside **Hold to ask**, and ask questions into your headset as you would ask a stats person: "who's on pole for the next one?", then "and second?", then "has he ever beaten Tom?". Each answer is said in your earpiece and shown on the card. The button reads **End chat** while a chat is on; press it again to stop. The line under the mic says "Chatting with HeatCaller. Only you hear the answers."
+
+A chat needs:
+
+- A mic coming in as **Headset or desk mic**. Not **Mixer aux send (announcer only)** or **Mixer main mix**: those carry the PA mic, so the room would hear every question.
+- The Silero model hearing the mic, so engine noise isn't taken for a question.
+- An earpiece picked. A chat answer never goes to the room, even if you say "tell the room".
+- No race staged or on, and neither **Quiet** nor **You Take It** on.
+
+If one of these is missing, pressing **Chat** says which on the card.
+
+Only what sounds like a question is asked, so reading out results or calling a marshal in between doesn't set it off. Talk longer than ten seconds isn't taken as a question. While a chat is on, what you say isn't counted as commentary or kept with the night's words, the music isn't turned down for you, and HeatCaller says nothing to the room. **Hold to ask** and "HeatCaller, ..." wait until the chat ends.
+
+A chat ends by itself, and the card says why, when:
+
+- nothing has been said for 30 seconds
+- the next race is staged
+- **Quiet** or **You Take It** is pressed
+- the mic or the earpiece stops
+- four things in a row didn't sound like a question
+- it has asked 20 questions
+- it has run for 5 minutes.
+
+An answer still being said in your ear stops when the chat ends.
+
+The sound never leaves the PC: Whisper hears each question on this PC (or Windows' own speech recognition, on a PC Whisper can't run on or is too slow on). A question that needs more than the timing goes to the relay's commentary brain, the same as a typed one. Juniors are handled as for a typed question. Open practice counts as racing, so there's no chat during it.
 
 !!! tip "A three-button pad"
     A cheap USB macro pad or foot switch can be set to send <kbd>F13</kbd> and <kbd>F14</kbd>, which no keyboard sends by accident. They work on any page of the main window as well as on the Announcer screen, but not while a dialog is open. They don't work while the laptop is locked with **Desk View...**.

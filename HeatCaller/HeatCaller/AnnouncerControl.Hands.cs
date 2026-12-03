@@ -60,6 +60,13 @@ public sealed partial class AnnouncerControl
             _announcer.SilenceNow("Quiet");
         }
 
+        // Quiet stops the earpiece too, and a chat (phase 4).
+        if (_hands.Quiet)
+        {
+            Earpiece?.Stop();
+            EndChat(ChatRules.EndedQuietPressed);
+        }
+
         RefreshHands();
     }
 
@@ -69,6 +76,11 @@ public sealed partial class AnnouncerControl
         if (_hands.PressYouTakeIt() == HandsCut.Everything && BoothHands.MayCutTheSpeakers(_race.State))
         {
             _announcer.SilenceNow("I'm back");
+        }
+
+        if (_hands.TakenOver)
+        {
+            EndChat(ChatRules.EndedYouTakeIt);
         }
 
         RefreshHands();

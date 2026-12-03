@@ -87,6 +87,13 @@ public sealed partial class AnnouncerControl
             return;
         }
 
+        // A chat hears every question already (phase 4), on this PC only.
+        if (Chatting)
+        {
+            SetText(_lblAskAnswer, "You're chatting - just ask. End chat to use Hold to ask.");
+            return;
+        }
+
         var entries = AskEntriesNow();
         bool juniorsHere = ScribeWords.JuniorsStayHere(_settings.CoAnnouncerTalkbackJuniors);
         bool IsJunior(string t) => _profiles.Get(t)?.IsJunior == true;
@@ -173,6 +180,7 @@ internal sealed class TalkbackKeyFilter : IMessageFilter
     private const int WmKeyDown = 0x0100, WmKeyUp = 0x0101, WmSysKeyDown = 0x0104, WmSysKeyUp = 0x0105;
     private readonly AnnouncerControl _announcer;
     private readonly Func<bool> _blocked;
+    private bool _chatKeyDown;
 
     /// <param name="announcer">The Announcer window.</param>
     /// <param name="blocked">True while the laptop is locked to Desk View, which F13 and F14 obey too.</param>
@@ -189,11 +197,36 @@ internal sealed class TalkbackKeyFilter : IMessageFilter
         : message is WmKeyUp or WmSysKeyUp ? false
         : null;
 
+    /// <summary>Which edge of F16 (chat) a message is: true down, false up, null not F16.</summary>
+    internal static bool? ChatEdge(int message, IntPtr key) =>
+        (int)(long)key != (int)AnnouncerControl.ChatKey ? null
+        : message is WmKeyDown or WmSysKeyDown ? true
+        : message is WmKeyUp or WmSysKeyUp ? false
+        : null;
+
     public bool PreFilterMessage(ref Message m)
     {
         if (_blocked())
         {
             return false;
+        }
+
+        // WHY (3 Dec 2026, lookback of the phase 4 plan): F16 starts or ends
+        // a chat on its first key-down only - a held pedal repeats key-downs,
+        // which would turn the chat on and off - and its key-up is swallowed.
+        switch (ChatEdge(m.Msg, m.WParam))
+        {
+            case true:
+                if (!_chatKeyDown)
+                {
+                    _chatKeyDown = true;
+                    _announcer.ToggleChat();
+                }
+
+                return true;
+            case false:
+                _chatKeyDown = false;
+                return true;
         }
 
         switch (Edge(m.Msg, m.WParam))

@@ -34,8 +34,11 @@ public sealed partial class MainForm
         {
             // Turn-taking (phase 2 step 3): the human's turn holds the voice
             // queue (AnnouncementService.HumanTurn) and ducks the bed.
-            mic.TurnChanged += _ => _announcer.SetHumanTalking(mic.Talking);
-            mic.StateChanged += () => _announcer.SetHumanTalking(mic.Talking);
+            // WHY (3 Dec 2026, lookback of the phase 4 plan): talk in a chat
+            // between races isn't on air, so it doesn't duck the music.
+            bool OnAir() => mic.Talking && _announcerControl?.Chatting != true;
+            mic.TurnChanged += _ => _announcer.SetHumanTalking(OnAir());
+            mic.StateChanged += () => _announcer.SetHumanTalking(OnAir());
             _announcer.HumanTalkingChanged += DuckForTheHuman;
 
             // The words in what the mic hears, when hearing words is on (phase 2b).

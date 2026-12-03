@@ -15,7 +15,8 @@ internal sealed record AskCar(string Transponder, string Name, int Place, long? 
 /// <param name="Order">The running order, leader first.</param>
 /// <param name="TimeLeft">Time left in a timed race, or null.</param>
 /// <param name="LapsLeft">Laps left in a race run to a number of laps, or null.</param>
-internal sealed record AskRace(IReadOnlyList<AskCar> Order, TimeSpan? TimeLeft, int? LapsLeft);
+/// <param name="Night">The race coming up and the races run tonight, for the lookups between races (phase 4); null when not known.</param>
+internal sealed record AskRace(IReadOnlyList<AskCar> Order, TimeSpan? TimeLeft, int? LapsLeft, AskNight? Night = null);
 
 /// <summary>What a question was about, kept for a follow-up.</summary>
 internal enum AskKind
@@ -261,5 +262,47 @@ internal static class AskShortcuts
         };
 
         return new AskAnswer(Sentence(line), AskKind.TimeLeft, Array.Empty<string>(), null);
+    }
+}
+
+/// <summary>
+/// A follow-up sent to the brain with the question before it, so "and
+/// second?" or "has he ever beaten Tom?" can be worked out.
+/// </summary>
+/// <remarks>
+/// WHY (3 Dec 2026, lookback of the phase 4 plan): the follow-up memory
+/// (AskMemory) is written only for the fixed answers, so "and second?"
+/// after a brain answer had nothing to follow, and "him" named nobody. The
+/// relay's rules say to use the earlier question only to tell who or what
+/// a follow-up means. Kept inside the relay's 300 characters: when both
+/// don't fit, the question goes alone.
+/// </remarks>
+internal static class AskFollowUps
+{
+    private static readonly Regex FollowUp = new(
+        @"^\s*(?:and|what about|how about)\b|\b(?:he|she|him|her|his|hers|they|them|their)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Whether a question leans on the one before it.</summary>
+    public static bool IsFollowUp(string question) => FollowUp.IsMatch(question);
+
+    /// <summary>
+    /// The question, followed by "Earlier question: ..." when it is a
+    /// follow-up to one asked within 30 seconds and both fit; otherwise
+    /// the question as it was.
+    /// </summary>
+    public static string WithContext(string question, (string Question, DateTime AtUtc)? earlier, DateTime nowUtc)
+    {
+        if (earlier is not { } before
+            || !IsFollowUp(question)
+            || nowUtc < before.AtUtc
+            || nowUtc - before.AtUtc > AskMemory.Lasts
+            || string.Equals(before.Question.Trim(), question.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return question;
+        }
+
+        var joined = $"{question.Trim()}\nEarlier question: {before.Question.Trim()}";
+        return joined.Length <= AskBrain.MaxQuestionChars ? joined : question;
     }
 }

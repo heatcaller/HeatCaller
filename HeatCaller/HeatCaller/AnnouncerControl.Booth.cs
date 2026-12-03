@@ -364,7 +364,10 @@ public sealed partial class AnnouncerControl
     {
         text = line;
 
-        if (SayToRoom is not { } say)
+        // WHY (3 Dec 2026, lookback of the phase 4 plan): while the announcer
+        // chats with HeatCaller, the co-announcer says nothing to the room.
+        // Race calls aren't the co-announcer's and aren't stopped.
+        if (SayToRoom is not { } say || Chatting)
         {
             return false;
         }

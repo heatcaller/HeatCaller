@@ -19,7 +19,16 @@ export interface AskPick {
   readonly args: Readonly<Record<string, string | number>>;
 }
 
-export type AskToolName = "where_is" | "gap_between" | "best_lap" | "who_is_at" | "head_to_head" | "race_state";
+export type AskToolName =
+  | "where_is"
+  | "gap_between"
+  | "best_lap"
+  | "who_is_at"
+  | "head_to_head"
+  | "race_state"
+  | "next_race"
+  | "last_result"
+  | "driver_tonight";
 
 /** What the first leg found: the lookups to run, or that nothing in the list answers it. */
 export type AskPicked =
@@ -93,6 +102,26 @@ export const ASK_TOOLS = Object.freeze([
     description: "The race on track as a whole: who leads, the time or laps left, and the fastest lap so far.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   },
+  // WHY (3 Dec 2026, co-announcer plan phase 4, revised after its lookback):
+  // between races the announcer asks about the race coming up and the one
+  // just run, and the only lookup that wasn't about the race on track was
+  // head_to_head - so "who's on pole?" had nothing to answer it, or the
+  // race just finished answered it wrongly.
+  {
+    name: "next_race",
+    description: "The next race to run: its name and its grid in order, pole first. Use for questions about the next race, who is in it, or who starts where.",
+    input_schema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "last_result",
+    description: "The race that finished last: its name and the finishing order, winner first. Use for questions about who won or how the last race finished.",
+    input_schema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "driver_tonight",
+    description: "One driver's races tonight: where they finished in each, and their best lap in each.",
+    input_schema: { type: "object", properties: { driver: driver("The driver") }, required: ["driver"], additionalProperties: false },
+  },
   {
     name: "cant_answer",
     description:
@@ -106,13 +135,14 @@ export const ASK_TOOLS = Object.freeze([
  * names go in the user message, never here.
  */
 export const ASK_RULES = [
-  "You help the announcer at a radio-controlled car race. The announcer has asked a question out loud, mid-race, and needs a fact from the timing.",
+  "You help the announcer at a radio-controlled car race. The announcer has asked a question out loud, during a race or between races, and needs a fact from the timing.",
   "You never answer the question yourself and never write a sentence for the room. Your only job is to choose which lookups would give the facts that answer it, by calling them.",
   "Rules:",
   "- Call between one and three lookups, all in one turn. Pick the fewest that answer the question.",
   "- Write every driver exactly as their name appears under Drivers. Speech to text may have misheard a name: pick the driver under Drivers it most plainly means. If it could mean two drivers, or none, call cant_answer.",
   "- A place may be said as a word (\"third\"), as \"P3\", or as \"the leader\" (place 1).",
-  "- \"Him\", \"her\" or \"them\" with no name means you can't tell who: call cant_answer.",
+  "- A question may be followed by \"Earlier question:\", the one asked just before it. Use it only to tell who \"him\", \"her\" or \"them\" means, or what \"and second?\" is about.",
+  "- \"Him\", \"her\" or \"them\" with no name, here or in the earlier question, means you can't tell who: call cant_answer.",
   "- Questions about the track, the weather, the rules, the club, results from other nights that aren't between two drivers, or anything else the lookups don't cover: call cant_answer.",
   "- Never make up a lookup or an argument the lookup doesn't take.",
   "Examples of picking:",
@@ -120,6 +150,9 @@ export const ASK_RULES = [
   "- \"what's between Jake and Lily\" -> gap_between(driver_a: Jake ..., driver_b: Lily ...).",
   "- \"has Tom ever beaten Sam\" -> head_to_head(driver_a: Tom ..., driver_b: Sam ...).",
   "- \"who's quickest and how long's left\" -> race_state().",
+  "- \"who's on pole for the next one\" -> next_race().",
+  "- \"who won that\" -> last_result().",
+  "- \"how's Mia's night going\" -> driver_tonight(driver: Mia ...).",
   "- \"what's the lap record here\" -> cant_answer().",
 ].join("\n");
 
