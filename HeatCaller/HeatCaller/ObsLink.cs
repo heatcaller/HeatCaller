@@ -925,6 +925,9 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
 
         public bool SamePc { get; }
 
+        /// <summary>Not said to be connected until GetVersion has answered (bug hunt 32 C1).</summary>
+        public bool HeldForVersion { get; init; }
+
         /// <summary>This laptop's address on the socket that reached OBS, or null when it couldn't be read.</summary>
         public System.Net.IPAddress? LocalAddress { get; }
 
@@ -1036,17 +1039,25 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             }
         }
 
-        var live = new Live(samePc, localAddress);
+        // WHY (1 Dec 2026, bug hunt 32 C1): every connection that reached
+        // Identified cleared the kept problem and logged "connected" at once.
+        // An OBS older than 28 is identified, then refused after GetVersion,
+        // so each round of tries logged "OBS link connected." and the
+        // too-old sentence again (every 30 s all night, every second after
+        // Start OBS), and the OBS light read connected for a moment. After a
+        // too-old round, the link now waits for the version before it says so.
+        var live = new Live(samePc, localAddress) { HeldForVersion = HoldConnectedUntilVersion(Problem) };
         _identified = true;
         _lastStreaming = null;
         AnsweredOnPort = target.Port;
-        Problem = ObsProblem.None;
-        _loggedProblem = null;
-        State = "connected";
         // Bug hunt 26 #22: ObsStatus.Off has heard neither answer, so
         // StreamAndRecordKnown is false until both arrive on this connection.
-        SetStatus(_ => ObsStatus.Off with { Connected = true, HeardUtc = DateTime.UtcNow });
-        _log?.Invoke("[video] OBS link connected.");
+        SetStatus(_ => ObsStatus.Off with { Connected = !live.HeldForVersion, HeardUtc = DateTime.UtcNow });
+
+        if (!live.HeldForVersion)
+        {
+            SayConnected();
+        }
 
         using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
         _live = live;
@@ -1136,6 +1147,22 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         throw new WebSocketException("OBS closed the link.");
     }
 
+    /// <summary>
+    /// Whether a connection that has just been identified waits for OBS's
+    /// version before it counts as connected: only after a round that ended
+    /// with OBS too old (bug hunt 32 C1). Pure.
+    /// </summary>
+    public static bool HoldConnectedUntilVersion(ObsProblem lastProblem) => lastProblem == ObsProblem.TooOld;
+
+    private void SayConnected()
+    {
+        Problem = ObsProblem.None;
+        _loggedProblem = null;
+        State = "connected";
+        SetStatus(s => s with { Connected = true });
+        _log?.Invoke("[video] OBS link connected.");
+    }
+
     private static async Task SendLoopAsync(ClientWebSocket socket, Live live, CancellationToken token)
     {
         await foreach (var bytes in live.Outgoing.Reader.ReadAllAsync(token))
@@ -1166,6 +1193,12 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                 old.Data[ProblemKey] = ObsProblem.TooOld;
                 throw old;
             }
+        }
+
+        if (live.HeldForVersion)
+        {
+            // Bug hunt 32 C1: OBS has been updated since the too-old round.
+            SayConnected();
         }
 
         // A stream already live when HeatCaller started counts from when OBS went live.
