@@ -425,8 +425,8 @@ public sealed class ProfileForm : Form
         _btnBodyColour.Click += (_, _) => ChooseBodyColour();
         _btnBodyColourNone.Click += (_, _) => { _bodyColour = string.Empty; ShowBodyColour(); };
         ShowBodyColour();
-        captions.Add(carGrid.AddRow("Car colour:", FieldGrid.Inline(_pnlBodyColour, _btnBodyColour, _btnBodyColourNone)));
-        carGrid.AddHint("The main colour of their car's body. It goes beside their name on the stream, so viewers can tell the cars apart.");
+        captions.Add(carGrid.AddRow("Car color:", FieldGrid.Inline(_pnlBodyColour, _btnBodyColour, _btnBodyColourNone)));
+        carGrid.AddHint("The main color of their car's body. It goes beside their name on the stream, so viewers can tell the cars apart.");
         captions.Add(AddLabeledTextBox(who, "Home track:", _txtHomeTrack, Result.HomeTrack));
         captions.Add(AddLabeledTextBox(who, "Skill level:", _txtSkillLevel, Result.SkillLevel));
         _txtSkillLevel.PlaceholderText = "e.g. Novice / Intermediate / Expert";

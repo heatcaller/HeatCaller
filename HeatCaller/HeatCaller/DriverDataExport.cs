@@ -371,7 +371,7 @@ internal static class DriverDataExport
         if (noShows.Count > 0)
         {
             data["marshalNoShows"] = noShows.Select(n => new { n.Round, n.Who }).ToList();
-            html.Append("<h2>Missed marshalling</h2>").Append(Rows(
+            html.Append("<h2>Missed marshaling</h2>").Append(Rows(
                 new[] { "Race", "Logged as" },
                 noShows.Select(n => new[] { n.Round, n.Who })));
         }

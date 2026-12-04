@@ -277,7 +277,7 @@ public static partial class RaceCoach
 
         if (reading.RecentRate < -PlateauRate)
         {
-            return "Check the car before the driver. A tired motor, old tyres or a pack past its best can cost this much.";
+            return "Check the car before the driver. A tired motor, old tires or a pack past its best can cost this much.";
         }
 
         return reading.Stage switch

@@ -1226,7 +1226,7 @@ public sealed partial class RaceProgramControl
             }
 
             changes.Insert(0, $"{name} dropped ({Plural.Of(dropped.Count, "race")})");
-            spoken.Insert(0, $"{name} is cancelled");
+            spoken.Insert(0, $"{name} is canceled");
         }
         else if (putBack.Count > 0)
         {

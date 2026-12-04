@@ -37,7 +37,7 @@ internal sealed class LiveryColourPicker : Panel
             var box = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                AccessibleName = i == 0 ? "Main colour" : $"Colour {i + 1}",
+                AccessibleName = i == 0 ? "Main color" : $"Color {i + 1}",
                 Width = UiLayout.AtTextSize(100),
             };
 
@@ -113,7 +113,7 @@ internal sealed class LiveryColourPicker : Panel
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
             TabStop = false;
-            AccessibleName = "Livery colours";
+            AccessibleName = "Livery colors";
         }
 
         public void SetColours(IEnumerable<string> names)

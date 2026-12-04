@@ -3276,10 +3276,10 @@ function hcOpenThemes() {
   const tc = document.querySelector('meta[name="theme-color"]');
   const clubBg = tc ? tc.getAttribute('data-club') || tc.getAttribute('content') || '#0F0722' : '#0F0722';
   const clubLight = HC_CLUB_LIGHT;
-  pick('', '', 'Club colours', clubBg, clubLight ? '#000000' : '#FFFFFF', '#FF2E9A', grid);
+  pick('', '', 'Club colors', clubBg, clubLight ? '#000000' : '#FFFFFF', '#FF2E9A', grid);
   for (const x of HC_THEMES.themes) pick(x.id, '', x.name, x.bg, x.fg, x.primary, grid);
   const h3 = document.createElement('h3');
-  h3.textContent = 'Team colour';
+  h3.textContent = 'Team color';
   sheet.appendChild(h3);
   // On Night and on Daylight (15 Nov 2026): a deeper shade of each on the light.
   for (const base of ['night', 'daylight']) {
@@ -8416,7 +8416,7 @@ let boardHtml = '';
 // writes the words.
 const LB_FLAG_WORDS = {
   green: 'Green flag', yellow: 'Caution', red: 'Red flag \\u00B7 stopped',
-  white: 'White flag \\u00B7 last lap', checkered: 'Chequered flag', chequered: 'Chequered flag',
+  white: 'White flag \\u00B7 last lap', checkered: 'Checkered flag', chequered: 'Checkered flag',
   warmup: 'Warm-up \\u00B7 not counted',
 };
 
@@ -8502,7 +8502,7 @@ function drawBar(state, over, at, rows, mode) {
   const running = String(state.state || 'Idle');
   bar.className = 'flagbar f-' + esc(flag) + (over ? ' over' : '');
   // Before the green there is no flag: the stage is named instead.
-  const kick = over ? 'Chequered flag'
+  const kick = over ? 'Checkered flag'
     : LB_FLAG_WORDS[flag] || (running === 'Staging' ? 'Get ready' : running === 'Countdown' ? 'Start sequence' : 'Race control');
   const said = over ? 'Race over' : flag === 'warmup' ? 'Free laps' : running === 'Idle' ? 'Not racing' : running;
 

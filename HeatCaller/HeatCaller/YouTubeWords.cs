@@ -36,7 +36,7 @@ internal static class YouTubeWords
     internal const string NoChannel =
         "This Google account has no YouTube channel yet. Make one on YouTube, then sign in again.";
 
-    internal const string SignInCancelled = "Sign-in was cancelled in the browser.";
+    internal const string SignInCancelled = "Sign-in was canceled in the browser.";
 
     internal const string SignInTimedOut =
         "Sign-in didn't finish in the browser. Press Sign in with YouTube to try again.";
