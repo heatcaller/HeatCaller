@@ -219,3 +219,24 @@ So about 20 of the fields are the night's state in pieces, and the rest belong t
 Lookback on this phase:
 - The plan's estimate of "a week" was already doubted in its lookback. The table shows the real size: about 20 fields, two classes, and 1,035 tests whose words would be checked against new states. A week is optimistic for all of it and about right for the wait alone.
 - Phases 1 to 3 each added a field (`_sendingSince`, `_lastStreamCheck`, `_movedLiveId`, `_vpnSaid`), which is the pattern F8 warned about. They are in the table so the state machine takes them in rather than adding to the web.
+
+### Final lookback (all phases)
+
+The whole app suite ran once all six phases were in: 13,115 passed, 2 failed. Neither failure was in a stream test, and both are fixed:
+- **An empty strip at the top of the Stream page during setup.** The setup commits before Phase 0 (the header steps aside, Be right back hidden) hid every button in the header's row, but left the row itself showing, squeezed to no height. `LayoutTests.EveryPageFitsAtEverySize` caught it at every screen size. It came from the work just before this plan, not from the phases. The row now hides when none of its buttons shows.
+- **The record's broadcast times had no date.** Phase 0 wrote "live since 23:15:04Z", which the rule against fixed clock times refuses, and which can't be placed in a log read the next day. They're now the whole UTC time: "live since 2026-12-03 23:15:04Z".
+
+Checked across the phases, nothing to fix:
+- The phases' new words are plain, name the button to press, and are in the user guide and the release notes.
+- No key reaches the record. Phase 2's restart line and Phase 4's VPN line carry no key.
+- The relay is unchanged, so nothing needs deploying.
+- Each phase's YouTube asking is counted against the day's allowance: Test the stream about 10 units, Go live's watch about 60, and a move to live 50 once. A night stays well inside the 10,000.
+
+What the build didn't reach. **Held for Asher**, in the order they're worth doing:
+1. One signed-in **Test the stream** with nothing live (Phase 1). It decides whether the test's YouTube check stays.
+2. One real **Go live** (Phase 2). Its record shows whether YouTube lets HeatCaller move the broadcast live.
+3. The clean-machine runs (Phase 5), with the checks held from Phases 1, 2 and 4 folded in.
+4. Keyframes with OBS's YouTube service (Phase 4), and the VPN line with the VPN off.
+5. Phase 6, once three streamed nights' records exist.
+
+The plan's goal was "Turn it on, Sign in with YouTube, Go live, in under 3 minutes and about 5 clicks, on a PC that has never streamed. Every wait has a limit, and every stop says what to press." The build now gives every wait it touched a limit and words. Whether a PC that has never streamed makes it in 3 minutes is only known after the Phase 5 runs.
