@@ -2,6 +2,16 @@
 
 HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whole feature lands, *c* for fixes and smaller additions.
 
+## Unreleased
+
+- **An OBS PC is let in by itself (1 December).** OBS on a second PC loads HeatCaller's graphics and stream sound from the laptop, so Windows on the laptop has to let it in, the same as phones. Nothing checked that: the lights stayed green while OBS showed the camera with no graphics or sound.
+  - **Go live**, **Fix both** / **Fix all**, **Set up OBS** and **Test the stream** now check first. If Windows is missing something, they say so, Windows asks once for administrator, and the run carries on. Only the missing part is made.
+  - The **Camera and OBS** and **Graphics** rows say what keeps the OBS PC out: no permission, no firewall rule (**Let the OBS PC in**), a Public network (**Open network settings**), someone else's block rule, or the OBS PC not asking for the graphics for 30 seconds. The **Sound** row says why nothing is taking the sound.
+  - With OBS on a second PC, **Test the stream** passes the graphics only once that PC has loaded them.
+  - With no permission, the server starts for this laptop only instead of not at all, so OBS on the laptop works on a fresh install. **Local Screens** says so and offers **Set up phone pages**. Afterwards the server opens to phones without a restart.
+  - **The OBS PC's own firewall.** HeatCaller reaches OBS on that PC's port, and HeatCaller can't change another PC. When OBS there doesn't answer at all, the **Camera and OBS** row now names that PC's firewall, and **Copy the command for the OBS PC** copies the one command to run there as administrator.
+  - The **Set up phone pages** message says it's for phones and an OBS PC, and that a cable to the OBS PC needs setting to Private too. The Stream page's sound address is the one OBS on the other PC uses, not `localhost`.
+
 ## 0.65.0
 
 Released 1 Dec 2026. Everything since 0.64.0, newest first.

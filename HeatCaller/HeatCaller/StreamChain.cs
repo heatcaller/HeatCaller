@@ -48,6 +48,15 @@ public static class StreamChain
 
         /// <summary>Ticks Stream sound on the Sound row (bug hunt 26 #3): the Sound light's fix while HeatCaller isn't making the stream's sound.</summary>
         TurnOnStreamSound,
+
+        /// <summary>Makes what Windows is missing for the OBS PC to reach this laptop, in one administrator prompt (1 Dec 2026, NetworkReach).</summary>
+        LetObsPcIn,
+
+        /// <summary>Opens Windows' settings for the network facing the OBS PC, to set it to Private (1 Dec 2026, NetworkReach).</summary>
+        OpenNetworkSettings,
+
+        /// <summary>Copies the command that lets HeatCaller through the OBS PC's own firewall, to run there (1 Dec 2026): HeatCaller can't change another PC.</summary>
+        CopyObsPcFirewallCommand,
     }
 
     /// <summary>One link's light, what it says, and the button beside it.</summary>
@@ -86,6 +95,22 @@ public static class StreamChain
         public string CameraName { get; init; } = string.Empty;
         public Picture Picture { get; init; }
         public bool WebServerRunning { get; init; }
+
+        /// <summary>The phone pages server's port, for the words.</summary>
+        public int WebPort { get; init; } = 8080;
+
+        /// <summary>
+        /// With OBS on another PC: what keeps it from reaching this laptop's
+        /// graphics and sound (NetworkReach.For). Fine or NotKnown say
+        /// nothing. WHY (1 Dec 2026, Asher): the OBS link is the laptop
+        /// calling OBS, so it connected and this light stayed green while the
+        /// firewall kept OBS from the graphics.
+        /// </summary>
+        public NetworkReach.Verdict Reach { get; init; }
+
+        /// <summary>Reach's network is the one the OBS link uses (false: a guess, said as "may").</summary>
+        public bool ReachSure { get; init; } = true;
+
         public bool? NetworkIsPublic { get; init; }
         /// <summary>With OBS meant to be on this laptop: whether OBS is open here (null when OBS is on another PC, or not known).</summary>
         public bool? ObsRunningHere { get; init; }
@@ -247,6 +272,20 @@ public static class StreamChain
         chain.Where(s => s.Light != Light.Off).OrderByDescending(s => s.Light).ThenBy(s => s.Link).FirstOrDefault()
         ?? chain[0];
 
+    /// <summary>The Camera and OBS light when OBS on another PC doesn't answer at all.</summary>
+    internal static string ObsPcNotAnsweringWords(string host, int port) =>
+        $"Nothing is answering at {host}:{port}. On the OBS PC, check OBS is open with Tools > WebSocket Server Settings > Enable WebSocket server ticked. "
+        + "If it is, that PC's firewall is keeping HeatCaller out: when Windows there asks about OBS, allow it, or press Copy the command for the OBS PC "
+        + "and run it there in a Command Prompt opened as administrator.";
+
+    /// <summary>OBS is on another PC and something keeps it from this laptop's graphics and sound (NetworkReach).</summary>
+    internal static bool ReachProblem(Input i) =>
+        i.VideoOn && !i.ObsOnThisPc && i.Reach is not (NetworkReach.Verdict.Fine or NetworkReach.Verdict.NotKnown);
+
+    /// <summary>The Sound light while the OBS PC can't reach this laptop.</summary>
+    internal const string ObsPcKeptOutSoundWords =
+        "The OBS PC can't reach this laptop, so it can't take HeatCaller's sound. Camera and OBS says why.";
+
     /// <summary>Whether a piece is open, i.e. HeatCaller thinks the stream is on.</summary>
     private static bool Live(Input i) => i.OpenPieceSinceUtc is not null || i.Obs == ObsState.Streaming;
 
@@ -292,6 +331,18 @@ public static class StreamChain
                 return new(LinkId.CameraAndObs, name, Light.Red,
                     "OBS refused the password. In OBS, open Tools > WebSocket Server Settings > Show Connect Info and copy it again.",
                     Fix.CopyObsPasswordAgain);
+            // WHY (1 Dec 2026, Asher: "does the firewall rule have to be setup
+            // on the streaming PC? how do we account for that?"): HeatCaller
+            // calls OBS on the OBS PC's port, so that PC's own firewall must
+            // let it in - and a Windows firewall drops a call without a word,
+            // which is exactly "nothing is answering". HeatCaller can't change
+            // another PC, so the light says so and hands over the one command
+            // to run there.
+            case ObsState.NotAnswering when !i.ObsOnThisPc && i.ObsPort == 4455:
+                return new(LinkId.CameraAndObs, name, Light.Red,
+                    ObsPcNotAnsweringWords(i.ObsHost, i.ObsPort)
+                    + (i.NetworkIsPublic == true ? " Windows treats this Wi-Fi as Public, which blocks the other PC: change it to Private in Settings > Network, on both PCs." : string.Empty),
+                    Fix.CopyObsPcFirewallCommand);
             case ObsState.NotAnswering:
                 return new(LinkId.CameraAndObs, name, Light.Red,
                     i.ObsPort != 4455
@@ -316,6 +367,12 @@ public static class StreamChain
         {
             return new(LinkId.CameraAndObs, name, Light.Red,
                 "The phone pages server is off, so OBS shows the camera with no graphics. Start it.", Fix.StartWebServer);
+        }
+
+        if (ReachProblem(i))
+        {
+            return new(LinkId.CameraAndObs, name, CameraOnAir(i) ? Light.Red : Light.Amber,
+                NetworkReach.Words(i.Reach, i.WebPort, i.ReachSure), NetworkReach.FixFor(i.Reach));
         }
 
         // WHY (30 Nov 2026, Asher: "i yanked out the camera cord and the app
@@ -605,7 +662,10 @@ public static class StreamChain
         // No button: Set up OBS is refused while OBS streams.
         if (i.Obs == ObsState.Streaming && i.SoundListeners is 0)
         {
-            return new(LinkId.Sound, name, Light.Amber, NobodyTakingSoundWords);
+            // WHY (1 Dec 2026, plans/stream-network-setup-plan.md L1): with
+            // the OBS PC kept out by Windows this said only that nothing was
+            // taking the sound, never why. The Camera and OBS light names it.
+            return new(LinkId.Sound, name, Light.Amber, ReachProblem(i) ? ObsPcKeptOutSoundWords : NobodyTakingSoundWords);
         }
 
         var unsafeSongs = i.UnsafeSongs switch

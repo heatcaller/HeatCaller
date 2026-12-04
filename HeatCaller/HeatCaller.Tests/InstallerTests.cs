@@ -385,7 +385,7 @@ public sealed class InstallerTests
             NetworkSetup.UrlAclCommand(8080));
 
     [Fact]
-    public void The_firewall_rule_is_inbound_TCP_on_the_port_and_private_only()
+    public void The_firewall_rule_is_inbound_TCP_on_the_port_and_private_and_domain_only()
     {
         var command = NetworkSetup.FirewallCommand(8080);
 
@@ -395,9 +395,11 @@ public sealed class InstallerTests
         Assert.Contains("protocol=TCP", command, StringComparison.Ordinal);
         Assert.Contains("localport=8080", command, StringComparison.Ordinal);
 
-        // Private only: the venue's Wi-Fi set as a private network is where
-        // this belongs, and a public hotspot is not.
-        Assert.Contains("profile=private", command, StringComparison.Ordinal);
+        // Private and domain (1 Dec 2026: a club's domain network never got
+        // the private-only rule): the venue's Wi-Fi set as a private network
+        // is where this belongs, and a public hotspot is not.
+        Assert.Contains("profile=private,domain", command, StringComparison.Ordinal);
+        Assert.DoesNotContain("public", command, StringComparison.Ordinal);
         Assert.DoesNotContain("profile=any", command, StringComparison.Ordinal);
     }
 
@@ -460,6 +462,16 @@ public sealed class InstallerTests
         Assert.False(NetworkSetup.Read(1, string.Empty, 8080).Done);
         Assert.NotEqual(NetworkSetup.ExitUrlAclFailed, 1);
         Assert.NotEqual(NetworkSetup.ExitFirewallFailed, 1);
+    }
+
+    [Fact]
+    public void The_private_network_note_covers_an_OBS_PC_and_a_cable()
+    {
+        // WHY (1 Dec 2026, Asher): it said phones only, so a club streaming
+        // from OBS on a second PC didn't know the rule kept that PC out too.
+        Assert.Contains("OBS PC", NetworkSetup.PrivateNetworkNote, StringComparison.Ordinal);
+        Assert.Contains("Ethernet", NetworkSetup.PrivateNetworkNote, StringComparison.Ordinal);
+        Assert.Contains(NetworkSetup.PrivateNetworkNote, NetworkSetup.Read(NetworkSetup.ExitBothDone, string.Empty, 8080).Message, StringComparison.Ordinal);
     }
 
     [Fact]

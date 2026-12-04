@@ -56,15 +56,21 @@ internal static class NetworkSetup
         $"netsh http add urlacl url=http://+:{port}/ sddl=D:(A;;GX;;;WD)";
 
     /// <summary>
-    /// The firewall rule. Inbound TCP on the port, private profile only: the
+    /// The firewall rule. Inbound TCP on the port, private and domain profiles only: the
     /// venue's Wi-Fi set as a private network is where this belongs, and a
     /// public hotspot is not. Windows puts a newly joined Wi-Fi on Public,
     /// so the button's prompt and its result both say so - see
     /// PrivateNetworkNote.
     /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, the build's review): private only left a laptop on a
+    /// club's domain network with a rule that never applied, and the Stream
+    /// page's Let the OBS PC in remade the same rule at every press. A domain
+    /// network is managed, not a public hotspot, so it is let in too.
+    /// </remarks>
     internal static string FirewallCommand(int port) =>
         $"netsh advfirewall firewall add rule name=\"{FirewallRuleName(port)}\" " +
-        $"dir=in action=allow protocol=TCP localport={port} profile=private";
+        $"dir=in action=allow protocol=TCP localport={port} profile=private,domain";
 
     /// <summary>
     /// The rule above only lets phones in while the Wi-Fi is set as Private,
@@ -72,10 +78,15 @@ internal static class NetworkSetup
     /// somebody changes it. Without this sentence the button says "set up"
     /// and every phone still times out.
     /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, Asher): it said phones only, so a club streaming from
+    /// OBS on a second PC didn't know the same rule kept that PC out. It now
+    /// names both, and the cable a second PC is often plugged in with.
+    /// </remarks>
     internal const string PrivateNetworkNote =
-        "Phones can only connect while this PC's Wi-Fi is set as a Private network. Windows sets "
-        + "a newly joined Wi-Fi to Public, so at a new venue check it in Settings > Network & "
-        + "internet > Wi-Fi > the network's properties, and choose Private.";
+        "Phones and an OBS PC can only connect while this PC's network is set as Private. Windows sets "
+        + "a newly joined network to Public, so at a new venue check it in Settings > Network & "
+        + "internet > Wi-Fi (or Ethernet, for a cable) > the network's properties, and choose Private.";
 
     /// <summary>What a volunteer can be asked to paste into an admin Command Prompt if the button can't be used at all.</summary>
     internal static string BothCommands(int port) =>
@@ -96,7 +107,27 @@ internal static class NetworkSetup
     /// %errorlevel% in a /c string is expanded before the first command has
     /// even run. In a script both are ordinary.
     /// </summary>
-    internal static string ScriptText(int port)
+    internal static string ScriptText(int port) => ScriptText(port, Parts.Both);
+
+    /// <summary>
+    /// Which of the two changes a run makes. WHY (1 Dec 2026, plans/stream-network-setup-plan.md
+    /// section 5): the button always deleted and remade both, which is right
+    /// on Local Screens but wrong in the middle of a night: deleting the
+    /// reservation under a running server, to fix a missing firewall rule,
+    /// would be the change that breaks the phones. The stream flows make only
+    /// the half that's missing (NetworkReach.Missing).
+    /// </summary>
+    [Flags]
+    internal enum Parts
+    {
+        None = 0,
+        Reservation = 1,
+        FirewallRule = 2,
+        Both = Reservation | FirewallRule,
+    }
+
+    /// <summary>The script for just <paramref name="parts"/>: a part left out is neither deleted nor added.</summary>
+    internal static string ScriptText(int port, Parts parts)
     {
         var script = new StringBuilder();
 
@@ -115,17 +146,26 @@ internal static class NetworkSetup
         script.AppendLine($"set \"T=%~dp0{TranscriptFileName}\"");
         script.AppendLine("set FAILED=0");
         script.AppendLine();
-        script.AppendLine("echo === The URL reservation === > \"%T%\"");
-        script.AppendLine($"netsh http delete urlacl url=http://+:{port}/ >nul 2>&1");
-        script.AppendLine($"{UrlAclCommand(port)} >> \"%T%\" 2>&1");
-        script.AppendLine($"if errorlevel 1 set /a FAILED+={ExitUrlAclFailed}");
-        script.AppendLine();
-        script.AppendLine("echo. >> \"%T%\"");
-        script.AppendLine("echo === The firewall rule === >> \"%T%\"");
-        script.AppendLine($"netsh advfirewall firewall delete rule name=\"{FirewallRuleName(port)}\" >nul 2>&1");
-        script.AppendLine($"{FirewallCommand(port)} >> \"%T%\" 2>&1");
-        script.AppendLine($"if errorlevel 1 set /a FAILED+={ExitFirewallFailed}");
-        script.AppendLine();
+        script.AppendLine("echo. > \"%T%\"");
+
+        if (parts.HasFlag(Parts.Reservation))
+        {
+            script.AppendLine("echo === The URL reservation === >> \"%T%\"");
+            script.AppendLine($"netsh http delete urlacl url=http://+:{port}/ >nul 2>&1");
+            script.AppendLine($"{UrlAclCommand(port)} >> \"%T%\" 2>&1");
+            script.AppendLine($"if errorlevel 1 set /a FAILED+={ExitUrlAclFailed}");
+            script.AppendLine();
+        }
+
+        if (parts.HasFlag(Parts.FirewallRule))
+        {
+            script.AppendLine("echo. >> \"%T%\"");
+            script.AppendLine("echo === The firewall rule === >> \"%T%\"");
+            script.AppendLine($"netsh advfirewall firewall delete rule name=\"{FirewallRuleName(port)}\" >nul 2>&1");
+            script.AppendLine($"{FirewallCommand(port)} >> \"%T%\" 2>&1");
+            script.AppendLine($"if errorlevel 1 set /a FAILED+={ExitFirewallFailed}");
+            script.AppendLine();
+        }
         script.AppendLine("exit /b %FAILED%");
 
         return script.ToString();
@@ -144,6 +184,29 @@ internal static class NetworkSetup
     /// What an exit code means, as a sentence. Pure, so the wording is
     /// testable without elevating anything.
     /// </summary>
+    internal static Result Read(int exitCode, string transcript, int port, Parts parts) => parts == Parts.Both
+        ? Read(exitCode, transcript, port)
+        : exitCode switch
+        {
+            ExitBothDone => new Result(
+                true,
+                parts == Parts.FirewallRule
+                    ? $"Windows' firewall lets phones and an OBS PC in on port {port} now."
+                    : $"HeatCaller has Windows' permission to accept connections from other devices on port {port} now.",
+                transcript),
+            ExitUrlAclFailed => new Result(
+                false,
+                "Windows refused HeatCaller permission to accept connections from other devices. What it said is in the console. "
+                + "Running HeatCaller as administrator is the way round it for tonight.",
+                transcript),
+            ExitFirewallFailed => new Result(
+                false,
+                $"Windows refused the firewall rule for port {port}, so phones and an OBS PC still can't get in. What it said is in the console. "
+                + "A firewall managed by the club's IT policy is the usual reason, and they can add the rule themselves.",
+                transcript),
+            _ => Read(exitCode, transcript, port),
+        };
+
     internal static Result Read(int exitCode, string transcript, int port) => exitCode switch
     {
         ExitBothDone => new Result(
@@ -229,8 +292,16 @@ internal static class NetworkSetup
     /// button a club volunteer presses on a race night answers in a sentence,
     /// whatever happened.
     /// </summary>
-    internal static async Task<Result> RunAsync(int port)
+    internal static Task<Result> RunAsync(int port) => RunAsync(port, Parts.Both);
+
+    /// <summary>The same, making only <paramref name="parts"/>.</summary>
+    internal static async Task<Result> RunAsync(int port, Parts parts)
     {
+        if (parts == Parts.None)
+        {
+            return new Result(true, "Nothing needed changing.");
+        }
+
         // Its own folder in the temp directory, so the transcript and the
         // script can be deleted together without touching anything else, and
         // two presses cannot read each other's transcript.
@@ -249,7 +320,7 @@ internal static class NetworkSetup
             // ScriptText writes is ASCII - keep it that way (it is why the
             // transcript path is not written in; see ScriptText).
             var ascii = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-            await File.WriteAllTextAsync(scriptPath, ScriptText(port), ascii).ConfigureAwait(false);
+            await File.WriteAllTextAsync(scriptPath, ScriptText(port, parts), ascii).ConfigureAwait(false);
 
             var start = new ProcessStartInfo
             {
@@ -283,7 +354,7 @@ internal static class NetworkSetup
                 ? ReadTranscript(await File.ReadAllBytesAsync(transcriptPath).ConfigureAwait(false), OemCodePage())
                 : string.Empty;
 
-            return Read(process.ExitCode, transcript, port);
+            return Read(process.ExitCode, transcript, port, parts);
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == CancelledByUser)
         {

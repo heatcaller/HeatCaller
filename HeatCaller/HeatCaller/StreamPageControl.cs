@@ -748,6 +748,9 @@ internal sealed class StreamPageControl : UserControl
         StreamChain.Fix.LowerQuality => "Lower the quality",
         StreamChain.Fix.GoLiveAgain => "Go live",
         StreamChain.Fix.TurnOnStreamSound => "Turn on Stream sound",
+        StreamChain.Fix.LetObsPcIn => "Let the OBS PC in",
+        StreamChain.Fix.OpenNetworkSettings => "Open network settings",
+        StreamChain.Fix.CopyObsPcFirewallCommand => "Copy the command for the OBS PC",
         _ => string.Empty,
     };
 
@@ -1143,6 +1146,7 @@ internal sealed class StreamPageControl : UserControl
             VideoOn = input.VideoOn,
             YouTubeChosen = facts.YouTubeChosen,
             ServerRunning = input.WebServerRunning,
+            ObsPcKeptOut = StreamChain.ReachProblem(input),
             Camera = rows[0].Light,
             Sound = rows.Single(r => r.Row == StreamPageLayout.Row.Sound).Light,
             Tested = facts.Tested,

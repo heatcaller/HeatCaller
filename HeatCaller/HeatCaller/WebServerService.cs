@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -332,6 +333,125 @@ public sealed partial class WebServerService
     public int Port { get; private set; }
 
     /// <summary>
+    /// Running, but for this laptop only: Windows hasn't given HeatCaller
+    /// permission to accept connections from other devices yet, so it listens
+    /// on localhost alone (1 Dec 2026, plans/stream-network-setup-plan.md
+    /// D3). OBS on this laptop works; phones, an OBS PC and a standby PC don't.
+    /// </summary>
+    public bool ThisLaptopOnly { get; private set; }
+
+    /// <summary>Running where phones, an OBS PC and a standby PC can reach it.</summary>
+    public bool ReachableByOthers => IsRunning && !ThisLaptopOnly;
+
+    /// <summary>The Start Server status while <see cref="ThisLaptopOnly"/>.</summary>
+    internal const string ThisLaptopOnlyWords =
+        "Running for this laptop only: phones and other PCs can't reach it until Windows gives permission. Press Set up phone pages.";
+
+    /// <summary>
+    /// What to listen on: every address, then (only when Windows refused that
+    /// for want of permission) localhost alone. Pure, for the tests.
+    /// WHY (1 Dec 2026, Asher: "heatcaller should recognize that and fix it
+    /// automatically"): a refused start used to be a dialog of netsh commands
+    /// and no server at all, so a fresh install couldn't even stream from OBS
+    /// on this laptop - which needs no permission, because localhost does not.
+    /// </summary>
+    internal static string? FallbackPrefix(int port, int refusedWith) =>
+        refusedWith == 5 ? $"http://localhost:{port}/" : null;
+
+    /// <summary>
+    /// Opens a this-laptop-only server to other devices, once Windows has
+    /// given the permission: the every-address prefix is added to the
+    /// listener that is already running, which registers it at once (checked
+    /// 1 Dec 2026), so phones with a page open, the roster ids and the PIN
+    /// lockouts all carry on - a Stop and Start would have wiped them.
+    /// True when it is reachable by others after.
+    /// </summary>
+    public bool OpenToOtherDevices(out string? error)
+    {
+        error = null;
+
+        if (!ThisLaptopOnly || _listener is not { IsListening: true } listener)
+        {
+            return ReachableByOthers;
+        }
+
+        try
+        {
+            listener.Prefixes.Add($"http://+:{Port}/");
+            ThisLaptopOnly = false;
+            StatusMessage?.Invoke($"[web] Phones and other PCs can reach the server now: {LocalUrl()}");
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpListenerException or InvalidOperationException or ObjectDisposedException)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    // Who has asked this server for anything lately, by address (never
+    // loopback), and when a device other than this laptop last asked for a
+    // stream page (an overlay, its layout check, the stream sound). The
+    // proof that an OBS on a second PC really gets the graphics: the OBS link
+    // is the laptop calling OBS, so it says nothing about the other way
+    // (plans/stream-network-setup-plan.md section 4).
+    private readonly ConcurrentDictionary<IPAddress, long> _seenFrom = new();
+    private long _streamPageFromElsewhereTicks;
+
+    /// <summary>When any of <paramref name="addresses"/> last asked this server for anything, or null.</summary>
+    public DateTime? LastAskedFrom(IEnumerable<IPAddress> addresses)
+    {
+        long best = 0;
+
+        foreach (var address in addresses)
+        {
+            if (_seenFrom.TryGetValue(Plain(address), out var ticks) && ticks > best)
+            {
+                best = ticks;
+            }
+        }
+
+        return best == 0 ? null : new DateTime(best, DateTimeKind.Utc);
+    }
+
+    /// <summary>When a device other than this laptop last asked for a stream page, or null.</summary>
+    public DateTime? LastStreamPageFromElsewhere =>
+        Interlocked.Read(ref _streamPageFromElsewhereTicks) is var t and > 0 ? new DateTime(t, DateTimeKind.Utc) : null;
+
+    private static IPAddress Plain(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+
+    /// <summary>Whether a path is one OBS asks for and a phone doesn't (an overlay, its layout check, the old broadcast graphics, the stream sound). Pure; paths as HandleRequest has them, lower case with no trailing slash.</summary>
+    internal static bool IsStreamPagePath(string path) =>
+        path == OverlayPath
+        || path.StartsWith(OverlayPath + "/", StringComparison.Ordinal)
+        || path == "/api/overlay-version"
+        || path == "/broadcast"
+        || path == StreamMix.Path;
+
+    private void NoteWhoAsked(HttpListenerContext context, string path)
+    {
+        if (context.Request.RemoteEndPoint?.Address is not { } from || IPAddress.IsLoopback(Plain(from)))
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow.Ticks;
+
+        // A club's Wi-Fi has a few dozen devices; a cap keeps a busy night small.
+        if (_seenFrom.Count > 512)
+        {
+            _seenFrom.Clear();
+        }
+
+        _seenFrom[Plain(from)] = now;
+
+        if (IsStreamPagePath(path))
+        {
+            Interlocked.Exchange(ref _streamPageFromElsewhereTicks, now);
+        }
+    }
+
+    /// <summary>
     /// The PIN the remote-control page needs. Required: with none set, or
     /// one shorter than four digits, the remote refuses every command -
     /// see IsUsableRemotePin.
@@ -617,7 +737,7 @@ public sealed partial class WebServerService
         "If phones still can't connect after that, allow the port through the firewall " +
         "(same admin Command Prompt, and set the venue's Wi-Fi as a Private network):\r\n" +
         "      netsh advfirewall firewall add rule name=\"HeatCaller web {PORT}\" dir=in action=allow " +
-        "protocol=TCP localport={PORT} profile=private";
+        "protocol=TCP localport={PORT} profile=private,domain";
 
     public bool Start(int port, out string? error)
     {
@@ -631,17 +751,42 @@ public sealed partial class WebServerService
         // to it - and the next Start, on the same port, then fails too.
         var listener = new HttpListener();
         listener.Prefixes.Add($"http://+:{port}/");
+        ThisLaptopOnly = false;
 
         try
         {
             listener.Start();
         }
+        catch (HttpListenerException ex) when (FallbackPrefix(port, ex.ErrorCode) is { } localOnly)
+        {
+            // No permission yet (FallbackPrefix has the why): localhost needs
+            // none, so OBS on this laptop still gets its graphics and sound.
+            CloseQuietly(listener);
+            listener = new HttpListener();
+            listener.Prefixes.Add(localOnly);
+
+            try
+            {
+                listener.Start();
+                ThisLaptopOnly = true;
+                StatusMessage?.Invoke("[web] " + UrlReservationHint.Replace("{PORT}", port.ToString()));
+            }
+            catch (Exception inner) when (inner is HttpListenerException or InvalidOperationException)
+            {
+                // Refused on localhost too: that is another reason (the port
+                // held by another program), so its own words, not the
+                // permission's (review, 1 Dec 2026).
+                CloseQuietly(listener);
+                error = inner is HttpListenerException { ErrorCode: 5 }
+                    ? UrlReservationHint.Replace("{PORT}", port.ToString())
+                    : $"Couldn't start the web server on port {port}: {inner.Message}";
+                return false;
+            }
+        }
         catch (HttpListenerException ex)
         {
             CloseQuietly(listener);
-            error = ex.ErrorCode == 5
-                ? UrlReservationHint.Replace("{PORT}", port.ToString())
-                : $"Couldn't start the web server on port {port}: {ex.Message}";
+            error = $"Couldn't start the web server on port {port}: {ex.Message}";
             return false;
         }
         catch (Exception ex)
@@ -682,9 +827,10 @@ public sealed partial class WebServerService
         // two requests left the old loop serving from the new listener.
         _ = Task.Run(() => ListenLoopAsync(listener, cts.Token));
 
-        StatusMessage?.Invoke(
-            $"[web] Server started on port {port}. Pages: {LocalUrl()}  "
-            + $"Remote: {LocalUrl()}remote  Check-in: {LocalUrl()}checkin");
+        StatusMessage?.Invoke(ThisLaptopOnly
+            ? $"[web] Server started on port {port} for this laptop only: http://localhost:{port}/"
+            : $"[web] Server started on port {port}. Pages: {LocalUrl()}  "
+              + $"Remote: {LocalUrl()}remote  Check-in: {LocalUrl()}checkin");
 
         if (!IsUsableRemotePin(Pin))
         {
@@ -775,6 +921,7 @@ public sealed partial class WebServerService
 
         _listener = null;
         _cts = null;
+        ThisLaptopOnly = false;
 
         try
         {
@@ -812,7 +959,9 @@ public sealed partial class WebServerService
     /// (ObsHost.HostForAnotherPc has the rule). Never "localhost".
     /// </summary>
     public string? UrlForAnotherPc(IPAddress? seenFrom) =>
-        ObsHost.HostForAnotherPc(seenFrom, GetLocalIPv4()) is { } host ? $"http://{host}:{Port}/" : null;
+        // A server for this laptop only has no address another PC can use (1 Dec 2026).
+        ThisLaptopOnly ? null
+        : ObsHost.HostForAnotherPc(seenFrom, GetLocalIPv4()) is { } host ? $"http://{host}:{Port}/" : null;
 
     /// <summary>
     /// The address phones on the same Wi-Fi should use.
@@ -1824,6 +1973,7 @@ public sealed partial class WebServerService
         }
 
         var path = context.Request.Url?.AbsolutePath.TrimEnd('/').ToLowerInvariant() ?? "/";
+        NoteWhoAsked(context, path);
 
         // WHY (23 Nov 2026, bug hunt 24): the overlay pictures may be framed
         // by this server's own pages - Pick a look and the phone view were

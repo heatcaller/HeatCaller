@@ -26,6 +26,7 @@ namespace HeatCaller;
 /// <param name="LastBackupUtc">The last backup.</param>
 /// <param name="StreamProblem">Race video (28 Nov 2026, stream setup plan S1.4): null with race video off; empty when the Stream page's lights are all right; otherwise its worst light's words.</param>
 /// <param name="StreamTestedUtc">When Test the stream last passed tonight, or null.</param>
+/// <param name="PhoneServerThisLaptopOnly">The server runs for this laptop only (no Windows permission yet): PhoneServerRunning is false then, and the line says what to press (1 Dec 2026).</param>
 public sealed record ReadyFacts(
     bool? DecoderConnected,
     bool DecoderHeardTonight,
@@ -38,7 +39,8 @@ public sealed record ReadyFacts(
     IReadOnlyList<string>? PapersNotInOrder,
     DateTime? LastBackupUtc,
     string? StreamProblem = null,
-    DateTime? StreamTestedUtc = null);
+    DateTime? StreamTestedUtc = null,
+    bool PhoneServerThisLaptopOnly = false);
 
 /// <summary>Ready to race as a list (setup plan B3). Pure, like CloseNightChecklist: the facts and the ticks are handed in.</summary>
 internal static class ReadyChecklist
@@ -67,7 +69,12 @@ internal static class ReadyChecklist
         {
             Add("server", CloseNightKind.PhoneServer, serving,
                 "The phone pages are up on the Wi-Fi",
-                "start the phone pages (Local Screens)");
+                // WHY (1 Dec 2026, plans/stream-network-setup-plan.md L7): a
+                // server running for this laptop only isn't up on the Wi-Fi,
+                // and "start" it would be the wrong thing to press.
+                facts.PhoneServerThisLaptopOnly
+                    ? "phones can't reach the phone pages yet - press Set up phone pages (Local Screens)"
+                    : "start the phone pages (Local Screens)");
         }
 
         if (facts.WebsiteOnline is { } online)

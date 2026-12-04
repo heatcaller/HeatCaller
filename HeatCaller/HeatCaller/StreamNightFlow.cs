@@ -168,6 +168,33 @@ internal sealed class StreamNightParts
     /// </summary>
     public Func<bool> ServerRunning { get; init; } = () => false;
 
+    /// <summary>
+    /// With OBS on another PC: what Windows has that decides whether that PC
+    /// can reach this laptop's graphics and sound (NetworkReach), as last
+    /// read - cheap, for words and plans; null when it isn't known (1 Dec 2026).
+    /// </summary>
+    public Func<NetworkReach.Snapshot?> Reach { get; init; } = () => null;
+
+    /// <summary>
+    /// The same, read from Windows now, off the window's thread, for a step
+    /// that acts on it. WHY (1 Dec 2026, the build's lookback): reading a few
+    /// hundred firewall rules took most of a second, and the flows read them
+    /// on the window's thread, several times a press and every two seconds
+    /// through Test the stream.
+    /// </summary>
+    public Func<CancellationToken, Task<NetworkReach.Snapshot?>> ReadReach { get; init; } = _ => Task.FromResult<NetworkReach.Snapshot?>(null);
+
+    /// <summary>
+    /// Makes what is missing (one administrator prompt), opens the server to
+    /// other devices if it ran for this laptop only, and reads Windows again,
+    /// so Reach is fresh after (1 Dec 2026).
+    /// </summary>
+    public Func<NetworkSetup.Parts, CancellationToken, Task<NetworkSetup.Result>> LetObsPcIn { get; init; } =
+        (_, _) => Task.FromResult(new NetworkSetup.Result(false, "HeatCaller can't change Windows' settings here."));
+
+    /// <summary>When the OBS PC last asked this laptop's server for anything, or null (WebServerService.LastAskedFrom).</summary>
+    public Func<DateTime?> ObsPcAskedUtc { get; init; } = () => null;
+
     /// <summary>Starts OBS on this laptop and waits for it to answer: null once connected, else the words saying why not.</summary>
     public Func<CancellationToken, Task<string?>> StartObs { get; init; } = _ => Task.FromResult<string?>("HeatCaller can't start OBS here.");
 
@@ -750,6 +777,17 @@ internal sealed class StreamNightFlow
         }
 
         var samePc = obs.ObsIsThisPc;
+
+        // 1 Dec 2026 (NetworkReach): OBS on another PC is given this laptop's
+        // address for the graphics and sound, so Windows must let it in
+        // first. Not while OBS streams or records: Set up OBS is refused then
+        // anyway (below), and a prompt for a press that does nothing is noise.
+        if (!samePc && !obs.Status.Streaming && !obs.Status.Recording && await LetObsPcInAsync(token) is { } keptOut)
+        {
+            Refuse(keptOut);
+            LastSetUpRefusal = _refusedWith;
+            return false;
+        }
 
         if (_p.LaptopAddress(samePc) is not { } laptop)
         {
@@ -1356,6 +1394,70 @@ internal sealed class StreamNightFlow
     /// already true; the first that needs a person stops Go live, said on the
     /// Going live card and in a box, and the steps done so far stay done.
     /// </summary>
+    /// <summary>What Go live, Set up OBS and Test the stream say as Windows' prompt comes up.</summary>
+    internal const string LettingObsPcInWords =
+        "Windows will ask once to let the OBS PC load HeatCaller's graphics and sound from this laptop. Allow it.";
+
+    /// <summary>
+    /// LET THE OBS PC IN (1 Dec 2026, Asher: "if the firewall rule hasn't
+    /// been completed, heatcaller should recognize that and fix it
+    /// automatically"; plans/stream-network-setup-plan.md).
+    /// With OBS on another PC: what Windows is missing for that PC to reach
+    /// this laptop is made, in one administrator prompt, as part of the press
+    /// that needs it - the director's only job is to say yes to Windows. Only
+    /// the missing half is made, never a delete-and-remake of a part that
+    /// works (a running server keeps its permission). What HeatCaller can't
+    /// make itself (another program's block rule, a Public network) stops
+    /// the run with words when the network is known to be the one to the OBS
+    /// PC, and is only said when it's a guess.
+    /// Null when the run can carry on; otherwise why it can't.
+    /// </summary>
+    internal async Task<string?> LetObsPcInAsync(CancellationToken token)
+    {
+        if (_p.ObsOnThisPc() || await _p.ReadReach(token) is not { } before)
+        {
+            return null;
+        }
+
+        var missing = NetworkReach.Missing(before);
+
+        if (missing != NetworkSetup.Parts.None)
+        {
+            Step(StreamRun.Id.LetObsPcIn);
+            SayLive(LettingObsPcInWords);
+
+            var result = await _p.LetObsPcIn(missing, token);
+
+            if (!result.Done)
+            {
+                return result.Message;
+            }
+
+            before = await _p.ReadReach(token) ?? before;
+
+            // A change Windows took that still leaves the OBS PC out must not
+            // send the director round to the same prompt again (review, 1 Dec 2026).
+            if (NetworkReach.Missing(before) != NetworkSetup.Parts.None)
+            {
+                return NetworkReach.StillKeptOutWords(before.Port);
+            }
+        }
+
+        return NetworkReach.For(before) switch
+        {
+            NetworkReach.Verdict.ThisLaptopOnly or NetworkReach.Verdict.NoRule or NetworkReach.Verdict.Blocked => NetworkReach.Words(NetworkReach.For(before), before.Port),
+            NetworkReach.Verdict.PublicNetwork when before.FacingSure => NetworkReach.Words(NetworkReach.Verdict.PublicNetwork, before.Port),
+            NetworkReach.Verdict.PublicNetwork => Said(NetworkReach.Words(NetworkReach.Verdict.PublicNetwork, before.Port, facingSure: false)),
+            _ => null,
+        };
+
+        string? Said(string words)
+        {
+            SayLive(words);
+            return null;
+        }
+    }
+
     /// <summary>The stop when the phone pages server didn't start or doesn't answer (one-click plan G2, NE11).</summary>
     internal const string ServerDidNotStart = "The phone pages server didn't start, so OBS would have no graphics or sound. Open Local Screens to see why (another program may be using its port), then press Go live again.";
 
@@ -1499,6 +1601,7 @@ internal sealed class StreamNightFlow
             VideoOn = S.VideoEnabled,
             SignedIn = TierTwo,
             ServerNeeded = _p.LaptopAddress(samePc) is null && !_p.ServerRunning(),
+            ObsPcNeedsLettingIn = !samePc && _p.Reach() is { } reach && NetworkReach.Missing(reach) != NetworkSetup.Parts.None,
             ObsNeedsStarting = samePc && obs is not { Status.Connected: true },
             MeasureNeeded = !recordingNow && UploadCheck.Needed(S.StreamQualityName, S.StreamUploadMbps, S.StreamUploadMeasuredUtc, _p.UtcNow()),
             ObsNeedsSettingUp = StreamNightRules.GoLiveSetsUpObs(_p.ObsCollectionCurrent(), _p.ObsSetUpWhole(), SetUpThisRun),
@@ -1567,6 +1670,14 @@ internal sealed class StreamNightFlow
             {
                 return Stop(ServerDidNotStart);
             }
+        }
+
+        // 1 Dec 2026 (NetworkReach): an OBS PC Windows keeps out of this
+        // laptop is let in here, before OBS is set up with this laptop's
+        // address - whether or not that PC is connected yet.
+        if (await LetObsPcInAsync(token) is { } keptOut)
+        {
+            return Stop(keptOut, person: true);
         }
 
         obs = _p.Obs();
@@ -2077,6 +2188,17 @@ internal sealed class StreamNightFlow
             return;
         }
 
+        // 1 Dec 2026 (NetworkReach): the test would only find the OBS PC
+        // kept out after a minute; it is let in first, as Go live does.
+        var obsElsewhere = !_p.ObsOnThisPc();
+
+        if (obsElsewhere && await LetObsPcInAsync(token) is { } keptOut)
+        {
+            SayLive(keptOut);
+            _screen.Tell(keptOut, "Test the stream");
+            return;
+        }
+
         var obs = _p.Obs();
         var startedObs = false;
         var marked = -1;
@@ -2162,12 +2284,25 @@ internal sealed class StreamNightFlow
                 overlay = overlay == true || await _p.PageAnswers($"overlay/{OverlayLayouts.AutoId}", token);
                 sound = !S.StreamMixEnabled ? null : sound == true ? true : await _p.PageAnswers(ObsSetupPlan.StreamAudioPath.TrimStart('/'), token);
 
+                // L10: with OBS on another PC, the graphics pass only once
+                // that PC has asked this laptop for them since the test began.
+                var asked = _p.ObsPcAskedUtc();
+                var loaded = asked is { } a && a >= testBegan ? true
+                    : _p.UtcNow() - testBegan >= NetworkReach.SeenWithin ? false
+                    : (bool?)null;
+                var reach = obsElsewhere && _p.Reach() is { } snap ? NetworkReach.For(snap) : NetworkReach.Verdict.NotKnown;
+
                 var facts = new StreamWiring.TestFacts
                 {
                     ObsConnected = status.Connected,
                     ObsStreaming = status.Streaming,
                     ObsBytesGrowing = firstBytes >= 0 && status.Bytes > firstBytes,
                     OverlayAnswered = overlay,
+                    ObsPcElsewhere = obsElsewhere,
+                    ObsPcLoaded = loaded,
+                    ObsPcKeptOutWords = reach is NetworkReach.Verdict.Fine or NetworkReach.Verdict.NotKnown or NetworkReach.Verdict.NotSeen
+                        ? string.Empty
+                        : NetworkReach.Words(reach, _p.Reach()?.Port ?? 8080),
                     SoundAnswered = sound,
                     YouTubeConfirmed = _screen.YouTubeStudioShowsPicture,
                     VideoId = open?.VideoId ?? string.Empty,
