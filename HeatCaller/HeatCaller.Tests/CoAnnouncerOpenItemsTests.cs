@@ -158,6 +158,94 @@ public class CoAnnouncerOpenItemsTests
         Assert.Equal(BoothPhase.AfterFlag, BoothRoles.PhaseOf(next));
     }
 
+    // ---- Step 3: Quiet spares a race-control call -----------------------------
+
+    /// <summary>A real announcer with nothing switched on, its data in a folder of its own.</summary>
+    private static AnnouncementService QuietAnnouncer()
+    {
+        var voice = VoiceSettingsStore.Load();
+        foreach (var config in voice.Current.Events.Values)
+        {
+            config.Enabled = false;
+            config.EnabledInPractice = false;
+        }
+
+        var sounds = SoundEffectsStore.Load();
+        foreach (var effect in sounds.Current.Effects.Values)
+        {
+            effect.Enabled = false;
+        }
+
+        return new AnnouncementService(ProfileStore.Load(), voice, sounds);
+    }
+
+    /// <summary>Makes a race-control call through the announcer's own path, held until <paramref name="done"/> completes.</summary>
+    private static void CallARedFlag(AnnouncementService announcer, Task done) =>
+        typeof(AnnouncementService).GetMethod("SpeakInterrupting", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(announcer, new object[] { AnnouncementEventType.RedFlag, new Func<Task>(() => done) });
+
+    private static int InterruptGeneration(AnnouncementService announcer) =>
+        (int)typeof(AnnouncementService).GetField("_interruptGeneration", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(announcer)!;
+
+    [Fact]
+    public void Quiet_leaves_a_flag_call_being_made_alone_but_still_stops_the_reads()
+    {
+        using var data = new TempAppData();
+        var announcer = QuietAnnouncer();
+        var flag = new TaskCompletionSource();
+
+        CallARedFlag(announcer, flag.Task);
+        Assert.True(announcer.RaceControlCallUnderway);
+        var before = InterruptGeneration(announcer);
+        var silenced = announcer.SilencedGeneration;
+
+        announcer.SilenceForTheBooth("Quiet");
+
+        Assert.Equal(before, InterruptGeneration(announcer));
+        Assert.Equal(silenced + 1, announcer.SilencedGeneration);
+
+        flag.SetResult();
+        Assert.True(SpinWait.SpinUntil(() => !announcer.RaceControlCallUnderway, TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void With_no_race_control_call_underway_Quiet_is_the_full_stop()
+    {
+        using var data = new TempAppData();
+        var announcer = QuietAnnouncer();
+        var before = InterruptGeneration(announcer);
+
+        Assert.False(announcer.RaceControlCallUnderway);
+        announcer.SilenceForTheBooth("Quiet");
+
+        Assert.Equal(before + 1, InterruptGeneration(announcer));
+    }
+
+    [Fact]
+    public void Reset_still_cuts_a_flag_call()
+    {
+        using var data = new TempAppData();
+        var announcer = QuietAnnouncer();
+        var flag = new TaskCompletionSource();
+
+        CallARedFlag(announcer, flag.Task);
+        var before = InterruptGeneration(announcer);
+        announcer.SilenceNow("Reset");
+
+        Assert.Equal(before + 1, InterruptGeneration(announcer));
+        flag.SetResult();
+    }
+
+    [Fact]
+    public void Quiet_and_Im_Back_use_the_booths_cut_not_Resets()
+    {
+        var hands = AppSource("AnnouncerControl.Hands.cs");
+
+        Assert.Contains("_announcer.SilenceForTheBooth(\"Quiet\");", hands);
+        Assert.Contains("_announcer.SilenceForTheBooth(\"I'm back\");", hands);
+        Assert.DoesNotContain("_announcer.SilenceNow(", hands);
+    }
+
     /// <summary>A file of the app's source, found from the repo root (the folder with check.cmd).</summary>
     private static string AppSource(string file)
     {

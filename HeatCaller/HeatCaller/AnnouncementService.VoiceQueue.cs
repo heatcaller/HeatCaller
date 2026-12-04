@@ -1767,6 +1767,11 @@ public sealed partial class AnnouncementService
         // here, synchronously, so NotifyRaceCompleted can see it was.
         var finishHold = ClaimFinishCallHold(type);
 
+        // Counted from the press, before the call is made, for the booth's
+        // Quiet, which spares it (3 Dec 2026) - see SilenceForTheBooth.
+        // Given back in the call's finally.
+        Interlocked.Increment(ref _raceControlCallsUnderway);
+
         _ = Task.Run(async () =>
         {
             // The flag's line carries the generation it just started, so it
@@ -1816,6 +1821,7 @@ public sealed partial class AnnouncementService
             }
             finally
             {
+                Interlocked.Decrement(ref _raceControlCallsUnderway);
                 Interlocked.Decrement(ref _voiceInFlight);
                 EndSpeaking();
 

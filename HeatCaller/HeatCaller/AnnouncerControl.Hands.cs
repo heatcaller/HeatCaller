@@ -57,7 +57,7 @@ public sealed partial class AnnouncerControl
         // Not in the countdown: the drivers start on its ticks (lookback, 2 Dec 2026).
         if (_hands.PressQuiet() == HandsCut.Everything && BoothHands.MayCutTheSpeakers(_race.State))
         {
-            _announcer.SilenceNow("Quiet");
+            _announcer.SilenceForTheBooth("Quiet");
         }
 
         // Quiet stops the earpiece too, and a chat (phase 4).
@@ -75,7 +75,7 @@ public sealed partial class AnnouncerControl
     {
         if (_hands.PressYouTakeIt() == HandsCut.Everything && BoothHands.MayCutTheSpeakers(_race.State))
         {
-            _announcer.SilenceNow("I'm back");
+            _announcer.SilenceForTheBooth("I'm back");
         }
 
         if (_hands.TakenOver)
