@@ -1015,6 +1015,8 @@ public sealed partial class MainForm
                 _cameraBackNextUtc = DateTime.MinValue;
                 _cameraBackSaidOnAir = false;
                 _cameraInObs = string.Empty;
+                _cameraListBefore = null;
+                _cameraInObsBefore = null;
 
                 // Bug hunt 28 #2: the next connection gets its own look at OBS's scene.
                 PreLiveDecidedNight = null;
@@ -2062,6 +2064,16 @@ public sealed partial class MainForm
                 _cameraBackLaptopGivesWay = StreamWiring.LaptopCameraGivesWay(_cameraBackLaptopGivesWay, clubListed, clubInObs);
             }
 
+            // WHY (3 Dec 2026, Asher: "pluging in my camera is not auto
+            // switching to it in the app"): the Camera box follows OBS's
+            // list as this watch reads it, and a camera plugged in goes
+            // into OBS by itself (StreamWiring.CameraBoxStale,
+            // PluggedInCameraTakesOver).
+            if (plug.Cameras is { } nowListed)
+            {
+                FollowCameraList(nowListed, plug.Device);
+            }
+
             _cameraBackDue = pluggedIn && plug.Cameras is { } cameras
                 && StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: _cameraBackLaptopGivesWay);
         }
@@ -2394,6 +2406,48 @@ public sealed partial class MainForm
                 _settings.Save();
             });
         }
+    }
+
+    // The camera list and the camera in OBS at the camera watch's last look (3 Dec 2026); null after OBS goes.
+    private IReadOnlyList<ObsCamera>? _cameraListBefore;
+    private string? _cameraInObsBefore;
+
+    /// <summary>
+    /// After a camera watch: a camera plugged in goes into OBS, and the
+    /// Camera box shows OBS's list again when it changed. Any thread.
+    /// </summary>
+    private void FollowCameraList(IReadOnlyList<ObsCamera> listed, string? inObs)
+    {
+        var before = _cameraListBefore;
+        var stale = StreamWiring.CameraBoxStale(before, _cameraInObsBefore, listed, inObs);
+        var takesOver = StreamWiring.PluggedInCameraTakesOver(before, listed, inObs, _settings.StreamCameraDeviceId);
+        _cameraListBefore = listed;
+        _cameraInObsBefore = inObs;
+
+        if (stale)
+        {
+            StreamJournal.Changed("camera list", StreamWiring.CameraListLine(listed, inObs));
+        }
+
+        if (!stale && takesOver is null)
+        {
+            return;
+        }
+
+        StreamPost(() =>
+        {
+            // Never on air: the camera going out stays until a break (as the swap back, bug hunt 27 M2).
+            if (takesOver is not null && !_streamMainRunning && StreamInput() is { } input && !StreamChain.CameraOnAir(input))
+            {
+                StreamJournal.Note($"{takesOver.Name} was plugged in: HeatCaller puts it into OBS.");
+                FillCameraBox(listed, takesOver);
+                // As HeatCaller's own pick: saved as the club's camera unless the club's saved one is away (CameraPickIsSaved).
+                StreamRun(null, ct => PutCameraAsync(listed, ct));
+                return;
+            }
+
+            FillCameraBox(listed, ObsSetup.ListedCamera(inObs, listed));
+        });
     }
 
     /// <summary>The Camera box from OBS's list, with <paramref name="picked"/> selected (no OBS call for the selection).</summary>
