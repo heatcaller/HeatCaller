@@ -925,10 +925,11 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     /// <summary>One live connection's sending queue and the requests waiting on OBS.</summary>
     private sealed class Live
     {
-        public Live(bool samePc, System.Net.IPAddress? localAddress = null)
+        public Live(bool samePc, System.Net.IPAddress? localAddress = null, System.Net.IPAddress? remoteAddress = null)
         {
             SamePc = samePc;
             LocalAddress = localAddress;
+            RemoteAddress = remoteAddress;
         }
 
         public bool SamePc { get; }
@@ -938,6 +939,9 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
 
         /// <summary>This laptop's address on the socket that reached OBS, or null when it couldn't be read.</summary>
         public System.Net.IPAddress? LocalAddress { get; }
+
+        /// <summary>OBS's own address on that socket (its PC), or null when it couldn't be read.</summary>
+        public System.Net.IPAddress? RemoteAddress { get; }
 
         /// <summary>Everything sent once the link is up goes through here: one sender, so sends never overlap.</summary>
         public Channel<byte[]> Outgoing { get; } = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
@@ -980,6 +984,15 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     /// </summary>
     public System.Net.IPAddress? LocalAddress => _live?.LocalAddress;
 
+    /// <summary>
+    /// The OBS PC's own address on the connection talking to it now, or null
+    /// while the link is down. WHY (1 Dec 2026, plans/stream-network-setup-plan.md
+    /// L13): the address OBS was found at can be a name, and the laptop's
+    /// server knows its callers only by address - this is how it tells the
+    /// OBS PC's requests from a phone's.
+    /// </summary>
+    public System.Net.IPAddress? RemoteAddress => _live?.RemoteAddress;
+
     /// <summary>The local end of a connected socket as an address: IPv4 out of its IPv6 wrapping, and null for anything that isn't an address.</summary>
     internal static System.Net.IPAddress? LocalAddressOf(System.Net.EndPoint? local) =>
         local is System.Net.IPEndPoint { Address: var address }
@@ -998,6 +1011,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         // own (one TCP socket to the host, no delay, never pooled), only so
         // the socket's local end can be read once it is connected.
         System.Net.IPAddress? localAddress = null;
+        System.Net.IPAddress? remoteAddress = null;
         using var opener = new SocketsHttpHandler
         {
             PooledConnectionLifetime = TimeSpan.Zero,
@@ -1010,6 +1024,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                 {
                     await tcp.ConnectAsync(context.DnsEndPoint, connectToken).ConfigureAwait(false);
                     localAddress = LocalAddressOf(tcp.LocalEndPoint);
+                    remoteAddress = LocalAddressOf(tcp.RemoteEndPoint);
                     return new NetworkStream(tcp, ownsSocket: true);
                 }
                 catch
@@ -1054,7 +1069,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         // too-old sentence again (every 30 s all night, every second after
         // Start OBS), and the OBS light read connected for a moment. After a
         // too-old round, the link now waits for the version before it says so.
-        var live = new Live(samePc, localAddress) { HeldForVersion = HoldConnectedUntilVersion(Problem) };
+        var live = new Live(samePc, localAddress, remoteAddress) { HeldForVersion = HoldConnectedUntilVersion(Problem) };
         _identified = true;
         _lastStreaming = null;
         AnsweredOnPort = target.Port;

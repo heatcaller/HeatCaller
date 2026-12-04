@@ -504,7 +504,9 @@ public sealed partial class MainForm
                 look?.Name ?? "Race night (auto)",
                 look is null || look.Id == OverlayLayouts.AutoId,
                 look?.Elements.Count(e => e.On) ?? 0,
-                look?.Elements.Count ?? 0),
+                look?.Elements.Count ?? 0,
+                ObsPcKeptOutWords(out var obsPcFix),
+                obsPcFix),
             SavedSteps = _settings.StreamSetupSteps,
             YouTubeChosen = TierTwo || _settings.StreamPasteLinks,
             // Phase 1 (3 Dec 2026): a saved stream no longer counts (StreamPageLayout.CountsAsTested).

@@ -356,6 +356,7 @@ public sealed partial class MainForm
         var obs = _obsLink?.Status ?? ObsStatus.Off;
         var night = _streamFlow?.Night;
         var signedIn = TierTwo;
+        var reach = ReachSnapshot();
 
         return new StreamChain.Input
         {
@@ -382,6 +383,11 @@ public sealed partial class MainForm
             Picture = (StreamChain.Picture)_cameraPicture,
             SkippedFramesPercent = _skippedPercent,
             WebServerRunning = _webServer.IsRunning,
+            WebPort = WebPortNow,
+
+            // 1 Dec 2026 (NetworkReach): what keeps OBS on another PC from this laptop's graphics and sound.
+            Reach = reach is null ? NetworkReach.Verdict.NotKnown : NetworkReach.For(reach),
+            ReachSure = reach?.FacingSure != false,
 
             // S2.9: only matters with OBS on another PC; asked once a minute at most.
             NetworkIsPublic = ObsHost.IsThisPc(host) ? null : NetworkProfile.ConnectedNetworkIsPublic(),
@@ -579,6 +585,15 @@ public sealed partial class MainForm
         {
             case StreamChain.Fix.StartWebServer:
                 _localScreens?.StartServerFromElsewhere();
+                break;
+            case StreamChain.Fix.LetObsPcIn:
+                LetObsPcInFromLight();
+                break;
+            case StreamChain.Fix.OpenNetworkSettings:
+                OpenNetworkSettingsForObsPc();
+                break;
+            case StreamChain.Fix.CopyObsPcFirewallCommand:
+                CopyObsPcFirewallCommand();
                 break;
             case StreamChain.Fix.TurnOnPublishing:
                 GoToPage("Club Website");

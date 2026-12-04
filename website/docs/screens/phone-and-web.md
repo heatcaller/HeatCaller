@@ -23,7 +23,9 @@ These pages work only on the venue's own network, with no internet needed. To pu
 
 The status beside the buttons changes from "Stopped" to "Running on port *n* - stop the server to change the port or PINs", and the addresses on the **Phone and tablet pages** and **Streaming in OBS** cards fill in.
 
-Four tiles at the top of the page show where things stand: **Server** (**Running** or **Stopped**), **Address** (the laptop's address and port, as you'd read it out to someone typing it into a phone), **Remote PIN** (**Set**, or **Not set** in the warning color) and **Stream overlays** (how many layouts there are to pick, and how many are your own).
+If Windows hasn't given HeatCaller permission to accept connections from other devices yet, the server still starts, but for this laptop only. OBS on this laptop works as it is; phones, an OBS PC and a standby PC can't reach it. The status says "Running for this laptop only: phones and other PCs can't reach it until Windows gives permission. Press Set up phone pages.", the phone addresses stay empty, and HeatCaller asks "Set up phone pages now?". Click **Yes** and allow the Windows prompt. The server opens to other devices straight away, without stopping, so a phone with a page already open carries on.
+
+Four tiles at the top of the page show where things stand: **Server** (**Running**, **This laptop only** or **Stopped**), **Address** (the laptop's address and port, as you'd read it out to someone typing it into a phone), **Remote PIN** (**Set**, or **Not set** in the warning color) and **Stream overlays** (how many layouts there are to pick, and how many are your own).
 
 While the server is running, you can't change the port or the PINs. Click **Stop Server**, make the change, and start it again.
 
@@ -31,16 +33,18 @@ To start the server every time HeatCaller opens, tick **Start the server automat
 
 ### Set up phone pages
 
-Windows won't let phones on the Wi-Fi reach the laptop until it has two one-off changes: permission for HeatCaller to accept connections on its port, and a firewall rule to let them through. **Set up phone pages**, on the **Server** card, makes both. It works whether or not the server is running.
+Windows won't let other devices on the network reach the laptop until it has two one-off changes: permission for HeatCaller to accept connections on its port, and a firewall rule to let them through. That covers phones on the Wi-Fi, and OBS on a second PC too, because OBS loads the stream graphics, and HeatCaller's stream sound, from this laptop. **Set up phone pages**, on the **Server** card, makes both. It works whether or not the server is running.
+
+Without the permission, the server runs for this laptop only (see [Start the server](#start-the-server)). That's enough for OBS on this laptop. With OBS on a second PC, the **Stream** page makes the changes itself when you press **Go live**, **Set up OBS** or **Test the stream**: see [OBS on a second PC](../online/race-video.md#obs-on-a-second-pc).
 
 1. Click **Set up phone pages**. HeatCaller explains the two changes and asks first. Click **OK**.
 2. Windows asks once for administrator permission. Allow it. HeatCaller itself keeps running as an ordinary app.
 3. HeatCaller says how it went: "Phone pages are set up" or "Phone pages aren't set up", with the reason. What Windows said goes to the console.
-4. Start the server, if it isn't running, and open one of the addresses on a phone.
+4. Start the server, if it isn't running, and open one of the addresses on a phone. A server that was running for this laptop only opens to other devices by itself.
 
 Pressing it again is safe: it replaces its own two entries rather than adding more. You only need it once per laptop and port. If you change the port, press it again.
 
-The firewall rule only covers networks set as **Private**, and Windows puts a Wi-Fi network it has just joined on **Public**. At a new venue, check it in Windows **Settings > Network & internet > Wi-Fi**, in the network's properties, and choose **Private**.
+The firewall rule only covers networks set as **Private** (and a company's domain network), and Windows puts a network it has just joined on **Public**. At a new venue, check it in Windows **Settings > Network & internet > Wi-Fi** (or **Ethernet**, for an OBS PC on a cable), in the network's properties, and choose **Private**.
 
 If nobody can answer the administrator prompt (the answer was **No**, or the laptop is locked down), nothing is changed, and the two commands are written to the console so someone with an administrator account can run them by hand. See [If the server won't start](#if-the-server-wont-start).
 
@@ -301,7 +305,7 @@ For the wider picture, see [Security and privacy](../admin/security-and-privacy.
 
 ## If the server won't start
 
-If Windows won't let HeatCaller accept connections from other devices, clicking **Start Server** shows "Server didn't start". The quickest fix is **Set up phone pages** (see [Set up phone pages](#set-up-phone-pages)). The message itself gives the same fix by hand (shown here for port 8080; HeatCaller fills in your own port):
+If Windows won't let HeatCaller accept connections from other devices, the server starts for this laptop only (see [Start the server](#start-the-server)), and the quickest fix is **Set up phone pages** (see [Set up phone pages](#set-up-phone-pages)). The same fix by hand is written to the console (shown here for port 8080; HeatCaller fills in your own port):
 
 ```text
 Windows blocked the app from accepting connections from other devices.
@@ -315,7 +319,7 @@ Fix it once with either of these:
 The second option is the better one - it's a one-time setup and doesn't require running the whole app elevated afterward.
 
 If phones still can't connect after that, allow the port through the firewall (same admin Command Prompt, and set the venue's Wi-Fi as a Private network):
-      netsh advfirewall firewall add rule name="HeatCaller web 8080" dir=in action=allow protocol=TCP localport=8080 profile=private
+      netsh advfirewall firewall add rule name="HeatCaller web 8080" dir=in action=allow protocol=TCP localport=8080 profile=private,domain
 ```
 
 To run them by hand, for example on a laptop where **Set up phone pages** isn't allowed:
