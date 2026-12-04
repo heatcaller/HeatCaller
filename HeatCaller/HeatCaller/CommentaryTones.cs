@@ -173,7 +173,7 @@ public static class CommentaryTones
             // "cocksucker and motherfucker should be part of the vocab" - for
             // the track, the car, the luck, a corner, never for a driver.
             "Call it like a foul-mouthed pit crew chief who has had a long night - the f-word is your go-to (fuck, "
-            + "fucking, fucked, what the fuck, motherfucker), shit is your next favourite (shit, shitty, holy shit, eat shit), "
+            + "fucking, fucked, what the fuck, motherfucker), shit is your next favorite (shit, shitty, holy shit, eat shit), "
             + "with cocksucker, bastard, ass and piss now and then - call the track, a corner, a car or the luck a "
             + "motherfucker or a cocksucker, or tell it to eat a bag of sick dicks, never a driver. Hardly ever say damn - it's too tame. Crude, but quick "
             + "and funny with it, and still clear about who is where. "

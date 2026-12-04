@@ -107,7 +107,7 @@ public partial class MainForm
 
         if (held is null)
         {
-            return $"{(_profiles.Get(marshal) is { DriverName.Length: > 0 } who ? who.DriverName : "The marshal")} isn't marshalling {round.RoundLabel} any more.";
+            return $"{(_profiles.Get(marshal) is { DriverName.Length: > 0 } who ? who.DriverName : "The marshal")} isn't marshaling {round.RoundLabel} any more.";
         }
 
         var before = round.MarshalCovers is null ? null : new Dictionary<string, string>(round.MarshalCovers, StringComparer.OrdinalIgnoreCase);

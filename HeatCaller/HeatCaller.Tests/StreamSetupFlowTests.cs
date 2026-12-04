@@ -284,6 +284,60 @@ public sealed class StreamSetupFlowTests
     // ---------------------------------------------------------------- Set up OBS
 
     [Fact]
+    public async Task Phase3_Set_up_obs_pressed_while_obs_streams_something_else_stops_it_and_sets_up()
+    {
+        // Stream reliability phase 3 (3 Dec 2026): it used to refuse, and the guide's step stayed undone.
+        var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.FollowsStartStop = true;
+        obs.Streaming = true;
+        using var rig = new Rig(obs);
+        rig.Settings.StreamUploadMbps = 20;
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        await rig.Flow.SetUpObsAsync(askFirst: true, CancellationToken.None, mayStopStream: true);
+
+        Assert.Single(rig.Sent("StopStream"));
+        Assert.Contains(StreamNightFlow.SetUpStopsStrayWords, rig.Screen.Obs);
+        Assert.Single(rig.Sent("CreateSceneCollection"));
+        Assert.Equal(new[] { "Set up OBS" }, rig.Screen.Asked);
+    }
+
+    [Fact]
+    public async Task Phase3_Set_up_obs_asks_before_stopping_tonights_stream_and_a_no_leaves_it_streaming()
+    {
+        var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.FollowsStartStop = true;
+        obs.Streaming = true;
+        using var rig = new Rig(obs);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+        Assert.True(await TestLinks.Within(Wait, () => rig.Tonight.Live));
+        Assert.True(rig.Tonight.SetLink(0, "https://youtu.be/abcdefghijk"));
+        rig.Screen.Answer = false;
+
+        Assert.False(await rig.Flow.SetUpObsAsync(askFirst: true, CancellationToken.None, mayStopStream: true));
+
+        Assert.Equal(new[] { "Set up OBS" }, rig.Screen.Asked);
+        Assert.Empty(rig.Sent("StopStream"));
+        Assert.Empty(rig.Sent("CreateSceneCollection"));
+    }
+
+    [Fact]
+    public async Task Phase3_Go_lives_own_set_up_still_never_stops_a_stream()
+    {
+        var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.FollowsStartStop = true;
+        obs.Streaming = true;
+        using var rig = new Rig(obs);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        Assert.False(await rig.Flow.SetUpObsAsync(askFirst: false, CancellationToken.None));
+        Assert.Empty(rig.Sent("StopStream"));
+    }
+
+    [Fact]
     public async Task Set_up_obs_makes_the_heatcaller_collection_scenes_sources_mutes_and_quality()
     {
         using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out var scenesNow));
@@ -529,6 +583,56 @@ public sealed class StreamSetupFlowTests
         Assert.Equal(rig.Flow.Night!.ActualStartLaptopUtc, piece.StartedUtc);
         Assert.Equal(1, rig.Screen.LinkChecks);
         Assert.StartsWith("YouTube is live, since ", rig.Flow.LiveWords);
+    }
+
+    [Fact]
+    public async Task Phase2_Go_live_with_obs_already_streaming_to_another_key_restarts_it_with_the_clubs()
+    {
+        // Stream reliability phase 2 (3 Dec 2026): before it, OBS already
+        // streaming meant its key was never looked at.
+        var obs = new FakeObs { FollowsStartStop = true, Streaming = true };
+        obs.Answers["GetStreamServiceSettings"] = (true, 100, "", new
+        {
+            streamServiceType = "rtmp_custom",
+            streamServiceSettings = new { server = "rtmps://a.rtmps.youtube.com/live2", key = "an-old-key-9999" },
+        });
+        using var rig = new Rig(obs, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        GoLiveAnswers(rig);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        // Stopped, given the club's key, started again: in that order, with no question (nothing of tonight's was out).
+        var types = rig.Fake.RequestTypes.ToList();
+        Assert.True(types.IndexOf("StopStream") >= 0, string.Join(",", types));
+        Assert.True(types.IndexOf("StopStream") < types.IndexOf("SetStreamServiceSettings"));
+        Assert.True(types.IndexOf("SetStreamServiceSettings") < types.LastIndexOf("StartStream"));
+        Assert.Equal("fake-key-1234", Data(rig.Sent("SetStreamServiceSettings").Single()).GetProperty("streamServiceSettings").GetProperty("key").GetString());
+        Assert.Contains(StreamNightFlow.RestartWithKeyWords, rig.Screen.Live);
+        Assert.Equal(YouTubeNightState.WaitingForLive, rig.Flow.Night!.State);
+    }
+
+    [Fact]
+    public async Task Phase2_Go_live_with_obs_already_streaming_the_clubs_key_leaves_it_alone()
+    {
+        var obs = new FakeObs { FollowsStartStop = true, Streaming = true };
+        obs.Answers["GetStreamServiceSettings"] = (true, 100, "", new
+        {
+            streamServiceType = "rtmp_custom",
+            streamServiceSettings = new { server = "rtmps://a.rtmps.youtube.com/live2", key = "fake-key-1234" },
+        });
+        using var rig = new Rig(obs, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        GoLiveAnswers(rig);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Empty(rig.Sent("StopStream"));
+        Assert.Empty(rig.Sent("SetStreamServiceSettings"));
     }
 
     [Fact]

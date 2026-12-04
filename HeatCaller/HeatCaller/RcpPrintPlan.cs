@@ -418,7 +418,7 @@ public static class RcpBuildList
                     RcpDecalKind.FinishLine => $"The finish line at {where}.",
                     RcpDecalKind.GridBox => $"{Plural.Of(kind.Count(), "grid box", "grid boxes")} at {where}.",
                     RcpDecalKind.Post => $"{Plural.Of(kind.Count(), "rail post")} at {where}.",
-                    RcpDecalKind.Kerb => $"{Plural.Of(kind.Count(), "kerb")} at {where}.",
+                    RcpDecalKind.Kerb => $"{Plural.Of(kind.Count(), "curb")} at {where}.",
                     RcpDecalKind.Furniture => $"The rostrum, table and timing gear at {where}.",
                     RcpDecalKind.SplitLoop1 => $"Split loop 1 at {where}.",
                     RcpDecalKind.SplitLoop2 => $"Split loop 2 at {where}.",

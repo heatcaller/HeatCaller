@@ -101,7 +101,7 @@ describe("bug hunt 24 #60: a race reset part-way through", () => {
     // Reset race: the laptop goes Idle with an empty board.
     await r.send({ state: "Idle", flag: "None", countdown: "", standings: [] });
     assert.doesNotMatch(r.bar().innerHTML, /Race over/);
-    assert.doesNotMatch(r.bar().innerHTML, /Chequered flag/);
+    assert.doesNotMatch(r.bar().innerHTML, /Checkered flag/);
     assert.doesNotMatch(r.bar().innerHTML, /Winner/);
     assert.doesNotMatch(r.bar().className, /\bover\b|f-checkered/);
     assert.match(r.board(), /Sam P\./, "the board stays up");

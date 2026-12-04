@@ -818,6 +818,113 @@ internal static class StreamPageLayout
     public static string ChangeButtonWords(bool changing) => changing ? "Close the setup" : "Change the setup";
 
     /// <summary>
+    /// Pure (3 Dec 2026, Asher, of the header's "Race video is off" and Turn
+    /// it on above Set up streaming: "during setup the circled buttons and
+    /// info should be presented. doubling up is confusing"): whether the
+    /// header's line and main button step aside for the guide, which then
+    /// has the step's own button. Before, the guide hid its button whenever
+    /// it read the same as the header's, so the step said "Now: Turn on
+    /// race video" with its button somewhere else, and the header's line
+    /// said the same thing again. While live the header is the night's.
+    /// </summary>
+    public static bool HeaderStepsAside(bool setUpMode, bool live) => setUpMode && !live;
+
+    /// <summary>
+    /// Pure (3 Dec 2026, Asher: "the be right back button should not be
+    /// visible during setup"): the scene buttons under What people see,
+    /// with Be right back left out while the guide is setting up. Nobody is
+    /// watching a stream to be told it's coming back; it returns once the
+    /// setup is done.
+    /// </summary>
+    public static bool SceneButtonShown(string scene, bool headerAside) =>
+        !(headerAside && scene == ObsSetupPlan.BeRightBack);
+
+    /// <summary>Whether the guide's step button shows: it has work, and the header isn't showing the same button.</summary>
+    public static bool GuideDoShown(string doText, bool hasWork, bool headerAside, string mainText) =>
+        doText.Length > 0 && hasWork && (headerAside || doText != mainText);
+
+    /// <summary>
+    /// The small Go live while the header steps aside (setup): the main
+    /// button is hidden, so when it would have been Go live the small one
+    /// stands in, as it does beside a fix.
+    /// </summary>
+    public static bool GoLiveShownBeside(bool videoOn, bool live, MainButton main, bool headerAside) =>
+        SmallGoLiveShown(videoOn, live, main) || (headerAside && videoOn && !live && main.Action == MainAction.GoLive);
+
+    /// <summary>
+    /// Pure (3 Dec 2026, Asher: "sign out of everything. this is a tempoary
+    /// button I want to use to see the onboarding experience. once I'm done
+    /// updating the UI I will remove it."): what Start the setup again
+    /// forgets, so the guide is back where a club's first run starts. The
+    /// caller signs out of YouTube as well.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, stream reliability phase 1): the first version
+    /// forgot the club's YouTube stream too, because a saved stream counted
+    /// as tested and step 6 could never show. Each press then made a new
+    /// stream and key, left the old one on the channel, and left OBS on the
+    /// wrong key until Go live put the new one in, which was part of that
+    /// night's trouble. Only a passed test ticks step 6 now
+    /// (<see cref="CountsAsTested"/>), so the stream is kept.
+    /// </remarks>
+    public static void ForgetSetup(AppSettings settings)
+    {
+        settings.VideoEnabled = false;
+        settings.StreamSetupSteps = new();
+        settings.StreamTestPassed = false;
+        settings.StreamPasteLinks = false;
+    }
+
+    /// <summary>How long a stop stays on the guide's Now line after its run ended.</summary>
+    internal static readonly TimeSpan StopShownOnGuideFor = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The guide's Now line during setup: the step's words, or for a minute
+    /// after a run stopped or left it to the director, why.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 3): a refusal
+    /// (Set up OBS while OBS streamed, Go live stopping at a step) went on the
+    /// OBS card, a box and the strip, but the guide the director was
+    /// following kept saying "Now: ..." as if nothing had happened, so it
+    /// read as a hang.
+    /// </remarks>
+    public static string GuideNowWords(bool stepDone, string stepWords, StreamRun.State? outcome, string? lastWords, DateTime? endedUtc, DateTime nowUtc) =>
+        outcome is StreamRun.State.Stopped or StreamRun.State.Person && lastWords is { Length: > 0 } words && endedUtc is { } ended && nowUtc - ended < StopShownOnGuideFor
+            ? (outcome == StreamRun.State.Stopped ? "Stopped: " : "Your turn: ") + words
+            : (stepDone ? "Done: " : "Now: ") + stepWords;
+
+    /// <summary>
+    /// Whether the guide's last step is done for good: a test passed, or a
+    /// real (not test) piece of tonight's stream went out with a YouTube video.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 1): step 6
+    /// also ticked while the club had a saved YouTube stream, so it showed
+    /// done with no test ever passing (it ticked at 5:25 on 3 Dec, five
+    /// failed tests in). Clubs that were streaming before the guide keep
+    /// their tick once, through <see cref="CarryOverTestedOnce"/>.
+    /// </remarks>
+    public static bool CountsAsTested(bool testPassedThisRun, bool realVideoTonight) => testPassedThisRun || realVideoTonight;
+
+    /// <summary>
+    /// Once per laptop: a club that already had a saved YouTube stream when
+    /// step 6 stopped counting it keeps step 6 ticked. True when it changed
+    /// the settings (so the caller saves them).
+    /// </summary>
+    public static bool CarryOverTestedOnce(AppSettings settings)
+    {
+        if (settings.StreamTestCarriedOver)
+        {
+            return false;
+        }
+
+        settings.StreamTestCarriedOver = true;
+        settings.StreamTestPassed |= settings.YouTubeReusableStreamId.Length > 0;
+        return true;
+    }
+
+    /// <summary>
     /// When the stream that Stop was pressed on ended, or null while it's
     /// still running.
     /// WHY (29 Nov 2026, bug hunt 25 #39): the Stream ended line was written

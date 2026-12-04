@@ -1994,7 +1994,7 @@ public sealed class CommentaryDirector
         }
         catch (Exception ex)
         {
-            Say($"[brain] Couldn't tell whether that race was off the programme: {ex.Message}");
+            Say($"[brain] Couldn't tell whether that race was off the program: {ex.Message}");
         }
 
         return new ContinuityFacts(ran, rounds, inAbout, freeform);

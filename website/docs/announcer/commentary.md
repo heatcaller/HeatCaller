@@ -285,7 +285,7 @@ In the order the room hears them, after the show open and before staging. These 
 | **Only for a main** | A step in under the driver introductions. Keeps them to the mains. | Off |
 | **Before a main, open with what qualifying decided** | A step in under the driver introductions: the qualifying recap that opens a main's introductions, so it needs them on and is grayed out with them. Uses tonight's qualifying, ranked as the grid sheet ranks it. | On |
 | **Show each driver's name and photo on the Big Screen as they're introduced** | A step in under the driver introductions. As the announcer reaches each driver, the Big Screen shows a card with their photo, name, grid spot, number and home club. A driver whose profile keeps their photo off the Big Screen gets their initials instead, with their name. See [Driver introductions](../screens/big-screen.md#driver-introductions). | On |
-| **Show their car's livery on the card** | A step in under the cards: the card also shows the car's colours as swatches and its **Livery:** as typed. Grayed out while the cards are off. | On |
+| **Show their car's livery on the card** | A step in under the cards: the card also shows the car's colors as swatches and its **Livery:** as typed. Grayed out while the cards are off. | On |
 | **Throw to pit lane - the co-host's word with a Team Principal** | The announcer throws down to the co-host in pit lane for two questions with the Team Principal of the driver with most riding on it: how the team is feeling and what it is hoping for. Each driver's principal once a night. The countdown waits for it, and it's skipped when the night is running ten minutes or more behind. The same setting as **Before a race, a quick word with a Team Principal** on **Cast**. | Off |
 
 Names, voices and which races get them are set on **Voice → Cast** - see [Technical Lead and Team Principal](#technical-lead-and-team-principal).
@@ -752,7 +752,7 @@ Pick them from the drop-down on each row. They play from beside HeatCaller itsel
 
 **The sting starts at none**, unlike the other two. A sting is the *mark* between two parts of a show — a second or so — and nothing that ships is that short: the openers are pieces of music. Left at none, a swell of the bed marks the breaks, which does the job better. You can still choose one of the openers there if you would rather hear it.
 
-**All fourteen are levelled to the same loudness.** HeatCaller doesn't normalise audio, and the level percentages below were tuned against material at one particular loudness — so a hotter bed would sit on top of the announcer instead of under him, and swapping beds would change your whole mix. Because the shipped set is consistent, the levels you set by ear hold whichever bed you pick. A file of your own is used exactly as it is, so if your own bed sounds louder or quieter than the shipped ones, that is what to adjust **Bed level** for.
+**All fourteen are leveled to the same loudness.** HeatCaller doesn't normalize audio, and the level percentages below were tuned against material at one particular loudness — so a hotter bed would sit on top of the announcer instead of under him, and swapping beds would change your whole mix. Because the shipped set is consistent, the levels you set by ear hold whichever bed you pick. A file of your own is used exactly as it is, so if your own bed sounds louder or quieter than the shipped ones, that is what to adjust **Bed level** for.
 
 #### Choose the pieces
 
@@ -1243,9 +1243,9 @@ This is the only thing in the broadcast the people on the bank made themselves. 
 
 It is also the only segment in the app that **can be wrong**, which is the point of it:
 
-> "The room had Bill Hargrove at forty-eight per cent tonight, and Bill has delivered."
+> "The room had Bill Hargrove at forty-eight percent tonight, and Bill has delivered."
 
-> "Sam Teague has won it instead, with thirty-two per cent of the room's vote."
+> "Sam Teague has won it instead, with thirty-two percent of the room's vote."
 
 > "Dave Bellamy has won it — and not one of the twenty people who voted had picked him."
 
@@ -1514,7 +1514,7 @@ The window stays open beside Race Control while you work, and closing it only hi
 
 Across the top, beside an **ON AIR** sign, is what's on air now, or the last segment that went out. While something is going out (the announcer speaking, an imaging piece playing) or a line is being written, the sign lights up and the row is outlined in the accent color. The level meters are on **Race Control**, under the **Broadcast** button, not here (see [Level meters](../race-control/running-a-race.md#level-meters)).
 
-Under that, the **Controls** card has the buttons in the table below, and the **At a glance** card says what the announcer is doing, in full. As its hint puts it, "A line in colour wants a look."
+Under that, the **Controls** card has the buttons in the table below, and the **At a glance** card says what the announcer is doing, in full. As its hint puts it, "A line in color wants a look."
 
 | Line | What it says |
 |---|---|

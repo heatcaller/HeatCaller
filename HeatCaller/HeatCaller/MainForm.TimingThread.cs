@@ -148,7 +148,7 @@ public partial class MainForm
         // is already the race's. One line, nothing to take over.
         if (notice.Cancelled)
         {
-            OnClientRawMessage($"{AppTime.LogStampNow()}  [practice] Auto-start cancelled - a race was started.");
+            OnClientRawMessage($"{AppTime.LogStampNow()}  [practice] Auto-start canceled - a race was started.");
             return;
         }
 

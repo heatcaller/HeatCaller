@@ -440,7 +440,7 @@ public sealed partial class RaceControlControl
 
         if (post.Main is null)
         {
-            return (false, $"You're not marshalling {round.RoundLabel} any more - have a look at your duty.");
+            return (false, $"You're not marshaling {round.RoundLabel} any more - have a look at your duty.");
         }
 
         if (_autoStart.Posts.In(round.Id, main))

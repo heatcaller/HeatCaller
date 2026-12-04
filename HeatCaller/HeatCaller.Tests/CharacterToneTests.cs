@@ -364,7 +364,7 @@ public sealed class CharacterToneTests : IDisposable
         var sailor = CommentaryTones.All.Single(t => t.Tone == CommentaryTone.SailorMouth);
 
         Assert.Contains("the f-word is your go-to", sailor.ToneLine);
-        Assert.Contains("shit is your next favourite", sailor.ToneLine);
+        Assert.Contains("shit is your next favorite", sailor.ToneLine);
         Assert.Contains("Hardly ever say damn", sailor.ToneLine);
         Assert.Contains("motherfucker", sailor.ToneLine);
         Assert.Contains("cocksucker", sailor.ToneLine);

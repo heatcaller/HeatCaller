@@ -248,7 +248,7 @@ public static class OverlayLayouts
         new()
         {
             Id = BetweenId, BuiltIn = true, Name = "Between races",
-            About = "The stream's intermission scene: what's next, who's marshalling, the basics for newcomers, and the sponsors.",
+            About = "The stream's intermission scene: what's next, who's marshaling, the basics for newcomers, and the sponsors.",
             Elements = new()
             {
                 E(OverlayElementKind.Schedule, OverlayAnchor.Middle, 0, 0),

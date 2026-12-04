@@ -427,6 +427,7 @@ internal static class SettingsTable
             nameof(AppSettings.StreamSetupSteps),
             nameof(AppSettings.StreamPasteLinks),
             nameof(AppSettings.StreamTestPassed),
+            nameof(AppSettings.StreamTestCarriedOver),
             nameof(AppSettings.RelayCheckInPhotos),
             nameof(AppSettings.RelayEmailSignInLink),
             nameof(AppSettings.RelayRacerPinsEnabled),

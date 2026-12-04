@@ -728,7 +728,7 @@ public static class CommentaryShowFacts
 
         var opened =
             $"Before the race the room voted on who would win it. {call.Votes} people voted, "
-            + $"and {call.PickShare} per cent of them picked {pick}.";
+            + $"and {call.PickShare} percent of them picked {pick}.";
 
         string closed;
 
@@ -760,7 +760,7 @@ public static class CommentaryShowFacts
         else
         {
             closed =
-                $"{won} won the race instead, with {call.WinnerShare} per cent of the room's vote.";
+                $"{won} won the race instead, with {call.WinnerShare} percent of the room's vote.";
         }
 
         return new FactBlock($"verdict:{key}", $"{opened} {closed}", null);

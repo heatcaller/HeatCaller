@@ -119,7 +119,7 @@ All CSV exports are:
 
 ### Printing results
 
-Select one race, or several with Ctrl or Shift, and press **Print Results**. Pick the printer, check the preview, and print from the preview's toolbar. The races print oldest first on letter-size pages, black on white, with **Pos**, **Driver**, **Car**, **Laps**, **Best lap**, **Total** and **Status**. Drivers scored DNS are listed in grey under the finishers, with **DNS** for their position and status and a dash for the rest. A race that would fit on a fresh page starts on one rather than being split; a race too long for any page carries on with "(continued)". With nothing selected, it says so.
+Select one race, or several with Ctrl or Shift, and press **Print Results**. Pick the printer, check the preview, and print from the preview's toolbar. The races print oldest first on letter-size pages, black on white, with **Pos**, **Driver**, **Car**, **Laps**, **Best lap**, **Total** and **Status**. Drivers scored DNS are listed in gray under the finishers, with **DNS** for their position and status and a dash for the rest. A race that would fit on a fresh page starts on one rather than being split; a race too long for any page carries on with "(continued)". With nothing selected, it says so.
 
 ### Pasting a result from LiveRC
 

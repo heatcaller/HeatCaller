@@ -555,7 +555,7 @@ Placeholders are words in curly brackets that are filled in when the line is spo
 |---|---|
 | `{driver}` | The driver's spoken name: their **Announcer name:** if set, otherwise their driver name, otherwise the transponder number. |
 | `{car}` | The car model from the driver's profile. |
-| `{livery}` | How the car the driver is in tonight is painted, from **Livery:** or **Colours:** on the car in the **Garage**, to say after "in": "Go {driver}, in {livery}!". A brand that isn't one of your sponsors is said as the car's colours. See [Livery](../race-day/drivers-and-classes.md#livery). |
+| `{livery}` | How the car the driver is in tonight is painted, from **Livery:** or **Colors:** on the car in the **Garage**, to say after "in": "Go {driver}, in {livery}!". A brand that isn't one of your sponsors is said as the car's colors. See [Livery](../race-day/drivers-and-classes.md#livery). |
 | `{team}` | **Team / club:** from the driver's profile. |
 | `{sponsors}` | **Sponsors:** from the driver's profile, read as a list: "Kyosho, PN Racing and Dad". |
 | `{lap}` | Laps completed. |
@@ -595,7 +595,7 @@ Placeholders are words in curly brackets that are filled in when the line is spo
 
 Each row's hint says which placeholders that announcement supports.
 
-If a placeholder has nothing to fill it, HeatCaller takes it out along with the little words that introduce it. For example, "{driver} takes the lead in his {car}!" becomes "Dana takes the lead!" when Dana has no car model set, and "Go {driver}, in {livery}!" becomes "Go Dana!" for a car with no livery. The same goes for team and sponsor phrases such as "sponsored by {sponsors}", "racing for {team}" or "({team})": for a driver with no sponsors or team, the whole phrase is dropped. Likewise, when nobody is assigned to marshal a heat, the phrase that introduces `{marshals}` ("Marshals:", "marshalled by" and so on) is dropped with it.
+If a placeholder has nothing to fill it, HeatCaller takes it out along with the little words that introduce it. For example, "{driver} takes the lead in his {car}!" becomes "Dana takes the lead!" when Dana has no car model set, and "Go {driver}, in {livery}!" becomes "Go Dana!" for a car with no livery. The same goes for team and sponsor phrases such as "sponsored by {sponsors}", "racing for {team}" or "({team})": for a driver with no sponsors or team, the whole phrase is dropped. Likewise, when nobody is assigned to marshal a heat, the phrase that introduces `{marshals}` ("Marshals:", "marshaled by" and so on) is dropped with it.
 
 ### Every announcement
 
