@@ -42,6 +42,7 @@ internal sealed class BoothLive
     private readonly List<Nudge> _recent = new();
     private Dictionary<string, HashSet<string>>? _neverBeaten;
     private DateTime? _finishSeenUtc;
+    private DateTime? _allInUtc;
     private bool _winnerHeard;
     private readonly List<(HeardCar Then, int Said, DateTime AtUtc)> _pendingSlips = new();
 
@@ -98,6 +99,7 @@ internal sealed class BoothLive
         _recent.Clear();
         _neverBeaten = null;
         _finishSeenUtc = null;
+        _allInUtc = null;
         _winnerHeard = false;
         _pendingSlips.Clear();
         Rested.Clear();
@@ -239,12 +241,28 @@ internal sealed class BoothLive
             _finishSeenUtc = null;
         }
 
+        // WHY (3 Dec 2026, co-announcer plan phase 5): the after-the-flag
+        // 45 s ran from the checkered, so a field still coming in (up to the
+        // 60 s grace) used them up while the race wasn't over, and the
+        // after-the-flag part was skipped. The race reaches Finished once
+        // every car has taken the flag; the 45 s run from then. The winner
+        // still counts as named 5 s after the checkered, without a mic.
+        if (state == RaceState.Finished)
+        {
+            _allInUtc ??= nowUtc;
+        }
+        else
+        {
+            _allInUtc = null;
+        }
+
         var since = _finishSeenUtc is { } seen ? nowUtc - seen : TimeSpan.Zero;
+        var sinceAllIn = _allInUtc is { } allIn ? nowUtc - allIn : TimeSpan.Zero;
 
         return new BoothMoment(state, flag, leaderLapsDone, timeLeft, lapsLeft,
             BigMoment: false,
             WinnerNamed: finishing && (_winnerHeard || BoothRoles.WinnerNamedWithoutMic(since)),
-            SinceFinish: since);
+            SinceFinish: sinceAllIn);
     }
 
     /// <summary>

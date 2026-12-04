@@ -108,6 +108,56 @@ public class CoAnnouncerOpenItemsTests
         Assert.DoesNotContain("new BoothCar(s.TransponderId, i + 1,\n                    i > 0", source);
     }
 
+    // ---- Step 2: after the flag from the last car in -------------------------
+
+    [Fact]
+    public void The_after_the_flag_part_runs_from_when_every_car_is_in_not_from_the_checkered()
+    {
+        var booth = new BoothLive();
+        booth.FollowRace(1);
+
+        // The checkered is out, and the field takes 50 s to come in.
+        var checkered = booth.Moment(RaceState.Racing, FlagState.Checkered, 10, null, 0, Now);
+        var stillComingIn = booth.Moment(RaceState.Racing, FlagState.Checkered, 10, null, 0, Now.AddSeconds(50));
+        var allIn = booth.Moment(RaceState.Finished, FlagState.Checkered, 10, null, 0, Now.AddSeconds(51));
+        var later = booth.Moment(RaceState.Finished, FlagState.Checkered, 10, null, 0, Now.AddSeconds(51 + 44));
+        var over = booth.Moment(RaceState.Finished, FlagState.Checkered, 10, null, 0, Now.AddSeconds(51 + 46));
+
+        Assert.Equal(BoothPhase.Finish, BoothRoles.PhaseOf(checkered));
+        Assert.Equal(BoothPhase.Finish, BoothRoles.PhaseOf(stillComingIn));
+        Assert.Equal(BoothPhase.AfterFlag, BoothRoles.PhaseOf(allIn));
+        Assert.Equal(BoothPhase.AfterFlag, BoothRoles.PhaseOf(later));
+        Assert.Equal(BoothPhase.BetweenRaces, BoothRoles.PhaseOf(over));
+    }
+
+    [Fact]
+    public void Without_a_mic_the_winner_still_counts_as_named_five_seconds_after_the_checkered()
+    {
+        var booth = new BoothLive();
+        booth.FollowRace(1);
+
+        booth.Moment(RaceState.Racing, FlagState.Checkered, 10, null, 0, Now);
+        var allIn = booth.Moment(RaceState.Finished, FlagState.Checkered, 10, null, 0, Now.AddSeconds(6));
+
+        Assert.True(allIn.WinnerNamed);
+        Assert.Equal(TimeSpan.Zero, allIn.SinceFinish);
+    }
+
+    [Fact]
+    public void A_new_race_starts_the_after_the_flag_clock_again()
+    {
+        var booth = new BoothLive();
+        booth.FollowRace(1);
+        booth.Moment(RaceState.Finished, FlagState.Checkered, 10, null, 0, Now);
+
+        booth.Moment(RaceState.Racing, FlagState.Green, 1, null, 9, Now.AddMinutes(5));
+        booth.Moment(RaceState.Racing, FlagState.Checkered, 10, null, 0, Now.AddMinutes(10));
+        var next = booth.Moment(RaceState.Finished, FlagState.Checkered, 10, null, 0, Now.AddMinutes(10).AddSeconds(10));
+
+        Assert.Equal(TimeSpan.Zero, next.SinceFinish);
+        Assert.Equal(BoothPhase.AfterFlag, BoothRoles.PhaseOf(next));
+    }
+
     /// <summary>A file of the app's source, found from the repo root (the folder with check.cmd).</summary>
     private static string AppSource(string file)
     {

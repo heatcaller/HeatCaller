@@ -89,7 +89,7 @@ public enum HumanRole
 /// <param name="LapsLeft">Laps left for the leader in a race to a lap count; null when it is not one.</param>
 /// <param name="BigMoment">A lead change, a crash involving the leader, or anything else the human should carry alone.</param>
 /// <param name="WinnerNamed">The human (or the main announcer's finish call) has named the winner.</param>
-/// <param name="SinceFinish">How long since the race finished; ignored unless it has.</param>
+/// <param name="SinceFinish">How long since the race finished, every car in (BoothLive.Moment); ignored unless it has.</param>
 public readonly record struct BoothMoment(
     RaceState State,
     FlagState Flag,
