@@ -42,6 +42,8 @@ The **Race video (YouTube)** settings used to be on the **Club Website** page. T
 | **Be right back** | You're live and viewers are looking at a problem: the camera has gone black or frozen, or OBS has lost YouTube. |
 | **Stop** | You're live. |
 
+While you're setting up, the top line and the main button step aside: **Set up streaming** has the step's own button instead, for example **Turn it on** on step 1 and **Test the stream** on step 6. When the main button would read **Go live**, a smaller **Go live** stays at the top. **Be right back** under **What people see** is hidden until you're set up too.
+
 Under the buttons are a thin line and the six lights, **Camera**, **Sound**, **Upload**, **YouTube**, **HeatCaller** and **Phones**, in the order the picture travels. They're always there. Each light is its row's light, and clicking one opens its row. While **Go live**, **Test the stream** or another long button is working, the line and the lights show what it's doing (see [While it works](#while-it-works)).
 
 Under the lights, a strip says what **Go live** and **Test the stream** are doing as they go, with the stream key (behind **Show**) when OBS is on a second PC, and **Copy chapters** after the stream.
@@ -112,12 +114,20 @@ Press **Test the stream** before doors open. It runs the whole chain for up to t
 2. OBS is sending a picture. If **Start and stop OBS's stream with Go live** is ticked, the test starts OBS's stream itself; otherwise press **Start Streaming** in OBS.
 3. The graphics page answers.
 4. The stream sound answers (when **Stream sound** is on).
+The last checks depend on how the club uses YouTube.
+
+**Signed in with YouTube:**
+
+5. YouTube is getting the picture. HeatCaller asks YouTube about the club's stream, so there's nothing to tick. If OBS sends for 40 seconds and YouTube still isn't getting it, the test says so: OBS most likely has another stream key, or a VPN is in the way. Before the test starts OBS, it puts the club's key in OBS (OBS on this PC only).
+6. Online publishing is on. The test doesn't make a broadcast, so nothing goes on YouTube for anyone to see. **Go live** puts tonight's video on the club's pages.
+
+**Pasting a link each night:**
+
 5. YouTube Studio shows the picture. Look in YouTube Studio, then tick **YouTube Studio shows the picture**.
 6. YouTube lets the video play on drivers' phones. This needs tonight's link in the piece (see [Paste the link](#paste-the-link)).
-    <!-- TODO: confirm how the test's piece gets its video when signed in to YouTube without pressing Go live -->
 7. The club's pages are showing it. **Your phone:** gives a link with **Copy**: open it on your phone to watch it play.
 
-The first check that fails says why, and the test stops there. A pass says "Stream tested at 6:40 PM", and the **Ready to race** line ticks itself.
+The first check that fails says why, and the test stops there. A pass says "Stream tested at 6:40 PM", and the **Ready to race** line ticks itself. The guide's **Test the stream** step ticks only once a test has passed, or once a night has gone out on YouTube.
 
 While the test runs, drivers' phones don't see the stream: only your own link does. If tonight's stream is already live with its link, HeatCaller asks first, because testing hides it from phones for up to two minutes. If the test started OBS, it stops OBS again at the end.
 
@@ -169,7 +179,9 @@ With OBS on a second PC, start OBS there yourself; **Go live** then shows the st
 
 When it's your turn, nothing moves: the line and the light turn amber. In the middle of **Test the stream**, ticking "YouTube Studio shows the picture" is your turn, and the button says "YouTube Studio: your turn" until you do. When **Go live** stops for you, for example to pick the camera or to press **Start Streaming** in OBS, the line stays amber for a minute and the buttons are back; when something stops it, the line is red for a minute. Either way the strip says why, and a stop says it in a box too.
 
-After OBS starts sending, YouTube takes 10 to 30 seconds to show the stream. **Stop** and **Be right back** show beside the button straight away, and the button, the line and the **YouTube** light keep going until YouTube says the stream is live. Then the button is **Stop** again. If it hasn't after a minute, the words say "YouTube hasn't shown the stream yet. Check YouTube Studio."
+After OBS starts sending, YouTube takes 10 to 30 seconds to show the stream. **Stop** and **Be right back** show beside the button straight away, and the button, the line and the **YouTube** light keep going until YouTube says the stream is live. Then the button is **Stop** again. While it waits, HeatCaller asks YouTube every few seconds whether it's getting the picture. If OBS has sent for 20 seconds and YouTube still isn't getting it, the **YouTube** light turns red and says why: "YouTube isn't getting the picture from OBS. OBS may have another stream key: press Go live again and HeatCaller puts the club's in. A VPN can also stop it." If YouTube is getting the picture but hasn't gone live after 30 seconds, HeatCaller moves the broadcast live itself. After a minute the words say what YouTube says, or "YouTube hasn't gone live yet. HeatCaller keeps asking, and moves it live itself once YouTube gets the picture."
+
+If OBS on this laptop is already streaming when you press **Go live**, HeatCaller checks which stream key it's sending to. If it isn't the club's, HeatCaller stops OBS's stream for a few seconds, puts the club's key in and starts it again. If a piece of tonight's stream is already out on YouTube, it asks first.
 
 **Stop trying**, beside the button while **Go live** or a **Fix both** works, stops it as its next step would start, never part-way through one, so OBS is never left half set up. The button says "Stopping after this step" until then. Everything done so far stays done: press **Go live** again to carry on. After **Fix both** or **Fix all**, the words say to press the Fix button again instead, since that doesn't go live.
 
@@ -278,7 +290,7 @@ Press **Set up OBS**, and say yes to "Set up OBS for HeatCaller? This adds a Hea
 - the picture size and bitrate from **Quality:**, when one is known;
 - OBS's **Automatically reconnect**.
 
-It also ticks scene switching and fills in the four scene names (under **Advanced** in this row) with HeatCaller's own scenes. A name you typed stays only if the HeatCaller collection has a scene called that; one meant for a scene in your own collection is changed, since OBS is no longer on that collection. You can press it again at any time, but not while OBS is streaming or recording.
+It also ticks scene switching and fills in the four scene names (under **Advanced** in this row) with HeatCaller's own scenes. A name you typed stays only if the HeatCaller collection has a scene called that; one meant for a scene in your own collection is changed, since OBS is no longer on that collection. You can press it again at any time. If OBS is streaming something other than tonight's race on YouTube (a test, or a stream started in OBS), **Set up OBS** stops it and carries on. If tonight's stream is out on YouTube, it asks first, since setting up stops the stream for about a minute. It still won't run while OBS is recording. When it stops for any reason, the reason shows on the guide's line ("Stopped: ...") for a minute, as well as on the OBS card.
 
 If OBS is in Advanced output mode, HeatCaller can't set the bitrate, and the row tells you what to set in OBS's **Settings → Output → Streaming**.
 
@@ -378,6 +390,7 @@ What each light says when it isn't green, and what to do.
 | "Getting ready to look for OBS on ..." | Nothing: it turns to "Connecting to OBS on ..." by itself in a moment. |
 | "OBS refused the password." | In OBS, **Tools → WebSocket Server Settings → Show Connect Info**, copy the **Server Password**, and paste it into **Server Password:** under **Advanced** in the **Camera and OBS** row (**Paste the password** opens it with the keyboard there), then press **Use this OBS**. On this laptop, tick **Find OBS on this laptop by itself**. |
 | "OBS isn't open on this laptop." | Press **Start OBS**. |
+| "The stream goes out through ExpressVPN. If YouTube stutters or gets no picture, turn the VPN off for race night." | Said once, when you press **Go live** or **Test the stream** with a VPN connected. A VPN adds a stop on the way to YouTube and often slows the upload. Turn it off for race night if the stream has trouble. |
 | "OBS isn't installed on this laptop." | Press **Get OBS**, install it, then press **Start OBS**. |
 | "Nothing is answering at ... OBS normally uses 4455." | Press **Use 4455**, or check the port in OBS. |
 | "Nothing is answering at ... Is OBS open ...?" | Open OBS, and tick **Enable WebSocket server** in **Tools → WebSocket Server Settings**. |

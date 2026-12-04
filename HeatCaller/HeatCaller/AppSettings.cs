@@ -3552,6 +3552,9 @@ public sealed class AppSettings
     /// <summary>Test the stream has passed once on this laptop (the guide's last step).</summary>
     public bool StreamTestPassed { get; set; }
 
+    /// <summary>Set once a saved YouTube stream has been carried over as a passed test, the one time (StreamPageLayout.CarryOverTestedOnce).</summary>
+    public bool StreamTestCarriedOver { get; set; }
+
     /// <summary>The stream quality picked on the OBS card ("1080p30"...), or blank to work it out from the upload speed (S3.4).</summary>
     public string StreamQualityName { get; set; } = string.Empty;
 

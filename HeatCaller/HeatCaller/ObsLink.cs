@@ -665,10 +665,18 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
 
     private void SetStatus(Func<ObsStatus, ObsStatus> change)
     {
+        ObsStatus now;
+
         lock (_statusGate)
         {
-            Volatile.Write(ref _status, change(_status));
+            now = change(_status);
+            Volatile.Write(ref _status, now);
         }
+
+        // WHY (3 Dec 2026, stream reliability phase 0 lookback): the night it
+        // hung, nothing said when OBS started or stopped sending, or began
+        // reconnecting. Only those few facts are written, and only when one changes.
+        StreamJournal.Changed("obs", StreamJournal.ObsLine(now));
     }
 
     private readonly object _statusGate = new();

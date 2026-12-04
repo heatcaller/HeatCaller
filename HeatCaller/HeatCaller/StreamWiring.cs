@@ -187,6 +187,8 @@ internal static class StreamWiring
         PushKey,
         /// <summary>OBS is on another PC: show the key and stop there, so OBS isn't started before it has it.</summary>
         ShowKeyAndWait,
+        /// <summary>OBS on this laptop is streaming to another key: stop it, give it the club's key, start again (stream reliability phase 2).</summary>
+        RestartWithKey,
     }
 
     /// <summary>
@@ -197,11 +199,25 @@ internal static class StreamWiring
     /// once the key is shown, and the next Go live (key shown already for
     /// this stream) carries on.
     /// </summary>
-    internal static GoLiveObsStep GoLiveObsStepFor(bool obsStreaming, bool obsConnectedHere, bool keyAlreadyInObs, bool keyShownForThisStream)
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 2, finding F3):
+    /// with OBS already streaming, the key was never checked. OBS streaming
+    /// to an old stream, a key typed by hand or a stream from before a new
+    /// sign-in meant tonight's broadcast never got the picture, and Go live
+    /// waited on YouTube. When OBS on this laptop is streaming and its key
+    /// could be read (<paramref name="keyRead"/>) and isn't the club's, it is
+    /// restarted with the club's key.
+    /// </remarks>
+    internal static GoLiveObsStep GoLiveObsStepFor(bool obsStreaming, bool obsConnectedHere, bool keyAlreadyInObs, bool keyShownForThisStream, bool keyRead = false)
     {
-        if (obsStreaming || keyAlreadyInObs)
+        if (keyAlreadyInObs)
         {
             return GoLiveObsStep.Go;
+        }
+
+        if (obsStreaming)
+        {
+            return obsConnectedHere && keyRead ? GoLiveObsStep.RestartWithKey : GoLiveObsStep.Go;
         }
 
         if (obsConnectedHere)
@@ -1504,6 +1520,8 @@ internal static class StreamWiring
         OverlayAnswering,
         SoundAnswering,
         YouTubeShowsPicture,
+        /// <summary>Signed in: YouTube says the club's stream is getting the picture (stream reliability phase 1).</summary>
+        YouTubeGetsPicture,
         LinkPlayable,
         PhonesSeeIt,
     }
@@ -1525,7 +1543,42 @@ internal static class StreamWiring
         /// <summary>The video the relay's video/live answered (with the test token), null when not asked.</summary>
         public string? RelayLiveVideo { get; init; }
         public bool PublishingOn { get; init; }
+
+        /// <summary>Signed in with YouTube: the test asks YouTube about the club's stream instead of a tick and a video link.</summary>
+        public bool SignedIn { get; init; }
+
+        /// <summary>Signed in: YouTube is getting the picture (true), gave up waiting for it (false), or not known yet (null). See <see cref="YouTubeGetsPictureFrom"/>.</summary>
+        public bool? YouTubeGetsPicture { get; init; }
+
+        /// <summary>Signed in: why the club's stream couldn't be had or its key put in OBS, shown in place of the YouTube check.</summary>
+        public string? YouTubeRefused { get; init; }
     }
+
+    /// <summary>How long OBS may send before a signed-in test says YouTube isn't getting the picture.</summary>
+    internal static readonly TimeSpan YouTubeGetsPictureLimit = TimeSpan.FromSeconds(40);
+
+    /// <summary>
+    /// Whether YouTube is getting the picture, from its answer about the
+    /// club's stream (liveStreams streamStatus) and how long OBS has been
+    /// sending: true once it says "active"; false when OBS has sent for
+    /// <see cref="YouTubeGetsPictureLimit"/> and it still doesn't; else null.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 1; Asher: "I
+    /// can't get streaming working now"): a signed-in club's test could never
+    /// pass. It lets go of tonight's broadcast first, so no video is made and
+    /// no link comes, but two of its checks waited for one, and a third waited
+    /// for a box ticked by hand. YouTube itself says whether the club's stream
+    /// is getting the picture, with no broadcast and nothing public.
+    /// </remarks>
+    internal static bool? YouTubeGetsPictureFrom(string? streamStatus, TimeSpan? sendingFor) =>
+        string.Equals(streamStatus, "active", StringComparison.OrdinalIgnoreCase) ? true
+        : sendingFor is { } sent && sent >= YouTubeGetsPictureLimit ? false
+        : null;
+
+    /// <summary>The words when OBS sends but YouTube's stream isn't getting it.</summary>
+    internal const string YouTubeNotGettingWords =
+        "OBS is sending, but YouTube isn't getting the picture. In OBS, Settings > Stream should say YouTube with the club's key (Go live puts it in); a VPN can also stop it.";
 
     /// <summary>One line of Test the stream's results.</summary>
     internal sealed record TestLine(TestCheck Check, bool? Passed, string Words);
@@ -1564,6 +1617,24 @@ internal static class StreamWiring
                 : new(TestCheck.SoundAnswering, false, "The stream sound didn't answer. Check Stream sound is on and the phone pages server is running."));
         }
 
+        if (f.SignedIn)
+        {
+            // Phase 1: YouTube's own answer, and the club's pages only need
+            // to be on; Go live puts tonight's video on them.
+            lines.Add(f.YouTubeGetsPicture switch
+            {
+                true => new(TestCheck.YouTubeGetsPicture, true, "YouTube is getting the picture."),
+                false => new(TestCheck.YouTubeGetsPicture, false, f.YouTubeRefused ?? YouTubeNotGettingWords),
+                _ => new(TestCheck.YouTubeGetsPicture, null, f.ObsBytesGrowing ? "Asking YouTube whether it's getting the picture..." : "Waiting for OBS before asking YouTube..."),
+            });
+
+            lines.Add(f.PublishingOn
+                ? new(TestCheck.PhonesSeeIt, true, "Online publishing is on, so Go live puts the video on the club's pages.")
+                : new(TestCheck.PhonesSeeIt, false, "Online publishing is off, so no phone sees the video. Turn it on on the Club Website page."));
+
+            return lines;
+        }
+
         lines.Add(f.YouTubeConfirmed
             ? new(TestCheck.YouTubeShowsPicture, true, "YouTube Studio shows the picture.")
             : new(TestCheck.YouTubeShowsPicture, null, "Check YouTube Studio shows the picture, then tick the box below."));
@@ -1599,7 +1670,10 @@ internal static class StreamWiring
 
         if (lines.All(l => l.Passed == true))
         {
-            return (true, "Everything works, from the camera to drivers' phones.");
+            // Phase 1: a signed-in test goes as far as YouTube, not the phones.
+            return (true, lines.Any(l => l.Check == TestCheck.YouTubeGetsPicture)
+                ? "Everything works, from the camera to YouTube."
+                : "Everything works, from the camera to drivers' phones.");
         }
 
         var waiting = lines.First(l => l.Passed is null);

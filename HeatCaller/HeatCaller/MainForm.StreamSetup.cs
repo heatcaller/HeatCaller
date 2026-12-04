@@ -443,6 +443,8 @@ public sealed partial class MainForm
             StartObs = StartObsAndWaitAsync,
             Online = ct => NetCheck.AskAsync(NetHttp, ct),
             MeasureUpload = ct => UploadCheck.MeasureAsync((bytes, t) => UploadCheck.SendAsync(UploadHttp, bytes, t), ct),
+            // Stream reliability phase 4 (3 Dec 2026): said once when the stream goes through a VPN.
+            Vpn = VpnCheck.Now,
         }, new StreamScreen(this));
 
         // WHY (29 Nov 2026, Stream page overhaul, option H): the cards were
@@ -469,12 +471,16 @@ public sealed partial class MainForm
         // so it could start Go live on top of a Fix all (or the main Go
         // live) still running. One at a time with the main button now; it
         // still goes off while its own Go live runs.
+        // Phase 0 (3 Dec 2026): each press goes to the flight recorder first, by its own handler.
+        page.GoLiveButton.Click += (_, _) => StreamJournal.Note("Pressed: Go live (beside the main button).");
         page.GoLiveButton.Click += (_, _) => StreamRunMain(Flow.GoLiveAsync, page.GoLiveButton);
         // Bug hunt 29 #P4: the same Stop as the main button's (StreamStop), not the flow's alone.
+        page.StopButton.Click += (_, _) => StreamJournal.Note("Pressed: Stop.");
         page.StopButton.Click += (_, _) => StreamStop(page.StopButton);
         page.BeRightBackButton.Click += (_, _) =>
         {
             // Bug hunt 30 P3: held against a double-click, with the main button's (PressBeRightBack).
+            StreamJournal.Note("Pressed: Be right back.");
             PressBeRightBack();
             page.BeRightBackButton.Focus();
         };
@@ -482,7 +488,10 @@ public sealed partial class MainForm
         // only held itself, so it could be started on top of a Go live still
         // running (a test stream started in OBS while tonight's broadcast
         // was being made), and Go live on top of a test. One at a time now.
+        page.TestButton.Click += (_, _) => StreamJournal.Note("Pressed: Test the stream.");
         page.TestButton.Click += (_, _) => StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream);
+        // The guide's step 6 button (3 Dec 2026): the same run, held by the same button.
+        page.TestRequested += () => { StreamJournal.Note("Pressed: Test the stream (the guide's step 6)."); StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream); };
 
         // Print the notice is at the top of the page (1 Dec 2026, Asher); it was a button in the Sound row.
         page.PrintNoticeButton.Click += (_, _) => PrintStreamedNotice();
@@ -3271,7 +3280,8 @@ public sealed partial class MainForm
             return;
         }
 
-        await Flow.SetUpObsAsync(askFirst: true, token);
+        // Phase 3 (3 Dec 2026): the director's press may stop a stream that isn't tonight's.
+        await Flow.SetUpObsAsync(askFirst: true, token, mayStopStream: true);
     }
 
     /// <summary>
@@ -3538,21 +3548,38 @@ public sealed partial class MainForm
     /// </summary>
     private sealed class StreamScreen(MainForm form) : IStreamNightScreen
     {
-        public void SayLive(string words) => form.ShowLiveWords(words);
+        // Phase 0 (3 Dec 2026, plans/stream-reliability-plan.md): what the
+        // page says, each step it shows, every box and question, into the
+        // session log - what the director saw, in order, for afterwards.
+        public void SayLive(string words)
+        {
+            StreamJournal.Changed("going live card", "Going live card: " + words);
+            form.ShowLiveWords(words);
+        }
 
-        public void SayObs(string words) => form._obsSays.Text = words;
+        public void SayObs(string words)
+        {
+            StreamJournal.Changed("obs card", "OBS card: " + words);
+            form._obsSays.Text = words;
+        }
 
         public void ShowCameras(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked) => form.FillCameraBox(cameras, picked);
 
         public void ShowUpload(double mbps) => form.ShowMeasuredUpload(mbps);
 
         // On the window's thread, in order, as SayLive is (plans/stream-wait-motion-plan.md).
-        public void RunStep(StreamRun.Report report) => form._streamPage?.RunReport(report);
+        public void RunStep(StreamRun.Report report)
+        {
+            StreamJournal.Changed("step", StreamJournal.StepLine(report));
+            form._streamPage?.RunReport(report);
+        }
 
         public void RunPlan(IReadOnlyList<StreamRun.Id> plan) => form._streamPage?.RunPlan(plan);
 
         public void Tell(string words, string title)
         {
+            StreamJournal.Note($"Box \"{title}\": {words}");
+
             if (form.InvokeRequired)
             {
                 form.BeginInvoke(() => AppDialog.Show(form, words, title));
@@ -3562,10 +3589,18 @@ public sealed partial class MainForm
             AppDialog.Show(form, words, title);
         }
 
-        public void SayYouTube(string words) => SetText(form._ytSays, words);
+        public void SayYouTube(string words)
+        {
+            StreamJournal.Changed("youtube card", "YouTube card: " + words);
+            SetText(form._ytSays, words);
+        }
 
-        public bool Confirm(string question, string title) =>
-            AppDialog.Show(form, question, title, MessageBoxButtons.YesNo) == DialogResult.Yes;
+        public bool Confirm(string question, string title)
+        {
+            var yes = AppDialog.Show(form, question, title, MessageBoxButtons.YesNo) == DialogResult.Yes;
+            StreamJournal.Note($"Asked \"{title}\": {question} - {(yes ? "Yes" : "No")}.");
+            return yes;
+        }
 
         public (string Server, string Key)? AskForClubStreamKey()
         {
@@ -3636,6 +3671,9 @@ public sealed partial class MainForm
 
             form._testYouTubeShows.Visible = on;
         }
+
+        // Phase 1 (3 Dec 2026): signed in, YouTube itself says whether it gets the picture, so there's no box to tick.
+        public void ShowStudioTick(bool on) => form._testYouTubeShows.Visible = on;
 
         public bool YouTubeStudioShowsPicture => form._testYouTubeShows.Checked;
 
