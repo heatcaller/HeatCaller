@@ -97,6 +97,29 @@ public sealed class StreamSetupHeaderAsideTests
         });
     }
 
+    // WHY (3 Dec 2026, stream reliability final lookback): with every header
+    // button stepped aside, the empty row still showed, squeezed to no height
+    // (LayoutTests.EveryPageFitsAtEverySize). It hides with nothing in it.
+    [Fact]
+    public void Final_lookback_the_empty_header_row_hides_during_setup()
+    {
+        Assert.False(StreamPageControl.HeaderButtonsShown(new[] { false, false, false }));
+        Assert.True(StreamPageControl.HeaderButtonsShown(new[] { false, true }));
+
+        OnPage(page => Assert.False(page.HeaderButtonsLook), now => new StreamChain.Input { NowUtc = now }, () => new StreamPageControl.PageFacts());
+    }
+
+    [Fact]
+    public void Final_lookback_the_header_row_is_back_once_set_up()
+    {
+        OnPage(page => Assert.True(page.HeaderButtonsLook), Ready, () => new StreamPageControl.PageFacts
+        {
+            SavedSteps = StreamPageLayout.AllSteps.Select(s => s.ToString()).ToList(),
+            YouTubeChosen = true,
+            Tested = true,
+        });
+    }
+
     private static StreamChain.Input Ready(DateTime now) => new()
     {
         NowUtc = now,

@@ -98,11 +98,13 @@ internal static class StreamJournal
         : $"({key[..4]}…, {key.Length})";
 
     /// <summary>What YouTube said about a broadcast, in one line.</summary>
+    // WHY (3 Dec 2026, stream reliability final lookback): the times were HH:mm:ss
+    // with no date, which a log read the next day can't place. The whole UTC time now.
     public static string BroadcastLine(YouTubeBroadcast b) =>
         $"YouTube broadcast {b.Id}: {Or(b.LifeCycleStatus, "no status")}, {Or(b.PrivacyStatus, "no privacy")}, "
         + (b.BoundStreamId.Length > 0 ? $"bound to stream {b.BoundStreamId}" : "bound to no stream")
-        + (b.ActualStartUtc is { } s ? $", live since {s:HH:mm:ss}Z" : string.Empty)
-        + (b.ActualEndUtc is { } e ? $", ended {e:HH:mm:ss}Z" : string.Empty)
+        + (b.ActualStartUtc is { } s ? ", live since " + s.ToString("u", System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
+        + (b.ActualEndUtc is { } e ? ", ended " + e.ToString("u", System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
         + ".";
 
     /// <summary>What YouTube said about a stream, in one line (its key masked).</summary>

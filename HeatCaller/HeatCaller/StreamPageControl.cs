@@ -100,6 +100,14 @@ internal sealed class StreamPageControl : UserControl
     private readonly Label _flaky = new() { AutoSize = true, UseMnemonic = false };
     private readonly ButtonBar _guideButtons = new();
 
+    /// <summary>
+    /// The header's buttons. WHY (3 Dec 2026, stream reliability final lookback):
+    /// during setup the header's buttons all step aside, and the row was left
+    /// showing with nothing in it - an empty strip squeezed to no height
+    /// (LayoutTests). It hides when none of its buttons shows.
+    /// </summary>
+    private readonly ButtonBar _headerButtons = new();
+
     // The rows.
     private readonly Dictionary<StreamPageLayout.Row, StreamRow> _rows = new();
 
@@ -430,7 +438,7 @@ internal sealed class StreamPageControl : UserControl
         _going.AutoSize = true;
         AppTheme.StyleButton(_stopTrying, AppTheme.ButtonKind.Secondary);
         _stopTrying.Click += (_, _) => OnStopTrying();
-        _page.Add(new ButtonBar().With(_main, _going, _stopTrying, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
+        _page.Add(_headerButtons.With(_main, _going, _stopTrying, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
 
         // Under the header, always: the patience line, the lights, Show each part, and the line's words.
         _page.Add(_line, gapBelow: UiLayout.HintGap);
@@ -1411,6 +1419,8 @@ internal sealed class StreamPageControl : UserControl
         Show(_noticeBar, !StudioShown && input.VideoOn && !live);
         Show(_guide, !StudioShown && _guideVisible);
         Show(_top, !StudioShown);
+        Show(_headerButtons, HeaderButtonsShown(new Control[] { _main, _going, _stopTrying, GoLiveButton, TestButton, BeRightBackButton, StopButton }
+            .Select(c => _next.TryGetValue(c, out var on) ? on : _shownNow.TryGetValue(c, out var was) && was)));
         ApplyShows();
         ResumeLayout();
     }
@@ -1430,6 +1440,12 @@ internal sealed class StreamPageControl : UserControl
     private readonly Dictionary<Control, bool> _shownNow = new();
 
     private void Show(Control c, bool on) => _next[c] = on;
+
+    /// <summary>The header's row shows only when one of its buttons does (the tests).</summary>
+    internal static bool HeaderButtonsShown(IEnumerable<bool> buttonsShown) => buttonsShown.Any(on => on);
+
+    /// <summary>Whether the header's row of buttons shows (the tests).</summary>
+    internal bool HeaderButtonsLook => _shownNow.TryGetValue(_headerButtons, out var on) && on;
 
     private void ApplyShows()
     {

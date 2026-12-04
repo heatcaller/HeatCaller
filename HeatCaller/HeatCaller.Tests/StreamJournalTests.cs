@@ -84,6 +84,18 @@ public sealed class StreamJournalTests
         }
     }
 
+    // WHY (3 Dec 2026, stream reliability final lookback): the times were
+    // written HH:mm:ss with no date, which the no-fixed-clock rule refuses. A
+    // log read the next day needs the date too: the whole UTC time, marked Z.
+    [Fact]
+    public void A_broadcasts_times_carry_the_date_and_say_UTC()
+    {
+        var start = new DateTime(2026, 12, 3, 23, 15, 4, DateTimeKind.Utc);
+        var line = StreamJournal.BroadcastLine(new YouTubeBroadcast("b1", "Club night", "complete", "unlisted", null, start, start.AddHours(3), "s1"));
+        Assert.Contains("live since 2026-12-03 23:15:04Z", line, StringComparison.Ordinal);
+        Assert.Contains("ended 2026-12-04 02:15:04Z", line, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_finished_broadcast_never_seen_is_not_written_but_one_seen_ending_is()
     {
