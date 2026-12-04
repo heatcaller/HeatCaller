@@ -265,6 +265,21 @@ async function checkConfig(path: string | undefined): Promise<number> {
   }
 }
 
+/**
+ * Exits once everything written to standard output and error has gone.
+ *
+ * Through fly ssh console standard output is a pipe, and once the pipe's
+ * buffer (about 64 KB) is full Node keeps the rest in memory and writes it
+ * later - process.exit throws that away. An admin-snapshot with the usage
+ * log in it is megabytes, so the admin app got the first 64 KB and could
+ * not read it (24 Nov 2026). A write's callback runs after every write
+ * before it, so waiting on an empty one waits for all of them.
+ */
+function exitWhenWritten(code: number): void {
+  process.exitCode = code;
+  process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
+}
+
 const [command, ...args] = process.argv.slice(2);
 
 if (command === "mint") {
@@ -279,10 +294,10 @@ if (command === "mint") {
   // - see voiceadmin.ts and voice-usage.cmd. Not a server: no privileges
   // dropped, nothing listened on.
   voiceAdmin(command as AdminCommand, args).then(
-    (code) => process.exit(code),
+    (code) => exitWhenWritten(code),
     (error: unknown) => {
       console.error(`[relay] ${error instanceof Error ? error.message : String(error)}`);
-      process.exit(1);
+      exitWhenWritten(1);
     },
   );
 } else if (command !== undefined) {
