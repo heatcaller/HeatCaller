@@ -70,12 +70,12 @@ public sealed partial class AnnouncerControl
         RefreshHands();
     }
 
-    /// <summary>You Take It, or I'm Back. I'm Back stops HeatCaller at once and says nothing.</summary>
+    /// <summary>You Take It, or I'm Back. I'm Back stops HeatCaller at the end of the word it is on, and says nothing.</summary>
     internal void PressYouTakeIt()
     {
         if (_hands.PressYouTakeIt() == HandsCut.Everything && BoothHands.MayCutTheSpeakers(_race.State))
         {
-            _announcer.SilenceForTheBooth("I'm back");
+            _announcer.SilenceForTheBooth("I'm back", atAWord: true);
         }
 
         if (_hands.TakenOver)

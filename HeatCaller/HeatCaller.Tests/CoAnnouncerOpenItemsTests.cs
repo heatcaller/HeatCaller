@@ -242,8 +242,167 @@ public class CoAnnouncerOpenItemsTests
         var hands = AppSource("AnnouncerControl.Hands.cs");
 
         Assert.Contains("_announcer.SilenceForTheBooth(\"Quiet\");", hands);
-        Assert.Contains("_announcer.SilenceForTheBooth(\"I'm back\");", hands);
+        Assert.Contains("_announcer.SilenceForTheBooth(\"I'm back\", atAWord: true);", hands);
         Assert.DoesNotContain("_announcer.SilenceNow(", hands);
+    }
+
+    // ---- Step 4: I'm Back at the end of a word -------------------------------
+
+    private const int Rate = 48_000;
+
+    /// <summary>Mono sound: a loud tone for each "word" in seconds, a quiet gap for each negative length.</summary>
+    private static float[] Speech(params double[] pieces)
+    {
+        var samples = new List<float>();
+
+        foreach (var piece in pieces)
+        {
+            var n = (int)(Rate * Math.Abs(piece));
+
+            for (var i = 0; i < n; i++)
+            {
+                samples.Add(piece > 0 ? 0.5f * (float)Math.Sin(2 * Math.PI * 220 * i / Rate) : 0.001f);
+            }
+        }
+
+        return samples.ToArray();
+    }
+
+    /// <summary>Feeds a sound through in 10 ms buffers, as the mixer would, and says how many samples were played.</summary>
+    private static int Played(WordEnd end, float[] sound, int channels = 1)
+    {
+        var played = 0;
+        var chunk = Rate / 100 * channels;
+
+        for (var at = 0; at < sound.Length && !end.Done; at += chunk)
+        {
+            var count = Math.Min(chunk, sound.Length - at);
+            var kept = end.Shape(sound, at, count);
+            played += kept;
+
+            if (kept < count)
+            {
+                break;
+            }
+        }
+
+        return played;
+    }
+
+    [Fact]
+    public void Im_Back_plays_on_to_the_gap_after_the_word_then_fades()
+    {
+        // 150 ms of the word left, a 100 ms gap, then the next word.
+        var sound = Speech(0.15, -0.1, 0.5);
+        var end = new WordEnd(Rate, 1);
+
+        var played = Played(end, sound);
+
+        Assert.True(end.Done);
+        var gapAt = (int)(Rate * 0.15);
+        var fade = (int)(Rate * WordEnd.FadeLength.TotalSeconds);
+        Assert.InRange(played, gapAt, gapAt + Rate / 100 + fade);
+
+        // Nothing of the next word is heard.
+        Assert.True(WordEnd.Level(sound, gapAt + Rate / 50, Rate / 100) < WordEnd.Silence);
+    }
+
+    [Fact]
+    public void Im_Back_in_a_gap_fades_at_once()
+    {
+        var sound = Speech(-0.2, 0.5);
+        var end = new WordEnd(Rate, 1);
+
+        var played = Played(end, sound);
+
+        Assert.True(end.Done);
+        Assert.True(played <= Rate / 100 + (int)(Rate * WordEnd.FadeLength.TotalSeconds));
+    }
+
+    [Fact]
+    public void A_word_with_no_gap_still_ends_by_the_longest_wait()
+    {
+        var sound = Speech(2.0);
+        var end = new WordEnd(Rate, 1);
+
+        var played = Played(end, sound);
+
+        Assert.True(end.Done);
+        Assert.True(played <= (int)(Rate * (WordEnd.MostWait.TotalSeconds + WordEnd.FadeLength.TotalSeconds)) + Rate / 100);
+    }
+
+    [Fact]
+    public void The_fade_has_no_click_each_sample_is_no_louder_than_the_one_before_it_would_be()
+    {
+        var sound = Speech(2.0);
+        var copy = (float[])sound.Clone();
+        var end = new WordEnd(Rate, 1);
+
+        var played = Played(end, sound);
+        var fadeFrom = played - (int)(Rate * WordEnd.FadeLength.TotalSeconds);
+
+        // Through the fade, the gain only falls.
+        var lastGain = 1.0;
+        for (var i = fadeFrom; i < played; i++)
+        {
+            if (Math.Abs(copy[i]) > 0.05)
+            {
+                var gain = sound[i] / copy[i];
+                Assert.True(gain <= lastGain + 1e-4);
+                lastGain = gain;
+            }
+        }
+
+        Assert.True(lastGain < 0.2);
+    }
+
+    [Fact]
+    public void Stereo_is_shaped_frame_by_frame()
+    {
+        var mono = Speech(0.15, -0.1, 0.5);
+        var stereo = mono.SelectMany(s => new[] { s, s }).ToArray();
+        var end = new WordEnd(Rate, 2);
+
+        var played = Played(end, stereo, channels: 2);
+
+        Assert.True(end.Done);
+        Assert.Equal(0, played % 2);
+        Assert.InRange(played / 2, (int)(Rate * 0.15), (int)(Rate * 0.15) + Rate / 100 + (int)(Rate * WordEnd.FadeLength.TotalSeconds));
+    }
+
+    private sealed class Samples(float[] sound) : NAudio.Wave.ISampleProvider
+    {
+        private int _at;
+
+        public NAudio.Wave.WaveFormat WaveFormat { get; } = NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(Rate, 1);
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            var n = Math.Min(count, sound.Length - _at);
+            Array.Copy(sound, _at, buffer, offset, n);
+            _at += n;
+            return n;
+        }
+    }
+
+    [Fact]
+    public void A_voice_clip_asked_to_end_at_a_word_finishes_by_itself()
+    {
+        var clip = new AudioBus.Clip(new Samples(Speech(0.15, -0.1, 3.0)), voice: true, offAir: false);
+        var buffer = new float[Rate / 100];
+
+        Assert.Equal(buffer.Length, clip.Read(buffer, 0, buffer.Length));
+        clip.EndAtAWord();
+
+        var reads = 0;
+        while (clip.Read(buffer, 0, buffer.Length) == buffer.Length && reads < 1000)
+        {
+            reads++;
+        }
+
+        Assert.True(clip.Task.IsCompleted);
+        Assert.InRange(reads, 10, 20);
+        Assert.Equal(0, clip.Read(buffer, 0, buffer.Length));
     }
 
     /// <summary>A file of the app's source, found from the repo root (the folder with check.cmd).</summary>

@@ -19,7 +19,7 @@ internal enum HandsCut
 /// pressure an announcer finds three controls, not seven. For a protest, an
 /// injury or a parent at the stand, one press has to stop HeatCaller and keep
 /// it stopped; for stepping away, one press hands it the race and one takes
-/// it back, cutting it off at once so it never finishes a sentence over the
+/// it back, cutting it off at the end of its word so it never finishes a sentence over the
 /// human. The human does the re-entry; HeatCaller says nothing on "I'm back".
 /// </remarks>
 internal sealed class BoothHands
@@ -62,7 +62,7 @@ internal sealed class BoothHands
 
     /// <summary>
     /// You Take It hands HeatCaller the race; I'm Back takes it back and
-    /// stops it at once. Handing over also lifts Quiet: the human asked it
+    /// stops it at the end of its word. Handing over also lifts Quiet: the human asked it
     /// to talk.
     /// </summary>
     public HandsCut PressYouTakeIt()

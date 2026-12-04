@@ -363,8 +363,12 @@ public sealed partial class AnnouncementService
     /// which also cut a red flag being called, and the drivers lost the
     /// instruction. The countdown was already spared (BoothHands.MayCutTheSpeakers).
     /// </remarks>
-    public void SilenceForTheBooth(string why) =>
-        CutEverything(why, alsoFlagCalls: true, spareTheRaceControlCall: RaceControlCallUnderway);
+    /// <param name="atAWord">
+    /// I'm Back: the line being said ends at the end of the word it is on,
+    /// not mid-word (plan section 8) - see <see cref="WordEnd"/>.
+    /// </param>
+    public void SilenceForTheBooth(string why, bool atAWord = false) =>
+        CutEverything(why, alsoFlagCalls: true, spareTheRaceControlCall: RaceControlCallUnderway, endTheLineAtAWord: atAWord);
 
     /// <summary>
     /// True while a race-control call (a flag, the start, the finish, time's
@@ -406,7 +410,12 @@ public sealed partial class AnnouncementService
     /// underway (<see cref="SilenceForTheBooth"/>): it keeps its generation,
     /// and the speaker and the sound playing are left alone.
     /// </param>
-    private void CutEverything(string why, bool alsoFlagCalls, bool spareTheRaceControlCall = false)
+    /// <param name="endTheLineAtAWord">
+    /// The voice line playing is left to end at its next word (I'm Back),
+    /// rather than cut at once. With no voice line in the speakers yet, the
+    /// line about to play is cut as before.
+    /// </param>
+    private void CutEverything(string why, bool alsoFlagCalls, bool spareTheRaceControlCall = false, bool endTheLineAtAWord = false)
     {
         int clearedVoice;
         int abandonedWriting;
@@ -494,7 +503,8 @@ public sealed partial class AnnouncementService
         // is no longer the race. See HeldOver.
         ForgetTheHeldOverCall(count: true);
 
-        var wasSpeaking = !spareTheRaceControlCall && StopCurrentPlayback();
+        var wasSpeaking = !spareTheRaceControlCall
+            && ((endTheLineAtAWord && AudioBus.EndVoiceAtAWord() > 0) || StopCurrentPlayback());
         var cutSound = !spareTheRaceControlCall && StopPlayingSound();
 
         // AND THE SPONSOR'S PICTURE COMES OFF THE CROWD SCREEN (13 Oct

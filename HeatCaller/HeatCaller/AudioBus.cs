@@ -252,6 +252,29 @@ internal static class AudioBus
         await Start(mixer, clip, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Ends every voice line playing at the end of the word it is on,
+    /// rather than at once (3 Dec 2026, co-announcer plan phase 5: I'm Back).
+    /// Each fades out by itself within <see cref="WordEnd.MostWait"/>.
+    /// </summary>
+    /// <returns>How many voice lines were asked to end.</returns>
+    public static int EndVoiceAtAWord()
+    {
+        Clip[] voices;
+
+        lock (Gate)
+        {
+            voices = Playing.Where(c => c.IsVoice).ToArray();
+        }
+
+        foreach (var clip in voices)
+        {
+            clip.EndAtAWord();
+        }
+
+        return voices.Length;
+    }
+
     /// <summary>Hands a clip, already in <see cref="Playing"/>, to the running mixer.</summary>
     private static Task Start(MixingSampleProvider mixer, Clip clip, CancellationToken cancellationToken)
     {
@@ -889,6 +912,15 @@ internal static class AudioBus
 
         private volatile bool _finished;
 
+        /// <summary>Set by <see cref="EndAtAWord"/>: the line plays to the end of its word, then fades out.</summary>
+        private volatile WordEnd? _wordEnd;
+
+        /// <summary>True for the announcer's voice (the VOICE meter's sub-mix).</summary>
+        public bool IsVoice => _voice;
+
+        /// <summary>Ends this clip at the end of the word it is on - see <see cref="WordEnd"/>.</summary>
+        public void EndAtAWord() => _wordEnd ??= new WordEnd(WaveFormat.SampleRate, WaveFormat.Channels);
+
         public Clip(ISampleProvider source, bool voice, bool offAir, bool streamOff = false, bool onStream = false)
         {
             _source = source;
@@ -922,6 +954,20 @@ internal static class AudioBus
                 // down - it drops out of the mix and reports why.
                 Finish(ex);
                 return 0;
+            }
+
+            // Asked to end at a word (I'm Back, 3 Dec 2026): played on to the
+            // gap after the word, faded, then cut short - see WordEnd.
+            if (_wordEnd is { } wordEnd)
+            {
+                read = wordEnd.Shape(buffer, offset, read);
+
+                if (wordEnd.Done && read == count)
+                {
+                    Tapped.Heard(_voice, _offAir, _streamOff, buffer, offset, read);
+                    Finish(null);
+                    return read;
+                }
             }
 
             // Onto its level meter's sub-mix (Tapped.Heard).
