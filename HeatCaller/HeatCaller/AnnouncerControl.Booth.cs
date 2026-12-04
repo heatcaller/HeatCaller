@@ -203,10 +203,16 @@ public sealed partial class AnnouncerControl
         {
             case HumanRole.Nudges:
             case HumanRole.SpotterOnly:
-                var order = field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
-                    i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
-                _booth.CheckSlips(field.Select((s, i) => new HeardCar(s.TransponderId, NameFor(s.TransponderId), i + 1, s.Laps)).ToList(), nowUtc);
-                var candidates = _booth.Candidates(order, NameFor, _history.All, RaceDone(leaderLaps), nowUtc);
+                var order = BoothOrder(field);
+
+                // A slip is a place the human said that the order doesn't
+                // back, so there is none to catch where places don't count.
+                if (PlacesCount)
+                {
+                    _booth.CheckSlips(field.Select((s, i) => new HeardCar(s.TransponderId, NameFor(s.TransponderId), i + 1, s.Laps)).ToList(), nowUtc);
+                }
+
+                var candidates = _booth.Candidates(order, NameFor, _history.All, RaceDone(leaderLaps), nowUtc, PlacesCount);
                 nudge = _booth.Pick(candidates, _booth.Context(nowUtc, role.Human, JuniorIn(drivers)));
                 break;
 
@@ -260,6 +266,24 @@ public sealed partial class AnnouncerControl
         {
             MaybeTalkToTheRoom(role, field, nowUtc, timeLeft);
         }
+    }
+
+    /// <summary>
+    /// Whether places and gaps mean anything in the session on track: not
+    /// in practice, not in a qualifier (<see cref="BoothRoles.PlacesCount"/>).
+    /// </summary>
+    private bool PlacesCount => BoothRoles.PlacesCount(_race.IsPracticeMode, _race.StartType == RaceStartType.Qualifier);
+
+    /// <summary>
+    /// The running order as the booth reads it. Where places don't count,
+    /// no gaps are given, so no fight or gap line can be made from them
+    /// (3 Dec 2026, co-announcer plan phase 5).
+    /// </summary>
+    private IReadOnlyList<BoothCar> BoothOrder(IReadOnlyList<RacerStanding> field)
+    {
+        var placesCount = PlacesCount;
+        return field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
+            placesCount && i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
     }
 
     /// <summary>The drivers the brief or the after-the-flag card is about.</summary>
@@ -447,8 +471,7 @@ public sealed partial class AnnouncerControl
         }
         else
         {
-            var order = field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
-                i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
+            var order = BoothOrder(field);
             (string, long)? fastest = _race.RaceFastestLapMs > 0 && !string.IsNullOrWhiteSpace(_race.RaceFastestLapTransponder)
                                       && !Ghosts.IsGhost(_race.RaceFastestLapTransponder)
                 ? (_race.RaceFastestLapTransponder, _race.RaceFastestLapMs)

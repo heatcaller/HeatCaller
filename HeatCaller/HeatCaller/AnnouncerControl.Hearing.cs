@@ -176,7 +176,7 @@ public sealed partial class AnnouncerControl
             .ToList();
         var finished = _race.State == RaceState.Finished || (_race.State == RaceState.Racing && _race.Flag == FlagState.Checkered);
 
-        if (_booth.HumanSaid(words, field, finished, DateTime.UtcNow))
+        if (_booth.HumanSaid(words, field, finished, DateTime.UtcNow, PlacesCount))
         {
             RefreshBooth();
         }

@@ -148,8 +148,7 @@ public sealed partial class AnnouncerControl
         }
 
         var field = RacingField(_race.GetOrderedStandings());
-        var order = field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
-            i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
+        var order = BoothOrder(field);
         (string, long)? fastest = _race.RaceFastestLapMs > 0 && !string.IsNullOrWhiteSpace(_race.RaceFastestLapTransponder)
                                   && !Ghosts.IsGhost(_race.RaceFastestLapTransponder)
             ? (_race.RaceFastestLapTransponder, _race.RaceFastestLapMs)

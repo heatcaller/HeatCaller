@@ -139,8 +139,12 @@ internal sealed class BoothLive
     /// <param name="field">The race's cars, each with the name the room hears and its place now.</param>
     /// <param name="finished">The leader has crossed the line.</param>
     /// <param name="nowUtc">Now.</param>
+    /// <param name="placesCount">
+    /// False in practice and qualifying: the order isn't the board's, so no
+    /// slip is caught and the winner isn't heard from it (3 Dec 2026, phase 5).
+    /// </param>
     /// <returns>True when the card showing was covered and taken away.</returns>
-    public bool HumanSaid(string? words, IReadOnlyList<HeardCar> field, bool finished, DateTime nowUtc)
+    public bool HumanSaid(string? words, IReadOnlyList<HeardCar> field, bool finished, DateTime nowUtc, bool placesCount = true)
     {
         if (string.IsNullOrWhiteSpace(words))
         {
@@ -149,12 +153,12 @@ internal sealed class BoothLive
 
         Heard(words, field.Select(c => (c.Transponder, c.Name)));
 
-        if (finished && HeardWords.NamesWinner(words, field.FirstOrDefault(c => c.Place == 1)))
+        if (placesCount && finished && HeardWords.NamesWinner(words, field.FirstOrDefault(c => c.Place == 1)))
         {
             _winnerHeard = true;
         }
 
-        if (!finished)
+        if (!finished && placesCount)
         {
             // Held until the car crosses the line again (CheckSlips): the
             // human calls a pass when they see it, the order only when the
@@ -253,14 +257,33 @@ internal sealed class BoothLive
     /// <param name="races">The saved races, for head-to-heads.</param>
     /// <param name="raceDone">How far through the race is, 0 to 1.</param>
     /// <param name="nowUtc">Now.</param>
+    /// <param name="placesCount">
+    /// False in practice and qualifying (<see cref="BoothRoles.PlacesCount"/>):
+    /// only the name guarantee is offered, with no place in it.
+    /// </param>
     public IReadOnlyList<Nudge> Candidates(
         IReadOnlyList<BoothCar> order,
         Func<string, string> nameOf,
         IReadOnlyList<SessionRecord> races,
         double raceDone,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        bool placesCount = true)
     {
         _recent.RemoveAll(n => n.IsStale(nowUtc));
+
+        // WHY (3 Dec 2026, co-announcer plan phase 5): in practice and
+        // qualifying the order here isn't the board's, so nothing that rests
+        // on a place or a gap is offered. A driver nobody has named still is.
+        if (!placesCount)
+        {
+            _recent.Clear();
+            return NudgeRules.NameGuaranteeDue(raceDone)
+                ? NudgeRules.NotNamedYet(order.Select(c => c.Transponder), _namesSaid)
+                    .Select(t => new Nudge(NudgeKind.NeverNamed, $"named:{_generation}:{t}", nameOf(t),
+                        NudgeRules.NotNamedShort(null), $"{nameOf(t)}, out on track.", nowUtc, NeverNamedShelf))
+                    .ToList()
+                : Array.Empty<Nudge>();
+        }
 
         // WHY (2 Dec 2026, replay harness): an "up to 3rd" card stayed up for
         // its whole shelf life after the car dropped back to 4th, and "ahead

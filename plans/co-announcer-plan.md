@@ -421,7 +421,7 @@ Under pressure an announcer can find three buttons, not seven. So the controls a
 | 3. Cost | Approved. |
 | 4. Name | The co-announcer is **HeatCaller**: it is introduced as "HeatCaller", and "HeatCaller" is the throw word. No personality beyond that (section 17), and a club can still pick another throw word. |
 
-The beta-terms line (2, last point) is still owed before any club runs the mic.
+The beta-terms line (2, last point) is in the 2.0 preview's terms (`Terms.cs`: revision 1 adds the co-announcer's microphone, 2 how a driver's name is said, 3 chatting between races). Counsel has not read them yet.
 
 The questions as first written, kept for the record:
 
@@ -507,7 +507,24 @@ Before ask-by-voice is built (phase 0b), run one race night with a person at a s
 
 **Phases 2c and 4 status (3 Dec 2026).** Phase 2c (Silero and Whisper on this PC) is on `next` as #445; its full suite passed with 13,612 tests. Phase 4 (Chat between races, the three between-race lookups, follow-ups with the earlier question, the earpiece that can be stopped) was built on `claude/2.0-chat`. Each phase had a fresh review of its plan and of its build.
 
-Phase 4's build review found that the card's mic, earpiece, hearing, **Hold to ask** and **Chat** rows had never shown in the real app. They were built in the constructor, before MainForm handed the mic and earpiece in. Those rows are now built at the card's first refresh, but nobody has seen them on screen yet. Also not proven: a real headset, Whisper's time per turn on a club PC, and the 6 s target for a chat answer. The ElevenLabs Agent and pronunciation dictionaries were not built (see the phase 4 plan below).
+Phase 4's build review found that the card's mic, earpiece, hearing, **Hold to ask** and **Chat** rows had never shown in the real app. They were built in the constructor, before MainForm handed the mic and earpiece in. Those rows are now built at the card's first refresh, but nobody has seen them on screen yet. Also not proven: a real headset, Whisper's time per turn on a club PC, and the 6 s target for a chat answer. The ElevenLabs Agent and pronunciation dictionaries were not built (see the phase 4 plan below). Phase 4 was merged into `next` as #446.
+
+**Phase 5: the open items** (3 Dec 2026, Asher: "it's time to build the 2.0 plan using the build it skill"). Phases 1 to 4 are built. What's left is the "still open" lists from their lookbacks. An item is built here only where sections 1 to 12 already say what is right; where it would need a choice, it is held. Built on `claude/2.0-open-items`, one step at a time:
+
+1. **Practice and qualifying.** The booth takes places from the timing engine's order (laps, then time), but in practice and qualifying the board ranks by best lap. So "up to 3rd", "ahead of Tom", "holding 2nd", the lead gap, the fight lines, Correction, the closing laps and the winner framing could all contradict the board. Rule 1 (never a wrong fact) settles it: in a best-lap session the booth says and shows nothing that rests on places or gaps. Names, firsts and PBs still work.
+2. **After the flag from the last car in.** The 45 seconds ran from the checkered, so stragglers (up to the 60 s grace) used them up silently. They now run from the race reaching Finished, which is when every car has taken the flag (section 4: framing "once the winner is named", and the field is in).
+3. **Quiet spares flag calls.** Section 8: Quiet stops the line that's playing and empties *the co-announcer's* queue. It used the full stop, which also cut a flag call being said. Now it spares flag calls as it spares the countdown.
+4. **I'm Back at the end of a word.** Section 8: "stops the co-announcer at the end of the word it's on". It cut at once. Now the playing line runs on to the next dip in its sound (the gap after a word), at most a short time, then fades in a few milliseconds.
+5. **Lines made ahead, in the co-host's voice during a hand-over.** During **You Take It** the race call is voiced by the co-announcer (section 8), and queued calls already render again in its voice. But lines made ahead and played as they are (the winner's call, the primed flag lines, lines offered ready-made) stayed in the announcer's voice. They are now made in the voice that will say them.
+6. **The night, counted and asked about** (section 12). The booth keeps tonight's counts: room lines, lines said in the silent phases, lines started over the human, corrections, hand-overs, and **Say it**, **Not now** and fades per card kind. The card shows the ones a human should see. After the night's last race, the Announcer window asks the three questions (did it help, did it get in the way, what was missing), and the asking after a night run mostly on **You Take It** whether the club needs help finding someone for the mic. Answers and counts are kept on this PC in the night's booth record.
+7. The user guide and the release notes.
+
+Held, and why:
+- **Held for Asher: name marks per voice.** A name checked by ear in the announcer's voice counts as checked for HeatCaller's lines, which are in the co-host's voice. Checking in both voices doubles the desk's work before a night. His call.
+- **Held for Asher: sending the after-night answers to him.** Section 12 says he reads them each week of the beta. Sending anything off the PC is a terms and privacy change; they are kept on the PC until he decides how they travel.
+- **Held for Asher: phases 0 and 0b**, every spike and section 12's targets. They need a race night, a headset and live keys.
+- **Held for later: Not Now weights per PC**, and `WordsPerSecond` on the cloud voice (it needs paid renders).
+- **Not part of this branch:** merging `main` into `next` (section 19). `main` is 21 commits ahead, all streaming. It is its own pull request into `next`.
 
 **Phase 1, in the order it is built** (2 Dec 2026, Asher: "start phase 1"). Each step is its own pull request into `next`, with its tests:
 
