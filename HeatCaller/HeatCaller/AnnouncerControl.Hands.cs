@@ -80,6 +80,10 @@ public sealed partial class AnnouncerControl
 
         if (_hands.TakenOver)
         {
+            // Counted for tonight (plan section 12, 3 Dec 2026, phase 5).
+            _booth.Tonight.HandOvers++;
+            SaveBoothNight();
+
             EndChat(ChatRules.EndedYouTakeIt);
         }
 

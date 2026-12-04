@@ -474,6 +474,209 @@ public class CoAnnouncerOpenItemsTests
         Assert.Contains("_winnerCallsMadeHandedOver[transponder] = handedOver;", winner);
     }
 
+    // ---- Step 6: the night, counted and asked about ---------------------------
+
+    [Fact]
+    public void Before_HeatCaller_has_done_anything_there_is_no_line_about_tonight() =>
+        Assert.Equal(string.Empty, new BoothNight().Summary());
+
+    [Fact]
+    public void The_line_about_tonight_says_room_lines_corrections_and_hand_overs()
+    {
+        var night = new BoothNight { HandOvers = 2, Corrections = 1 };
+        night.RoomLine(silentPhase: false, announcerTalking: false);
+        night.RoomLine(silentPhase: false, announcerTalking: false);
+        BoothNight.Add(night.SaidIt, BoothNight.BriefLine);
+
+        Assert.Equal("Tonight: 2 lines to the room, 1 correction, handed over 2 times, 1 said from the card.", night.Summary());
+    }
+
+    [Fact]
+    public void A_second_correction_and_a_line_over_the_announcer_are_said_as_faults()
+    {
+        var night = new BoothNight { Corrections = 2 };
+        night.RoomLine(silentPhase: true, announcerTalking: true);
+
+        var line = night.Summary();
+
+        Assert.Contains("More than one correction", line);
+        Assert.Contains("while you were talking", line);
+        Assert.Contains("while the race was yours", line);
+        Assert.Equal(1, night.SaidInSilentPhase);
+        Assert.Equal(1, night.StartedOverTheAnnouncer);
+    }
+
+    [Theory]
+    [InlineData(1, false, false, true)]
+    [InlineData(0, false, false, false)]
+    [InlineData(1, true, false, false)]
+    [InlineData(1, false, true, false)]
+    public void The_questions_are_asked_once_the_nights_racing_is_done(int races, bool racesLeft, bool onTrack, bool ask)
+    {
+        var night = new BoothNight { Races = races };
+        Assert.Equal(ask, night.TimeToAsk(racesLeft, onTrack));
+    }
+
+    [Fact]
+    public void Answered_questions_are_not_asked_again() =>
+        Assert.False(new BoothNight { Races = 3, AnsweredUtc = Now }.TimeToAsk(racesLeft: false, raceOnTrack: false));
+
+    [Theory]
+    [InlineData(4, 3, true)]
+    [InlineData(4, 2, false)]
+    [InlineData(0, 0, false)]
+    public void The_mic_question_comes_after_a_night_mostly_handed_over(int races, int handedOver, bool asked)
+    {
+        var night = new BoothNight();
+        for (var i = 0; i < races; i++)
+        {
+            night.RaceRun(handedOver: i < handedOver);
+        }
+
+        Assert.Equal(asked, night.AskAboutTheMic);
+    }
+
+    [Fact]
+    public void The_night_is_kept_on_this_PC_and_read_back_after_a_restart()
+    {
+        using var data = new TempAppData();
+        var night = new BoothNight { Night = "2026-12-03", Corrections = 1, Helped = "Yes", Missing = "Gaps further back" };
+        BoothNight.Add(night.NotNow, "Moving up");
+
+        Assert.True(BoothNightStore.Save(night));
+        var back = BoothNightStore.Load("2026-12-03");
+
+        Assert.Equal(1, back.Corrections);
+        Assert.Equal("Yes", back.Helped);
+        Assert.Equal("Gaps further back", back.Missing);
+        Assert.Equal(1, back.NotNow["Moving up"]);
+        Assert.Equal(0, BoothNightStore.Load("2026-12-04").Corrections);
+    }
+
+    [Fact]
+    public void A_damaged_night_file_starts_the_counts_again()
+    {
+        using var data = new TempAppData();
+        Directory.CreateDirectory(BoothNightStore.Folder);
+        File.WriteAllText(BoothNightStore.FileFor("2026-12-03"), "{ not json");
+
+        var night = BoothNightStore.Load("2026-12-03");
+
+        Assert.Equal("2026-12-03", night.Night);
+        Assert.Equal(0, night.RoomLines);
+    }
+
+    [Fact]
+    public void The_kept_night_holds_no_drivers_name()
+    {
+        var booth = new BoothLive();
+        booth.FollowRace(1);
+        booth.Candidates(Order("A", "B", "C", "D", "Lily"), Name, Array.Empty<SessionRecord>(), 0.2, Now);
+        var after = booth.Candidates(Order("A", "B", "Lily", "C", "D"), Name, Array.Empty<SessionRecord>(), 0.2, Now.AddSeconds(1));
+        var nudge = Assert.Single(after, n => n.Kind == NudgeKind.FarSide);
+        booth.Said(nudge, "Lily");
+
+        var json = System.Text.Json.JsonSerializer.Serialize(booth.Tonight);
+
+        Assert.DoesNotContain("Lily", json);
+        Assert.Equal(1, booth.Tonight.SaidIt["Moving up"]);
+    }
+
+    [Fact]
+    public void Say_It_Not_Now_a_card_that_fades_and_one_the_announcer_covers_are_each_counted_by_kind()
+    {
+        var booth = new BoothLive();
+        booth.FollowRace(1);
+        var context = booth.Context(Now, HumanRole.Nudges, juniorHeat: false);
+
+        var lily = new Nudge(NudgeKind.FarSide, "up:1:Lily:3", "Lily", "up to 3rd", "Lily is up to 3rd.", Now, TimeSpan.FromMinutes(1));
+        Assert.Same(lily, booth.Pick(new[] { lily }, context));
+        booth.Pick(Array.Empty<Nudge>(), context);
+        Assert.Equal(1, booth.Tonight.Faded["Moving up"]);
+
+        var tom = new Nudge(NudgeKind.NeverNamed, "named:1:Tom", "Tom", "not named yet", "Tom, holding 4th.", Now, TimeSpan.FromMinutes(1));
+        booth.Pick(new[] { tom }, context);
+        booth.NotNow(tom);
+        Assert.Equal(1, booth.Tonight.NotNow["Not named yet"]);
+
+        // Not Now rests the kind for the race, so the covered card is a fresh booth's.
+        var other = new BoothLive();
+        other.FollowRace(1);
+        var mia = new Nudge(NudgeKind.NeverNamed, "named:1:Mia", "Mia", "not named yet", "Mia, holding 5th.", Now, TimeSpan.FromMinutes(1));
+        Assert.Same(mia, other.Pick(new[] { mia }, other.Context(Now, HumanRole.Nudges, juniorHeat: false)));
+        other.HumanSaid("and Mia is going well", new[] { new HeardCar("Mia", "Mia", 5) }, finished: false, Now);
+        Assert.Equal(1, other.Tonight.Covered["Not named yet"]);
+        Assert.False(other.Tonight.Faded.ContainsKey("Not named yet"));
+    }
+
+    [Fact]
+    public void A_race_is_counted_once_when_every_car_is_in()
+    {
+        var booth = new BoothLive();
+        booth.FollowRace(1);
+
+        booth.Moment(RaceState.Racing, FlagState.Checkered, 10, null, 0, Now);
+        Assert.False(booth.TakeFinished());
+        booth.Moment(RaceState.Finished, FlagState.Checkered, 10, null, 0, Now.AddSeconds(30));
+        Assert.True(booth.TakeFinished());
+        booth.Moment(RaceState.Finished, FlagState.Checkered, 10, null, 0, Now.AddSeconds(31));
+        Assert.False(booth.TakeFinished());
+    }
+
+    [Fact]
+    public void A_new_night_starts_the_counts_again_and_corrections_live_in_them()
+    {
+        var booth = new BoothLive();
+        booth.CorrectionsTonight = 2;
+        Assert.Equal(2, booth.Tonight.Corrections);
+
+        booth.NewNight();
+
+        Assert.Equal(0, booth.CorrectionsTonight);
+    }
+
+    [Fact]
+    public void The_questions_window_keeps_the_answers_and_asks_about_the_mic_only_after_a_night_mostly_handed_over()
+    {
+        var night = new BoothNight { Races = 4, RacesHandedOver = 3 };
+
+        var (asksMic, quietAsksMic) = StaThread.Run(() =>
+        {
+            bool asks;
+            using (var form = new BoothNightForm(night))
+            {
+                asks = form.AsksAboutTheMic;
+                form.Pick(BoothNightForm.HelpedQuestion, "A little");
+                form.Pick(BoothNightForm.InTheWayQuestion, "No");
+                form.Pick(BoothNightForm.MicQuestion, "Yes");
+                form.TypeMissing("  The gap to the next class  ");
+                form.Keep();
+            }
+
+            using var quiet = new BoothNightForm(new BoothNight { Races = 4, RacesHandedOver = 1 });
+            return (asks, quiet.AsksAboutTheMic);
+        }, TimeSpan.FromSeconds(60), () => "the questions window");
+
+        Assert.True(asksMic);
+        Assert.False(quietAsksMic);
+        Assert.Equal("A little", night.Helped);
+        Assert.Equal("No", night.GotInTheWay);
+        Assert.Equal("Yes", night.WantsMicHelp);
+        Assert.Equal("The gap to the next class", night.Missing);
+    }
+
+    [Fact]
+    public void The_window_counts_room_lines_hand_overs_and_finished_races_and_keeps_them()
+    {
+        var booth = AppSource("AnnouncerControl.Booth.cs");
+        var hands = AppSource("AnnouncerControl.Hands.cs");
+
+        Assert.Contains("_booth.Tonight.RoomLine(_boothRole.Room == RoomRole.Silent, _announcer.HumanTalking);", booth);
+        Assert.Contains("_booth.Tonight.RaceRun(_hands.TakenOver);", booth);
+        Assert.Contains("_booth.Tonight = BoothNightStore.Load(BoothNightKey(night));", booth);
+        Assert.Contains("_booth.Tonight.HandOvers++;", hands);
+    }
+
     /// <summary>A file of the app's source, found from the repo root (the folder with check.cmd).</summary>
     private static string AppSource(string file)
     {

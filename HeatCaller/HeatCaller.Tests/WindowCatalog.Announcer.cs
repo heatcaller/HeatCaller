@@ -26,6 +26,12 @@ internal static partial class WindowCatalog
         ("Announcer", () => AnnouncerDuringRace()),
         ("Announcer (narrowest)", () => AnnouncerDuringRace(width: 720)),
         ("Announcer (nothing running)", () => AnnouncerNothingRunning()),
+
+        // The questions after a night (3 Dec 2026, co-announcer plan phase 5):
+        // with a night's counts and its faults, and with the mic question
+        // after a night mostly handed over.
+        ("How Did HeatCaller Do Tonight?", () => new BoothNightForm(new BoothNight { Races = 9, RoomLines = 23, Corrections = 2, HandOvers = 1, RacesHandedOver = 1, StartedOverTheAnnouncer = 1 })),
+        ("How Did HeatCaller Do Tonight? (mostly handed over)", () => new BoothNightForm(new BoothNight { Races = 6, RacesHandedOver = 5, HandOvers = 2, RoomLines = 4 })),
     };
 
     /// <summary>

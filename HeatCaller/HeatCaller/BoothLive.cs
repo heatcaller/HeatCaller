@@ -67,8 +67,30 @@ internal sealed class BoothLive
     /// <summary>The keys corrected this race: a line is corrected once at most.</summary>
     public HashSet<string> Corrected { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>How many corrections HeatCaller has said tonight (BoothCorrections.IsAFault).</summary>
-    public int CorrectionsTonight { get; set; }
+    /// <summary>How many corrections HeatCaller has said tonight (BoothCorrections.IsAFault). Kept in <see cref="Tonight"/>.</summary>
+    public int CorrectionsTonight
+    {
+        get => Tonight.Corrections;
+        set => Tonight.Corrections = value;
+    }
+
+    /// <summary>
+    /// Tonight's counts (plan section 12, 3 Dec 2026, phase 5): what was
+    /// said to the room and what became of each card. The window loads the
+    /// night kept on this PC into it and saves it as it changes.
+    /// </summary>
+    public BoothNight Tonight { get; set; } = new();
+
+    /// <summary>Set when a race reaches Finished (every car in); taken once by <see cref="TakeFinished"/>.</summary>
+    private bool _justFinished;
+
+    /// <summary>True once for each race that has just reached the finish, every car in.</summary>
+    public bool TakeFinished()
+    {
+        var finished = _justFinished;
+        _justFinished = false;
+        return finished;
+    }
 
     /// <summary>When HeatCaller last spoke to the room, by Say It or on its own.</summary>
     public DateTime? LastRoomLineUtc { get; set; }
@@ -106,6 +128,13 @@ internal sealed class BoothLive
         RoomSaid.Clear();
         RoomLines.Clear();
         Corrected.Clear();
+
+        // A card still up when the race changes went unused.
+        if (Showing is { } left)
+        {
+            BoothNight.Add(Tonight.Faded, BoothNight.KindOf(left.Kind));
+        }
+
         Showing = null;
     }
 
@@ -174,6 +203,7 @@ internal sealed class BoothLive
 
         if (Showing is { } showing && showing.Kind != NudgeKind.HumansSlip && HeardWords.Covers(words, showing))
         {
+            BoothNight.Add(Tonight.Covered, BoothNight.KindOf(showing.Kind));
             UsedTonight.Add(showing.Key);
             _recent.RemoveAll(n => n.Key == showing.Key);
             Showing = null;
@@ -249,7 +279,11 @@ internal sealed class BoothLive
         // still counts as named 5 s after the checkered, without a mic.
         if (state == RaceState.Finished)
         {
-            _allInUtc ??= nowUtc;
+            if (_allInUtc is null)
+            {
+                _allInUtc = nowUtc;
+                _justFinished = true;
+            }
         }
         else
         {
@@ -386,6 +420,8 @@ internal sealed class BoothLive
 
         if (Showing is { } showing && offered.All(c => c.Key != showing.Key))
         {
+            // Gone by itself, unused: no longer true, or out of time.
+            BoothNight.Add(Tonight.Faded, BoothNight.KindOf(showing.Kind));
             Showing = null;
         }
 
@@ -417,8 +453,10 @@ internal sealed class BoothLive
         new(nowUtc, human, UsedTonight, Rested, Weights, humanBusy, juniorHeat);
 
     /// <summary>Say it: the nudge is used for tonight, and counts as a line about its driver.</summary>
-    public void Said(Nudge nudge, string? transponder)
+    /// <param name="fromTheBrief">A line of the brief or the after-the-flag card, counted as one.</param>
+    public void Said(Nudge nudge, string? transponder, bool fromTheBrief = false)
     {
+        BoothNight.Add(Tonight.SaidIt, fromTheBrief ? BoothNight.BriefLine : BoothNight.KindOf(nudge.Kind));
         UsedTonight.Add(nudge.Key);
 
         if (!string.IsNullOrWhiteSpace(transponder))
@@ -436,6 +474,7 @@ internal sealed class BoothLive
     /// <summary>Not now: the kind rests for this race and weighs less for this announcer.</summary>
     public void NotNow(Nudge nudge)
     {
+        BoothNight.Add(Tonight.NotNow, BoothNight.KindOf(nudge.Kind));
         UsedTonight.Add(nudge.Key);
         Rested.Add(nudge.Kind);
         Weights[nudge.Kind] = NudgeRules.AfterNotNow(Weights.TryGetValue(nudge.Kind, out var w) ? w : 1.0);
@@ -452,7 +491,7 @@ internal sealed class BoothLive
         UsedTonight.Clear();
         LinesTonight.Clear();
         IntroducedTonight = false;
-        CorrectionsTonight = 0;
+        Tonight = new BoothNight();
     }
 
     /// <summary>For each driver, the drivers in this field they have never finished ahead of in at least three races together.</summary>
