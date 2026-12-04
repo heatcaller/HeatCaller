@@ -526,6 +526,14 @@ Held, and why:
 - **Held for later: Not Now weights per PC**, and `WordsPerSecond` on the cloud voice (it needs paid renders).
 - **Not part of this branch:** merging `main` into `next` (section 19). `main` is 21 commits ahead, all streaming. It is its own pull request into `next`.
 
+**Phase 5 lookback** (3 Dec 2026). The phase's diff was read again against the code around it.
+- **"Qualifying" means the own-clock qualifier.** Step 1 says practice and qualifying. In the code, only practice and the Qualifier start (each car's run from its first crossing) rank by something other than laps then time. A qualifying heat run as a mass start has real places, so the booth keeps them there. Staggered starts on each driver's own clock were checked too: the board's places still stand, so they are left alone.
+- **Words still saying the old thing.** The card's heading while HeatCaller has the race promised "I'm Back stops it straight away". It now says "at the end of its word", and a test pins the card, the guide and the release notes together. The guide's practice example was wrong at first ("TOM - out on track" is the spoken line; the card says "TOM - not named yet") and was put right before the commit.
+- **Found and fixed: a question in practice used the wrong order.** The card stopped saying places, but **Ask HeatCaller** still got the timing engine's order (laps, then time), while the practice board ranks by best lap. "Who's third?" could name a different driver from the board's third. Where places don't count, a question now gets the board's order (quickest best lap first, no gaps), with a test.
+- **Refuted: a flag call leaving Quiet stuck.** The count of flag calls under way is taken before the call's task starts and given back in its `finally`. The one call outside the `try`, `BeginSpeaking`, can't throw (its event is guarded), so the count can't be left up.
+- **After the flag "from the last car in"** includes the 60-second straggler grace for a car that stopped. The guide says "once the last car is in", which is what the room sees.
+- **Left, and why.** `BoothHands.HandedOverTonight` is now only read by its own tests (the night's count is `BoothNight.HandOvers`); it is left so as not to churn phase 1's tests. The questions window has some empty space under the mic question at the largest text size; it fits at every size.
+
 **Phase 1, in the order it is built** (2 Dec 2026, Asher: "start phase 1"). Each step is its own pull request into `next`, with its tests:
 
 1. **`BoothRoles`**: the run of show (section 4) as a pure rule. *Built on `claude/2.0-booth`.*

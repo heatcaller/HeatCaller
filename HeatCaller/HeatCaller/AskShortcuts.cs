@@ -16,7 +16,25 @@ internal sealed record AskCar(string Transponder, string Name, int Place, long? 
 /// <param name="TimeLeft">Time left in a timed race, or null.</param>
 /// <param name="LapsLeft">Laps left in a race run to a number of laps, or null.</param>
 /// <param name="Night">The race coming up and the races run tonight, for the lookups between races (phase 4); null when not known.</param>
-internal sealed record AskRace(IReadOnlyList<AskCar> Order, TimeSpan? TimeLeft, int? LapsLeft, AskNight? Night = null);
+internal sealed record AskRace(IReadOnlyList<AskCar> Order, TimeSpan? TimeLeft, int? LapsLeft, AskNight? Night = null)
+{
+    /// <summary>
+    /// The order as the board shows it where places don't count (practice, an
+    /// own-clock qualifier): quickest best lap first, cars with no lap yet
+    /// last, and no gaps, which only mean something between places.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, co-announcer plan phase 5 lookback, Asher: "it's time
+    /// to build the 2.0 plan using the build it skill"): the card stopped
+    /// saying places in practice, but a question still got the timing
+    /// engine's order (laps, then time), so "who's third?" could name a
+    /// different driver from the third on the practice board.
+    /// </remarks>
+    public static IReadOnlyList<AskCar> ByBestLap(IReadOnlyList<AskCar> order) =>
+        order.OrderBy(c => c.BestLapMs is > 0 ? c.BestLapMs.Value : long.MaxValue)
+            .Select((c, i) => c with { Place = i + 1, GapToAheadMs = null })
+            .ToList();
+}
 
 /// <summary>What a question was about, kept for a follow-up.</summary>
 internal enum AskKind

@@ -678,6 +678,30 @@ public class CoAnnouncerOpenItemsTests
     }
 
     [Fact]
+    public void In_practice_a_question_about_places_follows_the_best_lap_board()
+    {
+        // Laps then time puts Tom first, but Mia has the quickest lap, so the
+        // practice board has her on top; Lily has no lap yet and goes last.
+        var engine = new List<AskCar>
+        {
+            new("T1", "Tom", 1, null, 14_200),
+            new("T2", "Lily", 2, 900, null),
+            new("T3", "Mia", 3, 400, 13_100),
+        };
+
+        var board = AskRace.ByBestLap(engine);
+
+        Assert.Equal(new[] { "Mia", "Tom", "Lily" }, board.Select(c => c.Name));
+        Assert.Equal(new[] { 1, 2, 3 }, board.Select(c => c.Place));
+        Assert.All(board, c => Assert.Null(c.GapToAheadMs));
+
+        var answer = AskShortcuts.Answer("who's leading", new AskRace(board, null, null));
+        Assert.NotNull(answer);
+        Assert.Contains("Mia", answer!.Line);
+        Assert.Contains("return new AskRace(PlacesCount ? order : AskRace.ByBestLap(order), timeLeft, lapsLeft);", AppSource("AnnouncerControl.Ask.cs"));
+    }
+
+    [Fact]
     public void The_card_and_the_guide_say_I_m_Back_stops_at_the_end_of_a_word()
     {
         Assert.Equal("HeatCaller has the race. I'm Back stops it at the end of its word.", AnnouncerControl.HandsHeading(quiet: false, takenOver: true));
