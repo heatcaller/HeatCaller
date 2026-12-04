@@ -409,6 +409,7 @@ public sealed partial class MainForm
             _settings.StreamSetupSteps = steps.Select(s => s.ToString()).ToList();
             _settings.Save();
         };
+        page.StartAgainRequested += OnStreamStartAgain;
         page.PasteLinksChosen += () =>
         {
             _settings.StreamPasteLinks = true;
@@ -458,7 +459,7 @@ public sealed partial class MainForm
         var look = PickedLook();
 
         // Test the stream passing once counts for the guide's last step, as does a night already streamed.
-        if (_streamFlow?.TestedUtc is not null && !_settings.StreamTestPassed)
+        if (StreamPageLayout.CountsAsTested(_streamFlow?.TestedUtc is not null, _streamTonight?.Pieces.Any(p => !p.Test && p.VideoId.Length > 0) == true) && !_settings.StreamTestPassed)
         {
             _settings.StreamTestPassed = true;
             _settings.Save();
@@ -506,7 +507,8 @@ public sealed partial class MainForm
                 look?.Elements.Count ?? 0),
             SavedSteps = _settings.StreamSetupSteps,
             YouTubeChosen = TierTwo || _settings.StreamPasteLinks,
-            Tested = _settings.StreamTestPassed || _settings.YouTubeReusableStreamId.Length > 0,
+            // Phase 1 (3 Dec 2026): a saved stream no longer counts (StreamPageLayout.CountsAsTested).
+            Tested = _settings.StreamTestPassed,
             BeRightBackOn = _streamFlow?.BeRightBack == true,
             UploadMbps = _settings.StreamUploadMbps,
             Quality = quality?.Name,
@@ -705,9 +707,52 @@ public sealed partial class MainForm
         _streamWaitWords = string.Empty;
     }
 
+    /// <summary>
+    /// TEMPORARY (3 Dec 2026, Asher: "sign out of everything. this is a
+    /// tempoary button I want to use to see the onboarding experience"):
+    /// Start the setup again signs out of YouTube, turns race video off and
+    /// forgets every step (StreamPageLayout.ForgetSetup). Never while a
+    /// stream or Go live is under way.
+    /// </summary>
+    private void OnStreamStartAgain()
+    {
+        StreamJournal.Note("Pressed: Start the setup again.");
+        // Lookback (3 Dec 2026): not only while YouTube is busy. OBS streaming
+        // by itself (a pasted link, or started in OBS) is live too, and race
+        // video off under it leaves the stream going with no Stop, as the
+        // Club Website's own switch refuses (bug hunt 26 #32).
+        if (_streamMainRunning || YouTubeBusy() || _streamTonight?.Live == true || _obsLink?.Status.Streaming == true)
+        {
+            AppDialog.Show(this, "Stop tonight's stream before starting the setup again.", StreamPageControl.StartAgainText, MessageBoxButtons.OK);
+            return;
+        }
+
+        if (AppDialog.Show(this,
+                "Start the stream setup again? This signs out of YouTube, turns race video off and unticks all six steps, as on a first run. "
+                + "Go live then makes a new YouTube stream and gives OBS its key.",
+                StreamPageControl.StartAgainText, MessageBoxButtons.YesNo) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        // Lookback: the setup is forgotten first, so a sign-out that fails
+        // (offline, say) still leaves the guide at step 1, and says so. The
+        // test that passed this session goes too, or the page ticked Test the
+        // stream again a second later; and last stream's Stream ended words.
+        StreamPageLayout.ForgetSetup(_settings);
+        _settings.Save();
+        _streamFlow?.ForgetTest();
+        _streamEndedWords = string.Empty;
+        _clubWebsite?.ReloadVideoFields();
+        _streamPage?.SetUpForgotten();
+        StreamRun(null, SignOutOfYouTubeAsync);
+    }
+
     /// <summary>The one main button (StreamPageLayout.MainButtonFor).</summary>
     private void OnStreamMain(StreamPageLayout.MainButton main)
     {
+        // Phase 0 (3 Dec 2026): every press of the main button, as it read.
+        StreamJournal.Note($"Pressed: {main.Text} (the main button, {main.Action}{(main.Fix != StreamChain.Fix.None ? ", " + main.Fix : string.Empty)}).");
         // Bug hunt 25 #15: Go live or Fix all is still running; not again on top of it.
         // Open items (30 Nov 2026): nor a fix that is long work itself (Set up OBS,
         // Lower the quality, the club's stream key), while any long work runs.
@@ -876,6 +921,7 @@ public sealed partial class MainForm
     /// </summary>
     private void OnSceneRequested(string scene)
     {
+        StreamJournal.Note($"Pressed: {scene} (scene button).");
         if (_obsLink is not { Status.Connected: true } obs)
         {
             return;

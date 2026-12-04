@@ -605,7 +605,7 @@ internal sealed partial class DeskInboxForm
             if (desk.Cancel(invite) && _undo is not null)
             {
                 _undo.Capture($"Cancel the invite for {forText}", () => desk.UndoCancel(inviteId, pending));
-                Toast($"Cancelled the invite for {forText}.", UndoFor(NewestUndo()));
+                Toast($"Canceled the invite for {forText}.", UndoFor(NewestUndo()));
             }
         }
     }

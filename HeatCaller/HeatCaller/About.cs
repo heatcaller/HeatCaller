@@ -317,7 +317,7 @@ internal static class ThirdPartyCatalog
             "Apache-2.0",
             "The offline commentary model itself (commentary.gguf).",
             Array.Empty<string>(),
-            Note: "By the Qwen team, Alibaba Cloud; quantised to GGUF by Unsloth, unchanged since. Neither publishes a NOTICE. The license, fetched from the Qwen3-0.6B model page on 15 Nov 2026, ships as Assets\\Licences\\Qwen3-LICENSE.txt, as Apache-2.0 4(a) asks. Bundled in the installer by fetch-llm.cmd."),
+            Note: "By the Qwen team, Alibaba Cloud; quantized to GGUF by Unsloth, unchanged since. Neither publishes a NOTICE. The license, fetched from the Qwen3-0.6B model page on 15 Nov 2026, ships as Assets\\Licences\\Qwen3-LICENSE.txt, as Apache-2.0 4(a) asks. Bundled in the installer by fetch-llm.cmd."),
 
         // Hearing the announcer on this PC (3 Dec 2026, co-announcer plan
         // phase 2c, Asher said yes to the Silero and Whisper downloads).

@@ -25,6 +25,8 @@ public sealed partial class MainForm
         var page = new StreamPageControl { InputSource = StreamInput };
         page.FixRequested += fix =>
         {
+            // Phase 0 (3 Dec 2026): every fix pressed, a row's, a step's or the guide's.
+            StreamJournal.Note($"Pressed: {StreamPageControl.FixWords(fix)} (fix {fix}).");
             // WHY (30 Nov 2026, bug hunt 25 #15, open items): a row's Set up
             // OBS, Lower the quality, club's stream key or Go live pressed
             // while Go live (or other long work) still ran was written down

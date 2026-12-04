@@ -45,6 +45,8 @@ internal static class StreamRun
         TestSound,
         TestStudio,
         TestPlays,
+        /// <summary>Signed in: YouTube says the club's stream gets the picture (stream reliability phase 1).</summary>
+        TestYouTube,
 
         // Runs of one step.
         TestTheStream,
@@ -98,7 +100,15 @@ internal static class StreamRun
     public static readonly TimeSpan YouTubeShowsLimit = TimeSpan.FromSeconds(60);
 
     /// <summary>W13's words once <see cref="YouTubeShowsLimit"/> has passed.</summary>
-    public const string YouTubeNotShownYet = "YouTube hasn't shown the stream yet. Check YouTube Studio.";
+    public const string YouTubeNotShownYet = "YouTube hasn't gone live yet. HeatCaller keeps asking, and moves it live itself once YouTube gets the picture.";
+
+    /// <summary>
+    /// The tail's words once the limit passed: what YouTube itself says is
+    /// wrong when it says anything, else that HeatCaller keeps asking.
+    /// WHY (3 Dec 2026, stream reliability phase 2): it said "Check YouTube
+    /// Studio" with no reason and nothing to press.
+    /// </summary>
+    public static string TailWords(string? youTubeSays) => youTubeSays is { Length: > 0 } says ? says : YouTubeNotShownYet;
 
     private const string WhyObsStarts = "OBS loads its plugins and browser sources on a first start, and Windows may be asking about OBS and the network.";
     private const string WhyYouTube = "YouTube is slow to answer tonight.";
@@ -122,6 +132,7 @@ internal static class StreamRun
         Id.TestGraphics => new(id, "Graphics page", Who.HeatCaller, StreamChain.LinkId.HeatCaller, null, string.Empty),
         Id.TestSound => new(id, "Stream sound", Who.HeatCaller, StreamChain.LinkId.Sound, null, string.Empty),
         Id.TestStudio => new(id, "YouTube Studio", Who.Person, StreamChain.LinkId.YouTube, null, string.Empty),
+        Id.TestYouTube => new(id, "YouTube gets it", Who.YouTube, StreamChain.LinkId.YouTube, null, "YouTube takes 10 to 30 seconds to notice a new stream."),
         Id.TestPlays => new(id, "Plays on phones", Who.YouTube, StreamChain.LinkId.Phones, TimeSpan.FromMinutes(2), "YouTube takes a while to say whether a new video plays on other sites."),
         Id.TestTheStream => new(id, "Testing", Who.HeatCaller, StreamChain.LinkId.HeatCaller, TimeSpan.FromMinutes(2), string.Empty),
         Id.LowerQuality => new(id, "Lower the quality", Who.Obs, StreamChain.LinkId.ObsToYouTube, null, string.Empty),
@@ -153,6 +164,7 @@ internal static class StreamRun
                     StreamWiring.TestCheck.OverlayAnswering => Id.TestGraphics,
                     StreamWiring.TestCheck.SoundAnswering => Id.TestSound,
                     StreamWiring.TestCheck.YouTubeShowsPicture => Id.TestStudio,
+                    StreamWiring.TestCheck.YouTubeGetsPicture => Id.TestYouTube,
                     StreamWiring.TestCheck.LinkPlayable or StreamWiring.TestCheck.PhonesSeeIt => Id.TestPlays,
                     _ => Id.TestTheStream,
                 };
@@ -473,7 +485,7 @@ internal sealed class StreamRunTracker
     }
 
     /// <summary>The tail's end: YouTube shows the stream, or the limit passed (it says to check YouTube Studio).</summary>
-    public void TailOver(bool shown, DateTime now)
+    public void TailOver(bool shown, DateTime now, string? why = null)
     {
         if (!Tail)
         {
@@ -489,7 +501,7 @@ internal sealed class StreamRunTracker
         }
         else
         {
-            _steps[^1] = tail with { State = StreamRun.State.Person, EndUtc = now, Words = StreamRun.YouTubeNotShownYet };
+            _steps[^1] = tail with { State = StreamRun.State.Person, EndUtc = now, Words = StreamRun.TailWords(why) };
         }
 
         Finish(now);

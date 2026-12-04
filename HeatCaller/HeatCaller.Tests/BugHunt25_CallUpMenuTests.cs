@@ -39,11 +39,11 @@ public sealed class BugHunt25_CallUpMenuTests
 
         var second = RaceControlControl.MenuCall(CallUpChoice.MarshalOne, "Chris - Turn 4", facts, GapRules.Default, T0);
         Assert.Null(second.Refusal);
-        Assert.Equal("Chris, you're marshalling Turn 4 for Heat 3. Out to your post please.", second.Text);
+        Assert.Equal("Chris, you're marshaling Turn 4 for Heat 3. Out to your post please.", second.Text);
         Assert.Equal("Called Chris to Turn 4.", second.Answer);
 
         var first = RaceControlControl.MenuCall(CallUpChoice.MarshalOne, "Chris - Turn 1", facts, GapRules.Default, T0);
-        Assert.Equal("Chris, you're marshalling Turn 1 for Heat 3. Out to your post please.", first.Text);
+        Assert.Equal("Chris, you're marshaling Turn 1 for Heat 3. Out to your post please.", first.Text);
 
         // Not the same call said again: each has its own few seconds' guard.
         Assert.NotEqual(first.Key, second.Key);
@@ -81,11 +81,11 @@ public sealed class BugHunt25_CallUpMenuTests
         var turn4 = Assert.Single(calls, c => c.Label == "Chris - Turn 4");
         Assert.Equal("callup:marshal:Chris - Turn 4", turn4.Action);
         Assert.True(turn4.Enabled);
-        Assert.Equal("Chris, you're marshalling Turn 4 for Heat 3. Out to your post please.", turn4.Words);
+        Assert.Equal("Chris, you're marshaling Turn 4 for Heat 3. Out to your post please.", turn4.Words);
 
         var turn1 = Assert.Single(calls, c => c.Label == "Chris - Turn 1");
         Assert.Equal("callup:marshal:Chris - Turn 1", turn1.Action);
-        Assert.Equal("Chris, you're marshalling Turn 1 for Heat 3. Out to your post please.", turn1.Words);
+        Assert.Equal("Chris, you're marshaling Turn 1 for Heat 3. Out to your post please.", turn1.Words);
 
         Assert.Contains(calls, c => c.Action == "callup:marshal:Sam");
 

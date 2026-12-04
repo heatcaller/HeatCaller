@@ -319,7 +319,9 @@ public sealed class BugHunt29_PageTests
         Assert.True(StreamPageLayout.SmallGoLiveShown(true, false, new StreamPageLayout.MainButton("Set up OBS", StreamPageLayout.MainAction.Fix, StreamChain.Fix.SetUpObs)));
         Assert.True(StreamPageLayout.SmallGoLiveShown(true, false, new StreamPageLayout.MainButton("Fix both", StreamPageLayout.MainAction.FixAll)));
         Assert.False(StreamPageLayout.SmallGoLiveShown(true, true, new StreamPageLayout.MainButton("Set up OBS", StreamPageLayout.MainAction.Fix, StreamChain.Fix.SetUpObs)));
-        Assert.Contains("Show(GoLiveButton, StreamPageLayout.SmallGoLiveShown(input.VideoOn, live, main));", Source("StreamPageControl.cs"));
+        // 3 Dec 2026: through GoLiveShownBeside, which keeps this rule and adds setup's stand-in.
+        Assert.Contains("Show(GoLiveButton, StreamPageLayout.GoLiveShownBeside(input.VideoOn, live, main, aside));", Source("StreamPageControl.cs"));
+        Assert.False(StreamPageLayout.GoLiveShownBeside(true, false, new StreamPageLayout.MainButton("Go live", StreamPageLayout.MainAction.Fix, StreamChain.Fix.GoLiveAgain), headerAside: false));
     }
 
     // ---------------------------------------------------------------- P8

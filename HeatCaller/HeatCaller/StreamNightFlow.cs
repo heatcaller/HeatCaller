@@ -66,6 +66,9 @@ internal interface IStreamNightScreen
     /// <summary>Test the stream is running (the "YouTube Studio shows the picture" tick shown, unticked) or done (hidden).</summary>
     void ShowTesting(bool on);
 
+    /// <summary>Shows or hides the "YouTube Studio shows the picture" box while a test runs (stream reliability phase 1: hidden when YouTube is asked instead).</summary>
+    void ShowStudioTick(bool on) { }
+
     /// <summary>The director ticked "YouTube Studio shows the picture".</summary>
     bool YouTubeStudioShowsPicture { get; }
 
@@ -188,6 +191,9 @@ internal sealed class StreamNightParts
 
     /// <summary>Measures the upload in Mbps (UploadCheck), or null when it couldn't.</summary>
     public Func<CancellationToken, Task<double?>> MeasureUpload { get; init; } = _ => Task.FromResult<double?>(null);
+
+    /// <summary>The VPN the laptop's internet goes through, or null (VpnCheck.Now; stream reliability phase 4).</summary>
+    public Func<string?> Vpn { get; init; } = () => null;
 }
 
 /// <summary>
@@ -298,6 +304,14 @@ internal sealed class StreamNightFlow
 
     /// <summary>When Test the stream last passed, for Ready to race's stream line.</summary>
     public DateTime? TestedUtc { get; private set; }
+
+    /// <summary>
+    /// Forgets that Test the stream passed (the temporary Start the setup
+    /// again, 3 Dec 2026 lookback): while it was set, the Stream page ticked
+    /// the guide's last step again on its next second, and Ready to race
+    /// still said the stream was tested.
+    /// </summary>
+    public void ForgetTest() => TestedUtc = null;
 
     /// <summary>Tonight's broadcast object, or null before one was needed.</summary>
     public YouTubeNight? Night => _night;
@@ -718,7 +732,12 @@ internal sealed class StreamNightFlow
         {
             _obsWasSending = false;
         }
-        else if (!_obsWasSending)
+        // WHY (3 Dec 2026, stream reliability phase 2): with OBS already
+        // streaming when Go live was pressed (the night it hung), OBS was
+        // never seen to "begin", so the night never knew it was sending and
+        // never looked at the club's stream. A wait that isn't watching it yet
+        // is told too.
+        else if (!_obsWasSending || (night.State == YouTubeNightState.WaitingForLive && !night.WatchesTheStream))
         {
             _obsWasSending = night.State != YouTubeNightState.WaitingForLive || await night.ObsStartedSendingAsync(token);
         }
@@ -794,7 +813,22 @@ internal sealed class StreamNightFlow
     /// Refused while streaming (ObsSetupPlan.Build): changing the collection
     /// or the video settings live drops the stream.
     /// </summary>
-    public async Task<bool> SetUpObsAsync(bool askFirst, CancellationToken token, StreamQualityChoice? quality = null)
+    /// <summary>Asked when Set up OBS is pressed while a piece of tonight's stream is out on YouTube (phase 3).</summary>
+    internal const string SetUpStopsLiveQuestion =
+        "OBS is streaming tonight's race to YouTube. Setting up OBS stops the stream for about a minute. Stop it and set up OBS?";
+
+    /// <summary>Said as Set up OBS stops a stream nobody is watching (phase 3).</summary>
+    internal const string SetUpStopsStrayWords = "OBS was streaming, but not tonight's race on YouTube. Stopping it to set up OBS...";
+
+    /// <summary>Said when OBS didn't stop.</summary>
+    internal const string SetUpCouldNotStop = "OBS is streaming and didn't stop. Stop the stream in OBS, then press Set up OBS again.";
+
+    /// <param name="mayStopStream">
+    /// Pressed by the director (the button, the guide's step): an OBS that is
+    /// streaming is stopped first, asking when tonight's stream is out
+    /// (stream reliability phase 3). Go live never stops it this way.
+    /// </param>
+    public async Task<bool> SetUpObsAsync(bool askFirst, CancellationToken token, StreamQualityChoice? quality = null, bool mayStopStream = false)
     {
         // WHY (30 Nov 2026, bug hunt 26 #23, lookback): a Set up OBS that was
         // refused before it began left "what the last Set up OBS ended on"
@@ -824,6 +858,51 @@ internal sealed class StreamNightFlow
                 : "Start the phone pages server on Local Screens first, so OBS has HeatCaller's graphics to show.");
             LastSetUpRefusal = _refusedWith;
             return false;
+        }
+
+        // WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 3, F4; Asher:
+        // "first it hanged on setup on obs (obs was open and streaming)"): Set
+        // up OBS refused whenever OBS was streaming, even a test of HeatCaller's
+        // own or a stream started in OBS that nobody was watching, and the
+        // guide's step stayed undone. A press now stops a stream that isn't
+        // tonight's and carries on, and asks before stopping one that is.
+        if (mayStopStream && obs.Status.Streaming)
+        {
+            var tonightsOut = _p.Tonight()?.Pieces.LastOrDefault() is { EndedUtc: null, Test: false, VideoId.Length: > 0 };
+
+            if (tonightsOut && !_screen.Confirm(SetUpStopsLiveQuestion, "Set up OBS"))
+            {
+                return false;
+            }
+
+            _screen.SayObs(tonightsOut ? "Stopping the stream to set up OBS..." : SetUpStopsStrayWords);
+            StreamJournal.Note(tonightsOut ? "Set up OBS stops tonight's stream (asked)." : "Set up OBS stops a stream that isn't tonight's.");
+            await Task.Run(() => ObsSetup.StopStreamAsync(obs, token), token);
+
+            for (var i = 0; i < 20 && obs.Status.Streaming; i++)
+            {
+                await _p.Delay(TimeSpan.FromMilliseconds(500), token);
+            }
+
+            if (obs.Status.Streaming)
+            {
+                Refuse(SetUpCouldNotStop);
+                LastSetUpRefusal = _refusedWith;
+                return false;
+            }
+
+            // WHY (3 Dec 2026, phase 3 lookback): a recording HeatCaller
+            // started with the stream ("Record on this PC too") is stopped
+            // just after the stream, so OBS still read as recording here and
+            // the check below refused. A few seconds are given for it to stop;
+            // the club's own recording still refuses, as before.
+            for (var i = 0; i < 10 && obs.Status.Recording; i++)
+            {
+                await _p.Delay(TimeSpan.FromMilliseconds(500), token);
+            }
+
+            // Asked once already: the question below would be a second one.
+            askFirst = askFirst && !tonightsOut;
         }
 
         // Asked before the question, not after the yes: OBS can't be set up mid-stream.
@@ -1289,6 +1368,9 @@ internal sealed class StreamNightFlow
             return;
         }
 
+        // Phase 4 (3 Dec 2026): once a run, the stream going out through a VPN is said.
+        SayVpnOnce();
+
         var obs = _p.Obs();
         var status = obs?.Status ?? ObsStatus.Off;
 
@@ -1345,7 +1427,8 @@ internal sealed class StreamNightFlow
             // S5.2, N4: the key goes to OBS only over loopback; a second PC
             // gets it shown, and OBS isn't started until it has it.
             var here = obs is { Status.Connected: true, ObsIsThisPc: true };
-            var has = here && !status.Streaming ? await Task.Run(() => ObsSetup.ServiceAsync(obs!, token), token) : null;
+            // Phase 2 (3 Dec 2026): read while OBS streams too (a read changes nothing), so a wrong key is caught (GoLiveObsStepFor).
+            var has = here ? await Task.Run(() => ObsSetup.ServiceAsync(obs!, token), token) : null;
             // WHY (1 Dec 2026, bug hunt 29 #Y7): "key shown for this stream"
             // lived only in memory. With OBS on a second PC, the first Go live
             // of every HeatCaller run showed the key again and stopped with
@@ -1355,7 +1438,12 @@ internal sealed class StreamNightFlow
             // on past it; a new stream (a new key) is still shown.
             var step = StreamWiring.GoLiveObsStepFor(
                 status.Streaming, here, StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey),
-                StreamNightRules.KeyShownBefore(_keyShownForStream, S.YouTubeKeyShownForStreamId, stream.Id, S.VideoObsHost));
+                StreamNightRules.KeyShownBefore(_keyShownForStream, S.YouTubeKeyShownForStreamId, stream.Id, S.VideoObsHost),
+                keyRead: has is not null);
+
+            // Phase 0 (3 Dec 2026): what Go live found in OBS, and what it does next - the key masked.
+            StreamJournal.Note(StreamJournal.KeyCheckLine(
+                status.Streaming, here, has is null ? null : StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey), stream.StreamKey, step.ToString()));
 
             // Bug hunt 29 lookback: kept with the OBS PC's address (StreamNightRules.KeyShownFor).
             var shownFor = StreamNightRules.KeyShownFor(stream.Id, S.VideoObsHost);
@@ -1366,7 +1454,33 @@ internal sealed class StreamNightFlow
                 S.Save();
             }
 
-            if (step == StreamWiring.GoLiveObsStep.PushKey)
+            if (step == StreamWiring.GoLiveObsStep.RestartWithKey)
+            {
+                // Phase 2: a piece of tonight's stream already out on YouTube
+                // means people may be watching what OBS sends now: ask first.
+                if (_p.Tonight()?.Pieces.LastOrDefault() is { EndedUtc: null, Test: false, VideoId.Length: > 0 }
+                    && !_screen.Confirm(RestartWithKeyQuestion, "Go live"))
+                {
+                    StepStopped(RestartWithKeyRefused, person: true);
+                    SayLive(RestartWithKeyRefused);
+                    return;
+                }
+
+                Step(StreamRun.Id.KeyIntoObs);
+                SayLive(RestartWithKeyWords);
+
+                if (!await RestartObsWithKeyAsync(obs!, stream, token))
+                {
+                    StepStopped(RestartWithKeyFailed);
+                    SayLive(RestartWithKeyFailed);
+                    return;
+                }
+
+                // OBS isn't streaming now: from here Go live goes on as for an
+                // OBS that wasn't, and starts it again further down.
+                status = obs!.Status;
+            }
+            else if (step == StreamWiring.GoLiveObsStep.PushKey)
             {
                 Step(StreamRun.Id.KeyIntoObs);
                 var pushed = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs!, stream.RtmpsAddress, stream.StreamKey, token), token);
@@ -2293,6 +2407,104 @@ internal sealed class StreamNightFlow
 
     // ---------------------------------------------------------------- Test the stream (S6, L23)
 
+    /// <summary>Asked before OBS is restarted with the club's key while a piece of tonight's stream is out (phase 2).</summary>
+    internal const string RestartWithKeyQuestion =
+        "OBS is streaming to a different stream key, so tonight's YouTube broadcast isn't getting the picture. Stop OBS's stream for a few seconds, put the club's key in and start it again?";
+
+    /// <summary>Said when the director says no to that.</summary>
+    internal const string RestartWithKeyRefused =
+        "OBS is still streaming to a different stream key, so tonight's broadcast won't get the picture. Press Go live again when it can be restarted.";
+
+    /// <summary>Said as Go live restarts OBS with the club's key (phase 2).</summary>
+    internal const string RestartWithKeyWords =
+        "OBS was streaming to a different stream key. Stopping it for a few seconds to put the club's key in, then starting it again...";
+
+    /// <summary>Said when OBS didn't stop, or didn't take the key.</summary>
+    internal const string RestartWithKeyFailed =
+        "OBS is streaming to a different stream key and HeatCaller couldn't change it. In OBS press Stop Streaming, then press Go live again.";
+
+    /// <summary>Stops OBS's stream, waits up to 10 s for it to stop, and puts the club's key in. True when OBS has the key and isn't streaming (phase 2).</summary>
+    private async Task<bool> RestartObsWithKeyAsync(IStreamObs obs, YouTubeStream stream, CancellationToken token)
+    {
+        await Task.Run(() => ObsSetup.StopStreamAsync(obs, token), token);
+
+        for (var i = 0; i < 20 && obs.Status.Streaming; i++)
+        {
+            await _p.Delay(TimeSpan.FromMilliseconds(500), token);
+        }
+
+        if (obs.Status.Streaming)
+        {
+            return false;
+        }
+
+        var pushed = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs, stream.RtmpsAddress, stream.StreamKey, token), token);
+        return pushed.Done;
+    }
+
+    /// <summary>
+    /// The club's YouTube stream for a signed-in test, with its key put in
+    /// OBS on this PC when OBS has another and isn't streaming; or the words
+    /// for why it couldn't be had (stream reliability phase 1).
+    /// </summary>
+    private async Task<(YouTubeStream? Stream, string? Refused)> ClubStreamForTestAsync(YouTubeLive api, IStreamObs? obs, CancellationToken token)
+    {
+        YouTubeStream stream;
+
+        try
+        {
+            stream = await Task.Run(() => YouTubeNight.EnsureStreamAsync(api, S.YouTubeReusableStreamId, _p.Plan().Title, token, new DirectorsPress()), token);
+        }
+        catch (YouTubeException ex)
+        {
+            return (null, YouTubeWords.For(ex.Reason));
+        }
+
+        if (stream.Id != S.YouTubeReusableStreamId)
+        {
+            S.YouTubeReusableStreamId = stream.Id;
+            S.Save();
+        }
+
+        if (obs is { Status: { Connected: true, Streaming: false }, ObsIsThisPc: true })
+        {
+            var has = await Task.Run(() => ObsSetup.ServiceAsync(obs, token), token);
+            var inObs = StreamWiring.KeyAlreadyInObs(has, stream.RtmpsAddress, stream.StreamKey);
+            StreamJournal.Note(StreamJournal.KeyCheckLine(false, true, has is null ? null : inObs, stream.StreamKey, inObs ? "test" : "key into OBS, then test"));
+
+            if (!inObs)
+            {
+                var pushed = await Task.Run(() => ObsSetup.PushStreamKeyAsync(obs, stream.RtmpsAddress, stream.StreamKey, token), token);
+
+                if (!pushed.Done)
+                {
+                    return (null, pushed.Words);
+                }
+            }
+        }
+
+        return (stream, null);
+    }
+
+    /// <summary>
+    /// Says once a run, on the OBS card and in the record, that the stream
+    /// goes out through a VPN (phase 4, VpnCheck). Asked when Go live or Test
+    /// the stream is pressed, so a VPN turned on later is caught next time.
+    /// </summary>
+    private void SayVpnOnce()
+    {
+        if (_vpnSaid || _p.Vpn() is not { } vpn)
+        {
+            return;
+        }
+
+        _vpnSaid = true;
+        _screen.SayObs(VpnCheck.Words(vpn));
+        StreamJournal.Note("The internet goes through a VPN: " + vpn + ".");
+    }
+
+    private bool _vpnSaid;
+
     public async Task TestTheStreamAsync(CancellationToken token)
     {
         if (!S.VideoEnabled || _p.Tonight() is not { } tonight)
@@ -2349,6 +2561,7 @@ internal sealed class StreamNightFlow
         var startedObs = false;
         var marked = -1;
         _screen.ShowTesting(true);
+        SayVpnOnce();
 
         // Bug hunt 29 #Y8: from here, so a Stop while OBS starts is seen too.
         using var stop = new CancellationTokenSource();
@@ -2361,6 +2574,19 @@ internal sealed class StreamNightFlow
         var testBegan = _p.UtcNow();
         _testBegan = testBegan;
         _testOwnStream = false;
+
+        // Phase 1 (3 Dec 2026, plans/stream-reliability-plan.md): signed in,
+        // the test checks the club's own YouTube stream, so it needs that
+        // stream and its key in OBS first, as Go live does. Nothing public is
+        // made: a stream is only a key, with no broadcast on it.
+        // WHY (3 Dec 2026, phase 1 lookback): when YouTube gave no answer at
+        // the press and the director said Test anyway, tonight's broadcast
+        // may still be bound and go live, and YouTube may not answer this
+        // either. That test keeps the old checks (the box and the link).
+        var (clubStream, youTubeRefused) = TierTwo && !_testUnchecked && _p.YouTube() is { } api
+            ? await ClubStreamForTestAsync(api, obs, token)
+            : (null, null);
+        _screen.ShowStudioTick(clubStream is null && youTubeRefused is null);
 
         if (obs is { Status: { Connected: true, Streaming: false } })
         {
@@ -2386,6 +2612,8 @@ internal sealed class StreamNightFlow
         StreamRun.Report? said = null;
         bool? overlay = null, sound = null;
         var started = _p.UtcNow();
+        DateTime? sendingSince = null, askedYouTube = null;
+        string? streamStatus = null;
         (bool? Passed, string Words) verdict = (null, string.Empty);
 
         try
@@ -2430,6 +2658,26 @@ internal sealed class StreamNightFlow
                     firstBytes = status.Bytes;
                 }
 
+                // Phase 1: once OBS's bytes grow, YouTube is asked about the
+                // club's stream every 4 s or so (1 unit of the day's allowance each).
+                var growing = firstBytes >= 0 && status.Bytes > firstBytes;
+                sendingSince = growing ? sendingSince ?? _p.UtcNow() : null;
+
+                if (clubStream is not null && growing && streamStatus != "active"
+                    && (askedYouTube is null || _p.UtcNow() - askedYouTube >= TimeSpan.FromSeconds(4)) && _p.YouTube() is { } asking)
+                {
+                    askedYouTube = _p.UtcNow();
+
+                    try
+                    {
+                        streamStatus = (await Task.Run(() => asking.GetStreamAsync(clubStream.Id, token), token))?.StreamStatus ?? streamStatus;
+                    }
+                    catch (YouTubeException)
+                    {
+                        // Written by the flight recorder; asked again next time round.
+                    }
+                }
+
                 overlay = overlay == true || await _p.PageAnswers($"overlay/{OverlayLayouts.AutoId}", token);
                 sound = !S.StreamMixEnabled ? null : sound == true ? true : await _p.PageAnswers(ObsSetupPlan.StreamAudioPath.TrimStart('/'), token);
 
@@ -2445,9 +2693,14 @@ internal sealed class StreamNightFlow
                     LinkCheck = _p.LinkCheck(open?.VideoId ?? string.Empty),
                     RelayLiveVideo = _p.RelayLiveVideo(),
                     PublishingOn = S.RelayEnabled,
+                    SignedIn = clubStream is not null || youTubeRefused is not null,
+                    YouTubeGetsPicture = youTubeRefused is not null ? false : StreamWiring.YouTubeGetsPictureFrom(streamStatus, _p.UtcNow() - sendingSince),
+                    YouTubeRefused = youTubeRefused,
                 };
 
                 var lines = StreamWiring.TestLines(facts);
+                // Phase 0: the test's checks, each time one changes.
+                StreamJournal.Changed("test", "Test the stream: " + string.Join(" ", lines.Select(l => (l.Passed switch { true => "[ok]", false => "[no]", _ => "[..]" }) + " " + l.Words)));
                 _screen.ShowTestLines(
                     string.Join(Environment.NewLine, lines.Select(l => (l.Passed switch { true => "✓ ", false => "✗ ", _ => "… " }) + l.Words)),
                     StreamTonight.TestVideoLink(StreamWiring.LivePageAddress(S.RelayBaseUrl, S.RelayClub), tonight.TestToken));

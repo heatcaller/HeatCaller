@@ -751,6 +751,13 @@ public partial class MainForm : Form
         // Garage. Once. See CatchUpOnce for who it leaves alone.
         GarageMigration.CatchUpOnce(_settings, _cars, _profiles);
 
+        // Stream reliability phase 1 (3 Dec 2026): a club streaming before
+        // step 6 stopped counting a saved stream keeps its tick. Once.
+        if (StreamPageLayout.CarryOverTestedOnce(_settings))
+        {
+            _settings.Save();
+        }
+
         // Setups logged before setups belonged to cars, linked to the car
         // they were for wherever that is certain. Once. The rest wait on
         // the Garage page's Setups Without a Car. See SetupLinking.

@@ -36,7 +36,7 @@ internal static class YouTubeWords
     internal const string NoChannel =
         "This Google account has no YouTube channel yet. Make one on YouTube, then sign in again.";
 
-    internal const string SignInCancelled = "Sign-in was cancelled in the browser.";
+    internal const string SignInCancelled = "Sign-in was canceled in the browser.";
 
     internal const string SignInTimedOut =
         "Sign-in didn't finish in the browser. Press Sign in with YouTube to try again.";
@@ -130,6 +130,10 @@ internal static class YouTubeWords
     internal const string NotGettingPicture = "YouTube isn't getting anything from OBS.";
 
     internal const string PoorPicture = "YouTube is getting a poor picture; lower the quality.";
+
+    /// <summary>Phase 2 (3 Dec 2026): OBS sends while YouTube waits for live, and YouTube says it isn't getting anything.</summary>
+    internal const string NoPictureFromObs =
+        "YouTube isn't getting the picture from OBS. OBS may have another stream key: press Go live again and HeatCaller puts the club's in. A VPN can also stop it.";
 
     internal const string NotLiveYet =
         "YouTube hasn't gone live yet. Check OBS is streaming.";

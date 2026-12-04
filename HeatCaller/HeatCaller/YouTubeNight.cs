@@ -53,6 +53,9 @@ internal enum YouTubeDue
 
     /// <summary>videos.list: how many are watching? Every 10 minutes while live (S5.17).</summary>
     Viewers = 4,
+
+    /// <summary>liveStreams.list while waiting for live with OBS sending: is YouTube getting the picture? Every 3 s for the first 3 minutes (stream reliability phase 2).</summary>
+    StreamCheck = 8,
 }
 
 /// <summary>What HeatCaller keeps about tonight's broadcast, the moment its id is known (S5.12).</summary>
@@ -297,6 +300,49 @@ internal sealed class YouTubeNight
     /// <summary>Waiting longer than this and the page asks whether OBS is streaming.</summary>
     internal static readonly TimeSpan SlowToGoLive = TimeSpan.FromMinutes(3);
 
+    /// <summary>How often the club's stream is asked about while OBS sends and YouTube isn't live (phase 2).</summary>
+    internal static readonly TimeSpan StreamCheckEvery = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long after OBS starts sending the stream is watched that closely (phase 2).</summary>
+    internal static readonly TimeSpan StreamWatchFor = TimeSpan.FromMinutes(3);
+
+    /// <summary>OBS sending this long with YouTube not getting it: say so (phase 2).</summary>
+    internal static readonly TimeSpan NoPictureAfter = TimeSpan.FromSeconds(20);
+
+    /// <summary>YouTube getting the picture this long with the broadcast not live: HeatCaller moves it live (phase 2).</summary>
+    internal static readonly TimeSpan NudgeLiveAfter = TimeSpan.FromSeconds(30);
+
+    /// <summary>What the wait for live does after a look at the club's stream (phase 2).</summary>
+    internal enum WaitStep { Wait, NoPicture, NudgeLive }
+
+    /// <summary>
+    /// What to do while waiting for live, from YouTube's answer about the
+    /// club's stream, the broadcast's lifecycle, how long OBS has sent and
+    /// whether this broadcast was already moved live once. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 2; Asher: "on
+    /// go live it hanged on youtube"): the wait rested on YouTube's auto start
+    /// alone and never asked why it wasn't live. After a minute the page said
+    /// "YouTube hasn't shown the stream yet. Check YouTube Studio.", with no
+    /// reason and nothing to press. YouTube's own stream status says whether
+    /// it is getting OBS's picture. If it isn't, that's said. If it is and the
+    /// broadcast still isn't live, HeatCaller moves it live itself, once.
+    /// </remarks>
+    internal static WaitStep WaitStepFor(string? streamStatus, string broadcastLife, TimeSpan sendingFor, bool movedAlready)
+    {
+        var getting = string.Equals(streamStatus, "active", StringComparison.OrdinalIgnoreCase);
+
+        if (!getting)
+        {
+            return streamStatus is not null && sendingFor >= NoPictureAfter ? WaitStep.NoPicture : WaitStep.Wait;
+        }
+
+        return !movedAlready && sendingFor >= NudgeLiveAfter && broadcastLife is "ready" or "created" or "testing"
+            ? WaitStep.NudgeLive
+            : WaitStep.Wait;
+    }
+
     /// <summary>Waiting this long and "is it live yet?" is asked once a minute, not every 10 s.</summary>
     internal static readonly TimeSpan QuickWait = TimeSpan.FromMinutes(10);
 
@@ -317,6 +363,14 @@ internal sealed class YouTubeNight
     private bool _latencyNotTaken;
 
     private TimeSpan? _lastLiveCheck;
+
+    // Phase 2: when OBS was seen sending during the wait, the last look at the club's stream, and the broadcast moved live by HeatCaller.
+    private TimeSpan? _sendingSince;
+
+    /// <summary>The wait for live is watching the club's stream (OBS was seen sending during it). Phase 2.</summary>
+    internal bool WatchesTheStream => _sendingSince is not null;
+    private TimeSpan? _lastStreamCheck;
+    private string? _movedLiveId;
     private TimeSpan? _waitingSince;
     private TimeSpan? _liveAt;
     private TimeSpan? _lastViewers;
@@ -418,9 +472,18 @@ internal sealed class YouTubeNight
     /// </summary>
     internal static YouTubeDue Due(
         YouTubeNightState state, TimeSpan now, TimeSpan? lastLiveCheck, TimeSpan? liveAt, bool healthChecked, TimeSpan? lastViewers,
-        TimeSpan? waitingSince = null, TimeSpan? poorHealthAt = null)
+        TimeSpan? waitingSince = null, TimeSpan? poorHealthAt = null, TimeSpan? sendingSince = null, TimeSpan? lastStreamCheck = null)
     {
         var due = YouTubeDue.Nothing;
+
+        // Phase 2 (3 Dec 2026): while OBS sends and YouTube isn't live yet,
+        // the club's stream is asked about every 3 s (1 unit each), for 3
+        // minutes at most: about 60 units a Go live.
+        if (state == YouTubeNightState.WaitingForLive && sendingSince is { } sending && now - sending < StreamWatchFor
+            && (lastStreamCheck is null || now - lastStreamCheck >= StreamCheckEvery))
+        {
+            due |= YouTubeDue.StreamCheck;
+        }
         var liveCheckGap = waitingSince is { } since ? LiveCheckGap(now - since) : LiveCheckEvery;
 
         if (state == YouTubeNightState.WaitingForLive && (lastLiveCheck is null || now - lastLiveCheck >= liveCheckGap))
@@ -1327,7 +1390,7 @@ internal sealed class YouTubeNight
         try
         {
             var now = _api.Http.Monotonic;
-            var due = Due(State, now, _lastLiveCheck, _liveAt, _healthChecked, _lastViewers, _waitingSince, _poorHealthAt);
+            var due = Due(State, now, _lastLiveCheck, _liveAt, _healthChecked, _lastViewers, _waitingSince, _poorHealthAt, _sendingSince, _lastStreamCheck);
 
             if (Broadcast is null || due == YouTubeDue.Nothing)
             {
@@ -1392,6 +1455,14 @@ internal sealed class YouTubeNight
                 {
                     Set(State, YouTubeLight.Amber, YouTubeWords.NotLiveYet);
                 }
+            }
+
+            // Phase 2 lookback: not while YouTube isn't answering (an outage
+            // already said). Asking about the stream then only spends a send
+            // past the backoff that the live check is kept to.
+            if (due.HasFlag(YouTubeDue.StreamCheck) && State == YouTubeNightState.WaitingForLive && _sendingSince is { } sending && !_saidTryLater)
+            {
+                await WatchTheStreamAsync(now, now - sending, ct).ConfigureAwait(false);
             }
 
             if (due.HasFlag(YouTubeDue.HealthCheck))
@@ -1808,6 +1879,8 @@ internal sealed class YouTubeNight
 
     private void StartWaiting()
     {
+        // Phase 2: a new wait isn't watched until OBS is seen sending for it (ObsStartedSendingAsync).
+        _sendingSince = null;
         _waitingSince = _api.Http.Monotonic;
         _lastLiveCheck = _waitingSince;
         Set(YouTubeNightState.WaitingForLive, YouTubeLight.Amber, null);
@@ -1859,6 +1932,13 @@ internal sealed class YouTubeNight
         {
             AskQuicklyAgain();
 
+            // Phase 2: the club's stream is watched from now (WaitStepFor).
+            if (State == YouTubeNightState.WaitingForLive)
+            {
+                _sendingSince = _api.Http.Monotonic;
+                _lastStreamCheck = null;
+            }
+
             // Bug hunt 26 #19: OBS beginning to stream earns the next "is it
             // live yet?" one send past the backoff - but OBS can stop and
             // start by itself on a bad connection, so never more than once
@@ -1876,6 +1956,59 @@ internal sealed class YouTubeNight
         finally
         {
             _busy.Release();
+        }
+    }
+
+    /// <summary>One look at the club's stream while waiting for live (phase 2, WaitStepFor).</summary>
+    private async Task WatchTheStreamAsync(TimeSpan now, TimeSpan sendingFor, CancellationToken ct)
+    {
+        _lastStreamCheck = now;
+        var stream = await _api.GetStreamAsync(_plan.StreamId, ct).ConfigureAwait(false);
+
+        if (Broadcast is not { } broadcast)
+        {
+            return;
+        }
+
+        // The picture came back: the red "not getting it" was about before
+        // (phase 2 lookback: also when this same look moves it live).
+        if (Words == YouTubeWords.NoPictureFromObs && string.Equals(stream?.StreamStatus, "active", StringComparison.OrdinalIgnoreCase))
+        {
+            Set(State, YouTubeLight.Amber, null);
+        }
+
+        switch (WaitStepFor(stream?.StreamStatus, broadcast.LifeCycleStatus, sendingFor, _movedLiveId == broadcast.Id))
+        {
+            case WaitStep.NoPicture:
+                Set(State, YouTubeLight.Red, YouTubeWords.NoPictureFromObs);
+                break;
+
+            case WaitStep.NudgeLive:
+                _movedLiveId = broadcast.Id;
+                StreamJournal.Note($"YouTube has the picture but broadcast {broadcast.Id} is {broadcast.LifeCycleStatus}: HeatCaller moves it live.");
+
+                try
+                {
+                    if (await _api.TransitionLiveAsync(broadcast.Id, ct).ConfigureAwait(false) is { } moved)
+                    {
+                        Broadcast = moved;
+
+                        if (moved.LifeCycleStatus == "live")
+                        {
+                            BecomeLive(moved);
+                        }
+                    }
+                }
+                catch (YouTubeException)
+                {
+                    // Written by the flight recorder. YouTube's auto start may
+                    // still take it live; the asking goes on.
+                }
+
+                break;
+
+            default:
+                break;
         }
     }
 
@@ -2005,6 +2138,9 @@ internal sealed class YouTubeNight
         State = state;
         Light = light;
         Words = words;
+
+        // Phase 0 (3 Dec 2026): tonight's YouTube night as HeatCaller sees it, when it changes.
+        StreamJournal.Changed("youtube night", $"YouTube night: {state}, light {light}" + (Broadcast is { } b ? $", broadcast {b.Id}" : string.Empty) + (words is { Length: > 0 } w ? $" - {w}" : string.Empty) + ".");
         Changed?.Invoke();
     }
 }

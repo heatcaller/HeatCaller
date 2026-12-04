@@ -399,11 +399,11 @@ describe("garage page: what it sends", () => {
     await press(page, await manage(page, "MR-03 Red"), /^Edit details$/);
     const card = sheet(page);
     assert.equal(field(card, /^Livery/).value, "red and gold");
-    assert.equal(field(card, /^Main colour/).value, "red");
-    assert.equal(field(card, /^Colour 2/).value, "gold");
+    assert.equal(field(card, /^Main color/).value, "red");
+    assert.equal(field(card, /^Color 2/).value, "gold");
     type(field(card, /^Livery/), "red with white stripes");
-    type(field(card, /^Colour 2/), "white");
-    type(field(card, /^Colour 3/), "white");
+    type(field(card, /^Color 2/), "white");
+    type(field(card, /^Color 3/), "white");
     await press(page, card, /^Save the car$/);
 
     const f = asks(page)[0]?.body["f"] as Record<string, string>;
@@ -415,7 +415,7 @@ describe("garage page: what it sends", () => {
     const page = await open(relay({}));
     await press(page, await manage(page, "MR-03 Red"), /^Edit details$/);
     const card = sheet(page);
-    assert.equal(card.find((n) => n.tagName === "LABEL" && /^(Main colour|Livery)/.test(n.textContent)).length, 0);
+    assert.equal(card.find((n) => n.tagName === "LABEL" && /^(Main color|Livery)/.test(n.textContent)).length, 0);
     await press(page, card, /^Save the car$/);
     const f = asks(page)[0]?.body["f"] as Record<string, string>;
     assert.equal("colours" in f, false);

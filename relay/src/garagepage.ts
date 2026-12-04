@@ -1362,11 +1362,11 @@ function carForm(parent, sec, form, car) {
   const palette = liveryPalette();
   if (palette.length > 0) {
     textBox(box, sec, form, 'livery', 'Livery', car ? str(car.livery) : '', 60,
-      { hint: 'How it’s painted, like "red and gold". The announcer says it. Most brand names are said as the colours instead, unless it’s a club sponsor.' });
+      { hint: 'How it’s painted, like "red and gold". The announcer says it. Most brand names are said as the colors instead, unless it’s a club sponsor.' });
     const had = car ? coloursOf(car) : [];
     const choices = [['', 'None']].concat(palette.map((c) => [c.name, c.name.charAt(0).toUpperCase() + c.name.slice(1)]));
     for (let i = 0; i < 3; i++) {
-      selectBox(box, sec, form, 'colour' + (i + 1), i === 0 ? 'Main colour' : 'Colour ' + (i + 1), choices, had[i] || '');
+      selectBox(box, sec, form, 'colour' + (i + 1), i === 0 ? 'Main color' : 'Color ' + (i + 1), choices, had[i] || '');
     }
   }
 

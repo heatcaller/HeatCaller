@@ -51,8 +51,12 @@ the **Inbox** (driver requests, result queries, crew picks, club notes, the room
 Refer to pages as **Race Control** page, and paths as **Race Day → Who's Racing** (bold, with →).
 
 ## Voice and style
-- Plain, friendly, confident English. Second person ("you"). Short paragraphs. American spelling for the site
-  ("color", "center") EXCEPT exact UI strings, which are quoted as they appear.
+- Plain, friendly, confident English. Second person ("you"). Short paragraphs. American spelling everywhere
+  ("color", "center", "program", "canceled"). The app and relay use it too, so UI strings quoted
+  from them are American as well.
+- Terms come from `docs/reference/glossary.md`, which is the standard word list for the app,
+  the relay, the docs and the plans. Use a term the way it defines it, and add a new feature's
+  name there in the same change that adds the feature.
 - Task-first: each page opens with 1–2 sentences on what the feature is for and when you'd use it, then
   "Before you start" (if needed), then numbered steps for procedures, then reference detail (options explained),
   then "Tips" / "Troubleshooting" where useful.

@@ -278,11 +278,11 @@ Neither happens until the desk approves it. To say no, **Decline** it with a rea
 
 Since 12 November 2026 a driver with marshal duty can say from their phone that they're at their post, and ask another driver to cover it (see [Marshals in place](../race-day/program-and-mains.md#marshals-in-place)):
 
-- **At my marshal post** is filed by itself: Race Control has them in for that race, and the phone says "Thanks - Race Control has you on Turn 3 for Q2 Heat 3." A driver who isn't marshalling that race any more is told so.
+- **At my marshal post** is filed by itself: Race Control has them in for that race, and the phone says "Thanks - Race Control has you on Turn 3 for Q2 Heat 3." A driver who isn't marshaling that race any more is told so.
 - **Cover my post?** is filed by itself too, since it only asks. The phone says "Asked Hugh T. to cover Turn 3 - waiting for them to say yes."
 - **Marshal swap** is the asked driver's answer. A no is filed by itself. A yes waits in the Inbox, at the top as race-blocking, reading "Covers Max Power's post: Turn 3 in Q2 Heat 3 (Stock)", while **Marshal swaps from phones need the desk's OK** is ticked under **Rules** in the Inbox (it is to start with). Click **Approve...**, then **Yes**, and the swap is made, as **Swap...** in the Marshals window makes it, with a step in **Undo**. Untick the box and a yes is made by itself.
 
-The asked driver must be checked in tonight and not racing or marshalling that race. Phones see only a first name and an initial for the other driver.
+The asked driver must be checked in tonight and not racing or marshaling that race. Phones see only a first name and an initial for the other driver.
 
 Juniors are left out of driver-to-driver swaps. A junior is never offered to another driver to ask, and a junior's own phone offers nobody, saying "Need a swap? Ask at the desk." Swap them in the Marshals window as usual.
 
