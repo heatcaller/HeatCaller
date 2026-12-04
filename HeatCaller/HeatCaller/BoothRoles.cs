@@ -89,7 +89,7 @@ public enum HumanRole
 /// <param name="LapsLeft">Laps left for the leader in a race to a lap count; null when it is not one.</param>
 /// <param name="BigMoment">A lead change, a crash involving the leader, or anything else the human should carry alone.</param>
 /// <param name="WinnerNamed">The human (or the main announcer's finish call) has named the winner.</param>
-/// <param name="SinceFinish">How long since the race finished; ignored unless it has.</param>
+/// <param name="SinceFinish">How long since the race finished, every car in (BoothLive.Moment); ignored unless it has.</param>
 public readonly record struct BoothMoment(
     RaceState State,
     FlagState Flag,
@@ -153,6 +153,23 @@ public static class BoothRoles
 
     /// <summary>Whether the winner counts as named, with no mic: 5 s after the leader crossed the line.</summary>
     public static bool WinnerNamedWithoutMic(TimeSpan sinceLeaderFinished) => sinceLeaderFinished >= WinnerNamedWithoutMicAfter;
+
+    /// <summary>
+    /// Whether places and gaps on track mean anything in this session.
+    /// Not in practice, where the board ranks by best lap, and not in a
+    /// qualifier, where every driver runs their own clock from their own
+    /// first crossing.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, co-announcer plan phase 5, Asher: "it's time to
+    /// build the 2.0 plan using the build it skill"): the booth took places
+    /// from the timing engine's order, laps then time, in every session. In
+    /// practice and qualifying that order isn't the board's, so "up to 3rd",
+    /// "ahead of Tom, a first", "holding 2nd", the lead gap and the fight
+    /// lines could all say something the board contradicts (rule 1: never a
+    /// wrong fact).
+    /// </remarks>
+    public static bool PlacesCount(bool practice, bool ownClockQualifier) => !practice && !ownClockQualifier;
 
     /// <summary>Which part of the race this is, from the booth's side.</summary>
     public static BoothPhase PhaseOf(BoothMoment now)

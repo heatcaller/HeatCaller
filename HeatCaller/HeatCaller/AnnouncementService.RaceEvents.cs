@@ -351,6 +351,43 @@ public sealed partial class AnnouncementService
     }
 
     /// <summary>
+    /// The co-announcer's Quiet and I'm Back: everything stops as for
+    /// <see cref="SilenceNow"/>, except a race-control call (a flag, the
+    /// start, the finish) that is being said, with its sound.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, co-announcer plan phase 5, Asher: "it's time to build
+    /// the 2.0 plan using the build it skill"): Quiet is "stops the line
+    /// that's playing, empties the co-announcer's queue" (plan section 8),
+    /// for a protest or a parent at the stand. It used Reset's full stop,
+    /// which also cut a red flag being called, and the drivers lost the
+    /// instruction. The countdown was already spared (BoothHands.MayCutTheSpeakers).
+    /// </remarks>
+    /// <param name="atAWord">
+    /// I'm Back: the line being said ends at the end of the word it is on,
+    /// not mid-word (plan section 8) - see <see cref="WordEnd"/>.
+    /// </param>
+    /// <summary>Ends the voice playing now at the end of its word, marking the line as cut short. False when no voice was playing.</summary>
+    private static bool EndTheLineAtAWord()
+    {
+        MarkLineEndedAtAWord();
+        return AudioBus.EndVoiceAtAWord() > 0;
+    }
+
+    public void SilenceForTheBooth(string why, bool atAWord = false) =>
+        CutEverything(why, alsoFlagCalls: true, spareTheRaceControlCall: RaceControlCallUnderway, endTheLineAtAWord: atAWord);
+
+    /// <summary>
+    /// True while a race-control call (a flag, the start, the finish, time's
+    /// up) is being made or said, or a flag's sound is playing.
+    /// </summary>
+    public bool RaceControlCallUnderway =>
+        Volatile.Read(ref _raceControlCallsUnderway) > 0 || !_flagSoundDone.IsCompleted;
+
+    /// <summary>How many race-control calls are being made or said - see SpeakInterrupting and SpeakFlagTake.</summary>
+    private int _raceControlCallsUnderway;
+
+    /// <summary>
     /// The cut itself - see CutForCountdown and SilenceNow. <paramref name="why"/>
     /// starts the log line. <paramref name="alsoFlagCalls"/>: a flag call
     /// still being voiced is cut too (SilenceNow). The countdown spares it -
@@ -375,7 +412,17 @@ public sealed partial class AnnouncementService
 
     private long _silencedGeneration;
 
-    private void CutEverything(string why, bool alsoFlagCalls)
+    /// <param name="spareTheRaceControlCall">
+    /// True for the booth's Quiet and I'm Back while a race-control call is
+    /// underway (<see cref="SilenceForTheBooth"/>): it keeps its generation,
+    /// and the speaker and the sound playing are left alone.
+    /// </param>
+    /// <param name="endTheLineAtAWord">
+    /// The voice line playing is left to end at its next word (I'm Back),
+    /// rather than cut at once. With no voice line in the speakers yet, the
+    /// line about to play is cut as before.
+    /// </param>
+    private void CutEverything(string why, bool alsoFlagCalls, bool spareTheRaceControlCall = false, bool endTheLineAtAWord = false)
     {
         int clearedVoice;
         int abandonedWriting;
@@ -398,7 +445,10 @@ public sealed partial class AnnouncementService
 
                 if (alsoFlagCalls)
                 {
-                    Interlocked.Increment(ref _interruptGeneration);
+                    if (!spareTheRaceControlCall)
+                    {
+                        Interlocked.Increment(ref _interruptGeneration);
+                    }
 
                     // Moved on under the same locks as the cut itself (26 Oct
                     // 2026, review), so a long read's feeder that queues a
@@ -460,8 +510,9 @@ public sealed partial class AnnouncementService
         // is no longer the race. See HeldOver.
         ForgetTheHeldOverCall(count: true);
 
-        var wasSpeaking = StopCurrentPlayback();
-        var cutSound = StopPlayingSound();
+        var wasSpeaking = !spareTheRaceControlCall
+            && ((endTheLineAtAWord && EndTheLineAtAWord()) || StopCurrentPlayback());
+        var cutSound = !spareTheRaceControlCall && StopPlayingSound();
 
         // AND THE SPONSOR'S PICTURE COMES OFF THE CROWD SCREEN (13 Oct
         // 2026). SponsorOnAir.End was written for "a read abandoned" and

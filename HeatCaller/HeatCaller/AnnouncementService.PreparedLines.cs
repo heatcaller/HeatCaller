@@ -534,6 +534,16 @@ public sealed partial class AnnouncementService
     /// </summary>
     private bool TrySpeakPreparedFlag(AnnouncementEventType type, AnnouncementEventConfig config)
     {
+        // WHY (3 Dec 2026, co-announcer plan phase 5): a flag line is made
+        // ready in the announcer's voice. While the race is handed over to
+        // HeatCaller the flag is said live instead, in HeatCaller's voice,
+        // as every other race call then is - a moment later, but in the
+        // voice that has the race.
+        if (StandInVoice() is not null)
+        {
+            return false;
+        }
+
         PreparedLine? prepared;
         var profile = _voiceStore.Current;
         var signature = VoiceSignature(profile, config);
@@ -576,6 +586,11 @@ public sealed partial class AnnouncementService
         // The finish call holds the voice queue until it has spoken - taken
         // here, synchronously, so NotifyRaceCompleted can see it was.
         var finishHold = ClaimFinishCallHold(type);
+
+        // Counted from the press, before the call is made, for the booth's
+        // Quiet, which spares it (3 Dec 2026) - see SilenceForTheBooth.
+        // Given back in the call's finally.
+        Interlocked.Increment(ref _raceControlCallsUnderway);
 
         var volume = AnnouncementGain(profile.Volume);
 
@@ -683,6 +698,7 @@ public sealed partial class AnnouncementService
             }
             finally
             {
+                Interlocked.Decrement(ref _raceControlCallsUnderway);
                 Interlocked.Decrement(ref _voiceInFlight);
                 EndSpeaking();
 

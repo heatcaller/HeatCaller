@@ -57,7 +57,7 @@ public sealed partial class AnnouncerControl
         // Not in the countdown: the drivers start on its ticks (lookback, 2 Dec 2026).
         if (_hands.PressQuiet() == HandsCut.Everything && BoothHands.MayCutTheSpeakers(_race.State))
         {
-            _announcer.SilenceNow("Quiet");
+            _announcer.SilenceForTheBooth("Quiet");
         }
 
         // Quiet stops the earpiece too, and a chat (phase 4).
@@ -70,16 +70,20 @@ public sealed partial class AnnouncerControl
         RefreshHands();
     }
 
-    /// <summary>You Take It, or I'm Back. I'm Back stops HeatCaller at once and says nothing.</summary>
+    /// <summary>You Take It, or I'm Back. I'm Back stops HeatCaller at the end of the word it is on, and says nothing.</summary>
     internal void PressYouTakeIt()
     {
         if (_hands.PressYouTakeIt() == HandsCut.Everything && BoothHands.MayCutTheSpeakers(_race.State))
         {
-            _announcer.SilenceNow("I'm back");
+            _announcer.SilenceForTheBooth("I'm back", atAWord: true);
         }
 
         if (_hands.TakenOver)
         {
+            // Counted for tonight (plan section 12, 3 Dec 2026, phase 5).
+            _booth.Tonight.HandOvers++;
+            SaveBoothNight();
+
             EndChat(ChatRules.EndedYouTakeIt);
         }
 
@@ -102,10 +106,17 @@ public sealed partial class AnnouncerControl
     }
 
     /// <summary>What the card says above everything while Quiet or handed over, or null.</summary>
-    private string? HandsHeading() =>
-        _hands.Quiet ? "Quiet: HeatCaller says nothing until Talk Again."
-        : _hands.TakenOver ? "HeatCaller has the race. I'm Back stops it straight away."
+    /// <remarks>
+    /// WHY (3 Dec 2026, co-announcer plan phase 5, Asher: "it's time to build
+    /// the 2.0 plan using the build it skill"): I'm Back now ends HeatCaller at
+    /// the end of its word, and the card still promised "straight away".
+    /// </remarks>
+    internal static string? HandsHeading(bool quiet, bool takenOver) =>
+        quiet ? "Quiet: HeatCaller says nothing until Talk Again."
+        : takenOver ? "HeatCaller has the race. I'm Back stops it at the end of its word."
         : null;
+
+    private string? HandsHeading() => HandsHeading(_hands.Quiet, _hands.TakenOver);
 
     /// <summary>The line picked in the feed, without its time.</summary>
     private string? PickedFeedText()
@@ -148,8 +159,7 @@ public sealed partial class AnnouncerControl
         }
 
         var field = RacingField(_race.GetOrderedStandings());
-        var order = field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
-            i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
+        var order = BoothOrder(field);
         (string, long)? fastest = _race.RaceFastestLapMs > 0 && !string.IsNullOrWhiteSpace(_race.RaceFastestLapTransponder)
                                   && !Ghosts.IsGhost(_race.RaceFastestLapTransponder)
             ? (_race.RaceFastestLapTransponder, _race.RaceFastestLapMs)

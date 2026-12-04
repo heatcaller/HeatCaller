@@ -167,6 +167,20 @@ public sealed partial class AnnouncementService
 
     private readonly object _winnerCallsLock = new();
 
+    /// <summary>
+    /// Whether each contender's winner's line was made while the race was
+    /// handed over to HeatCaller, so in its voice (3 Dec 2026, co-announcer
+    /// plan phase 5). Under _winnerCallsLock; read only for a line with a render.
+    /// </summary>
+    private readonly Dictionary<string, bool> _winnerCallsMadeHandedOver = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether a winner's line made ahead is in another voice than the race
+    /// call's now: made before You Take It and said after, or the other way
+    /// round. Such a line is made again at the flag, while the fanfare plays.
+    /// </summary>
+    internal static bool WinnerCallMadeInAnotherVoice(bool madeHandedOver, bool handedOverNow) => madeHandedOver != handedOverNow;
+
     /// <summary>How many of the top of the field have their winner's line made ahead.</summary>
     internal const int WinnerContenders = 2;
 
@@ -267,6 +281,8 @@ public sealed partial class AnnouncementService
     {
         try
         {
+            var handedOver = StandInVoice() is not null;
+
             if (LineAsItWillBeAsked(text, AnnouncementEventType.RaceCompleted, speed) is not { } line)
             {
                 return null;
@@ -282,6 +298,7 @@ public sealed partial class AnnouncementService
                 if (_winnerCalls.TryGetValue(transponder, out var call) && call.Text == text)
                 {
                     _winnerCalls[transponder] = (text, line.Key, render);
+                    _winnerCallsMadeHandedOver[transponder] = handedOver;
                 }
             }
 
@@ -651,6 +668,21 @@ public sealed partial class AnnouncementService
         var text = call.Text;
         var how = "named the winner, made ahead";
         var take = call.Render;
+
+        // Made in another voice than the one saying it now - the race was
+        // handed over to HeatCaller, or taken back, since it was made (3 Dec
+        // 2026, co-announcer plan phase 5): made again now, in the right one.
+        bool madeHandedOver;
+
+        lock (_winnerCallsLock)
+        {
+            madeHandedOver = _winnerCallsMadeHandedOver.TryGetValue(winner, out var made) && made;
+        }
+
+        if (take is not null && WinnerCallMadeInAnotherVoice(madeHandedOver, StandInVoice() is not null))
+        {
+            take = null;
+        }
 
         async Task<SynthesisResult> MakeItNow()
         {

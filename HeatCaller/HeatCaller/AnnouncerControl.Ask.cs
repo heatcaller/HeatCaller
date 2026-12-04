@@ -286,7 +286,10 @@ public sealed partial class AnnouncerControl
             s.FastestLapMs > 0 ? s.FastestLapMs : null)).ToList();
         TimeSpan? timeLeft = _race.TimeLimit is { } limit ? Max(TimeSpan.Zero, limit - _race.ElapsedRaceTime) : null;
         int? lapsLeft = _race.LapLimit is { } laps and > 0 ? Math.Max(0, laps - leaderLaps) : null;
-        return new AskRace(order, timeLeft, lapsLeft);
+        // WHY (3 Dec 2026, final lookback): practice only. A qualifier's board is
+        // ranked by laps then time (or the best run of laps), not by one best
+        // lap, so best-lap order named the wrong driver there.
+        return new AskRace(_race.IsPracticeMode ? AskRace.ByBestLap(order) : order, timeLeft, lapsLeft);
     }
 
     /// <summary>The race coming up and tonight's races, as a question sees them.</summary>

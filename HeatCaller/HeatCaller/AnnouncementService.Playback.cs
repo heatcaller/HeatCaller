@@ -22,6 +22,38 @@ public sealed partial class AnnouncementService
     private static CancellationTokenSource? _activeLine;
     private static readonly object ActiveOutputLock = new();
 
+    /// <summary>
+    /// The line asked to end at the end of its word (I'm Back), which then
+    /// ends by itself rather than by being cancelled.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, co-announcer plan final lookback, Asher: "it's time to
+    /// build the 2.0 plan using the build it skill"): ending at a word lets
+    /// the clip run out on its own, so the line counted as heard to the end:
+    /// the captions put up the words never said, and the driver card was held
+    /// as if the line had finished.
+    /// </remarks>
+    private static CancellationTokenSource? _activeLineEndedAtAWord;
+
+    /// <summary>Marks the line playing now as ended short at a word. False when nothing is playing.</summary>
+    internal static bool MarkLineEndedAtAWord()
+    {
+        lock (ActiveOutputLock)
+        {
+            _activeLineEndedAtAWord = _activeLine;
+            return _activeLine is not null;
+        }
+    }
+
+    /// <summary>Whether a line played to its end: not cancelled, and not ended short at a word.</summary>
+    internal static bool HeardToTheEnd(CancellationTokenSource stop)
+    {
+        lock (ActiveOutputLock)
+        {
+            return !stop.IsCancellationRequested && !ReferenceEquals(_activeLineEndedAtAWord, stop);
+        }
+    }
+
     /// <summary>Whether a spoken line is coming out of the speaker now - for a lap chime, which plays under it (see PlaySound).</summary>
     private static bool VoiceLineIsPlaying
     {
@@ -762,7 +794,7 @@ public sealed partial class AnnouncementService
 
             // Cancelling completes the bus's task exactly as a natural end
             // does (see _activeLine), so a line cut off is told apart here.
-            heardToTheEnd = !stop.IsCancellationRequested;
+            heardToTheEnd = HeardToTheEnd(stop);
         }
         finally
         {
@@ -889,7 +921,7 @@ public sealed partial class AnnouncementService
             // onStream: see PlayPcmAsync (29 Nov 2026, bug hunt 25 #2).
             await AudioBus.PlayAsync(source, (float)Math.Clamp(volume, 0.0, AudioBus.MaxBoost), stop.Token, onStream: onStream, allowBoost: true, voice: true, offAir: !onAir);
 
-            heardToTheEnd = !stop.IsCancellationRequested;
+            heardToTheEnd = HeardToTheEnd(stop);
         }
         finally
         {

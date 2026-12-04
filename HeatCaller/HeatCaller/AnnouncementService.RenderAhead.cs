@@ -204,8 +204,9 @@ public sealed partial class AnnouncementService
 
     /// <summary>
     /// A line as SynthesizeAndPlayAsync will ask for it when it is said with
-    /// no delivery override and no second voice: its profile (with the
-    /// race's energy), its words (with the model's tags) and its key. Null
+    /// no delivery override and no second voice of its own: its profile (with
+    /// the race's energy, and HeatCaller's voice while the race is handed
+    /// over), its words (with the model's tags) and its key. Null
     /// when nothing could say it now. Sets _dequeuedCall, so call it only
     /// where nothing of the queue's own is flowing - see RenderTheNextLineAhead.
     /// </summary>
@@ -215,6 +216,24 @@ public sealed partial class AnnouncementService
         _dequeuedCall.Value = type;
 
         var profile = ProfileForLine(type, null, speed);
+
+        // WHY (3 Dec 2026, co-announcer plan phase 5, Asher: "it's time to
+        // build the 2.0 plan using the build it skill"): during You Take It
+        // the race call is HeatCaller's, in the co-host's voice (plan section
+        // 8). The queued lines already render again in it, but the winner's
+        // call, made ahead here and played as it is, came out in the
+        // announcer's voice - the one person who had stepped away.
+        //
+        // WHY (3 Dec 2026, final lookback): only when the co-host's voice can
+        // speak. A co-host voice that can't (Kokoro not there) made this
+        // return null, and the winner's flag then had the fanfare and no
+        // winner. The queued lines fall back to the announcer's voice in that
+        // case (RenderCastLineAsync), and so does this.
+        if (StandInVoice() is { } standIn && profile.CloneWithVoice(standIn) is var inStandIn && CanSpeak(inStandIn))
+        {
+            profile = inStandIn;
+        }
+
         text = profile.SanitiseForModel(text);
 
         if (Muted || !CanSpeak(profile))

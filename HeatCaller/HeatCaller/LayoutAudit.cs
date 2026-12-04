@@ -163,6 +163,9 @@ internal static class LayoutAudit
         // Who marshals which corner for each round (MarshalAssignmentsForm).
         "Corner Marshals",
 
+        // The three questions after a night, on the co-announcer card (BoothNightForm, 3 Dec 2026).
+        "How Did HeatCaller Do Tonight?",
+
         // A main round added by hand, and who is in it (MainRoundForm).
         "Add Main",
 

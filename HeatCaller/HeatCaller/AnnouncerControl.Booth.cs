@@ -36,6 +36,14 @@ public sealed partial class AnnouncerControl
     private readonly Button _btnNotNow = new() { Text = "Not Now" };
     private readonly CheckBox _chkBoothRoom = new() { Text = "HeatCaller talks to the room", AutoSize = true };
 
+    // Tonight's counts and the three questions after the last race (plan
+    // section 12, 3 Dec 2026, phase 5). Shown state kept, not read back
+    // from Visible, which reads false off screen.
+    private readonly Label _lblBoothTonight = new() { AutoSize = true, UseMnemonic = false };
+    private readonly Button _btnBoothNight = new() { Text = "How Did HeatCaller Do Tonight?" };
+    private bool _boothTonightShown;
+    private bool _boothAskShown;
+
     // When the PA last went quiet, as ticks (UTC); 0 while something is
     // being said. Written by SpeakingChanged, which can fire off the UI thread.
     private long _paQuietSinceTicks = DateTime.UtcNow.Ticks;
@@ -101,6 +109,14 @@ public sealed partial class AnnouncerControl
         card.Add(_lblBoothSmall);
         card.Add(new ButtonBar().With(_btnSayIt, _btnNotNow));
         card.Add(_chkBoothRoom, gapBelow: UiLayout.RowGap);
+
+        _lblBoothTonight.ForeColor = AppTheme.TextMuted;
+        _textSize.Wear(_lblBoothTonight, () => AppTheme.BodyFont);
+        _lblBoothTonight.Visible = false;
+        _btnBoothNight.Click += (_, _) => AskAboutTheNight();
+        _btnBoothNight.Visible = false;
+        card.Add(_lblBoothTonight, gapBelow: UiLayout.RowGap);
+        card.Add(new ButtonBar().With(_btnBoothNight), gapBelow: UiLayout.RowGap);
 
         // The mic, earpiece, hearing and ask rows come at the first refresh
         // (BuildBoothRowsOnce), once MainForm has handed them in.
@@ -180,6 +196,10 @@ public sealed partial class AnnouncerControl
         {
             _boothNight = night;
             _booth.NewNight();
+
+            // Tonight's counts as kept on this PC, so a restart mid-night
+            // keeps them (3 Dec 2026, phase 5).
+            _booth.Tonight = BoothNightStore.Load(BoothNightKey(night));
             _hands.NewNight();
             Earpiece?.NewNight();
         }
@@ -195,6 +215,13 @@ public sealed partial class AnnouncerControl
         var moment = _booth.Moment(_race.State, _race.Flag, leaderLaps, timeLeft, lapsLeft, nowUtc);
         var role = BoothRoles.For(moment);
 
+        // A race in, every car home: counted, with whether HeatCaller had it.
+        if (_booth.TakeFinished())
+        {
+            _booth.Tonight.RaceRun(_hands.TakenOver);
+            SaveBoothNight();
+        }
+
         Nudge? nudge = null;
         IReadOnlyList<BoothLine> lines = Array.Empty<BoothLine>();
         IReadOnlyList<string> drivers = field.Select(s => s.TransponderId).ToList();
@@ -203,10 +230,16 @@ public sealed partial class AnnouncerControl
         {
             case HumanRole.Nudges:
             case HumanRole.SpotterOnly:
-                var order = field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
-                    i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
-                _booth.CheckSlips(field.Select((s, i) => new HeardCar(s.TransponderId, NameFor(s.TransponderId), i + 1, s.Laps)).ToList(), nowUtc);
-                var candidates = _booth.Candidates(order, NameFor, _history.All, RaceDone(leaderLaps), nowUtc);
+                var order = BoothOrder(field);
+
+                // A slip is a place the human said that the order doesn't
+                // back, so there is none to catch where places don't count.
+                if (PlacesCount)
+                {
+                    _booth.CheckSlips(field.Select((s, i) => new HeardCar(s.TransponderId, NameFor(s.TransponderId), i + 1, s.Laps)).ToList(), nowUtc);
+                }
+
+                var candidates = _booth.Candidates(order, NameFor, _history.All, RaceDone(leaderLaps), nowUtc, PlacesCount);
                 nudge = _booth.Pick(candidates, _booth.Context(nowUtc, role.Human, JuniorIn(drivers)));
                 break;
 
@@ -260,6 +293,24 @@ public sealed partial class AnnouncerControl
         {
             MaybeTalkToTheRoom(role, field, nowUtc, timeLeft);
         }
+    }
+
+    /// <summary>
+    /// Whether places and gaps mean anything in the session on track: not
+    /// in practice, not in a qualifier (<see cref="BoothRoles.PlacesCount"/>).
+    /// </summary>
+    private bool PlacesCount => BoothRoles.PlacesCount(_race.IsPracticeMode, _race.StartType == RaceStartType.Qualifier);
+
+    /// <summary>
+    /// The running order as the booth reads it. Where places don't count,
+    /// no gaps are given, so no fight or gap line can be made from them
+    /// (3 Dec 2026, co-announcer plan phase 5).
+    /// </summary>
+    private IReadOnlyList<BoothCar> BoothOrder(IReadOnlyList<RacerStanding> field)
+    {
+        var placesCount = PlacesCount;
+        return field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
+            placesCount && i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
     }
 
     /// <summary>The drivers the brief or the after-the-flag card is about.</summary>
@@ -378,10 +429,65 @@ public sealed partial class AnnouncerControl
             _btnNotNow.Enabled = view.CanNotNow;
         }
 
+        ShowTheNight();
+
         if (!_boothShown && _boothCard is { } card)
         {
             _boothShown = true;
             card.Visible = true;
+        }
+    }
+
+    /// <summary>The night as its file is named: the race night (6am to 6am).</summary>
+    internal static string BoothNightKey(DateTime night) => night.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Keeps tonight's counts on this PC.</summary>
+    private void SaveBoothNight()
+    {
+        if (string.IsNullOrEmpty(_booth.Tonight.Night))
+        {
+            _booth.Tonight.Night = BoothNightKey(_boothNight == DateTime.MinValue ? TonightAtTheTrack.NightOf(DateTime.Now) : _boothNight);
+        }
+
+        if (!BoothNightStore.Save(_booth.Tonight))
+        {
+            StatusMessage?.Invoke($"{AppTime.LogStampNow()}  [co-announcer] Couldn't keep tonight's counts on this PC.");
+        }
+    }
+
+    /// <summary>The line about tonight, and the questions once the night's racing is done.</summary>
+    private void ShowTheNight()
+    {
+        var summary = _booth.Tonight.Summary();
+        SetText(_lblBoothTonight, summary);
+
+        if (_boothTonightShown != summary.Length > 0)
+        {
+            _boothTonightShown = summary.Length > 0;
+            _lblBoothTonight.Visible = _boothTonightShown;
+        }
+
+        var racesLeft = (NextRaces?.Invoke() ?? Array.Empty<UpcomingRace>()).Count > 0;
+        var onTrack = _race.State is RaceState.Staging or RaceState.Countdown or RaceState.Racing;
+        var ask = _booth.Tonight.TimeToAsk(racesLeft, onTrack);
+
+        if (_boothAskShown != ask)
+        {
+            _boothAskShown = ask;
+            _btnBoothNight.Visible = ask;
+        }
+    }
+
+    /// <summary>The three questions about tonight, and the mic question after a night mostly handed over.</summary>
+    internal void AskAboutTheNight()
+    {
+        using var form = new BoothNightForm(_booth.Tonight);
+
+        if (form.ShowDialog(FindForm()) == DialogResult.OK || form.PutAway)
+        {
+            _booth.Tonight.AnsweredUtc = DateTime.UtcNow;
+            SaveBoothNight();
+            ShowTheNight();
         }
     }
 
@@ -416,6 +522,11 @@ public sealed partial class AnnouncerControl
 
         _booth.IntroducedTonight |= !ReferenceEquals(text, line);
         _booth.LastRoomLineUtc = DateTime.UtcNow;
+
+        // Counted against the two rules that should never break: nothing
+        // while the race is the human's, nothing over the human (plan section 12).
+        _booth.Tonight.RoomLine(_boothRole.Room == RoomRole.Silent, _announcer.HumanTalking);
+        SaveBoothNight();
         return true;
     }
 
@@ -447,8 +558,7 @@ public sealed partial class AnnouncerControl
         }
         else
         {
-            var order = field.Select((s, i) => new BoothCar(s.TransponderId, i + 1,
-                i > 0 && RaceGaps.Between(s, field[i - 1]) is { LapsDown: 0, GapMs: { } gap } ? gap : null)).ToList();
+            var order = BoothOrder(field);
             (string, long)? fastest = _race.RaceFastestLapMs > 0 && !string.IsNullOrWhiteSpace(_race.RaceFastestLapTransponder)
                                       && !Ghosts.IsGhost(_race.RaceFastestLapTransponder)
                 ? (_race.RaceFastestLapTransponder, _race.RaceFastestLapMs)
@@ -514,7 +624,7 @@ public sealed partial class AnnouncerControl
         {
             _booth.UsedTonight.Add(LineKey(said));
             _booth.Said(new Nudge(NudgeKind.FirstsAndHistory, LineKey(said), said.Name, said.Short, said.Long,
-                DateTime.UtcNow, TimeSpan.Zero), said.Transponder);
+                DateTime.UtcNow, TimeSpan.Zero), said.Transponder, fromTheBrief: true);
             _boothLines.Remove(said);
         }
 
@@ -533,9 +643,12 @@ public sealed partial class AnnouncerControl
         {
             _booth.NotNow(nudge);
             SaveBoothWeights();
+            SaveBoothNight();
         }
         else if (_boothLines.Count > 0)
         {
+            BoothNight.Add(_booth.Tonight.NotNow, BoothNight.BriefLine);
+            SaveBoothNight();
             _booth.UsedTonight.Add(LineKey(_boothLines[0]));
             _boothLines.RemoveAt(0);
         }
