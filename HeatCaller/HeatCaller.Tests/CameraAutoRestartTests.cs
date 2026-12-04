@@ -3,7 +3,7 @@ namespace HeatCaller.Tests;
 /// <summary>
 /// 30 Nov 2026, Asher: "can we auto click restart camera for the user when
 /// it's amber?" HeatCaller presses Restart camera itself for an amber camera
-/// light, a few times at most, never while on air, and not while an app may
+/// light, a few times at most (on air too since 3 Dec 2026), and not while an app may
 /// be holding the camera.
 /// </summary>
 public class CameraAutoRestartTests
@@ -43,15 +43,27 @@ public class CameraAutoRestartTests
         Assert.True(StreamWiring.AutoRestartCameraDue(Light(SettingUp with { Picture = picture }), false, 0, null, Now));
     }
 
+    // CHANGED (3 Dec 2026, Asher, live with a frozen Facecam: "didn't auto
+    // restart the camera"): never on air was the rule, so the frozen picture
+    // stayed on the stream. Red with Restart camera restarts it too.
     [Fact]
-    public void Never_on_air_where_the_light_is_red()
+    public void On_air_where_the_light_is_red_a_frozen_or_missing_picture_restarts_too()
     {
         var live = SettingUp with { Obs = StreamChain.ObsState.Streaming, OpenPieceSinceUtc = Now.AddMinutes(-5), CameraShotsFailing = true };
         Assert.Equal(StreamChain.Light.Red, Light(live).Light);
-        Assert.False(StreamWiring.AutoRestartCameraDue(Light(live), false, 0, null, Now));
+        Assert.True(StreamWiring.AutoRestartCameraDue(Light(live), false, 0, null, Now));
+
+        var frozenLive = SettingUp with { Obs = StreamChain.ObsState.Streaming, OpenPieceSinceUtc = Now.AddMinutes(-5), Picture = StreamChain.Picture.Frozen };
+        Assert.Equal(StreamChain.Light.Red, Light(frozenLive).Light);
+        Assert.Equal(StreamChain.Fix.RestartCamera, Light(frozenLive).Fix);
+        Assert.True(StreamWiring.AutoRestartCameraDue(Light(frozenLive), false, 0, null, Now));
 
         var racing = SettingUp with { Racing = true, Picture = StreamChain.Picture.Frozen };
-        Assert.False(StreamWiring.AutoRestartCameraDue(Light(racing), false, 0, null, Now));
+        Assert.True(StreamWiring.AutoRestartCameraDue(Light(racing), false, 0, null, Now));
+
+        // Still three tries at most, and never for an unplugged camera on air.
+        Assert.False(StreamWiring.AutoRestartCameraDue(Light(frozenLive), false, StreamWiring.AutoRestartTries, Now.AddMinutes(-5), Now));
+        Assert.False(StreamWiring.AutoRestartCameraDue(Light(frozenLive with { CameraUnplugged = true }), false, 0, null, Now));
     }
 
     [Fact]

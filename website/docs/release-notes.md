@@ -4,6 +4,7 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Not released yet
 
+- **A camera plugged in is used (3 December).** The **Camera:** list on the **Stream** page now follows what OBS can see within a few seconds, instead of only when HeatCaller connected to OBS, so a camera plugged in later shows there picked. A camera plugged in while OBS shows the laptop's own camera, or none, goes on the stream by itself, except while you're live. And a frozen or missing picture while you're live now gets **Restart camera** pressed for you too, up to three times, half a minute apart: a second of black is better than a frozen stream. Update HeatCaller on the race PC.
 - **Streaming you can count on.** Work to make going live reliable and easy.
   - **A record of every stream.** Save Support Info now carries what happened on the **Stream** page: each button pressed, each step of **Go live** and **Test the stream**, what OBS and YouTube said, and what was refused. So a stream that stalls can be explained afterwards. Stream keys are never written in full.
   - **Test the stream can pass when you're signed in with YouTube.** It used to wait for a video link that only **Go live** makes, and for a box ticked by hand, so it always ran out at two minutes. It now asks YouTube whether the club's stream is getting the picture, puts the club's key in OBS first, and passes in under a minute. Clubs that paste a link each night tick the box as before.

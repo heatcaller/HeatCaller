@@ -322,9 +322,18 @@ internal static class StreamWiring
     /// <summary>How long after one restart HeatCaller waits for the picture before trying again.</summary>
     internal static readonly TimeSpan AutoRestartEvery = TimeSpan.FromSeconds(30);
 
-    /// <summary>Whether the Camera and OBS light is one HeatCaller may fix by restarting the camera itself: amber, with Restart camera.</summary>
+    /// <summary>Whether the Camera and OBS light is one HeatCaller may fix by restarting the camera itself: amber or red, with Restart camera.</summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, Asher, live with the Facecam frozen after it was
+    /// unplugged and plugged in again: "didn't auto restart the camera"):
+    /// this was amber only, so a restart's second of black never reached
+    /// viewers. But on air the light is red, and a frozen picture there
+    /// stayed frozen on the stream until the director pressed Restart
+    /// camera. A second of black is better than a frozen stream, so red
+    /// with Restart camera restarts it too, with the same three tries.
+    /// </remarks>
     internal static bool AutoRestartWanted(StreamChain.Status cameraLight) =>
-        cameraLight.Light == StreamChain.Light.Amber && cameraLight.Fix == StreamChain.Fix.RestartCamera;
+        cameraLight.Light is StreamChain.Light.Amber or StreamChain.Light.Red && cameraLight.Fix == StreamChain.Fix.RestartCamera;
 
     /// <summary>
     /// Whether HeatCaller presses Restart camera itself now.
@@ -333,9 +342,8 @@ internal static class StreamWiring
     /// WHY (30 Nov 2026, Asher: "can we auto click restart camera for the
     /// user when it's amber?"): a camera with no picture, a black one or a
     /// frozen one waited for the director to press Restart camera, which
-    /// usually wakes it. Only on amber - before going live and with no race
-    /// running - so a restart's second of black never reaches viewers; red
-    /// (on air) keeps the button for the director. Not while an app on this
+    /// usually wakes it. Amber at first; red (on air) too since 3 Dec 2026
+    /// (see AutoRestartWanted). Not while an app on this
     /// laptop may be holding the camera (a restart can't take it back): once
     /// that app is closed, the restart runs by itself. At most
     /// <see cref="AutoRestartTries"/> tries, <see cref="AutoRestartEvery"/>
@@ -502,6 +510,64 @@ internal static class StreamWiring
     /// </summary>
     internal static bool LaptopCameraGivesWay(bool before, bool clubListed, bool clubInObs) =>
         !clubListed || (!clubInObs && before);
+
+    /// <summary>
+    /// Whether the Camera box is filled again from the list the camera watch
+    /// has just read: the first list since connecting, a camera plugged in
+    /// or pulled out, or another camera in OBS's source. Pure.
+    /// WHY (3 Dec 2026, Asher: "pluging in my camera is not auto switching to
+    /// it in the app"): the box was filled once per connection to OBS. With
+    /// the Facecam plugged in after that, OBS showed it again by itself, but
+    /// the box kept the list from before, with nothing picked.
+    /// </summary>
+    internal static bool CameraBoxStale(IReadOnlyList<ObsCamera>? before, string? inObsBefore, IReadOnlyList<ObsCamera> now, string? inObsNow) =>
+        before is null || (inObsBefore ?? string.Empty) != (inObsNow ?? string.Empty)
+        || !UsableCameraIds(before).SetEquals(UsableCameraIds(now));
+
+    private static HashSet<string> UsableCameraIds(IReadOnlyList<ObsCamera> cameras) =>
+        cameras.Where(c => c.Enabled && c.DeviceId.Length > 0).Select(c => c.DeviceId).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The camera just plugged in that goes into OBS by itself, or null. Pure.
+    /// WHY (3 Dec 2026, Asher: "it should be auto"): a camera plugged in only
+    /// went into OBS when it was the club's saved camera coming back in place
+    /// of HeatCaller's stand-in. One plugged in while OBS showed the laptop's
+    /// own camera, or no camera, stayed in the box unpicked. Now it goes in,
+    /// when: it wasn't in the last list (a plug-in, never a camera that was
+    /// there all along); it isn't a laptop camera; it's the only new one;
+    /// OBS isn't already showing a camera that isn't the laptop's; and the
+    /// club's own saved camera isn't listed (putting that back is the swap
+    /// back's job, under bug hunt 27 L3's rules).
+    /// </summary>
+    internal static ObsCamera? PluggedInCameraTakesOver(IReadOnlyList<ObsCamera>? before, IReadOnlyList<ObsCamera> now, string? inObs, string? saved)
+    {
+        if (before is null)
+        {
+            return null;
+        }
+
+        if (ObsSetup.ListedCamera(inObs, now) is { } showing && !CameraPick.IsBuiltIn(showing.Name))
+        {
+            return null;
+        }
+
+        if (ObsSetup.ListedCamera(saved, now) is { } club && !CameraPick.IsBuiltIn(club.Name))
+        {
+            return null;
+        }
+
+        var seen = UsableCameraIds(before);
+        var fresh = now.Where(c => c.Enabled && c.DeviceId.Length > 0 && !seen.Contains(c.DeviceId) && !CameraPick.IsBuiltIn(c.Name)).ToList();
+        return fresh.Count == 1 ? fresh[0] : null;
+    }
+
+    /// <summary>The record's line for OBS's camera list (3 Dec 2026): what it lists, and which camera OBS shows.</summary>
+    internal static string CameraListLine(IReadOnlyList<ObsCamera> cameras, string? inObs)
+    {
+        var usable = cameras.Where(c => c.Enabled && c.DeviceId.Length > 0).Select(c => c.Name).ToList();
+        var showing = ObsSetup.ListedCamera(inObs, cameras)?.Name;
+        return $"OBS lists {(usable.Count == 0 ? "no camera" : string.Join(", ", usable))}; it shows {showing ?? "no camera"}.";
+    }
 
     /// <summary>What the director is told when the club's camera is back while on air (bug hunt 27 M2).</summary>
     internal static string CameraBackOnAirWords(string clubCameraName) =>
