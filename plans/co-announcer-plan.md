@@ -546,6 +546,8 @@ Left, and why:
 - **The night's questions** show after the first race on a night with no program (nothing left to run), and demo races count as races. Both are rare on a club night; left.
 - **Tests that read the source.** Four of the phase's checks read the code rather than running it (the Quiet and I'm Back wiring, the stand-in voice on lines made ahead, the counts in the window). The behaviour under them is tested where it is pure (BoothNight, WordEnd, the questions window, the generation numbers).
 
+**The full suite** (3 Dec 2026, on 87b8948c): 13,728 of 13,729 passed in 44 minutes. The one failure was an older test that pins the flag cut by its exact text (`HandCorrectionCallsTests`); step 3 had reworded that line, not changed what it does. The pin now checks the cut is still at once and never after a beat, and its class passes. The relay is unchanged.
+
 **Phase 1, in the order it is built** (2 Dec 2026, Asher: "start phase 1"). Each step is its own pull request into `next`, with its tests:
 
 1. **`BoothRoles`**: the run of show (section 4) as a pure rule. *Built on `claude/2.0-booth`.*

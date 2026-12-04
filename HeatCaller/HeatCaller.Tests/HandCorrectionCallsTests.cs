@@ -335,7 +335,12 @@ public sealed class HandCorrectionCallsTests : IDisposable
 
         Assert.DoesNotContain("StopCurrentPlayback()", battles, StringComparison.Ordinal);
         Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(battles, @"StopCurrentPlaybackAfterABeat\(\)").Count);
-        Assert.Contains("StopCurrentPlayback();", flags, StringComparison.Ordinal);
+        // A flag still cuts the line at once, never after a beat. Since 3 Dec
+        // 2026 (co-announcer phase 5) the same cut can instead end the line at
+        // a word, for I'm Back only, so the call is no longer a statement of
+        // its own.
+        Assert.Contains("|| StopCurrentPlayback());", flags, StringComparison.Ordinal);
+        Assert.DoesNotContain("StopCurrentPlaybackAfterABeat()", flags, StringComparison.Ordinal);
     }
 
     private static string RepoRootForSource()
