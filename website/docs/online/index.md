@@ -244,7 +244,7 @@ Each race on the **Results** page is laid out the way LiveRC lays out a heat:
 - **Best**: their best lap, with their best sectors under it on a split loop.
 - **View laps**, under each driver: their lap stats (as on their own night, see [Race cards](#race-cards)), with **Theoretical best** on a split loop, and every lap with its **Pace**, and in a race their **Pos** after that lap. Their best lap is highlighted. Pace is the laps and time they'd have done at their average so far, for example "18/3:02.034", and is only shown for a timed race.
 - **Lap-by-lap position graph**, under the table: a colored line for each driver showing where they were running after every lap, starting from their grid slot, with a key of names under it. Practice and qualifying have no graph.
-- **DNS** drivers: anyone skipped from the race and scored DNS is listed in grey under the finishers, with **DNS** for their position and "Did not start", by the same public name as everyone else on the page (shortened, or initials only, as your club's settings say).
+- **DNS** drivers: anyone skipped from the race and scored DNS is listed in gray under the finishers, with **DNS** for their position and "Did not start", by the same public name as everyone else on the page (shortened, or initials only, as your club's settings say).
 
 Results published by an older version of HeatCaller have no laps, so they show without **View laps**, **Qual** or the graph.
 
@@ -342,7 +342,7 @@ The **Alerts** card on **Tonight** (headed **Right now** until 6 November, and *
 - **Turn on alerts**: see [Alerts](#alerts).
 - **Your marshal duty**, when they marshal one of the coming races, on one line: the race, their post and how far off it is, for example "Your marshal duty: Q2 Heat 2 (Stock Buggy) - Turn 3 · 1 race before it." or "... · That race is next - head to your post." It's the same duty the announcer calls; see [Corner marshals](../race-day/program-and-mains.md#corner-marshals). While the club takes requests from phones:
     - **I'm at my post (Turn 3)**, while that race is the next to start. A tap tells Race Control they're in, and the line then says "You're at Turn 3 - Race Control knows". See [Marshals in place](../race-day/program-and-mains.md#marshals-in-place).
-    - **Ask someone to cover...**: pick a driver who's here tonight and isn't racing or marshalling that race, and tap **Ask them**. Under the duty it then says how the ask is getting on: "Asked Hugh T. to cover Turn 3 in Q2 Heat 3 - waiting for them", "... said yes ... - waiting for the desk", "Hugh T. is covering Turn 3 in Q2 Heat 3" or "Hugh T. can't cover ... - you are still on it". Only first names and an initial are shown.
+    - **Ask someone to cover...**: pick a driver who's here tonight and isn't racing or marshaling that race, and tap **Ask them**. Under the duty it then says how the ask is getting on: "Asked Hugh T. to cover Turn 3 in Q2 Heat 3 - waiting for them", "... said yes ... - waiting for the desk", "Hugh T. is covering Turn 3 in Q2 Heat 3" or "Hugh T. can't cover ... - you are still on it". Only first names and an initial are shown.
     - A junior's duty has no **Ask someone to cover...**: "Need a swap? Ask at the desk." Juniors' swaps go through the desk.
 - **Max P. asks you to cover Turn 3 in Q2 Heat 3**, when another driver has asked them, with **Accept** and **Decline**. A yes is the swap, made by itself or once the desk approves it.
 - **Entry: $15.00 - pay at the desk** or **Paid ✓ - thank you!**, when tonight's race day has an entry fee: their own, as the desk has it on **Who's Racing**. While they owe, the same line is also the banner at the top of **Me**. Nobody else's money is ever sent.
@@ -371,7 +371,7 @@ From then on the phone shows its own notifications, page open or not:
 | "Your race is next" | Their race has just become the next one | The race and their grid slot |
 | "Your race is staged - to the driver stand" | Their race has just been staged | The race and their grid slot |
 | "Marshal duty next" | The race they marshal is next | The race and their post |
-| "Marshal duty in about 5 minutes" | The race they marshal has just come inside 5 minutes of its estimated start. Once per race, not when "Marshal duty next" goes at the same moment, and not once they've said they're at their post | "You're marshalling Q2 Heat 3 in about 5 minutes - Turn 3" |
+| "Marshal duty in about 5 minutes" | The race they marshal has just come inside 5 minutes of its estimated start. Once per race, not when "Marshal duty next" goes at the same moment, and not once they've said they're at their post | "You're marshaling Q2 Heat 3 in about 5 minutes - Turn 3" |
 | "Your result is in" | A race of theirs has just been filed, marked "(demo)" or "(practice)" for a demo race or practice run | The race and their place |
 | "Videos from tonight are up" | Once a night, when a race of theirs tonight has [race video](race-video.md) | "Watch *race*." |
 | "*Club*: no racing *Tue 18 Nov*" | The club has called off its next race night and chose to tell the phones | The club's message |
@@ -568,13 +568,13 @@ Every page says **on HeatCaller**, with a small sun, on the right of your club's
 Since 15 November 2026 a driver can pick a look for the club's pages on their own phone. **Look** sits at the foot of every club page, next to the text size buttons (**A A+ A++**) and the contrast button (**Contrast**).
 
 1. Tap **Look**. A picker opens.
-2. Pick a theme: **Club colours** (the club's own look, and the one to start with), **Night**, **Daylight**, **Pit Lane**, **Paddock** or **Carbon**.
-3. Or, under **Team colour**, pick one of eight colours (**Red**, **Orange**, **Yellow**, **Green**, **Teal**, **Blue**, **Purple** or **Pink**), **On Night** or **On Daylight**.
+2. Pick a theme: **Club colors** (the club's own look, and the one to start with), **Night**, **Daylight**, **Pit Lane**, **Paddock** or **Carbon**.
+3. Or, under **Team color**, pick one of eight colors (**Red**, **Orange**, **Yellow**, **Green**, **Teal**, **Blue**, **Purple** or **Pink**), **On Night** or **On Daylight**.
 4. Tap **Done** (or press <kbd>Esc</kbd>) to close the picker.
 
-The button then says which look is on, for example **Look: Pit Lane**, or **Look: Teal on Daylight** for a team colour.
+The button then says which look is on, for example **Look: Pit Lane**, or **Look: Teal on Daylight** for a team color.
 
-![The Look picker on a phone over the Schedule page: "Just on this phone. High contrast still wins when it is on.", Club colours (ticked), Night, Daylight, Pit Lane, Paddock and Carbon, each with an Aa swatch, then Team colour with eight colours On Night, and Done](../assets/images/look-picker.jpg)
+![The Look picker on a phone over the Schedule page: "Just on this phone. High contrast still wins when it is on.", Club colors (ticked), Night, Daylight, Pit Lane, Paddock and Carbon, each with an Aa swatch, then Team color with eight colors On Night, and Done](../assets/images/look-picker.jpg)
 
 - **It's kept on that phone only.** It doesn't follow the driver to another phone, and signing out on **Me** doesn't clear it.
 - **The pages open in it straight away**, with no flash of the club's colors first.

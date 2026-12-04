@@ -108,7 +108,7 @@ public static class MarshalSwaps
             && (covers.Values.Contains(cover, StringComparer.OrdinalIgnoreCase)
                 || (marshalling?.Contains(cover, StringComparer.OrdinalIgnoreCase) ?? false)))
         {
-            return "They're already marshalling that race, so they can't take a second post.";
+            return "They're already marshaling that race, so they can't take a second post.";
         }
 
         if (takingBack)

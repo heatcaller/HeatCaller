@@ -556,7 +556,7 @@ function startsSoon(n: unknown, atMs: number | undefined): boolean {
 /** "You're marshalling Q2 Heat 3 in about 5 minutes - Turn 3": a marshal duty's soon push, in words. */
 export function marshalSoonWords(m: Record<string, unknown>): string {
   const post = typeof m["post"] === "string" && m["post"].trim() !== "" ? " - " + m["post"].trim() : "";
-  return "You're marshalling " + String(m["race"] ?? "the next race") + " in about 5 minutes" + post;
+  return "You're marshaling " + String(m["race"] ?? "the next race") + " in about 5 minutes" + post;
 }
 
 /**

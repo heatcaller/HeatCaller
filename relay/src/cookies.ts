@@ -26,14 +26,14 @@ export const COOKIE_POLICY_HTML = `<div class="policy">
 
 <p><b>Who this is from.</b> These pages are made and run by HeatCaller LLC, a New York company (in this policy, "we" and "us"), for the club whose name is at the top of the page. We decide what the pages keep in your browser, so this policy is ours. The club decides what it publishes about its drivers: ask the club about that, or email us.</p>
 
-<p><b>The short version.</b> The pages use one small cookie, for the colour theme you pick, and your browser's own storage to remember things you asked for and to keep the pages working when the signal drops. They send us a few anonymous counts of how the pages are used, with nothing about who you are. There is no advertising, no tracking across other websites, no profiling and no third-party cookies set by us. Nothing is sold or shared for advertising. The pages do not ask you to accept anything: we have kept only what they need for the things they do for you, and stopped keeping what they did not.</p>
+<p><b>The short version.</b> The pages use one small cookie, for the color theme you pick, and your browser's own storage to remember things you asked for and to keep the pages working when the signal drops. They send us a few anonymous counts of how the pages are used, with nothing about who you are. There is no advertising, no tracking across other websites, no profiling and no third-party cookies set by us. Nothing is sold or shared for advertising. The pages do not ask you to accept anything: we have kept only what they need for the things they do for you, and stopped keeping what they did not.</p>
 
 <h2>Children</h2>
 <p>Many drivers are children. The pages keep nothing about a child that the pages do not need to work: no visit counts, no advertising ids, and nothing used to contact them unless they or a parent turn on alerts. Signing out on the phone removes what was kept about the driver. A parent or guardian can ask us about anything the pages keep, or ask the club about their child's information.</p>
 
 <h2>The cookie</h2>
 <ul>
-<li><b>hg-theme</b>: the colour theme picked on the <b>Look</b> button (for example "pitlane"), so the next page opens in that look instead of flashing the club's colours first. Only the theme's name, never anything about a driver. Set by us, sent only to the club pages on this relay, and kept for one year or until the theme is set back.</li>
+<li><b>hg-theme</b>: the color theme picked on the <b>Look</b> button (for example "pitlane"), so the next page opens in that look instead of flashing the club's colors first. Only the theme's name, never anything about a driver. Set by us, sent only to the club pages on this relay, and kept for one year or until the theme is set back.</li>
 </ul>
 
 <h2>What the pages keep in your browser</h2>
@@ -49,7 +49,7 @@ export const COOKIE_POLICY_HTML = `<div class="policy">
 <li><b>hg-signup-&lt;club&gt;</b> (this phone): the pass for one sign-up in progress, so its answer shows when you come back. It opens that sign-up and nothing else.</li>
 <li><b>hc-fampass-&lt;club&gt;-&lt;code&gt;</b> (this phone): on a family link's page, the pass the relay gave that link the first time it opened, so the page keeps working if somebody else's wrong codes close the club's family links for a while. It opens that link and nothing else, and goes when the link is stopped.</li>
 <li><b>hg-manage-&lt;club&gt;</b> and <b>hg-manage-pinkey-&lt;club&gt;</b> (this tab): a manager's pass, and a key worked out from the manager PIN that the page signs its requests with. Anyone holding that key in the open tab could act as the manager, so close the tab or sign out on a shared phone. The PIN itself is not kept.</li>
-<li><b>hg-manage-key-&lt;club&gt;</b> and <b>hg-manage-id-&lt;club&gt;</b> (this phone): a random id the phone puts on its requests to the club's computer, so its log can tell phones apart, and, if the club enrols the phone for managing, the key that lets the club's computer recognise it. Signing out keeps these; clearing the site's data removes them.</li>
+<li><b>hg-manage-key-&lt;club&gt;</b> and <b>hg-manage-id-&lt;club&gt;</b> (this phone): a random id the phone puts on its requests to the club's computer, so its log can tell phones apart, and, if the club enrolls the phone for managing, the key that lets the club's computer recognise it. Signing out keeps these; clearing the site's data removes them.</li>
 </ul>
 
 <p><b>Things you chose:</b></p>
@@ -100,7 +100,7 @@ export const COOKIE_POLICY_HTML = `<div class="policy">
 <ul>
 <li><b>Sign out</b> on Me removes what the phone kept about that driver.</li>
 <li>Clearing the site's data in your browser's settings removes every item above, apart from the push address the relay holds (see Alerts).</li>
-<li>If you block cookies or storage, the pages still show results and races, but the theme flashes the club's colours first, you will need the PIN or code each time, sign-ups and votes may not carry over, and the pages cannot work with no signal.</li>
+<li>If you block cookies or storage, the pages still show results and races, but the theme flashes the club's colors first, you will need the PIN or code each time, sign-ups and votes may not carry over, and the pages cannot work with no signal.</li>
 <li>Alerts can be turned off on the page or in your phone's settings.</li>
 <li>The pages do not track you across websites or sell or share information for advertising, so there is nothing for Global Privacy Control or Do Not Track to switch off. If your browser sends either, we treat it as a request not to sell or share, which we never do.</li>
 </ul>

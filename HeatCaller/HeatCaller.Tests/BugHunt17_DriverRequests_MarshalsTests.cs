@@ -122,7 +122,7 @@ public sealed class BugHunt17_DriverRequests_MarshalsTests : IDisposable
         var second = desk.Yes(fromMax, Hugh);
 
         Assert.Equal(DriverAsk.Declined, second.State);
-        Assert.Contains("marshalling it already", second.Said, StringComparison.Ordinal);
+        Assert.Contains("marshaling it already", second.Said, StringComparison.Ordinal);
         Assert.Equal(new[] { ("300", "200") }, desk.Swaps);
 
         // Max thinks it's sorted, so Race Control is told he is still on.
@@ -160,7 +160,7 @@ public sealed class BugHunt17_DriverRequests_MarshalsTests : IDisposable
         desk.Marshalling.Remove("100");
 
         Assert.False(desk.Requests.ApproveCover(yes, out var refusal));
-        Assert.Equal("The swap can't be made - Max P. isn't marshalling that race any more.", refusal);
+        Assert.Equal("The swap can't be made - Max P. isn't marshaling that race any more.", refusal);
         Assert.Empty(desk.Swaps);
     }
 }

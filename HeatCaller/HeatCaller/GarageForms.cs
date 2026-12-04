@@ -175,8 +175,8 @@ internal sealed class CarForm : Form
         captions.Add(fields.AddRow("Shell:", _txtShell, stretch: true));
         captions.Add(fields.AddRow("Race number:", _txtNumber));
         captions.Add(fields.AddRow("Livery:", _txtLivery, stretch: true));
-        captions.Add(fields.AddRow("Colours:", _livery));
-        fields.AddHint("Said in the driver introductions and race calls - \"in red and gold\". Most brand names, and rude words, are said as the colours instead, unless the brand is one of the club's sponsors.");
+        captions.Add(fields.AddRow("Colors:", _livery));
+        fields.AddHint("Said in the driver introductions and race calls - \"in red and gold\". Most brand names, and rude words, are said as the colors instead, unless the brand is one of the club's sponsors.");
         captions.Add(fields.AddRow("Notes:", _txtNotes, stretch: true));
 
         // The fields are the body: on a screen too short for all seven -

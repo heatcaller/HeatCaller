@@ -104,7 +104,7 @@ internal sealed partial class DriverRequestDesk
 
         if (DutyOf!(round, profile.Transponder) is not { } duty)
         {
-            said = "You're not marshalling that race any more - have a look at your duty.";
+            said = "You're not marshaling that race any more - have a look at your duty.";
             return false;
         }
 
@@ -116,7 +116,7 @@ internal sealed partial class DriverRequestDesk
 
         if (asked.Badge is null)
         {
-            said = "They can't cover it - they're racing in it, marshalling it already, or not checked in tonight.";
+            said = "They can't cover it - they're racing in it, marshaling it already, or not checked in tonight.";
             return false;
         }
 
@@ -261,13 +261,13 @@ internal sealed partial class DriverRequestDesk
         // race - so who marshals and who is free are read again here.
         if (DutyOf is { } dutyOf && dutyOf(round, owner.Transponder) is null)
         {
-            said = $"The swap can't be made - {(ownerName.Length > 0 ? ownerName : "the marshal")} isn't marshalling that race any more.";
+            said = $"The swap can't be made - {(ownerName.Length > 0 ? ownerName : "the marshal")} isn't marshaling that race any more.";
             return false;
         }
 
         var refusal = CoverCandidates is { } candidates
                       && !candidates(round, owner.Transponder).Any(c => string.Equals(c.Main, cover.Transponder, StringComparison.OrdinalIgnoreCase))
-            ? "The swap can't be made - the cover is racing in that race, marshalling it already, or not checked in tonight."
+            ? "The swap can't be made - the cover is racing in that race, marshaling it already, or not checked in tonight."
             : ApplyMarshalCover!(round, owner.Transponder, cover.Transponder);
 
         if (refusal is not null)
