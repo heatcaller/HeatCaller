@@ -106,10 +106,17 @@ public sealed partial class AnnouncerControl
     }
 
     /// <summary>What the card says above everything while Quiet or handed over, or null.</summary>
-    private string? HandsHeading() =>
-        _hands.Quiet ? "Quiet: HeatCaller says nothing until Talk Again."
-        : _hands.TakenOver ? "HeatCaller has the race. I'm Back stops it straight away."
+    /// <remarks>
+    /// WHY (3 Dec 2026, co-announcer plan phase 5, Asher: "it's time to build
+    /// the 2.0 plan using the build it skill"): I'm Back now ends HeatCaller at
+    /// the end of its word, and the card still promised "straight away".
+    /// </remarks>
+    internal static string? HandsHeading(bool quiet, bool takenOver) =>
+        quiet ? "Quiet: HeatCaller says nothing until Talk Again."
+        : takenOver ? "HeatCaller has the race. I'm Back stops it at the end of its word."
         : null;
+
+    private string? HandsHeading() => HandsHeading(_hands.Quiet, _hands.TakenOver);
 
     /// <summary>The line picked in the feed, without its time.</summary>
     private string? PickedFeedText()

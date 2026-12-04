@@ -117,6 +117,7 @@ All data files are plain JSON text, except where noted.
 | `ShowMusic\` | The club's own show music (opener, bed and sting) from the **Show treatment** card on **Sounds → Imaging**. |
 | `club-notes.json` | Tonight's notes for the announcer (a birthday, the raffle closing), typed or approved in the **Inbox** (its **Club notes** chip). Cleared when the race day changes. |
 | `room-vote.json` | Tonight's vote on who will win a race, opened on the **Room vote** card in the **Inbox**, and the votes cast. |
+| `booth-nights` | The co-announcer's counts for each race night, one file a night: lines to the room, corrections, hand-overs, what was done with its cards, and your answers to **How Did HeatCaller Do Tonight?**. No driver's name is kept. See [How the night went](../announcer/voice.md#how-the-night-went). |
 | `principal-diary.json` | What each team principal said on air in the booth, so the host can put it back to them next time. Up to 200 teams are remembered. |
 | `usage-meters.json` | The latest figures for each monthly allowance (AI commentary, the HeatCaller voice, your own ElevenLabs plan), and which 80% and 100% warning emails have gone this month, so a restart doesn't send them again. |
 | `voice-allowance.json` | What HeatCaller remembers about the HeatCaller voice's monthly allowance between runs, so the warning comes once a month and a spent allowance stays spent after a restart. |

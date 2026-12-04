@@ -814,16 +814,18 @@ What it shows follows the race:
 | Laps 2 and 3 | Only a car moving up on the far side ("TOM - up to 3rd"). |
 | The body of the race | One card at a time, the most useful first: a driver nobody has named yet (from halfway through the race), someone ahead of a driver they've never finished ahead of, a car moving up outside the top two, then a close fight for the lead. |
 | The last minute or the last two laps, a caution, a red flag, the finish | "The race is yours." |
-| After the flag | The winner's story ("first win", "2nd win tonight") and the moment down the order: a personal best or a first finish outside the top three, going first to a driver nobody named during the race. |
+| After the flag, once the last car is in | The winner's story ("first win", "2nd win tonight") and the moment down the order: a personal best or a first finish outside the top three, going first to a driver nobody named during the race. |
 
 A card only stays up while it's true: "up to 3rd" goes as soon as the car is back in 4th. A card that's been used tonight doesn't come back.
+
+In practice, and in a qualifier where each car's run starts when it first crosses the line, places don't mean anything, so the card says no place, no gap and no fight. It only hands you a driver nobody has named yet ("TOM - not named yet", and **Say It** says "Tom, out on track."), and **Hear what I say (on this PC only)** never shows you a place you gave as wrong.
 
 The card's buttons:
 
 | Button | What it does |
 |---|---|
-| **Quiet** | Stops everything being said right now, the announcer's calls included, and keeps HeatCaller silent until you press **Talk Again**. In the countdown it stops nothing, because the drivers start on its ticks, but HeatCaller still stays silent. For a protest, an injury or a parent at the stand. <kbd>F13</kbd> does the same. |
-| **You Take It** | Hands the race to HeatCaller: the full race call, in HeatCaller's voice, even in a race where **Race calls** is off on **Voice**. It's for stepping away from the mic, not for running a night with nobody on it. **I'm Back** stops HeatCaller at once (except in the countdown) and hands the race back. HeatCaller says nothing more; you pick it up. <kbd>F14</kbd> does the same. |
+| **Quiet** | Stops everything being said right now, the announcer's calls included, and keeps HeatCaller silent until you press **Talk Again**. In the countdown it stops nothing, because the drivers start on its ticks, and a flag, start or finish call already being said is let finish, but HeatCaller still stays silent. For a protest, an injury or a parent at the stand. <kbd>F13</kbd> does the same. |
+| **You Take It** | Hands the race to HeatCaller: the full race call, in HeatCaller's voice, even in a race where **Race calls** is off on **Voice**. It's for stepping away from the mic, not for running a night with nobody on it. **I'm Back** stops HeatCaller at the end of the word it's on (except in the countdown) and hands the race back. HeatCaller says nothing more; you pick it up. <kbd>F14</kbd> does the same. |
 | **Say It** | HeatCaller says the card's line to the room. It's off while the race is yours, while **Quiet** is on, and for a line too long for that part of the race. |
 | **Not Now** | Puts the card away. During a race, that kind of card rests for the rest of the race, and you'll see a little less of it from then on, which HeatCaller remembers between nights. On a brief or after the flag, it takes that line off the card for the night. |
 | **HeatCaller talks to the room** | With this ticked, HeatCaller also speaks on its own: one number in a pause mid-race (the closest fight under a second, or who has the fastest lap), at most one in laps 2 and 3, and after the flag the winner's line and then the moment down the order. Off until you tick it. |
@@ -833,6 +835,14 @@ HeatCaller speaks in the co-host's voice from **Voice → Cast**, calmer than th
 HeatCaller never talks over anyone: it waits until nothing has been said for a few seconds, and says at most one line every 20 seconds. It never speaks in the start, the last minute, a caution, a red flag or the finish, and the finish call is always the announcer's. It never says a name nobody has checked by ear (see [Check how names are read](../race-day/drivers-and-classes.md#check-how-names-are-read)): the card says whose name to check, and **Say It** stays off until somebody has. In a juniors' race it keeps to words fit for one, and it never makes a race director's call.
 
 **Correction**, beside **Clear Points**: pick a line HeatCaller said in the talking points and click **Correction** (or double-click the line). HeatCaller works the figure out again from now and says "Correction: ..." with the right one. If the line was right, or the cars have moved apart so there's no single right figure, it says nothing and you handle it. It only works while the race is running: after the flag, the order is the finish, not the moment the line was about. Each line can be corrected once. One correction a night is honest. More than one is noted in the log as something to look at.
+
+#### How the night went
+
+Once HeatCaller has done something on a race night, a line under the card counts it: "Tonight: 2 lines to the room, 1 correction, handed over 2 times, 1 said from the card." If HeatCaller made more than one correction, started a line while you were talking, or said a line while the race was yours, the line says so in plain words. None of those should happen.
+
+Once the night's racing is done (a race has been run with the card on, and none is left to run or on track), the button **How Did HeatCaller Do Tonight?** shows under the card. It asks three things: **Did HeatCaller help tonight?**, **Did it get in the way?** and **What was missing?** After a night when HeatCaller had most of the races on **You Take It**, it also asks whether help finding someone for the mic would be useful. **Save** keeps your answers, **Not Tonight** puts the questions away for the night, and **Close** leaves them for later.
+
+The counts and the answers are kept on this PC, one file a night, and a restart keeps them. No driver's name is kept in them, and nothing is sent anywhere.
 
 #### The mic and the earpiece
 

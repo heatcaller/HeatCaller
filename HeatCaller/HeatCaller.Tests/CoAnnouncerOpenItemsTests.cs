@@ -677,6 +677,40 @@ public class CoAnnouncerOpenItemsTests
         Assert.Contains("_booth.Tonight.HandOvers++;", hands);
     }
 
+    [Fact]
+    public void The_card_and_the_guide_say_I_m_Back_stops_at_the_end_of_a_word()
+    {
+        Assert.Equal("HeatCaller has the race. I'm Back stops it at the end of its word.", AnnouncerControl.HandsHeading(quiet: false, takenOver: true));
+
+        var voice = RepoFile("website", "docs", "announcer", "voice.md");
+        var notes = RepoFile("website", "docs", "release-notes.md");
+        Assert.DoesNotContain("stops HeatCaller at once", voice);
+        Assert.DoesNotContain("**I'm Back** stops it at once", notes);
+        Assert.Contains("#### How the night went", voice);
+        Assert.Contains("**How Did HeatCaller Do Tonight?**", voice);
+        Assert.Contains($"**{BoothNightForm.HelpedQuestion}**", voice);
+        Assert.Contains($"**{BoothNightForm.InTheWayQuestion}**", voice);
+        Assert.Contains($"**{BoothNightForm.MissingQuestion}**", voice);
+        Assert.Contains("\"TOM - not named yet\", and **Say It** says \"Tom, out on track.\"", voice);
+    }
+
+    /// <summary>A file of the repo, by its path from the root, with LF line ends.</summary>
+    private static string RepoFile(params string[] path) =>
+        File.ReadAllText(Path.Combine(new[] { RepoRoot() }.Concat(path).ToArray())).Replace("\r\n", "\n");
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "check.cmd")))
+        {
+            dir = dir.Parent;
+        }
+
+        Assert.NotNull(dir);
+        return dir!.FullName;
+    }
+
     /// <summary>A file of the app's source, found from the repo root (the folder with check.cmd).</summary>
     private static string AppSource(string file)
     {
