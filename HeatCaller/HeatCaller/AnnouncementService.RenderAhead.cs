@@ -223,9 +223,15 @@ public sealed partial class AnnouncementService
         // 8). The queued lines already render again in it, but the winner's
         // call, made ahead here and played as it is, came out in the
         // announcer's voice - the one person who had stepped away.
-        if (StandInVoice() is { } standIn)
+        //
+        // WHY (3 Dec 2026, final lookback): only when the co-host's voice can
+        // speak. A co-host voice that can't (Kokoro not there) made this
+        // return null, and the winner's flag then had the fanfare and no
+        // winner. The queued lines fall back to the announcer's voice in that
+        // case (RenderCastLineAsync), and so does this.
+        if (StandInVoice() is { } standIn && profile.CloneWithVoice(standIn) is var inStandIn && CanSpeak(inStandIn))
         {
-            profile = profile.CloneWithVoice(standIn);
+            profile = inStandIn;
         }
 
         text = profile.SanitiseForModel(text);

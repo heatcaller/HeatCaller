@@ -469,7 +469,7 @@ public class CoAnnouncerOpenItemsTests
         var ahead = AppSource("AnnouncementService.RenderAhead.cs");
         var winner = AppSource("AnnouncementService.Winner.cs");
 
-        Assert.Contains("if (StandInVoice() is { } standIn)\n        {\n            profile = profile.CloneWithVoice(standIn);", ahead);
+        Assert.Contains("if (StandInVoice() is { } standIn && profile.CloneWithVoice(standIn) is var inStandIn && CanSpeak(inStandIn))\n        {\n            profile = inStandIn;", ahead);
         Assert.Contains("WinnerCallMadeInAnotherVoice(madeHandedOver, StandInVoice() is not null)", winner);
         Assert.Contains("_winnerCallsMadeHandedOver[transponder] = handedOver;", winner);
     }
@@ -678,6 +678,48 @@ public class CoAnnouncerOpenItemsTests
     }
 
     [Fact]
+    public void A_line_ended_at_a_word_is_not_counted_as_heard_to_the_end()
+    {
+        // Final lookback (3 Dec 2026): I'm Back lets the clip run out by
+        // itself, so the line counted as heard in full and the captions put
+        // up the words never said.
+        var field = typeof(AnnouncementService).GetField("_activeLine", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var lockObj = typeof(AnnouncementService).GetField("ActiveOutputLock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        using var cut = new CancellationTokenSource();
+        using var next = new CancellationTokenSource();
+
+        lock (lockObj)
+        {
+            var before = field.GetValue(null);
+            field.SetValue(null, cut);
+
+            try
+            {
+                Assert.True(AnnouncementService.MarkLineEndedAtAWord());
+            }
+            finally
+            {
+                field.SetValue(null, before);
+            }
+        }
+
+        Assert.False(AnnouncementService.HeardToTheEnd(cut));
+        Assert.True(AnnouncementService.HeardToTheEnd(next));
+
+        var events = AppSource("AnnouncementService.RaceEvents.cs");
+        Assert.Contains("MarkLineEndedAtAWord();\n        return AudioBus.EndVoiceAtAWord() > 0;", events);
+        Assert.Equal(2, AppSource("AnnouncementService.Playback.cs").Split("heardToTheEnd = HeardToTheEnd(stop);").Length - 1);
+    }
+
+    [Fact]
+    public void A_winner_line_made_ahead_keeps_the_announcers_voice_when_the_co_host_cant_speak()
+    {
+        // Final lookback (3 Dec 2026): a co-host voice that couldn't speak
+        // made the line null, and the winner's flag had no winner.
+        Assert.Contains("if (StandInVoice() is { } standIn && profile.CloneWithVoice(standIn) is var inStandIn && CanSpeak(inStandIn))", AppSource("AnnouncementService.RenderAhead.cs"));
+    }
+
+    [Fact]
     public void In_practice_a_question_about_places_follows_the_best_lap_board()
     {
         // Laps then time puts Tom first, but Mia has the quickest lap, so the
@@ -698,7 +740,7 @@ public class CoAnnouncerOpenItemsTests
         var answer = AskShortcuts.Answer("who's leading", new AskRace(board, null, null));
         Assert.NotNull(answer);
         Assert.Contains("Mia", answer!.Line);
-        Assert.Contains("return new AskRace(PlacesCount ? order : AskRace.ByBestLap(order), timeLeft, lapsLeft);", AppSource("AnnouncerControl.Ask.cs"));
+        Assert.Contains("return new AskRace(_race.IsPracticeMode ? AskRace.ByBestLap(order) : order, timeLeft, lapsLeft);", AppSource("AnnouncerControl.Ask.cs"));
     }
 
     [Fact]

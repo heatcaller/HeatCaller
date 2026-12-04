@@ -19,8 +19,7 @@ internal sealed record AskCar(string Transponder, string Name, int Place, long? 
 internal sealed record AskRace(IReadOnlyList<AskCar> Order, TimeSpan? TimeLeft, int? LapsLeft, AskNight? Night = null)
 {
     /// <summary>
-    /// The order as the board shows it where places don't count (practice, an
-    /// own-clock qualifier): quickest best lap first, cars with no lap yet
+    /// The order as the practice board shows it: quickest best lap first, cars with no lap yet
     /// last, and no gaps, which only mean something between places.
     /// </summary>
     /// <remarks>

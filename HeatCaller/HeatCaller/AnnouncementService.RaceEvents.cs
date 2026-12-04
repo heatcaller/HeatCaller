@@ -367,6 +367,13 @@ public sealed partial class AnnouncementService
     /// I'm Back: the line being said ends at the end of the word it is on,
     /// not mid-word (plan section 8) - see <see cref="WordEnd"/>.
     /// </param>
+    /// <summary>Ends the voice playing now at the end of its word, marking the line as cut short. False when no voice was playing.</summary>
+    private static bool EndTheLineAtAWord()
+    {
+        MarkLineEndedAtAWord();
+        return AudioBus.EndVoiceAtAWord() > 0;
+    }
+
     public void SilenceForTheBooth(string why, bool atAWord = false) =>
         CutEverything(why, alsoFlagCalls: true, spareTheRaceControlCall: RaceControlCallUnderway, endTheLineAtAWord: atAWord);
 
@@ -504,7 +511,7 @@ public sealed partial class AnnouncementService
         ForgetTheHeldOverCall(count: true);
 
         var wasSpeaking = !spareTheRaceControlCall
-            && ((endTheLineAtAWord && AudioBus.EndVoiceAtAWord() > 0) || StopCurrentPlayback());
+            && ((endTheLineAtAWord && EndTheLineAtAWord()) || StopCurrentPlayback());
         var cutSound = !spareTheRaceControlCall && StopPlayingSound();
 
         // AND THE SPONSOR'S PICTURE COMES OFF THE CROWD SCREEN (13 Oct

@@ -129,7 +129,8 @@ public sealed class Captions_ListenAlong_Oct26Tests
         var play = Method(Source("AnnouncementService.Playback.cs"), "public static async Task PlayPcmAsync(");
 
         // Played to the end: the rest goes up. Cut off or dropped: it never does.
-        Assert.Contains("heardToTheEnd = !stop.IsCancellationRequested;", play);
+        Assert.Contains("heardToTheEnd = HeardToTheEnd(stop);", play);
+        Assert.Contains("return !stop.IsCancellationRequested && !ReferenceEquals(_activeLineEndedAtAWord, stop);", Source("AnnouncementService.Playback.cs"));
         Assert.Contains("CaptionLog.Shared.SaidInFull();", play);
         Assert.Contains("CaptionLog.Shared.Unsaid();", play);
 
