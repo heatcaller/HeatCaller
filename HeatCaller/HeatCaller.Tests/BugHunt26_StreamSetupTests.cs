@@ -258,7 +258,7 @@ public sealed class BugHunt26_StreamSetupTests
         // Said before Set up OBS can refuse with the server's words: by its own button and by Lower the quality.
         var setUp = Between(Setup, "private async Task SetUpObsStartingItFirstAsync(", "private bool SaysNoAddressForObsPc()");
         var said = setUp.IndexOf("if (SaysNoAddressForObsPc())", StringComparison.Ordinal);
-        Assert.True(said >= 0 && setUp.IndexOf("await Flow.SetUpObsAsync(askFirst: true, token);", StringComparison.Ordinal) > said);
+        Assert.True(said >= 0 && setUp.IndexOf("await Flow.SetUpObsAsync(askFirst: true, token, mayStopStream: true);", StringComparison.Ordinal) > said); // stream reliability phase 3 added mayStopStream
 
         var lower = Between(Setup, "private async Task LowerQualityAsync(", "private void PrintStreamedNotice()");
         var saidToo = lower.IndexOf("if (SaysNoAddressForObsPc())", StringComparison.Ordinal);

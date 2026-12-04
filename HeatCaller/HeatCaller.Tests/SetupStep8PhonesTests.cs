@@ -272,7 +272,7 @@ public sealed class SetupStep8PhonesTests : IDisposable
                 {
                     if (t != "100")
                     {
-                        return (false, "You're not marshalling Q2 Heat 3 any more - have a look at your duty.");
+                        return (false, "You're not marshaling Q2 Heat 3 any more - have a look at your duty.");
                     }
 
                     InPlace.Add((round, t));

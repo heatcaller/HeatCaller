@@ -320,6 +320,18 @@ internal sealed class YouTubeLive
     }
 
     /// <summary>
+    /// Lets go of the broadcast's stream (liveBroadcasts.bind with no
+    /// streamId, which Google's reference says removes the binding), so a
+    /// stream sent on the club's key no longer starts it by itself (bug hunt 31 N4).
+    /// </summary>
+    public async Task<YouTubeBroadcast> UnbindAsync(string broadcastId, CancellationToken ct, DirectorsPress? press = null)
+    {
+        var path = $"liveBroadcasts/bind?id={Uri.EscapeDataString(broadcastId)}&part=id,snippet,status,contentDetails";
+        var json = await SendJsonAsync("liveBroadcasts.bind", HttpMethod.Post, path, null, mayRetry: true, ct, press).ConfigureAwait(false);
+        return ReadBroadcast(json as JsonObject) ?? throw new YouTubeException(YouTubeFailure.Refused, "badAnswer");
+    }
+
+    /// <summary>
     /// Changes a broadcast already made: who can watch and/or its start
     /// (liveBroadcasts.update, part=snippet,status). Gives back the broadcast
     /// as it was with the new privacy and start, so the parts not asked for
@@ -411,6 +423,19 @@ internal sealed class YouTubeLive
             .Where(b => b is not null && !b.IsOver)
             .Select(b => b!)
             .ToList();
+    }
+
+    /// <summary>
+    /// Moves the broadcast live (stream reliability phase 2), for when YouTube
+    /// is getting the picture but its auto start hasn't. The broadcast as
+    /// YouTube answers, or null. Not retried: a second ask could be refused
+    /// as redundant after the first worked.
+    /// </summary>
+    public async Task<YouTubeBroadcast?> TransitionLiveAsync(string broadcastId, CancellationToken ct, DirectorsPress? press = null)
+    {
+        var path = $"liveBroadcasts/transition?broadcastStatus=live&id={Uri.EscapeDataString(broadcastId)}&part=id,snippet,status,contentDetails";
+        var json = await SendJsonAsync("liveBroadcasts.transition", HttpMethod.Post, path, null, mayRetry: false, ct, press).ConfigureAwait(false);
+        return ReadBroadcast(json as JsonObject);
     }
 
     /// <summary>
@@ -565,6 +590,12 @@ internal sealed class YouTubeLive
             {
                 _access.ForgetAccessToken();
             }
+            catch (YouTubeException ex)
+            {
+                // Phase 0: every refusal YouTube gives, with its reason, before the caller turns it into words.
+                StreamJournal.Note(StreamJournal.RefusedLine(call, ex));
+                throw;
+            }
         }
     }
 
@@ -578,7 +609,8 @@ internal sealed class YouTubeLive
         var snippet = item["snippet"];
         var status = item["status"];
 
-        return new YouTubeBroadcast(
+        // Phase 0 (3 Dec 2026, plans/stream-reliability-plan.md): every broadcast YouTube describes goes to the flight recorder when it changed.
+        var broadcast = new YouTubeBroadcast(
             id,
             GoogleHttp.Str(snippet?["title"]) ?? string.Empty,
             GoogleHttp.Str(status?["lifeCycleStatus"]) ?? string.Empty,
@@ -594,6 +626,9 @@ internal sealed class YouTubeLive
             MadeForKids = Flag(status?["selfDeclaredMadeForKids"]) ?? Flag(status?["madeForKids"]),
             Latency = GoogleHttp.Str(item["contentDetails"]?["latencyPreference"]) ?? string.Empty,
         };
+
+        StreamJournal.Changed("broadcast " + id, StreamJournal.BroadcastLine(broadcast), onlyIfSeen: broadcast.IsOver);
+        return broadcast;
     }
 
     // Google's pages show these as true/false in one place and "true"/"false" in another: either is read.
@@ -612,7 +647,7 @@ internal sealed class YouTubeLive
         var ingestion = item["cdn"]?["ingestionInfo"];
         var status = item["status"];
 
-        return new YouTubeStream(
+        var stream = new YouTubeStream(
             id,
             GoogleHttp.Str(item["snippet"]?["title"]) ?? string.Empty,
             GoogleHttp.Str(ingestion?["streamName"]) ?? string.Empty,
@@ -620,5 +655,9 @@ internal sealed class YouTubeLive
             GoogleHttp.Str(ingestion?["ingestionAddress"]) ?? string.Empty,
             GoogleHttp.Str(status?["streamStatus"]) ?? string.Empty,
             GoogleHttp.Str(status?["healthStatus"]?["status"]) ?? string.Empty);
+
+        // Phase 0: whether YouTube is getting the picture, when it changed (the key masked).
+        StreamJournal.Changed("stream " + id, StreamJournal.StreamLine(stream));
+        return stream;
     }
 }

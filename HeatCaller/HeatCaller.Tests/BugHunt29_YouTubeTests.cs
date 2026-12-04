@@ -651,7 +651,7 @@ public sealed class BugHunt29_YouTubeTests : IDisposable
 
         var flow = Source("StreamNightFlow.cs");
         var goLive = Between(flow, "public async Task GoLiveAsync(CancellationToken token)", "internal const string ServerDidNotStart");
-        Assert.True(goLive.IndexOf("await WriteOwedChaptersAsync(token);", StringComparison.Ordinal) < goLive.IndexOf("night.GoLiveAsync(token, press)", StringComparison.Ordinal));
+        Assert.True(goLive.IndexOf("await WriteOwedChaptersAsync(token);", StringComparison.Ordinal) < goLive.IndexOf("night.GoLiveAsync(token, press, StopCame)", StringComparison.Ordinal));
         Assert.Contains("await WriteOwedChaptersAsync(token);", Between(flow, "public async Task<bool> StopStreamAsync(", "internal sealed record ChapterVideo("));
     }
 
@@ -727,7 +727,8 @@ public sealed class BugHunt29_YouTubeTests : IDisposable
         await test;
         Assert.False(flow.Testing);
         Assert.DoesNotContain(screen.Live, w => w.Contains("didn't pass", StringComparison.Ordinal));
-        Assert.DoesNotContain("test", flow.LiveWords, StringComparison.OrdinalIgnoreCase);
+        // Bug hunt 32 N4: with nothing of tonight's running, Stop's own words are that the test stopped.
+        Assert.Equal(StreamNightRules.TestStoppedWords, flow.LiveWords);
 
         // Nothing left to end: a Stop with no test running carries on as before.
         await flow.EndTheTestAsync();

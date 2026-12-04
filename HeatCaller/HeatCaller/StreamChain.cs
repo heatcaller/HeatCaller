@@ -68,6 +68,26 @@ public static class StreamChain
     /// <summary>What a check of the camera picture found (ObsFrameCheck).</summary>
     public enum Picture { Unknown, Moving, Frozen, Black }
 
+    /// <summary>
+    /// Pure (bug hunt 32 P1): the camera's picture while OBS isn't showing it
+    /// (Be right back, That's it for tonight), from the last picture known
+    /// and what the shots taken off air found (StreamWiring.NotShownPicture).
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 P1): off air the shots can only ever say
+    /// the picture moves or that nothing is known, so a frozen or black
+    /// camera turned "not known" within five seconds of Be right back going
+    /// on. Not known is green, so the Camera and OBS light went green, the
+    /// fix guide said "Fixed: everything's working again. Racing is on air
+    /// again." and a director who believed it and pressed Back to the race
+    /// put the broken picture back on air. The last bad picture is kept
+    /// until a shot shows it moving again.
+    /// </remarks>
+    public static Picture PictureWhileNotShown(Picture before, Picture offAir) =>
+        offAir == Picture.Moving ? Picture.Moving
+        : before is Picture.Frozen or Picture.Black ? before
+        : Picture.Unknown;
+
     /// <summary>What YouTube said about the piece's video when asked (oEmbed, or the API in Tier 2).</summary>
     public enum VideoCheck { NotAsked, Playable, Refused, CouldNotAsk }
 
@@ -286,6 +306,33 @@ public static class StreamChain
     internal const string ObsPcKeptOutSoundWords =
         "The OBS PC can't reach this laptop, so it can't take HeatCaller's sound. Camera and OBS says why.";
 
+    /// <summary>
+    /// The light Race Control's STREAM block and Ready to race's stream line
+    /// read: the worst light, or YouTube's normal wait when nothing is worse.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 lookback PL1): P2 made YouTube's normal
+    /// wait an Off light so it stayed out of the night's problems and the
+    /// fix guide, and Worst skips Off lights. That also took the wait off
+    /// Race Control: for up to a minute after every Go live the STREAM block
+    /// read green "All good" (Drivers' phones can already be green) while
+    /// viewers could see nothing, so a director could start the heat thinking
+    /// it was on YouTube. Race Control is told again, amber, as it was before
+    /// P2; the Stream page, its alert strip and the night's list still treat
+    /// the wait as no problem.
+    /// </remarks>
+    public static Status WorstForRaceControl(IReadOnlyList<Status> chain)
+    {
+        var worst = Worst(chain);
+        if (worst.Light is Light.Red or Light.Amber)
+        {
+            return worst;
+        }
+
+        var starting = chain.FirstOrDefault(s => s.Link == LinkId.YouTube && s.Light == Light.Off && s.Words == WaitingForYouTubeWords);
+        return starting is null ? worst : starting with { Light = Light.Amber };
+    }
+
     /// <summary>Whether a piece is open, i.e. HeatCaller thinks the stream is on.</summary>
     private static bool Live(Input i) => i.OpenPieceSinceUtc is not null || i.Obs == ObsState.Streaming;
 
@@ -323,8 +370,11 @@ public static class StreamChain
         switch (i.Obs)
         {
             case ObsState.Off:
-                return new(LinkId.CameraAndObs, name, Light.Amber,
-                    "HeatCaller isn't watching OBS. Say where OBS is under Advanced in the Camera and OBS row.", Fix.OpenObsHelp);
+                // WHY (1 Dec 2026, bug hunt 31 C1): with race video on, the
+                // link is only off for a moment now (a blank "OBS on:" is this
+                // laptop), and the old words sent the director to Advanced,
+                // which starts closed for OBS on this laptop and needs nothing typed.
+                return new(LinkId.CameraAndObs, name, Light.Amber, $"Getting ready to look for OBS on {where}...");
             case ObsState.Connecting:
                 return new(LinkId.CameraAndObs, name, Light.Amber, $"Connecting to OBS on {where}...");
             case ObsState.PasswordRefused:
@@ -814,6 +864,19 @@ public static class StreamChain
     /// <summary>The same moment, give or take what saving a time to the second could round off.</summary>
     private static bool SameMoment(DateTime a, DateTime b) => (a - b).Duration() < TimeSpan.FromSeconds(1);
 
+    /// <summary>The YouTube light's words while OBS sends and YouTube hasn't shown the stream yet.</summary>
+    internal const string WaitingForYouTubeWords = "Waiting for YouTube to go live...";
+
+    /// <summary>
+    /// Pure (bug hunt 30 P2): OBS has sent for less time than YouTube ever
+    /// takes to show a new stream (StreamRun.YouTubeShowsLimit, the same
+    /// minute Go live waits), so YouTube not live yet is the normal wait,
+    /// not a problem. With no piece open to tell when sending began, it
+    /// can't be told, and counts as a problem as before.
+    /// </summary>
+    internal static bool YouTubeStillShowing(DateTime? sendingSinceUtc, DateTime nowUtc) =>
+        sendingSinceUtc is { } since && nowUtc - since < StreamRun.YouTubeShowsLimit;
+
     /// <summary>The first words of the YouTube light once YouTube's daily allowance is used up.</summary>
     internal const string QuotaGoneWords = "YouTube says HeatCaller has made too many requests today.";
 
@@ -920,7 +983,16 @@ public static class StreamChain
 
         if (i.BroadcastState is "created" or "ready" or "testStarting" or "liveStarting" && Live(i))
         {
-            return new(LinkId.YouTube, name, Light.Amber, "Waiting for YouTube to go live...");
+            // WHY (1 Dec 2026, bug hunt 30 P2): this was amber from the
+            // first second OBS sent. YouTube takes 10 to 30 seconds to show
+            // a new stream and is asked every 10, so on every signed-in Go
+            // live the wait outlasted the grace: the page unfolded its rows
+            // with "1 thing needs you while live", said "Fixed" when YouTube
+            // went live, and the Stream ended guide listed "1 problem
+            // tonight: YouTube 0:15" though nothing was wrong. The normal
+            // wait is not a problem now (YouTubeStillShowing); amber only
+            // once it has gone on longer than YouTube ever takes.
+            return new(LinkId.YouTube, name, YouTubeStillShowing(i.OpenPieceSinceUtc, i.NowUtc) ? Light.Off : Light.Amber, WaitingForYouTubeWords);
         }
 
         // WHY (30 Nov 2026, bug hunt 27 M6): with the sign-in dropped by

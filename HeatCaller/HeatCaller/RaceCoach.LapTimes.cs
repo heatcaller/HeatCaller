@@ -386,7 +386,7 @@ public static partial class RaceCoach
                 var asLengths = lengths is null ? string.Empty : $" ({lengths})";
 
                 var detail = gap >= least
-                    ? $"{Seconds(gap)} a lap slower than the laps before them{asLengths}. Battery or tyres: check the pack."
+                    ? $"{Seconds(gap)} a lap slower than the laps before them{asLengths}. Battery or tires: check the pack."
                     : gap <= -least
                         ? $"{Seconds(-gap)} a lap quicker than the laps before them{asLengths}. You finished strong."
                         : "Within a few hundredths of the laps before them. You held your pace to the flag.";

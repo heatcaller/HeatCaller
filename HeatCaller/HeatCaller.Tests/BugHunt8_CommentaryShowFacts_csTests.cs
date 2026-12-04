@@ -22,7 +22,7 @@ public sealed class BugHunt8_CommentaryShowFacts_csTests
 
         Assert.NotNull(fact);
         Assert.Contains("Sam won the race instead.", fact!.Text);
-        Assert.DoesNotContain("per cent of the room's vote", fact.Text);
+        Assert.DoesNotContain("percent of the room's vote", fact.Text);
         Assert.DoesNotContain("not one", fact.Text);
     }
 
@@ -34,7 +34,7 @@ public sealed class BugHunt8_CommentaryShowFacts_csTests
         var fact = CommentaryShowFacts.RoomVerdict(call, "Sam", "race-1");
 
         Assert.NotNull(fact);
-        Assert.Contains("with 22 per cent of the room's vote", fact!.Text);
+        Assert.Contains("with 22 percent of the room's vote", fact!.Text);
     }
 
     [Fact]

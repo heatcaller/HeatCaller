@@ -26,7 +26,37 @@ public sealed partial class MainForm
     private volatile byte[]? _cameraStill;
 
     // F5: Be right back that HeatCaller put on by itself, so it may take it off again.
-    private bool _autoBrbOn;
+    private bool _autoBrbOnNow;
+
+    /// <summary>
+    /// F5's flag, kept on disk too (AutoBrbNotePath, the time it went on).
+    /// WHY (1 Dec 2026, bug hunt 30 lookback NL3): it lived only in memory, so
+    /// after a restart HeatCaller's own Be right back, put on because the
+    /// camera froze, was taken up as the director's (bug hunt 30 N2) and only
+    /// Back to the race took it off: viewers sat on Be right back after the
+    /// picture came back, though HeatCaller had said it would put the race
+    /// back. The note is written and removed only when the flag changes.
+    /// </summary>
+    private bool _autoBrbOn
+    {
+        get => _autoBrbOnNow;
+        set
+        {
+            if (value == _autoBrbOnNow)
+            {
+                return;
+            }
+
+            _autoBrbOnNow = value;
+            ObsRecordingNote.Write(AutoBrbNotePath, value ? DateTime.UtcNow : null);
+        }
+    }
+
+    /// <summary>Removes a note left from an earlier stream (bug hunt 30 lookback NL3).</summary>
+    private void ForgetAutoBrbNote() => ObsRecordingNote.Write(AutoBrbNotePath, null);
+
+    /// <summary>Where the note that HeatCaller put Be right back on by itself is kept (bug hunt 30 lookback NL3; tests point it elsewhere).</summary>
+    internal string AutoBrbNotePath { get; set; } = Path.Combine(AppPaths.Root, "obs-auto-brb.txt");
 
     /// <summary>The layouts a club can put on the stream: every one but the opening and closing card's own.</summary>
     private IEnumerable<OverlayLayout> StreamLooks() =>
@@ -55,6 +85,7 @@ public sealed partial class MainForm
         };
 
         var edit = new Button { Text = "Edit the graphics", AutoSize = true };
+        _editLook = edit;
         edit.Click += (_, _) => OpenStudio(copyFirst: false);
         AppTheme.StyleButton(edit, AppTheme.ButtonKind.Secondary);
         var copy = new Button { Text = "Make a copy", AutoSize = true };
@@ -127,13 +158,40 @@ public sealed partial class MainForm
     private void ShowLookWords()
     {
         var look = PickedLook();
-        var words = look is null ? string.Empty
-            : look.Id == OverlayLayouts.AutoId ? "Follows the race by itself. Picking another look puts it on the stream now."
-            : $"{look.Elements.Count(e => e.On)} of {look.Elements.Count} graphics showing. Picking another look puts it on the stream now.";
+        var words = LookWords(look);
+
+        if (_editLook is { } edit)
+        {
+            edit.Enabled = CanEditLook(look);
+        }
 
         // Bug hunt 26 #29, lookback: a look OBS didn't take while Set up OBS or Go live had the other line.
         _lookWords.Text = LookWordsWith(words, _lookNotOnStreamWords);
     }
+
+    /// <summary>Edit the graphics, set off for a look the Studio can't open (bug hunt 32 O2).</summary>
+    private Button? _editLook;
+
+    /// <summary>
+    /// Whether the Studio can open this look to edit. Pure.
+    /// WHY (1 Dec 2026, bug hunt 32 O2): the Results table has no graphics,
+    /// and the Studio doesn't list it, so Edit the graphics opened Race night
+    /// (auto) instead. The first change made a copy of that, which never went
+    /// on the stream, and the Studio said to copy a new address for OBS that
+    /// the Stream page doesn't show. Edit the graphics is off for it now;
+    /// Make a copy still starts a look of the club's own from it.
+    /// </summary>
+    internal static bool CanEditLook(OverlayLayout? look) => look is not null && look.Id != OverlayLayouts.ResultsId;
+
+    /// <summary>
+    /// Look:'s line for the picked look. Pure.
+    /// WHY (1 Dec 2026, bug hunt 32 O2): the Results table read "0 of 0
+    /// graphics showing." It says what it is and what to do now.
+    /// </summary>
+    internal static string LookWords(OverlayLayout? look) => look is null ? string.Empty
+        : look.Id == OverlayLayouts.AutoId ? "Follows the race by itself. Picking another look puts it on the stream now."
+        : look.Id == OverlayLayouts.ResultsId ? "The results table has no graphics of its own to edit. Make a copy starts a look of your own from the Broadcast graphics. Picking another look puts it on the stream now."
+        : $"{look.Elements.Count(e => e.On)} of {look.Elements.Count} graphics showing. Picking another look puts it on the stream now.";
 
     /// <summary>
     /// What Look:'s own line was last told about a look that didn't go on
@@ -255,6 +313,13 @@ public sealed partial class MainForm
             PutLookOnTheStream();
         }
 
+        // Bug hunt 32 O2: nothing in the Results table to edit, and the
+        // Studio would open on Race night (auto) instead.
+        if (!copyFirst && (layoutId ?? look?.Id) == OverlayLayouts.ResultsId)
+        {
+            return;
+        }
+
         CloseStudio();
         var root = OverlayBase(true) ?? string.Empty;
 
@@ -344,6 +409,7 @@ public sealed partial class MainForm
             _settings.StreamSetupSteps = steps.Select(s => s.ToString()).ToList();
             _settings.Save();
         };
+        page.StartAgainRequested += OnStreamStartAgain;
         page.PasteLinksChosen += () =>
         {
             _settings.StreamPasteLinks = true;
@@ -393,7 +459,7 @@ public sealed partial class MainForm
         var look = PickedLook();
 
         // Test the stream passing once counts for the guide's last step, as does a night already streamed.
-        if (_streamFlow?.TestedUtc is not null && !_settings.StreamTestPassed)
+        if (StreamPageLayout.CountsAsTested(_streamFlow?.TestedUtc is not null, _streamTonight?.Pieces.Any(p => !p.Test && p.VideoId.Length > 0) == true) && !_settings.StreamTestPassed)
         {
             _settings.StreamTestPassed = true;
             _settings.Save();
@@ -410,6 +476,7 @@ public sealed partial class MainForm
         if (_stopAsked && StreamPageLayout.EndedAfterStop(streaming, _streamTonight?.Pieces.LastOrDefault()?.EndedUtc, DateTime.UtcNow) is { } endedUtc)
         {
             _stopAsked = false;
+            _streamEndedUtc = endedUtc;
             _streamEndedWords = StreamWiring.EndedWords(_stopAskedSince, endedUtc, _streamFlow?.PeakViewersTonight(DateTime.Now),
 
                 // WHY (30 Nov 2026, bug hunt 26 #26): this was "any chapters
@@ -420,9 +487,10 @@ public sealed partial class MainForm
                 // chapters of the stream that just ended.
                 CopyChaptersOffered);
         }
-        else if (streaming && !_stopAsked && _streamEndedWords.Length > 0)
+        else if (_streamEndedWords.Length > 0 && !StreamPageLayout.EndedWordsKept(streaming, _stopAsked, _streamEndedUtc, DateTime.UtcNow))
         {
             // A stream running again (Go live from any button) isn't the one that ended.
+            // Bug hunt 31 P2, P6: nor is the next race night's (6am to 6am).
             _streamEndedWords = string.Empty;
         }
 
@@ -441,7 +509,8 @@ public sealed partial class MainForm
                 obsPcFix),
             SavedSteps = _settings.StreamSetupSteps,
             YouTubeChosen = TierTwo || _settings.StreamPasteLinks,
-            Tested = _settings.StreamTestPassed || _settings.YouTubeReusableStreamId.Length > 0,
+            // Phase 1 (3 Dec 2026): a saved stream no longer counts (StreamPageLayout.CountsAsTested).
+            Tested = _settings.StreamTestPassed,
             BeRightBackOn = _streamFlow?.BeRightBack == true,
             UploadMbps = _settings.StreamUploadMbps,
             Quality = quality?.Name,
@@ -455,6 +524,9 @@ public sealed partial class MainForm
 
     /// <summary>L15: what the Stream ended state says, set when Stop ends the night's stream.</summary>
     private string _streamEndedWords = string.Empty;
+
+    /// <summary>When the stream the Stream ended words are about ended (bug hunt 31 P2: they go with its race night).</summary>
+    private DateTime? _streamEndedUtc;
 
     /// <summary>Stop was pressed on the main button; the Stream ended line is written once the stream has ended (bug hunt 25 #39).</summary>
     private bool _stopAsked;
@@ -637,9 +709,52 @@ public sealed partial class MainForm
         _streamWaitWords = string.Empty;
     }
 
+    /// <summary>
+    /// TEMPORARY (3 Dec 2026, Asher: "sign out of everything. this is a
+    /// tempoary button I want to use to see the onboarding experience"):
+    /// Start the setup again signs out of YouTube, turns race video off and
+    /// forgets every step (StreamPageLayout.ForgetSetup). Never while a
+    /// stream or Go live is under way.
+    /// </summary>
+    private void OnStreamStartAgain()
+    {
+        StreamJournal.Note("Pressed: Start the setup again.");
+        // Lookback (3 Dec 2026): not only while YouTube is busy. OBS streaming
+        // by itself (a pasted link, or started in OBS) is live too, and race
+        // video off under it leaves the stream going with no Stop, as the
+        // Club Website's own switch refuses (bug hunt 26 #32).
+        if (_streamMainRunning || YouTubeBusy() || _streamTonight?.Live == true || _obsLink?.Status.Streaming == true)
+        {
+            AppDialog.Show(this, "Stop tonight's stream before starting the setup again.", StreamPageControl.StartAgainText, MessageBoxButtons.OK);
+            return;
+        }
+
+        if (AppDialog.Show(this,
+                "Start the stream setup again? This signs out of YouTube, turns race video off and unticks all six steps, as on a first run. "
+                + "Go live then makes a new YouTube stream and gives OBS its key.",
+                StreamPageControl.StartAgainText, MessageBoxButtons.YesNo) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        // Lookback: the setup is forgotten first, so a sign-out that fails
+        // (offline, say) still leaves the guide at step 1, and says so. The
+        // test that passed this session goes too, or the page ticked Test the
+        // stream again a second later; and last stream's Stream ended words.
+        StreamPageLayout.ForgetSetup(_settings);
+        _settings.Save();
+        _streamFlow?.ForgetTest();
+        _streamEndedWords = string.Empty;
+        _clubWebsite?.ReloadVideoFields();
+        _streamPage?.SetUpForgotten();
+        StreamRun(null, SignOutOfYouTubeAsync);
+    }
+
     /// <summary>The one main button (StreamPageLayout.MainButtonFor).</summary>
     private void OnStreamMain(StreamPageLayout.MainButton main)
     {
+        // Phase 0 (3 Dec 2026): every press of the main button, as it read.
+        StreamJournal.Note($"Pressed: {main.Text} (the main button, {main.Action}{(main.Fix != StreamChain.Fix.None ? ", " + main.Fix : string.Empty)}).");
         // Bug hunt 25 #15: Go live or Fix all is still running; not again on top of it.
         // Open items (30 Nov 2026): nor a fix that is long work itself (Set up OBS,
         // Lower the quality, the club's stream key), while any long work runs.
@@ -683,13 +798,43 @@ public sealed partial class MainForm
                 StreamRunMain(async ct => await Flow.FixWhatItCanAsync(ct), what: StreamPageLayout.LongRun.FixAll);
                 break;
             case StreamPageLayout.MainAction.BeRightBack:
-                _autoBrbOn = false;
-                Flow.ToggleBeRightBack();
+                if (PressBeRightBack())
+                {
+                    _autoBrbOn = false;
+                }
+
                 break;
             case StreamPageLayout.MainAction.Stop:
-                StreamStop(null);
+                // Bug hunt 31 P1: the second click of a double-click on Be right back, after the draw made the button Stop.
+                if (StreamPageLayout.MainStopPressCounts(_brbPressedUtc, DateTime.UtcNow))
+                {
+                    StreamStop(null);
+                }
+
                 break;
         }
+    }
+
+    /// <summary>When a press of Be right back last did something (bug hunt 30 P3).</summary>
+    private DateTime? _brbPressedUtc;
+
+    /// <summary>
+    /// A press of Be right back, the main button's or the small one's: on or
+    /// off, unless the last press was inside the hold (a double-click,
+    /// StreamPageLayout.BeRightBackPressCounts). True when it did something.
+    /// </summary>
+    internal bool PressBeRightBack()
+    {
+        var now = DateTime.UtcNow;
+
+        if (!StreamPageLayout.BeRightBackPressCounts(_brbPressedUtc, now))
+        {
+            return false;
+        }
+
+        _brbPressedUtc = now;
+        Flow.ToggleBeRightBack();
+        return true;
     }
 
     /// <summary>
@@ -710,7 +855,12 @@ public sealed partial class MainForm
                     var since = _streamTonight?.Pieces.LastOrDefault(p => p.EndedUtc is null)?.StartedUtc;
 
                     // Bug hunt 29 lookback: read before Stop, which ends the piece and OBS's stream.
-                    var tonightsOn = StreamPageLayout.StopNotesTheEnd(since is not null, _obsLink?.Status.Streaming == true);
+                    // WHY (1 Dec 2026, bug hunt 32 N5): a Stop during Test the
+                    // stream, before tonight's stream, counted the test's own
+                    // piece and stream as tonight's, so the guide said "Stream
+                    // ended" with the test's run time. A Stop that only ends
+                    // the test notes nothing (StreamNightFlow.StopEndsOnlyTheTest).
+                    var tonightsOn = StreamWiring.StopNotesTonightsEnd(since is not null, _obsLink?.Status.Streaming == true, Flow.StopEndsOnlyTheTest);
 
                     // WHY (1 Dec 2026, bug hunt 29 lookback): the strip's
                     // Stop was noted only once Stop's whole run came back
@@ -763,17 +913,8 @@ public sealed partial class MainForm
 
     private readonly StreamPageLayout.StopHold _streamStopHold = new();
 
-    /// <summary>The row a fix belongs to, for the night's list.</summary>
-    private static StreamPageLayout.Row RowOf(StreamChain.Fix fix) => fix switch
-    {
-        StreamChain.Fix.SignInToYouTube or StreamChain.Fix.UseClubStreamKey => StreamPageLayout.Row.YouTube,
-        StreamChain.Fix.LowerQuality => StreamPageLayout.Row.Upload,
-
-        // Bug hunt 26 #3: the Sound light's own fix belongs to the Sound row, not Camera and OBS.
-        StreamChain.Fix.TurnOnStreamSound => StreamPageLayout.Row.Sound,
-        StreamChain.Fix.PasteLink or StreamChain.Fix.CheckLinkAgain or StreamChain.Fix.TurnOnPublishing => StreamPageLayout.Row.Phones,
-        _ => StreamPageLayout.Row.CameraAndObs,
-    };
+    /// <summary>The row a fix belongs to, for the night's list: the row showing it (bug hunt 31 P4, StreamPageLayout.RowForFix).</summary>
+    private StreamPageLayout.Row RowOf(StreamChain.Fix fix) => StreamPageLayout.RowForFix(_streamPage?.RowsShown ?? [], fix);
 
     /// <summary>
     /// The scene buttons under What people see (L16). Be right back goes
@@ -782,6 +923,7 @@ public sealed partial class MainForm
     /// </summary>
     private void OnSceneRequested(string scene)
     {
+        StreamJournal.Note($"Pressed: {scene} (scene button).");
         if (_obsLink is not { Status.Connected: true } obs)
         {
             return;
@@ -800,9 +942,21 @@ public sealed partial class MainForm
             return;
         }
 
+        // WHY (1 Dec 2026, bug hunt 32 P2): Racing took Be right back off with
+        // no hold, and a double-click is two Clicks, so the second found Be
+        // right back already off and asked "You're live. Put Racing on air
+        // now?" about what had just happened; Yes forced the plain Racing
+        // scene over the race's own. It goes through Be right back's own
+        // press now, and a scene press inside that hold is let be
+        // (StreamPageLayout.ScenePressCounts).
         if (scene == ObsSetupPlan.Racing && brb)
         {
-            Flow.ToggleBeRightBack();
+            PressBeRightBack();
+            return;
+        }
+
+        if (!StreamPageLayout.ScenePressCounts(_brbPressedUtc, DateTime.UtcNow))
+        {
             return;
         }
 

@@ -294,6 +294,10 @@ internal sealed class StreamMix : IDisposable
         private readonly ListenStream.Run.Bed[] _beds = { new(), new() };
         private readonly RecapBed.Resampler[] _resamplers = { new(SampleRate), new(SampleRate), new(SampleRate) };
         private readonly StreamSound.Leveller _leveller = new(SampleRate);
+
+        // WHY (1 Dec 2026, bug hunt 31 S1): the voice held to meet the
+        // music and crowd, which the beds hold - see StreamSound.VoiceHold.
+        private readonly StreamSound.Hold _voiceHold = new(StreamSound.VoiceHold, SampleRate);
         private readonly List<ISink> _sinks = new();
         private readonly object _sinksGate = new();
         private readonly DateTime _startedUtc;
@@ -456,6 +460,10 @@ internal sealed class StreamMix : IDisposable
                 _beds[source - 1].Add(mono, rate);
                 return;
             }
+
+            // WHY (1 Dec 2026, bug hunt 31 S1): held first, so the music's
+            // dip under a call lands with the words, not 0.35 s after them.
+            _voiceHold.Process(mono);
 
             foreach (var bed in _beds)
             {

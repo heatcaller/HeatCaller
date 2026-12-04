@@ -105,6 +105,11 @@ internal static class OverlayOverlap
         OverlayElementKind.Battle or OverlayElementKind.Fastest or OverlayElementKind.Champ => part == OverlayDuring.Racing,
         OverlayElementKind.Tower or OverlayElementKind.Ticker => part is OverlayDuring.Racing or OverlayDuring.Finished,
         OverlayElementKind.Schedule or OverlayElementKind.Basics => part == OverlayDuring.Between,
+        // WHY (1 Dec 2026, bug hunt 32 O1): the race box on Auto counted as
+        // up between races, but the page (autoShows) and the Studio
+        // (NaturalParts) keep it to the grid, the race and the result, so it
+        // was warned about over Up next when the two never show together.
+        OverlayElementKind.Status => part != OverlayDuring.Between,
         _ => true,
     };
 

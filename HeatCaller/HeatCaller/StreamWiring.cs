@@ -187,6 +187,8 @@ internal static class StreamWiring
         PushKey,
         /// <summary>OBS is on another PC: show the key and stop there, so OBS isn't started before it has it.</summary>
         ShowKeyAndWait,
+        /// <summary>OBS on this laptop is streaming to another key: stop it, give it the club's key, start again (stream reliability phase 2).</summary>
+        RestartWithKey,
     }
 
     /// <summary>
@@ -197,11 +199,25 @@ internal static class StreamWiring
     /// once the key is shown, and the next Go live (key shown already for
     /// this stream) carries on.
     /// </summary>
-    internal static GoLiveObsStep GoLiveObsStepFor(bool obsStreaming, bool obsConnectedHere, bool keyAlreadyInObs, bool keyShownForThisStream)
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 2, finding F3):
+    /// with OBS already streaming, the key was never checked. OBS streaming
+    /// to an old stream, a key typed by hand or a stream from before a new
+    /// sign-in meant tonight's broadcast never got the picture, and Go live
+    /// waited on YouTube. When OBS on this laptop is streaming and its key
+    /// could be read (<paramref name="keyRead"/>) and isn't the club's, it is
+    /// restarted with the club's key.
+    /// </remarks>
+    internal static GoLiveObsStep GoLiveObsStepFor(bool obsStreaming, bool obsConnectedHere, bool keyAlreadyInObs, bool keyShownForThisStream, bool keyRead = false)
     {
-        if (obsStreaming || keyAlreadyInObs)
+        if (keyAlreadyInObs)
         {
             return GoLiveObsStep.Go;
+        }
+
+        if (obsStreaming)
+        {
+            return obsConnectedHere && keyRead ? GoLiveObsStep.RestartWithKey : GoLiveObsStep.Go;
         }
 
         if (obsConnectedHere)
@@ -306,9 +322,18 @@ internal static class StreamWiring
     /// <summary>How long after one restart HeatCaller waits for the picture before trying again.</summary>
     internal static readonly TimeSpan AutoRestartEvery = TimeSpan.FromSeconds(30);
 
-    /// <summary>Whether the Camera and OBS light is one HeatCaller may fix by restarting the camera itself: amber, with Restart camera.</summary>
+    /// <summary>Whether the Camera and OBS light is one HeatCaller may fix by restarting the camera itself: amber or red, with Restart camera.</summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, Asher, live with the Facecam frozen after it was
+    /// unplugged and plugged in again: "didn't auto restart the camera"):
+    /// this was amber only, so a restart's second of black never reached
+    /// viewers. But on air the light is red, and a frozen picture there
+    /// stayed frozen on the stream until the director pressed Restart
+    /// camera. A second of black is better than a frozen stream, so red
+    /// with Restart camera restarts it too, with the same three tries.
+    /// </remarks>
     internal static bool AutoRestartWanted(StreamChain.Status cameraLight) =>
-        cameraLight.Light == StreamChain.Light.Amber && cameraLight.Fix == StreamChain.Fix.RestartCamera;
+        cameraLight.Light is StreamChain.Light.Amber or StreamChain.Light.Red && cameraLight.Fix == StreamChain.Fix.RestartCamera;
 
     /// <summary>
     /// Whether HeatCaller presses Restart camera itself now.
@@ -317,9 +342,8 @@ internal static class StreamWiring
     /// WHY (30 Nov 2026, Asher: "can we auto click restart camera for the
     /// user when it's amber?"): a camera with no picture, a black one or a
     /// frozen one waited for the director to press Restart camera, which
-    /// usually wakes it. Only on amber - before going live and with no race
-    /// running - so a restart's second of black never reaches viewers; red
-    /// (on air) keeps the button for the director. Not while an app on this
+    /// usually wakes it. Amber at first; red (on air) too since 3 Dec 2026
+    /// (see AutoRestartWanted). Not while an app on this
     /// laptop may be holding the camera (a restart can't take it back): once
     /// that app is closed, the restart runs by itself. At most
     /// <see cref="AutoRestartTries"/> tries, <see cref="AutoRestartEvery"/>
@@ -486,6 +510,64 @@ internal static class StreamWiring
     /// </summary>
     internal static bool LaptopCameraGivesWay(bool before, bool clubListed, bool clubInObs) =>
         !clubListed || (!clubInObs && before);
+
+    /// <summary>
+    /// Whether the Camera box is filled again from the list the camera watch
+    /// has just read: the first list since connecting, a camera plugged in
+    /// or pulled out, or another camera in OBS's source. Pure.
+    /// WHY (3 Dec 2026, Asher: "pluging in my camera is not auto switching to
+    /// it in the app"): the box was filled once per connection to OBS. With
+    /// the Facecam plugged in after that, OBS showed it again by itself, but
+    /// the box kept the list from before, with nothing picked.
+    /// </summary>
+    internal static bool CameraBoxStale(IReadOnlyList<ObsCamera>? before, string? inObsBefore, IReadOnlyList<ObsCamera> now, string? inObsNow) =>
+        before is null || (inObsBefore ?? string.Empty) != (inObsNow ?? string.Empty)
+        || !UsableCameraIds(before).SetEquals(UsableCameraIds(now));
+
+    private static HashSet<string> UsableCameraIds(IReadOnlyList<ObsCamera> cameras) =>
+        cameras.Where(c => c.Enabled && c.DeviceId.Length > 0).Select(c => c.DeviceId).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The camera just plugged in that goes into OBS by itself, or null. Pure.
+    /// WHY (3 Dec 2026, Asher: "it should be auto"): a camera plugged in only
+    /// went into OBS when it was the club's saved camera coming back in place
+    /// of HeatCaller's stand-in. One plugged in while OBS showed the laptop's
+    /// own camera, or no camera, stayed in the box unpicked. Now it goes in,
+    /// when: it wasn't in the last list (a plug-in, never a camera that was
+    /// there all along); it isn't a laptop camera; it's the only new one;
+    /// OBS isn't already showing a camera that isn't the laptop's; and the
+    /// club's own saved camera isn't listed (putting that back is the swap
+    /// back's job, under bug hunt 27 L3's rules).
+    /// </summary>
+    internal static ObsCamera? PluggedInCameraTakesOver(IReadOnlyList<ObsCamera>? before, IReadOnlyList<ObsCamera> now, string? inObs, string? saved)
+    {
+        if (before is null)
+        {
+            return null;
+        }
+
+        if (ObsSetup.ListedCamera(inObs, now) is { } showing && !CameraPick.IsBuiltIn(showing.Name))
+        {
+            return null;
+        }
+
+        if (ObsSetup.ListedCamera(saved, now) is { } club && !CameraPick.IsBuiltIn(club.Name))
+        {
+            return null;
+        }
+
+        var seen = UsableCameraIds(before);
+        var fresh = now.Where(c => c.Enabled && c.DeviceId.Length > 0 && !seen.Contains(c.DeviceId) && !CameraPick.IsBuiltIn(c.Name)).ToList();
+        return fresh.Count == 1 ? fresh[0] : null;
+    }
+
+    /// <summary>The record's line for OBS's camera list (3 Dec 2026): what it lists, and which camera OBS shows.</summary>
+    internal static string CameraListLine(IReadOnlyList<ObsCamera> cameras, string? inObs)
+    {
+        var usable = cameras.Where(c => c.Enabled && c.DeviceId.Length > 0).Select(c => c.Name).ToList();
+        var showing = ObsSetup.ListedCamera(inObs, cameras)?.Name;
+        return $"OBS lists {(usable.Count == 0 ? "no camera" : string.Join(", ", usable))}; it shows {showing ?? "no camera"}.";
+    }
 
     /// <summary>What the director is told when the club's camera is back while on air (bug hunt 27 M2).</summary>
     internal static string CameraBackOnAirWords(string clubCameraName) =>
@@ -884,6 +966,38 @@ internal static class StreamWiring
         : cameraShown == true ? (true, false)
         : cameraShown == false ? (false, true)
         : (false, false);
+
+    /// <summary>
+    /// Whether this run has had its first look at OBS's program scene for
+    /// Be right back (bug hunt 30 N2), after a camera watch: the camera in
+    /// the program scene is a look too, as Be right back has no camera.
+    /// Not shown leaves it to the tick, which reads the scene. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 N1): only a read scene counted, so a run
+    /// that began on a race scene never had its first look, and the first
+    /// reconnect onto a Be right back picked in OBS's own window was taken
+    /// up as "from before HeatCaller restarted".
+    /// </remarks>
+    internal static bool BeRightBackLookedAfterWatch(bool lookedBefore, bool? cameraShown) =>
+        lookedBefore || cameraShown == true;
+
+    /// <summary>
+    /// Whether the open piece's link is checked with YouTube again on this
+    /// pass of the stream watch (S4.2): a new video; one not playable, every
+    /// two minutes; or one playable that the relay still counts refused,
+    /// every two minutes, so the ask to the relay to look again (S4.5) is
+    /// sent again until it takes. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 N6): a playable video was never due
+    /// again, so the one ask that followed was all there was. Lost to a
+    /// full upload, the relay kept the video refused, maybe for a day, and
+    /// Check again did nothing.
+    /// </remarks>
+    internal static bool LinkCheckDue(string id, string checkedId, YouTubeVerdict? verdict, bool relayRefusesIt, TimeSpan sinceChecked) =>
+        id != checkedId
+        || ((verdict != YouTubeVerdict.Playable || relayRefusesIt) && sinceChecked >= TimeSpan.FromMinutes(2));
 
     /// <summary>
     /// Whether the pre-live decision is used up by this tick's look, from
@@ -1472,6 +1586,8 @@ internal static class StreamWiring
         OverlayAnswering,
         SoundAnswering,
         YouTubeShowsPicture,
+        /// <summary>Signed in: YouTube says the club's stream is getting the picture (stream reliability phase 1).</summary>
+        YouTubeGetsPicture,
         LinkPlayable,
         PhonesSeeIt,
     }
@@ -1509,7 +1625,42 @@ internal static class StreamWiring
         /// <summary>The video the relay's video/live answered (with the test token), null when not asked.</summary>
         public string? RelayLiveVideo { get; init; }
         public bool PublishingOn { get; init; }
+
+        /// <summary>Signed in with YouTube: the test asks YouTube about the club's stream instead of a tick and a video link.</summary>
+        public bool SignedIn { get; init; }
+
+        /// <summary>Signed in: YouTube is getting the picture (true), gave up waiting for it (false), or not known yet (null). See <see cref="YouTubeGetsPictureFrom"/>.</summary>
+        public bool? YouTubeGetsPicture { get; init; }
+
+        /// <summary>Signed in: why the club's stream couldn't be had or its key put in OBS, shown in place of the YouTube check.</summary>
+        public string? YouTubeRefused { get; init; }
     }
+
+    /// <summary>How long OBS may send before a signed-in test says YouTube isn't getting the picture.</summary>
+    internal static readonly TimeSpan YouTubeGetsPictureLimit = TimeSpan.FromSeconds(40);
+
+    /// <summary>
+    /// Whether YouTube is getting the picture, from its answer about the
+    /// club's stream (liveStreams streamStatus) and how long OBS has been
+    /// sending: true once it says "active"; false when OBS has sent for
+    /// <see cref="YouTubeGetsPictureLimit"/> and it still doesn't; else null.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 1; Asher: "I
+    /// can't get streaming working now"): a signed-in club's test could never
+    /// pass. It lets go of tonight's broadcast first, so no video is made and
+    /// no link comes, but two of its checks waited for one, and a third waited
+    /// for a box ticked by hand. YouTube itself says whether the club's stream
+    /// is getting the picture, with no broadcast and nothing public.
+    /// </remarks>
+    internal static bool? YouTubeGetsPictureFrom(string? streamStatus, TimeSpan? sendingFor) =>
+        string.Equals(streamStatus, "active", StringComparison.OrdinalIgnoreCase) ? true
+        : sendingFor is { } sent && sent >= YouTubeGetsPictureLimit ? false
+        : null;
+
+    /// <summary>The words when OBS sends but YouTube's stream isn't getting it.</summary>
+    internal const string YouTubeNotGettingWords =
+        "OBS is sending, but YouTube isn't getting the picture. In OBS, Settings > Stream should say YouTube with the club's key (Go live puts it in); a VPN can also stop it.";
 
     /// <summary>One line of Test the stream's results.</summary>
     internal sealed record TestLine(TestCheck Check, bool? Passed, string Words);
@@ -1555,6 +1706,24 @@ internal static class StreamWiring
                 : new(TestCheck.SoundAnswering, false, "The stream sound didn't answer. Check Stream sound is on and the phone pages server is running."));
         }
 
+        if (f.SignedIn)
+        {
+            // Phase 1: YouTube's own answer, and the club's pages only need
+            // to be on; Go live puts tonight's video on them.
+            lines.Add(f.YouTubeGetsPicture switch
+            {
+                true => new(TestCheck.YouTubeGetsPicture, true, "YouTube is getting the picture."),
+                false => new(TestCheck.YouTubeGetsPicture, false, f.YouTubeRefused ?? YouTubeNotGettingWords),
+                _ => new(TestCheck.YouTubeGetsPicture, null, f.ObsBytesGrowing ? "Asking YouTube whether it's getting the picture..." : "Waiting for OBS before asking YouTube..."),
+            });
+
+            lines.Add(f.PublishingOn
+                ? new(TestCheck.PhonesSeeIt, true, "Online publishing is on, so Go live puts the video on the club's pages.")
+                : new(TestCheck.PhonesSeeIt, false, "Online publishing is off, so no phone sees the video. Turn it on on the Club Website page."));
+
+            return lines;
+        }
+
         lines.Add(f.YouTubeConfirmed
             ? new(TestCheck.YouTubeShowsPicture, true, "YouTube Studio shows the picture.")
             : new(TestCheck.YouTubeShowsPicture, null, "Check YouTube Studio shows the picture, then tick the box below."));
@@ -1590,7 +1759,10 @@ internal static class StreamWiring
 
         if (lines.All(l => l.Passed == true))
         {
-            return (true, "Everything works, from the camera to drivers' phones.");
+            // Phase 1: a signed-in test goes as far as YouTube, not the phones.
+            return (true, lines.Any(l => l.Check == TestCheck.YouTubeGetsPicture)
+                ? "Everything works, from the camera to YouTube."
+                : "Everything works, from the camera to drivers' phones.");
         }
 
         var waiting = lines.First(l => l.Passed is null);
@@ -1680,17 +1852,32 @@ internal static class StreamWiring
 
     /// <summary>
     /// After Set up OBS, scene switching names HeatCaller's own scenes
-    /// (S3.2), so nothing is typed. Only fills blanks: a club's own names stay.
+    /// (S3.2), so nothing is typed. A club's own name stays only when OBS's
+    /// HeatCaller collection has that scene (<paramref name="scenesInObs"/>,
+    /// ObsSetupReport.Scenes).
     /// </summary>
-    internal static void FillSceneNames(AppSettings settings)
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 C2): only blank names were filled, so
+    /// names a club had typed for scenes in its own collection (the way to
+    /// switch scenes before Set up OBS existed) were kept after Set up OBS
+    /// moved OBS onto the HeatCaller collection, which doesn't have them.
+    /// OBS refused every switch, with only a log line to say so: viewers sat
+    /// on Starting soon all night, and Back to the race left them on Be right
+    /// back. A name OBS has (a scene the club made in the HeatCaller
+    /// collection) still stays.
+    /// </remarks>
+    internal static void FillSceneNames(AppSettings settings, IReadOnlyCollection<string> scenesInObs)
     {
         settings.ObsSwitchScenes = true;
-
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneStaging)) settings.ObsSceneStaging = ObsSetupPlan.Grid;
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneRacing)) settings.ObsSceneRacing = ObsSetupPlan.Racing;
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneFinished)) settings.ObsSceneFinished = ObsSetupPlan.Result;
-        if (string.IsNullOrWhiteSpace(settings.ObsSceneBetween)) settings.ObsSceneBetween = ObsSetupPlan.BetweenRaces;
+        settings.ObsSceneStaging = SceneToKeep(settings.ObsSceneStaging, ObsSetupPlan.Grid, scenesInObs);
+        settings.ObsSceneRacing = SceneToKeep(settings.ObsSceneRacing, ObsSetupPlan.Racing, scenesInObs);
+        settings.ObsSceneFinished = SceneToKeep(settings.ObsSceneFinished, ObsSetupPlan.Result, scenesInObs);
+        settings.ObsSceneBetween = SceneToKeep(settings.ObsSceneBetween, ObsSetupPlan.BetweenRaces, scenesInObs);
     }
+
+    /// <summary>A club's scene name when OBS has that scene (as ObsScenes.For sends it, trimmed), else HeatCaller's own (bug hunt 32 C2). Pure.</summary>
+    internal static string SceneToKeep(string? typed, string heatCallers, IReadOnlyCollection<string> scenesInObs) =>
+        typed?.Trim() is { Length: > 0 } name && scenesInObs.Contains(name, StringComparer.Ordinal) ? typed : heatCallers;
 
     /// <summary>The YouTube card's sign-in line.</summary>
     internal static string SignInWords(YouTubeSignedIn? who, string? cannotSignIn, string thisLaptop)
@@ -1817,12 +2004,75 @@ internal static class StreamWiring
     }
 
     /// <summary>
+    /// Whether a Stop that goes ahead waits to write the Stream ended line
+    /// (StreamPageLayout.StopNotesTheEnd), never for a Stop that only ends
+    /// Test the stream (bug hunt 32 N5). Pure.
+    /// </summary>
+    internal static bool StopNotesTonightsEnd(bool pieceOpen, bool obsSending, bool stopEndsOnlyTheTest) =>
+        !stopEndsOnlyTheTest && StreamPageLayout.StopNotesTheEnd(pieceOpen, obsSending);
+
+    /// <summary>
     /// The peak to put in the sponsor report and the closing checklist, or
     /// null: only signed in (the number is YouTube's), only for tonight, and
     /// only once someone watched. A zero isn't something to tell a sponsor.
     /// </summary>
     internal static int? PeakToSay(bool signedIn, (string NightId, int Peak) kept, string tonightId) =>
         signedIn && kept.Peak > 0 && string.Equals(kept.NightId, tonightId, StringComparison.Ordinal) ? kept.Peak : null;
+}
+
+/// <summary>
+/// TONIGHT'S MOST WATCHING (1 Dec 2026, bug hunt 32 N7): the race night and
+/// its peak viewers, kept in youtube-peak.txt as "yyyy-MM-dd peak", so a
+/// HeatCaller restart mid-stream, or after Stop, still has the night's
+/// figure for the sponsor report and the closing checklist. Not in
+/// youtube-tonight.json: that is let go at Stop. Never throws: a note that
+/// can't be read or written is the same as none, as it was before it was
+/// kept on disk.
+/// </summary>
+internal static class ViewersPeakNote
+{
+    public static string DefaultPath => Path.Combine(AppPaths.Root, "youtube-peak.txt");
+
+    /// <summary>The note's night and peak, or (empty, 0) for no note (or one that can't be read).</summary>
+    public static (string NightId, int Peak) Read(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? Parse(File.ReadAllText(path)) : (string.Empty, 0);
+        }
+        catch (Exception)
+        {
+            return (string.Empty, 0);
+        }
+    }
+
+    /// <summary>The note's text read back, or (empty, 0) when it isn't one. Pure.</summary>
+    internal static (string NightId, int Peak) Parse(string? text)
+    {
+        var parts = (text ?? string.Empty).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 2 && parts[0].Length > 0 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var peak)
+            ? (parts[0], peak)
+            : (string.Empty, 0);
+    }
+
+    /// <summary>The note's text for a night and its peak. Pure.</summary>
+    internal static string Text((string NightId, int Peak) kept) =>
+        kept.NightId + " " + Math.Max(0, kept.Peak).ToString(CultureInfo.InvariantCulture);
+
+    public static void Write(string path, (string NightId, int Peak) kept)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, Text(kept));
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception)
+        {
+            // Kept in memory for this run all the same.
+        }
+    }
 }
 
 /// <summary>

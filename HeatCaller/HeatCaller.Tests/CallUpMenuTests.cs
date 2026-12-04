@@ -142,8 +142,8 @@ public sealed class CallUpMenuTests
     [Fact]
     public void One_marshal_is_told_their_post_and_their_race()
     {
-        Assert.Equal("Sam, you're marshalling Turn 1 for Heat 3. Out to your post please.", GapWords.MarshalOne("Sam", "Turn 1", "Heat 3"));
-        Assert.Equal("Sam, you're marshalling Heat 3. Out to the track please.", GapWords.MarshalOne("Sam", " ", "Heat 3"));
+        Assert.Equal("Sam, you're marshaling Turn 1 for Heat 3. Out to your post please.", GapWords.MarshalOne("Sam", "Turn 1", "Heat 3"));
+        Assert.Equal("Sam, you're marshaling Heat 3. Out to the track please.", GapWords.MarshalOne("Sam", " ", "Heat 3"));
     }
 
     [Fact]
@@ -364,7 +364,7 @@ public sealed class CallUpMenuTests
 
         var sam = RaceControlControl.MenuCall(CallUpChoice.MarshalOne, "marshal 1", facts, GapRules.Default, T0);
         Assert.Null(sam.Refusal);
-        Assert.Equal("Marshal 1, you're marshalling Turn 1 for Heat 3. Out to your post please.", sam.Text);
+        Assert.Equal("Marshal 1, you're marshaling Turn 1 for Heat 3. Out to your post please.", sam.Text);
         Assert.Equal("Called Marshal 1 to Turn 1.", sam.Answer);
 
         var nobody = RaceControlControl.MenuCall(CallUpChoice.MarshalOne, "Zed", facts, GapRules.Default, T0);
@@ -510,7 +510,7 @@ public sealed class CallUpMenuTests
 
         var names = marshals.DropDownItems.OfType<ToolStripMenuItem>().Where(i => !ReferenceEquals(i, all)).ToList();
         Assert.Equal(new[] { "Sam - Turn 1", "Bill - Turn 2" }, names.Select(i => i.Text));
-        Assert.Equal("Sam, you're marshalling Turn 1 for Heat 3. Out to your post please.", names[0].ToolTipText);
+        Assert.Equal("Sam, you're marshaling Turn 1 for Heat 3. Out to your post please.", names[0].ToolTipText);
 
         names[1].PerformClick();
         Assert.Equal("Bill", picked);

@@ -17,10 +17,10 @@ namespace HeatCaller;
 ///                 (StreamPageLayout.MainButtonFor), with the night's other buttons.
 ///   Going live    MainForm's strip: what Go live / Test the stream are
 ///                 doing, the stream key behind Show, chapters.
-///   Top           What people see (OBS's program, with its scene), the
-///                 Graphics panel beside it, and the camera on its own.
 ///   The guide     set-up (B's six steps) until each has been done once;
 ///                 then folded, or the fix guide for a problem later on.
+///   Top           What people see (OBS's program, with its scene), the
+///                 Graphics panel beside it, and the camera on its own.
 ///   The rows      one per part of the stream, opening to its settings;
 ///                 while live, folded into a line of lights.
 ///
@@ -66,6 +66,23 @@ internal sealed class StreamPageControl : UserControl
     private readonly Button _guideSkip = new() { Text = "Done, next step", AutoSize = true };
     private readonly Button _guidePaste = new() { Text = "Paste a link each night instead", AutoSize = true, Visible = false };
     private readonly Button _guideChange = new() { Text = "Change the setup", AutoSize = true };
+
+    // TEMPORARY (3 Dec 2026, Asher: "this is a tempoary button I want to use
+    // to see the onboarding experience. once I'm done updating the UI I will
+    // remove it."): signs out and forgets the setup (StreamPageLayout.ForgetSetup).
+    private readonly Button _guideStartAgain = new() { Text = StartAgainText, AutoSize = true };
+
+    /// <summary>The temporary button's words.</summary>
+    internal const string StartAgainText = "Start the setup again";
+
+    /// <summary>Start the setup again was pressed: MainForm asks, signs out and forgets the setup.</summary>
+    public event Action? StartAgainRequested;
+
+    /// <summary>Presses Start the setup again (the tests).</summary>
+    internal void PressStartAgain() => _guideStartAgain.PerformClick();
+
+    /// <summary>Whether Start the setup again shows (the tests).</summary>
+    internal bool StartAgainShown => _shownNow.TryGetValue(_guideStartAgain, out var on) && on;
     private readonly TableLayoutPanel _fixList = new()
     {
         AutoSize = true,
@@ -82,6 +99,14 @@ internal sealed class StreamPageControl : UserControl
     private readonly Label _stillFine = new() { AutoSize = true, UseMnemonic = false };
     private readonly Label _flaky = new() { AutoSize = true, UseMnemonic = false };
     private readonly ButtonBar _guideButtons = new();
+
+    /// <summary>
+    /// The header's buttons. WHY (3 Dec 2026, stream reliability final lookback):
+    /// during setup the header's buttons all step aside, and the row was left
+    /// showing with nothing in it - an empty strip squeezed to no height
+    /// (LayoutTests). It hides when none of its buttons shows.
+    /// </summary>
+    private readonly ButtonBar _headerButtons = new();
 
     // The rows.
     private readonly Dictionary<StreamPageLayout.Row, StreamRow> _rows = new();
@@ -321,9 +346,10 @@ internal sealed class StreamPageControl : UserControl
             _changing = true;
             Redraw(force: true);
         };
+        _guideStartAgain.Click += (_, _) => StartAgainRequested?.Invoke();
         AppTheme.StyleButton(_guideDo, AppTheme.ButtonKind.Secondary);
 
-        foreach (var b in new[] { _guideBack, _guideSkip, _guidePaste, _guideChange })
+        foreach (var b in new[] { _guideBack, _guideSkip, _guidePaste, _guideChange, _guideStartAgain })
         {
             AppTheme.StyleButton(b, AppTheme.ButtonKind.Secondary);
         }
@@ -356,7 +382,7 @@ internal sealed class StreamPageControl : UserControl
         _textSize.Wear(_notice, () => AppTheme.SmallFont);
         _guide.Add(_stillFine, gapBelow: UiLayout.HintGap);
         _guide.Add(_flaky, gapBelow: UiLayout.HintGap);
-        _guide.Add(_guideButtons.With(_guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange), gapBelow: 0);
+        _guide.Add(_guideButtons.With(_guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange, _guideStartAgain), gapBelow: 0);
 
         AppTheme.StyleButton(_eachPart, AppTheme.ButtonKind.Secondary);
         _eachPart.Click += (_, _) =>
@@ -412,7 +438,7 @@ internal sealed class StreamPageControl : UserControl
         _going.AutoSize = true;
         AppTheme.StyleButton(_stopTrying, AppTheme.ButtonKind.Secondary);
         _stopTrying.Click += (_, _) => OnStopTrying();
-        _page.Add(new ButtonBar().With(_main, _going, _stopTrying, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
+        _page.Add(_headerButtons.With(_main, _going, _stopTrying, GoLiveButton, TestButton, BeRightBackButton, StopButton), gapBelow: UiLayout.RowGap);
 
         // Under the header, always: the patience line, the lights, Show each part, and the line's words.
         _page.Add(_line, gapBelow: UiLayout.HintGap);
@@ -653,8 +679,14 @@ internal sealed class StreamPageControl : UserControl
 
         // (The streamed-event notice was added here, under the buttons, from
         // 29 Nov 2026; it is the top of the page now - see the constructor.)
-        _page.Add(_top, gapBelow: UiLayout.SectionGap);
+        // WHY (2 Dec 2026, Asher: "The setup bar should be above the what
+        // people see window"): the guide sat under the pictures, so in setup
+        // the step to do now was below a screen-high OBS picture, a scroll
+        // away from the header's Go live, Test the stream and Open Club
+        // Website buttons. It goes straight under the header now, and the
+        // pictures under it.
         _page.Add(_guide, gapBelow: UiLayout.SectionGap);
+        _page.Add(_top, gapBelow: UiLayout.SectionGap);
 
         foreach (var row in StreamPageLayout.AllRows)
         {
@@ -823,9 +855,34 @@ internal sealed class StreamPageControl : UserControl
     private StreamChain.Fix _stepFix;
     private StreamPageLayout.MainAction? _stepAction;
 
+    /// <summary>The step's button is Test the stream (step 6, 3 Dec 2026).</summary>
+    private bool _stepTest;
+
+    /// <summary>The guide's Test the stream was pressed: MainForm runs it as the header's does.</summary>
+    public event Action? TestRequested;
+
+    /// <summary>The guide's step button: shown, words, can be pressed (the tests).</summary>
+    internal (bool Shown, string Text, bool Enabled) GuideDoLook => (_shownNow.TryGetValue(_guideDo, out var on) && on, _guideDo.Text, _guideDo.Enabled);
+
+    /// <summary>Whether the header's line and main button show (the tests).</summary>
+    internal (bool Line, bool Main, bool Test) HeaderLook => (
+        _shownNow.TryGetValue(_headerLine, out var line) && line,
+        _shownNow.TryGetValue(_main, out var m) && m,
+        _shownNow.TryGetValue(TestButton, out var t) && t);
+
+    /// <summary>Whether a scene button under What people see shows (the tests).</summary>
+    internal bool SceneShown(string scene) => _scenes.Any(b => (string)b.Tag! == scene && (!_shownNow.TryGetValue(b, out var on) || on));
+
+    /// <summary>Presses the guide's step button (the tests).</summary>
+    internal void PressGuideDo() => DoStep();
+
     private void DoStep()
     {
-        if (_stepAction is { } action)
+        if (_stepTest)
+        {
+            TestRequested?.Invoke();
+        }
+        else if (_stepAction is { } action)
         {
             MainRequested?.Invoke(new StreamPageLayout.MainButton(_guideDo.Text, action));
         }
@@ -1122,13 +1179,18 @@ internal sealed class StreamPageControl : UserControl
             // sending" and ended the wait as done while OBS kept sending.
             Run.TailWatchObs(input.Obs == StreamChain.ObsState.Streaming, facts.ObsSaidStreamStopped, UtcNow());
 
-            if (input.BroadcastState == "live")
+            // Bug hunt 30 P1: YouTube ended the broadcast; Go live again shows in its place.
+            if (StreamPageLayout.WaitGivesWayToGoLiveAgain(input.YouTubeEndedUtc))
+            {
+                Run.TailDropped(UtcNow());
+            }
+            else if (input.BroadcastState == "live")
             {
                 Run.TailOver(shown: true, UtcNow());
             }
             else if (UtcNow() - tail.StartUtc >= StreamRun.YouTubeShowsLimit)
             {
-                Run.TailOver(shown: false, UtcNow());
+                Run.TailOver(shown: false, UtcNow(), input.TierTwoWords);
             }
         }
         Shown = chain;
@@ -1136,7 +1198,8 @@ internal sealed class StreamPageControl : UserControl
         var rows = StreamPageLayout.Rows(chain, facts.Graphics with { VideoOn = input.VideoOn, ServerRunning = input.WebServerRunning });
         RowsShown = rows;
         var live = input.VideoOn && (input.OpenPieceSinceUtc is not null || input.Obs == StreamChain.ObsState.Streaming);
-        Problems.Update(rows, now, live);
+        // Bug hunt 30 P4: not Test the stream's own stream (StreamPageLayout.CountsTowardsTheNight).
+        Problems.Update(rows, now, StreamPageLayout.CountsTowardsTheNight(live, Run.Kind, Run.Working, Run.EndedUtc, UtcNow()));
         var startingUp = now - _startedUtc < TimeSpan.FromMinutes(1);
         var steps = StreamPageLayout.FixSteps(rows, row => StreamPageLayout.ShouldOpen(Problems.BadSince(row), now, startingUp), StreamPageLayout.ObsItselfWrong(input));
 
@@ -1279,7 +1342,9 @@ internal sealed class StreamPageControl : UserControl
                   + $"|{input.YesterdaysStillLive}"
                   + $"|{facts.OnAirScene}|{facts.EndedWords}|{facts.BeRightBackOn}|{_lead?.Row}|{_liveTitle is not null}"
                   + $"|{string.Join(",", done)}|{Problems.FlakyWords(steps.FirstOrDefault()?.Row ?? StreamPageLayout.Row.Upload, now)}"
-                  + $"|{Run.Working}|{Run.Kind}";
+                  + $"|{Run.Working}|{Run.Tail}|{Run.Kind}"
+                  // Bug hunt 32 P5: the line of lights is drawn only here, and HeatCaller's own light can change under an unchanged Drivers' phones row.
+                  + "|" + StreamPageLayout.LightsKey(chain);
 
         if (key == _drawn && !force)
         {
@@ -1301,19 +1366,24 @@ internal sealed class StreamPageControl : UserControl
         AppTheme.StyleButton(_main, main.Action == StreamPageLayout.MainAction.Stop ? AppTheme.ButtonKind.Danger : AppTheme.ButtonKind.Primary);
 
         // While the work goes on, the button that fills stands in its place
-        // (option C). Never in place of Stop: a run while live keeps Stop.
-        var going = Run.Working && main.Action != StreamPageLayout.MainAction.Stop;
-        Show(_main, !going);
+        // (option C), to the end of the run (StreamPageLayout.GoingShown):
+        // live, Stop and Be right back show beside it.
+        var going = StreamPageLayout.GoingShown(Run.Working, Run.Tail);
+        // During setup the guide has the step's button and words (StreamPageLayout.HeaderStepsAside).
+        var aside = StreamPageLayout.HeaderStepsAside(!setUp, live);
+        Show(_headerLine, !aside);
+        Show(_main, !going && !aside);
         Show(_going, going);
 
-        // D1: only for Go live and Fix all, which run step after step.
-        Show(_stopTrying, going && Run.Kind is StreamPageLayout.LongRun.GoLive or StreamPageLayout.LongRun.FixAll);
+        // D1: only for Go live and Fix all, which run step after step - and
+        // only while there is work to stop (not in the wait on YouTube).
+        Show(_stopTrying, Run.Working && Run.Kind is StreamPageLayout.LongRun.GoLive or StreamPageLayout.LongRun.FixAll);
         // Bug hunt 29 #P7: not beside a main button that is Go live itself (StreamPageLayout.SmallGoLiveShown).
-        Show(GoLiveButton, StreamPageLayout.SmallGoLiveShown(input.VideoOn, live, main));
+        Show(GoLiveButton, StreamPageLayout.GoLiveShownBeside(input.VideoOn, live, main, aside));
         Show(TestButton, input.VideoOn && !live);
-        Show(BeRightBackButton, live && main.Action != StreamPageLayout.MainAction.BeRightBack);
+        Show(BeRightBackButton, live && (main.Action != StreamPageLayout.MainAction.BeRightBack || going));
         // Bug hunt 26 #12, lookback: and while yesterday's broadcast is still on YouTube, live or not (StopShown).
-        Show(StopButton, StreamPageLayout.StopShown(live, input.YesterdaysStillLive, main.Action));
+        Show(StopButton, StreamPageLayout.StopShown(live, input.YesterdaysStillLive, main.Action, going));
 
         SetText(_onAirScene, facts.OnAirScene.Length > 0
             ? (live ? "On air now: " : "OBS is showing: ") + facts.OnAirScene + (facts.OnAirScene == ObsSetupPlan.StartingSoon ? " (until the first heat is staged)" : string.Empty)
@@ -1326,10 +1396,13 @@ internal sealed class StreamPageControl : UserControl
             // The scene on air is ticked, not a second main button (rule 4).
             var name = (string)b.Tag!;
             SetText(b, (name == facts.OnAirScene ? "✓ " : string.Empty) + name);
+            Show(b, StreamPageLayout.SceneButtonShown(name, aside));
         }
 
         DrawGuide(input.VideoOn, live, setUp, done, steps, rows, fixedShowing, facts, now, picture, viewersSeeIt, input.Racing, input.CameraUnplugged);
-        Show(_guideButtons, new Control[] { _guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange }.Any(c => _next.TryGetValue(c, out var on) && on));
+        // The temporary Start the setup again: on the guide whenever it isn't live.
+        Show(_guideStartAgain, !live);
+        Show(_guideButtons, new Control[] { _guideBack, _guideDo, _guideSkip, _guidePaste, _guideChange, _guideStartAgain }.Any(c => _next.TryGetValue(c, out var on) && on));
 
         // While live, the rows fold into the line of lights, unless one is wrong (it opens with its fix).
         _rowsVisible = !live || steps.Count > 0 || _openedByPerson || _rowsAsked;
@@ -1350,6 +1423,8 @@ internal sealed class StreamPageControl : UserControl
         Show(_noticeBar, !StudioShown && input.VideoOn && !live);
         Show(_guide, !StudioShown && _guideVisible);
         Show(_top, !StudioShown);
+        Show(_headerButtons, HeaderButtonsShown(new Control[] { _main, _going, _stopTrying, GoLiveButton, TestButton, BeRightBackButton, StopButton }
+            .Select(c => _next.TryGetValue(c, out var on) ? on : _shownNow.TryGetValue(c, out var was) && was)));
         ApplyShows();
         ResumeLayout();
     }
@@ -1369,6 +1444,12 @@ internal sealed class StreamPageControl : UserControl
     private readonly Dictionary<Control, bool> _shownNow = new();
 
     private void Show(Control c, bool on) => _next[c] = on;
+
+    /// <summary>The header's row shows only when one of its buttons does (the tests).</summary>
+    internal static bool HeaderButtonsShown(IEnumerable<bool> buttonsShown) => buttonsShown.Any(on => on);
+
+    /// <summary>Whether the header's row of buttons shows (the tests).</summary>
+    internal bool HeaderButtonsLook => _shownNow.TryGetValue(_headerButtons, out var on) && on;
 
     private void ApplyShows()
     {
@@ -1407,6 +1488,7 @@ internal sealed class StreamPageControl : UserControl
     {
         _guideVisible = true;
         _stepAction = null;
+        _stepTest = false;
         _stepFix = StreamChain.Fix.None;
         var fixMode = setUp && steps.Count > 0;
         var setUpMode = !setUp;
@@ -1440,7 +1522,8 @@ internal sealed class StreamPageControl : UserControl
                 AppTheme.StyleButton(_stepButtons[i], s == step ? AppTheme.ButtonKind.Primary : AppTheme.ButtonKind.Secondary);
             }
 
-            var nowWords = (done.Contains(step) ? "Done: " : "Now: ") + StreamPageLayout.StepWords(step);
+            // Phase 3 (3 Dec 2026): a stop is said where the director is looking (StreamPageLayout.GuideNowWords).
+            var nowWords = StreamPageLayout.GuideNowWords(done.Contains(step), StreamPageLayout.StepWords(step), Run.Outcome, Run.Current?.Words, Run.EndedUtc, UtcNow());
 
             // The step's own button: what it needs, from its row's fix or the step itself.
             var rowLook = StreamPageLayout.RowFor(step) is { } r ? rows.Single(x => x.Row == r) : null;
@@ -1462,15 +1545,24 @@ internal sealed class StreamPageControl : UserControl
                 doText = FixWords(rowLook.Fix);
             }
 
-            // Not twice: when the step's button is the header's main button, the header's is the one.
-            Show(_guideDo, doText.Length > 0 && (_stepAction is not null || _stepFix != StreamChain.Fix.None) && doText != _mainShown.Text);
+            // WHY (3 Dec 2026, Asher: "doubling up is confusing"): Test the
+            // stream was a header button the step pointed up to ("Press Test
+            // the stream above"). It is the step's own button now, and the
+            // header's steps aside while it shows.
+            var headerAside = StreamPageLayout.HeaderStepsAside(setUpMode, live);
+
+            if (step == StreamPageLayout.Step.Test && !done.Contains(step) && videoOn && !live && doText.Length == 0)
+            {
+                _stepTest = true;
+                doText = TestButton.Text;
+                Show(TestButton, !headerAside);
+            }
+
+            // Not twice: during setup the guide has the step's button (the header's steps aside); otherwise the header's is the one.
+            Show(_guideDo, StreamPageLayout.GuideDoShown(doText, _stepAction is not null || _stepFix != StreamChain.Fix.None || _stepTest, headerAside, _mainShown.Text));
+            _guideDo.Enabled = !_stepTest || TestButton.Enabled;
             SetText(_guideDo, doText);
             Show(_guideBack, step != StreamPageLayout.AllSteps[0]);
-
-            if (step == StreamPageLayout.Step.Test && !done.Contains(step))
-            {
-                nowWords += " Press Test the stream above.";
-            }
 
             SetText(_guideNow, nowWords);
 
@@ -1497,7 +1589,17 @@ internal sealed class StreamPageControl : UserControl
                 : StreamPageLayout.FixTitle(steps.Count, live));
             _guideTitle.ForeColor = steps.Any(s => rows.Single(x => x.Row == s.Row).Light == StreamChain.Light.Red) ? AppTheme.Danger : AppTheme.Warning;
             // Bug hunt 29 #P2: "does them in order" only under Fix both / Fix all, never under Stop or Be right back.
-            SetText(_guideSub, StreamPageLayout.FixGuideSub(live && viewersSeeIt && !facts.BeRightBackOn, _mainShown));
+            var fixGuideSub = StreamPageLayout.FixGuideSub(live && viewersSeeIt && !facts.BeRightBackOn, _mainShown);
+            SetText(_guideSub, fixGuideSub);
+
+            // Bug hunt 31 P3: after the stream, Stream ended and the night's list stay on top, the steps under them.
+            // Bug hunt 31 lookback PL1: with the fix guide's own line (what Fix all does) kept under them.
+            if (facts.EndedWords.Length > 0 && !live)
+            {
+                SetText(_guideTitle, "Stream ended");
+                _guideTitle.ForeColor = AppTheme.TextDark;
+                SetText(_guideSub, StreamPageLayout.EndedGuideSub(facts.EndedWords, Problems.NightWords(), steps.Count, fixGuideSub));
+            }
 
             for (var i = 0; i < 6; i++)
             {
@@ -1536,8 +1638,7 @@ internal sealed class StreamPageControl : UserControl
         {
             SetText(_guideTitle, "Stream ended");
             SetText(_guideSub, facts.EndedWords);
-            var night = Problems.NightWords();
-            SetText(_guideNow, night.Length > 0 ? night : "No problems tonight.");
+            SetText(_guideNow, StreamPageLayout.NightLine(Problems.NightWords()));
             return;
         }
 
@@ -1545,7 +1646,8 @@ internal sealed class StreamPageControl : UserControl
         {
             SetText(_guideTitle, "Fixed: everything's working again.");
             _guideTitle.ForeColor = AppTheme.Success;
-            SetText(_guideSub, live ? "Racing is on air again." : "Go live when you're ready.");
+            // Bug hunt 32 P1: not "Racing is on air again." under Be right back (StreamPageLayout.FixedSub).
+            SetText(_guideSub, StreamPageLayout.FixedSub(live, facts.BeRightBackOn));
             Show(_guideNow, false);
             return;
         }
@@ -1561,6 +1663,16 @@ internal sealed class StreamPageControl : UserControl
     public void SetUpFinished()
     {
         _changing = false;
+        Redraw(force: true);
+    }
+
+    /// <summary>The setup was forgotten (Start the setup again): the guide opens at its first step.</summary>
+    public void SetUpForgotten()
+    {
+        _changing = false;
+        _guideHidden = false;
+        _done = new HashSet<StreamPageLayout.Step>();
+        _focus = StreamPageLayout.AllSteps[0];
         Redraw(force: true);
     }
 }

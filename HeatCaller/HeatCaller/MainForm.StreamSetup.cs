@@ -85,11 +85,16 @@ public sealed partial class MainForm
 
         if (!ChaptersButtonStays(_copyChaptersShown, _chaptersForPieceUtc, last?.StartedUtc, last?.EndedUtc is not null))
         {
-            _copyChaptersShown = false;
-            _copyChapters.Visible = false;
-            _chaptersBlock = string.Empty;
-            _chaptersForPieceUtc = null;
+            DropChapters();
         }
+    }
+
+    private void DropChapters()
+    {
+        _copyChaptersShown = false;
+        _copyChapters.Visible = false;
+        _chaptersBlock = string.Empty;
+        _chaptersForPieceUtc = null;
     }
 
     // Test the stream (S6).
@@ -444,6 +449,8 @@ public sealed partial class MainForm
             ObsPcAskedUtc = ObsPcAskedUtc,
             Online = ct => NetCheck.AskAsync(NetHttp, ct),
             MeasureUpload = ct => UploadCheck.MeasureAsync((bytes, t) => UploadCheck.SendAsync(UploadHttp, bytes, t), ct),
+            // Stream reliability phase 4 (3 Dec 2026): said once when the stream goes through a VPN.
+            Vpn = VpnCheck.Now,
         }, new StreamScreen(this));
 
         // WHY (29 Nov 2026, Stream page overhaul, option H): the cards were
@@ -456,7 +463,7 @@ public sealed partial class MainForm
         page.HostRow(StreamPageLayout.Row.CameraAndObs, BuildObsCard());
         page.HostRow(StreamPageLayout.Row.Upload, BuildUploadBody());
         page.HostRow(StreamPageLayout.Row.Sound, BuildSoundCard());
-        page.HostRow(StreamPageLayout.Row.Graphics, StreamHint("Pick and edit the look at the top of this page, beside What people see."));
+        page.HostRow(StreamPageLayout.Row.Graphics, StreamHint("Pick and edit the look beside What people see, near the top of this page."));
         page.HostGraphics(BuildGraphicsPanel());
         _cameraPreview.Size = new Size(UiLayout.AtTextSize(220), UiLayout.AtTextSize(124));
         _cameraPreview.BackColor = Color.Black;
@@ -470,19 +477,27 @@ public sealed partial class MainForm
         // so it could start Go live on top of a Fix all (or the main Go
         // live) still running. One at a time with the main button now; it
         // still goes off while its own Go live runs.
+        // Phase 0 (3 Dec 2026): each press goes to the flight recorder first, by its own handler.
+        page.GoLiveButton.Click += (_, _) => StreamJournal.Note("Pressed: Go live (beside the main button).");
         page.GoLiveButton.Click += (_, _) => StreamRunMain(Flow.GoLiveAsync, page.GoLiveButton);
         // Bug hunt 29 #P4: the same Stop as the main button's (StreamStop), not the flow's alone.
+        page.StopButton.Click += (_, _) => StreamJournal.Note("Pressed: Stop.");
         page.StopButton.Click += (_, _) => StreamStop(page.StopButton);
         page.BeRightBackButton.Click += (_, _) =>
         {
-            Flow.ToggleBeRightBack();
+            // Bug hunt 30 P3: held against a double-click, with the main button's (PressBeRightBack).
+            StreamJournal.Note("Pressed: Be right back.");
+            PressBeRightBack();
             page.BeRightBackButton.Focus();
         };
         // WHY (30 Nov 2026, bug hunt 25 #15, open items): Test the stream
         // only held itself, so it could be started on top of a Go live still
         // running (a test stream started in OBS while tonight's broadcast
         // was being made), and Go live on top of a test. One at a time now.
+        page.TestButton.Click += (_, _) => StreamJournal.Note("Pressed: Test the stream.");
         page.TestButton.Click += (_, _) => StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream);
+        // The guide's step 6 button (3 Dec 2026): the same run, held by the same button.
+        page.TestRequested += () => { StreamJournal.Note("Pressed: Test the stream (the guide's step 6)."); StreamRunMain(Flow.TestTheStreamAsync, page.TestButton, StreamPageLayout.LongRun.TestTheStream); };
 
         // Print the notice is at the top of the page (1 Dec 2026, Asher); it was a button in the Sound row.
         page.PrintNoticeButton.Click += (_, _) => PrintStreamedNotice();
@@ -821,6 +836,7 @@ public sealed partial class MainForm
 
             ShowStreamCardWords(status, videoOn);
             KeepChaptersHonest();
+            LetLastNightsStripGo(status.Streaming);
 
             // 30 Nov 2026: a stream problem across the top of every page.
             UpdateStreamAlert(status.Streaming);
@@ -1005,6 +1021,8 @@ public sealed partial class MainForm
                 _cameraBackNextUtc = DateTime.MinValue;
                 _cameraBackSaidOnAir = false;
                 _cameraInObs = string.Empty;
+                _cameraListBefore = null;
+                _cameraInObsBefore = null;
 
                 // Bug hunt 28 #2: the next connection gets its own look at OBS's scene.
                 PreLiveDecidedNight = null;
@@ -1035,6 +1053,34 @@ public sealed partial class MainForm
             if (obs is not null && status.Connected && _notShownProgramScene is { } seenScene && status.StreamAndRecordKnown)
             {
                 _notShownProgramScene = null;
+
+                // WHY (1 Dec 2026, bug hunt 30 N2): Be right back lived only in
+                // memory. HeatCaller restarted mid-stream with it on air came
+                // back with it off, and the next heat staged or started took
+                // OBS off Be right back by itself, showing viewers what the
+                // director was hiding. OBS still on Be right back while
+                // streaming, at the first look of this run, is held again; the
+                // director takes it off with Back to the race, as before.
+                if (BeRightBackTakenUpAtStart(seenScene, status.Streaming, Flow.BeRightBack, _brbLookedAtStart))
+                {
+                    // WHY (1 Dec 2026, bug hunt 30 lookback NL3): every one was
+                    // taken up as the director's, HeatCaller's own for a frozen
+                    // camera too, so the race never came back by itself when the
+                    // picture did, and only a log line said so. HeatCaller's own,
+                    // by its note, stays its own; either way the page says which.
+                    var ours = AutoBeRightBackOursAtStart(ObsRecordingNote.Read(AutoBrbNotePath), DateTime.UtcNow, status.Duration, _settings.StreamAutoBeRightBack);
+                    _autoBrbOn = ours;
+                    _autoBrbDone |= ours;
+                    Flow.SetBeRightBack(true);
+                    SayLive(ours ? BeRightBackKeptOurs : BeRightBackKeptDirectors);
+                    OnClientRawMessage($"{AppTime.LogStampNow()}  [video] OBS was still on Be right back: {(ours ? "HeatCaller's own" : "held until Back to the race")}.");
+                }
+                else if (!_brbLookedAtStart && !_autoBrbOn)
+                {
+                    ForgetAutoBrbNote(); // Bug hunt 30 lookback NL3: a note from an earlier stream goes.
+                }
+
+                _brbLookedAtStart = true;
                 var preLiveDecided = PreLiveDecidedNow(nightNow);
                 var nightStarted = StreamWiring.NightStartedTonight(_streamStartedNight, nightNow,
                     _streamTonight?.PiecesTonight(now).Count(p => StreamTonight.NightOf(p.StartedUtc) == nightNow) ?? 0, _weStartedRecording);
@@ -1323,8 +1369,9 @@ public sealed partial class MainForm
             // under the words "HeatCaller will try again". It does now:
             // when YouTube didn't answer, again after a minute and a half,
             // then two minutes, then every five (YouTubeNight.ResumeAgainAfter).
-            // A refusal (sign in again, the day's allowance gone) is not
-            // asked again by the clock, only after the next sign-in.
+            // A refusal (sign in again) is not asked again by the clock, only
+            // after the next sign-in. The day's allowance gone is asked again
+            // every five minutes (bug hunt 30 N1, ResumeNext).
             if (_ytResumeDue && now >= _ytResumeNextUtc && _ytSignedIn is not null && Flow.NightFor() is { } resumed)
             {
                 _ytResumeDue = false;
@@ -1364,6 +1411,42 @@ public sealed partial class MainForm
     /// </summary>
     internal static bool AutoBeRightBackGoesOn(bool ruleSaysGo, bool onAlready) => ruleSaysGo && !onAlready;
 
+    // Bug hunt 30 N2 (1 Dec 2026): whether this run has had its first look at OBS's program scene. Set on the window's thread and by the camera watch (bug hunt 31 N1).
+    private volatile bool _brbLookedAtStart;
+
+    /// <summary>
+    /// Whether Be right back already on air is taken up at the first look at
+    /// OBS's program scene in this run (bug hunt 30 N2): OBS shows Be right
+    /// back while streaming, HeatCaller isn't holding it, and this is the
+    /// first look. Only the first: a later reconnect in the same run keeps
+    /// what HeatCaller holds, so a Back to the race made up after a drop is
+    /// not undone. Pure.
+    /// </summary>
+    internal static bool BeRightBackTakenUpAtStart(string? programScene, bool streaming, bool held, bool lookedBefore) =>
+        !lookedBefore && streaming && !held && programScene == ObsSetupPlan.BeRightBack;
+
+    /// <summary>What the page says when Be right back HeatCaller put on before a restart is still on air (bug hunt 30 lookback NL3).</summary>
+    internal const string BeRightBackKeptOurs = "OBS is still on Be right back from before HeatCaller restarted. HeatCaller puts the race back on when the camera picture's back.";
+
+    /// <summary>What the page says when the director's Be right back is still on air after a restart (bug hunt 30 lookback NL3).</summary>
+    internal const string BeRightBackKeptDirectors = "OBS is still on Be right back from before HeatCaller restarted. It stays on until you press Back to the race.";
+
+    /// <summary>How far a note's time may sit outside the stream OBS is sending and still be about it (bug hunt 30 lookback NL3).</summary>
+    internal static readonly TimeSpan AutoBrbNoteSlack = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Whether Be right back found on air at the first look is HeatCaller's
+    /// own, put on for a frozen camera before a restart (bug hunt 30 lookback
+    /// NL3): its note is there, written while the stream OBS is sending now
+    /// was going (now less OBS's outputDuration), and automatic Be right
+    /// back is still on. Anything else is the director's: only Back to the
+    /// race takes it off (bug hunt 26 #25). Not known how long OBS has been
+    /// streaming: the director's. Pure.
+    /// </summary>
+    internal static bool AutoBeRightBackOursAtStart(DateTime? noteUtc, DateTime nowUtc, TimeSpan obsStreamingFor, bool autoRuleOn) =>
+        autoRuleOn && noteUtc is { } at && obsStreamingFor > TimeSpan.Zero
+        && at >= nowUtc - obsStreamingFor - AutoBrbNoteSlack && at <= nowUtc + AutoBrbNoteSlack;
+
     /// <summary>
     /// When the once-a-minute look is next due (bug hunt 26 #2/#21,
     /// lookback): a minute on from a look that really started; unchanged
@@ -1380,15 +1463,29 @@ public sealed partial class MainForm
         return ObsJson.Succeeded(current) && ObsJson.Text(ObsJson.Data(current), "currentProgramSceneName") is { Length: > 0 } scene ? scene : null;
     }
 
+    /// <summary>How long after a try refused for the day's allowance the next is due (bug hunt 30 N1).</summary>
+    internal static readonly TimeSpan AllowanceGoneAskAgain = TimeSpan.FromMinutes(5);
+
     /// <summary>
     /// What to do after a try at going back onto tonight's broadcast (bug
     /// hunt 26 #14): ask again only when YouTube didn't answer, after
-    /// YouTubeNight.ResumeAgainAfter; any other answer ends the asking and
-    /// starts the count again. Pure.
+    /// YouTubeNight.ResumeAgainAfter, or when the day's allowance is gone,
+    /// after AllowanceGoneAskAgain (bug hunt 30 N1); any other answer ends
+    /// the asking and starts the count again. Pure.
     /// </summary>
     /// <param name="triesBefore">How many tries in a row had gone unanswered before this one.</param>
     internal static (bool Again, int Tries, TimeSpan Wait) ResumeNext(YouTubeResume how, int triesBefore)
     {
+        // WHY (1 Dec 2026, bug hunt 30 N1): the day's allowance gone was a
+        // refusal, never asked again by the clock, so a restart mid-stream
+        // while it was gone stayed off tonight's broadcast all night. It is
+        // asked again every five minutes now: the quota guard refuses unsent
+        // until YouTube's day turns, so nothing is spent asking.
+        if (how == YouTubeResume.AllowanceGone)
+        {
+            return (true, 0, AllowanceGoneAskAgain);
+        }
+
         if (how != YouTubeResume.NoAnswer)
         {
             return (false, 0, TimeSpan.Zero);
@@ -1406,8 +1503,8 @@ public sealed partial class MainForm
         // replaced it has asked (or will ask) for itself.
         if (_streamFlow is not { } flow || !ReferenceEquals(flow.Night, asked))
         {
-            // Unanswered, and nothing has asked for the new one yet: the next tick does, once.
-            if (how == YouTubeResume.NoAnswer)
+            // Unanswered (or the allowance gone, bug hunt 30 N1), and nothing has asked for the new one yet: the next tick does, once.
+            if (how is YouTubeResume.NoAnswer or YouTubeResume.AllowanceGone)
             {
                 _ytResumeDue = true;
             }
@@ -1976,6 +2073,16 @@ public sealed partial class MainForm
                 _cameraBackLaptopGivesWay = StreamWiring.LaptopCameraGivesWay(_cameraBackLaptopGivesWay, clubListed, clubInObs);
             }
 
+            // WHY (3 Dec 2026, Asher: "pluging in my camera is not auto
+            // switching to it in the app"): the Camera box follows OBS's
+            // list as this watch reads it, and a camera plugged in goes
+            // into OBS by itself (StreamWiring.CameraBoxStale,
+            // PluggedInCameraTakesOver).
+            if (plug.Cameras is { } nowListed)
+            {
+                FollowCameraList(nowListed, plug.Device);
+            }
+
             _cameraBackDue = pluggedIn && plug.Cameras is { } cameras
                 && StreamNightRules.GoesBackToSavedCamera(plug.Device, _streamFlow?.StandInCamera, _settings.StreamCameraDeviceId, cameras, laptopCameraGivesWay: _cameraBackLaptopGivesWay);
         }
@@ -1993,10 +2100,22 @@ public sealed partial class MainForm
         var (preLiveDone, readScene) = StreamWiring.PreLiveAfterWatch(PreLiveDecidedNow(watchNight), cameraShown);
         PreLiveDecidedNight = StreamWiring.PreLiveNightAfter(preLiveDone, watchNight);
 
+        // WHY (1 Dec 2026, bug hunt 31 N1): the first look was marked only
+        // where OBS's scene was read, which is only with the camera not
+        // shown. Started on a race scene, it was never marked, so a Wi-Fi
+        // blip later with Be right back picked in OBS's own window counted
+        // as the first look, and the page said "from before HeatCaller
+        // restarted" when it hadn't. The camera shown is a first look too.
+        // Only ever set here, never cleared: this runs off the window's
+        // thread, and must not undo the tick's own mark.
+        if (StreamWiring.BeRightBackLookedAfterWatch(false, cameraShown))
+        {
+            _brbLookedAtStart = true;
+        }
+
         if (cameraShown == false)
         {
             _cameraWatch.Clear();
-            _cameraShotsFailed = 0;
 
             // WHY (30 Nov 2026, bug hunt 28 #1, #2): no shot was taken here,
             // so with Be right back or That's it for tonight up (neither has
@@ -2007,7 +2126,16 @@ public sealed partial class MainForm
             var notShown = ObsFrameCheck.Decode(await ObsSetup.CameraScreenshotAsync(obs, token));
             var takenUtc = DateTime.UtcNow;
             var (earlier, earlierUtc) = (_notShownFrame, _notShownUtc);
-            _cameraPicture = (int)StreamWiring.NotShownPicture(earlier, earlierUtc, notShown, takenUtc);
+            // Bug hunt 32 P1: a frozen or black picture stays so until a shot off air shows it moving
+            // (StreamChain.PictureWhileNotShown), and failing shots stay failing until one comes back.
+            _cameraPicture = (int)StreamChain.PictureWhileNotShown((StreamChain.Picture)_cameraPicture,
+                StreamWiring.NotShownPicture(earlier, earlierUtc, notShown, takenUtc));
+
+            if (notShown is not null)
+            {
+                _cameraShotsFailed = 0;
+            }
+
             _notShownFrame = notShown;
             _notShownUtc = notShown is null ? null : takenUtc;
 
@@ -2287,6 +2415,48 @@ public sealed partial class MainForm
                 _settings.Save();
             });
         }
+    }
+
+    // The camera list and the camera in OBS at the camera watch's last look (3 Dec 2026); null after OBS goes.
+    private IReadOnlyList<ObsCamera>? _cameraListBefore;
+    private string? _cameraInObsBefore;
+
+    /// <summary>
+    /// After a camera watch: a camera plugged in goes into OBS, and the
+    /// Camera box shows OBS's list again when it changed. Any thread.
+    /// </summary>
+    private void FollowCameraList(IReadOnlyList<ObsCamera> listed, string? inObs)
+    {
+        var before = _cameraListBefore;
+        var stale = StreamWiring.CameraBoxStale(before, _cameraInObsBefore, listed, inObs);
+        var takesOver = StreamWiring.PluggedInCameraTakesOver(before, listed, inObs, _settings.StreamCameraDeviceId);
+        _cameraListBefore = listed;
+        _cameraInObsBefore = inObs;
+
+        if (stale)
+        {
+            StreamJournal.Changed("camera list", StreamWiring.CameraListLine(listed, inObs));
+        }
+
+        if (!stale && takesOver is null)
+        {
+            return;
+        }
+
+        StreamPost(() =>
+        {
+            // Never on air: the camera going out stays until a break (as the swap back, bug hunt 27 M2).
+            if (takesOver is not null && !_streamMainRunning && StreamInput() is { } input && !StreamChain.CameraOnAir(input))
+            {
+                StreamJournal.Note($"{takesOver.Name} was plugged in: HeatCaller puts it into OBS.");
+                FillCameraBox(listed, takesOver);
+                // As HeatCaller's own pick: saved as the club's camera unless the club's saved one is away (CameraPickIsSaved).
+                StreamRun(null, ct => PutCameraAsync(listed, ct));
+                return;
+            }
+
+            FillCameraBox(listed, ObsSetup.ListedCamera(inObs, listed));
+        });
     }
 
     /// <summary>The Camera box from OBS's list, with <paramref name="picked"/> selected (no OBS call for the selection).</summary>
@@ -3173,7 +3343,8 @@ public sealed partial class MainForm
             return;
         }
 
-        await Flow.SetUpObsAsync(askFirst: true, token);
+        // Phase 3 (3 Dec 2026): the director's press may stop a stream that isn't tonight's.
+        await Flow.SetUpObsAsync(askFirst: true, token, mayStopStream: true);
     }
 
     /// <summary>
@@ -3380,6 +3551,56 @@ public sealed partial class MainForm
         if (_goingLiveCard is { } card && words.Length > 0)
         {
             card.Visible = true;
+            _stripWrittenUtc = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>When the Tonight's stream: going live strip was last written (bug hunt 32 P6).</summary>
+    private DateTime? _stripWrittenUtc;
+
+    /// <summary>
+    /// Once a second: the going live strip's line, the test's check list and
+    /// its phone link go with the race night they were written in.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 P6): nothing ever cleared the line or
+    /// hid the strip, so with HeatCaller left open the next evening's Stream
+    /// page still had "Tonight's stream: going live" under the header with
+    /// last night's last words, the test's ticks and crosses and its phone
+    /// link. A race night runs 6am to 6am (StreamPageLayout.StripKept). The
+    /// line is cleared through the flow (SayLive), so it knows nothing is
+    /// said; the strip stays while the stream key or Copy chapters is on it.
+    /// WHY (1 Dec 2026, bug hunt 32 lookback PL1): a club not signed in to
+    /// YouTube is always offered Copy chapters at Stop, and that button stayed
+    /// into the next evening, so the strip was left up with last night's
+    /// chapters and an empty line. And the look was taken once only, so the
+    /// strip stayed up even after the key or the button went. Last night's
+    /// chapters now go with its night, and the strip comes off whenever
+    /// nothing of its night is kept and nothing is left on it
+    /// (StreamPageLayout.StripHides).
+    /// </remarks>
+    private void LetLastNightsStripGo(bool streaming)
+    {
+        var kept = StreamPageLayout.StripKept(streaming || _streamTonight?.Live == true, _streamMainRunning, _stripWrittenUtc, DateTime.UtcNow);
+
+        if (_stripWrittenUtc is not null && !kept)
+        {
+            _stripWrittenUtc = null;
+            SayLive(string.Empty);
+            _testLines.Text = string.Empty;
+            _testLink.Text = string.Empty;
+            _testLinkGrid.Visible = false;
+
+            if (_copyChaptersShown)
+            {
+                DropChapters();
+            }
+        }
+
+        // Read from what was set, not Visible, which reads false while the Stream page itself is hidden.
+        if (_goingLiveCard is { } card && StreamPageLayout.StripHides(kept, _keyText.Text.Length > 0, _copyChaptersShown))
+        {
+            card.Visible = false;
         }
     }
 
@@ -3390,21 +3611,38 @@ public sealed partial class MainForm
     /// </summary>
     private sealed class StreamScreen(MainForm form) : IStreamNightScreen
     {
-        public void SayLive(string words) => form.ShowLiveWords(words);
+        // Phase 0 (3 Dec 2026, plans/stream-reliability-plan.md): what the
+        // page says, each step it shows, every box and question, into the
+        // session log - what the director saw, in order, for afterwards.
+        public void SayLive(string words)
+        {
+            StreamJournal.Changed("going live card", "Going live card: " + words);
+            form.ShowLiveWords(words);
+        }
 
-        public void SayObs(string words) => form._obsSays.Text = words;
+        public void SayObs(string words)
+        {
+            StreamJournal.Changed("obs card", "OBS card: " + words);
+            form._obsSays.Text = words;
+        }
 
         public void ShowCameras(IReadOnlyList<ObsCamera> cameras, ObsCamera? picked) => form.FillCameraBox(cameras, picked);
 
         public void ShowUpload(double mbps) => form.ShowMeasuredUpload(mbps);
 
         // On the window's thread, in order, as SayLive is (plans/stream-wait-motion-plan.md).
-        public void RunStep(StreamRun.Report report) => form._streamPage?.RunReport(report);
+        public void RunStep(StreamRun.Report report)
+        {
+            StreamJournal.Changed("step", StreamJournal.StepLine(report));
+            form._streamPage?.RunReport(report);
+        }
 
         public void RunPlan(IReadOnlyList<StreamRun.Id> plan) => form._streamPage?.RunPlan(plan);
 
         public void Tell(string words, string title)
         {
+            StreamJournal.Note($"Box \"{title}\": {words}");
+
             if (form.InvokeRequired)
             {
                 form.BeginInvoke(() => AppDialog.Show(form, words, title));
@@ -3414,10 +3652,18 @@ public sealed partial class MainForm
             AppDialog.Show(form, words, title);
         }
 
-        public void SayYouTube(string words) => SetText(form._ytSays, words);
+        public void SayYouTube(string words)
+        {
+            StreamJournal.Changed("youtube card", "YouTube card: " + words);
+            SetText(form._ytSays, words);
+        }
 
-        public bool Confirm(string question, string title) =>
-            AppDialog.Show(form, question, title, MessageBoxButtons.YesNo) == DialogResult.Yes;
+        public bool Confirm(string question, string title)
+        {
+            var yes = AppDialog.Show(form, question, title, MessageBoxButtons.YesNo) == DialogResult.Yes;
+            StreamJournal.Note($"Asked \"{title}\": {question} - {(yes ? "Yes" : "No")}.");
+            return yes;
+        }
 
         public (string Server, string Key)? AskForClubStreamKey()
         {
@@ -3443,6 +3689,7 @@ public sealed partial class MainForm
             if (form._goingLiveCard is { } card)
             {
                 card.Visible = true;
+                form._stripWrittenUtc = DateTime.UtcNow;
             }
         }
 
@@ -3482,10 +3729,14 @@ public sealed partial class MainForm
             {
                 form._testYouTubeShows.Checked = false;
                 form._goingLiveCard!.Visible = true;
+                form._stripWrittenUtc = DateTime.UtcNow;
             }
 
             form._testYouTubeShows.Visible = on;
         }
+
+        // Phase 1 (3 Dec 2026): signed in, YouTube itself says whether it gets the picture, so there's no box to tick.
+        public void ShowStudioTick(bool on) => form._testYouTubeShows.Visible = on;
 
         public bool YouTubeStudioShowsPicture => form._testYouTubeShows.Checked;
 
@@ -3494,6 +3745,7 @@ public sealed partial class MainForm
             form._testLines.Text = lines;
             form._testLink.Text = phoneLink ?? string.Empty;
             form._testLinkGrid.Visible = phoneLink is not null;
+            form._stripWrittenUtc = DateTime.UtcNow;
         }
 
         public void LookAtObsSoon() => form._obsLookNextUtc = DateTime.MinValue;

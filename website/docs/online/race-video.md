@@ -20,14 +20,14 @@ The video stays on your club's own YouTube channel. The online relay never store
 
 1. Open the **Stream** page. It's in the sidebar after **Local Screens**.
 2. Press **Turn it on**.
-3. Follow **Set up streaming**, the guide in the middle of the page. It has six steps: **Turn it on**, **YouTube**, **Graphics**, **Camera and OBS**, **Sound** and **Test the stream**. Each step says what to do, and its row opens under the guide with the settings it needs. A step ticks itself once it works; **Done, next step** marks one done by hand (a club that streams without HeatCaller's sound, say). **Back** and the step buttons move between them.
+3. Follow **Set up streaming**, the guide under the buttons, above **What people see**. It has six steps: **Turn it on**, **YouTube**, **Graphics**, **Camera and OBS**, **Sound** and **Test the stream**. Each step says what to do, and its row opens under the guide with the settings it needs. A step ticks itself once it works; **Done, next step** marks one done by hand (a club that streams without HeatCaller's sound, say). **Back** and the step buttons move between them.
 4. When all six are done, the guide folds to one line, "Set up · all six done", and the page's main button reads **Go live**.
 
 With OBS on the timing laptop and the club signed in to YouTube, **Go live** does the rest by itself: it starts OBS, sets it up, picks the camera, makes tonight's YouTube broadcast, gives OBS the stream key and starts the stream, skipping anything already done. See [What Go live does](#what-go-live-does).
 
 A club that was streaming before this page changed starts with every step that already works ticked. **Change the setup** opens the guide again at its first step. While the guide is open the button reads **Close the setup**, and pressing it folds the guide again. Going live folds it too.
 
-The **Race video (YouTube)** settings used to be on the **Club Website** page. That page now has a short card in its place with **Open the Stream page**.
+The **Race video (YouTube)** settings used to be on the **Club Website** page. They are all on this page now.
 
 ## The page, top to bottom
 
@@ -42,17 +42,19 @@ The **Race video (YouTube)** settings used to be on the **Club Website** page. T
 | **Be right back** | You're live and viewers are looking at a problem: the camera has gone black or frozen, or OBS has lost YouTube. |
 | **Stop** | You're live. |
 
+While you're setting up, the top line and the main button step aside: **Set up streaming** has the step's own button instead, for example **Turn it on** on step 1 and **Test the stream** on step 6. When the main button would read **Go live**, a smaller **Go live** stays at the top. **Be right back** under **What people see** is hidden until you're set up too.
+
 Under the buttons are a thin line and the six lights, **Camera**, **Sound**, **Upload**, **YouTube**, **HeatCaller** and **Phones**, in the order the picture travels. They're always there. Each light is its row's light, and clicking one opens its row. While **Go live**, **Test the stream** or another long button is working, the line and the lights show what it's doing (see [While it works](#while-it-works)).
 
 Under the lights, a strip says what **Go live** and **Test the stream** are doing as they go, with the stream key (behind **Show**) when OBS is on a second PC, and **Copy chapters** after the stream.
 
-**What people see** is OBS's own picture, every few seconds: what YouTube gets, drawn on black, as viewers see it. The line under it says which scene OBS is showing, for example "OBS is showing: Starting soon (until the first heat is staged)". The buttons under it put a scene on: **Starting soon**, **Racing** or **Be right back**. While you're live, **Starting soon** asks first, since viewers see it straight away. HeatCaller switches the scenes with the race by itself, so you rarely need them.
+**The guide**, under the strip, is **Set up streaming** until each step has worked once on this laptop. After that it's one line, unless something stops working: then it's the fix guide (see [When something stops working](#when-something-stops-working)).
+
+Under the guide, **What people see** is OBS's own picture, every few seconds: what YouTube gets, drawn on black, as viewers see it. The line under it says which scene OBS is showing, for example "OBS is showing: Starting soon (until the first heat is staged)". The buttons under it put a scene on: **Starting soon**, **Racing** or **Be right back**. While you're live, **Starting soon** asks first, since viewers see it straight away. HeatCaller switches the scenes with the race by itself, so you rarely need them.
 
 **Graphics**, beside it, is where you pick the look of the stream and change it (see [Graphics](#graphics)).
 
 **Camera** shows the camera on its own, whatever scene is on air. It's the place to check the shot before the first race.
-
-**The guide** is **Set up streaming** until each step has worked once on this laptop. After that it's one line, unless something stops working: then it's the fix guide (see [When something stops working](#when-something-stops-working)).
 
 **The rows** are the parts of the stream, in the order the picture travels. Each shows a light, one line about it, its fix when it needs one, and **Open**, which shows its settings. One row is open at a time. While you're live and everything works, the rows fold away and the six lights under the buttons stand for them. **Show each part** under the lights shows the rows again, and **Hide each part** folds them; a row you open and close again folds back by itself.
 
@@ -92,13 +94,13 @@ While you're live, what viewers see comes first. If the camera goes black or fre
 
 From the moment OBS connects, live or not, HeatCaller checks every few seconds:
 
-- **The camera.** Whether the camera is still plugged in, and whether its picture is moving, frozen or black. Pull the cord and the **Camera and OBS** light says "The camera (Elgato Facecam 4K) isn't plugged in, or Windows can't see it" within seconds. It also says when OBS stops giving HeatCaller a picture from the camera at all. When OBS gives no picture, the **Camera** card says "No picture from OBS" rather than keeping the last one, and if Windows says an app on this laptop is using a camera right now, the light names it. That is only with OBS on this laptop, and an app merely running in the tray is not named. Windows doesn't say which camera an app has, so only a camera maker's own app (Elgato Studio, Elgato Camera Hub, NVIDIA Broadcast, Logi Tune or Logi Capture) is named as holding the camera. Any other app, such as Microsoft Teams or Zoom on the laptop's own webcam, is named as one that "may be using it". HeatCaller's own finish camera page in your browser is never named as holding the stream camera. Plug the club's camera back in after HeatCaller put another one on the stream and, before you go live, it goes back by itself within seconds. While you're live or racing it isn't swapped in by itself, since the switch can show black: the page says "Your camera (Elgato Facecam 4K) is back. The stream stays on the camera it's on now: press Find cameras between races to put yours back." A laptop camera you pick in OBS yourself is left alone. Before you go live, when the light is amber with **Restart camera**, HeatCaller presses it for you, up to three times, half a minute apart, and says so ("HeatCaller restarted the camera by itself (try 1 of 3)."). While it restarts it, the **Camera and OBS** row's light is in the accent color and says "Restarting the camera (try 1 of 3)...", and the row's own **Restart camera** button is put away until it's done. After three tries it leaves it to you until the picture is back. It waits while a camera maker's app such as Elgato Studio is using the camera, and restarts it once that app is closed. An app that only "may be using it" doesn't hold the restarts back, and if you close it after the three tries, HeatCaller tries once more. It doesn't restart the camera while **Go live**, **Set up OBS** or **Fix all** is running. While you're live, when the light is red, it leaves **Restart camera** to you, since a restart shows a second of black. If OBS opens on **That's it for tonight** or **Be right back** from last time, which have no camera, HeatCaller puts **Starting soon** up before you go live, so the camera can be checked, and says so. That's only while OBS isn't streaming or recording, and only with **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** ticked under **Advanced**: without it, the words ask you to press **Starting soon** under **What people see**.
+- **The camera.** Whether the camera is still plugged in, and whether its picture is moving, frozen or black. Pull the cord and the **Camera and OBS** light says "The camera (Elgato Facecam 4K) isn't plugged in, or Windows can't see it" within seconds. It also says when OBS stops giving HeatCaller a picture from the camera at all. When OBS gives no picture, the **Camera** card says "No picture from OBS" rather than keeping the last one, and if Windows says an app on this laptop is using a camera right now, the light names it. That is only with OBS on this laptop, and an app merely running in the tray is not named. Windows doesn't say which camera an app has, so only a camera maker's own app (Elgato Studio, Elgato Camera Hub, NVIDIA Broadcast, Logi Tune or Logi Capture) is named as holding the camera. Any other app, such as Microsoft Teams or Zoom on the laptop's own webcam, is named as one that "may be using it". HeatCaller's own finish camera page in your browser is never named as holding the stream camera. Plug the club's camera back in after HeatCaller put another one on the stream and, before you go live, it goes back by itself within seconds. While you're live or racing it isn't swapped in by itself, since the switch can show black: the page says "Your camera (Elgato Facecam 4K) is back. The stream stays on the camera it's on now: press Find cameras between races to put yours back." A laptop camera you pick in OBS yourself is left alone. When the light shows **Restart camera** (amber before you go live, red while you're live or racing), HeatCaller presses it for you, up to three times, half a minute apart, and says so ("HeatCaller restarted the camera by itself (try 1 of 3)."). While it restarts it, the **Camera and OBS** row's light is in the accent color and says "Restarting the camera (try 1 of 3)...", and the row's own **Restart camera** button is put away until it's done. After three tries it leaves it to you until the picture is back. It waits while a camera maker's app such as Elgato Studio is using the camera, and restarts it once that app is closed. An app that only "may be using it" doesn't hold the restarts back, and if you close it after the three tries, HeatCaller tries once more. It doesn't restart the camera while **Go live**, **Set up OBS** or **Fix all** is running. While you're live, a restart shows a second of black on the stream, which is better than a picture that stays frozen. If OBS opens on **That's it for tonight** or **Be right back** from last time, which have no camera, HeatCaller puts **Starting soon** up before you go live, so the camera can be checked, and says so. That's only while OBS isn't streaming or recording, and only with **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** ticked under **Advanced**: without it, the words ask you to press **Starting soon** under **What people see**.
 - **OBS and YouTube.** When OBS loses YouTube it says OBS is reconnecting; if OBS tries again and gives up, the stream stops and the **OBS to YouTube** light says so, with **Go live**, for half an hour.
 - **The rest of the chain:** the sound, YouTube's own word on the broadcast, tonight's link and what drivers' phones are offered.
 
 While you're live, a problem with any of these is red. Before you go live, a camera problem is amber, so setting up with the lens cap on doesn't shout at you. Each change in the camera is written to the log, for example "The camera (Elgato Facecam 4K) isn't in OBS's list of cameras: unplugged?".
 
-**On every page.** While you're live, a red light shows as a strip across the top of HeatCaller, whichever page you're on, with **Open Stream** and **Dismiss**. The strip is in HeatCaller's own colours, with a red or amber stripe down its left edge. An amber light shows there only if it turned amber after the stream went live: a warning that was already there when you went live stays on the **Stream** page. The strip goes when the light is green again. When the stream stops by itself (OBS closed, or OBS giving up on YouTube), a red light keeps showing there. After your own **Stop**, the strip lets go once OBS has stopped sending: if OBS goes on sending, press **Stop Streaming** in OBS within five minutes. It also lets go at 6am, when the race night turns over. **Test the stream** doesn't count as being live, so a test doesn't leave a red light on the strip. If HeatCaller isn't the window in front when the strip goes red, its taskbar button flashes. **Dismiss** hides the problem the strip is showing, while you visit the **Stream** page too, and while a count in it ticks over (seconds without sound, frames skipped). A different problem, or the same one back after it cleared, shows again. With race video off, the strip never shows.
+**On every page.** While you're live, a red light shows as a strip across the top of HeatCaller, whichever page you're on, with **Open Stream** and **Dismiss**. The strip is in HeatCaller's own colors, with a red or amber stripe down its left edge. An amber light shows there only if it turned amber after the stream went live: a warning that was already there when you went live stays on the **Stream** page. The strip goes when the light is green again. When the stream stops by itself (OBS closed, or OBS giving up on YouTube), a red light keeps showing there. After your own **Stop**, the strip lets go once OBS has stopped sending: if OBS goes on sending, press **Stop Streaming** in OBS within five minutes. It also lets go at 6am, when the race night turns over. **Test the stream** doesn't count as being live, so a test doesn't leave a red light on the strip. If HeatCaller isn't the window in front when the strip goes red, its taskbar button flashes. **Dismiss** hides the problem the strip is showing, while you visit the **Stream** page too, and while a count in it ticks over (seconds without sound, frames skipped). A different problem, or the same one back after it cleared, shows again. With race video off, the strip never shows.
 
 After **Stop**, the guide shows **Stream ended**: how long the stream ran, the most watching, where **Copy chapters** is, and the night's problems, for example "2 problems tonight: Camera and OBS 1:12 (Restart camera), Upload 0:20". It stays until you go live again.
 
@@ -112,12 +114,20 @@ Press **Test the stream** before doors open. It runs the whole chain for up to t
 2. OBS is sending a picture. If **Start and stop OBS's stream with Go live** is ticked, the test starts OBS's stream itself; otherwise press **Start Streaming** in OBS.
 3. The graphics page answers.
 4. The stream sound answers (when **Stream sound** is on).
+The last checks depend on how the club uses YouTube.
+
+**Signed in with YouTube:**
+
+5. YouTube is getting the picture. HeatCaller asks YouTube about the club's stream, so there's nothing to tick. If OBS sends for 40 seconds and YouTube still isn't getting it, the test says so: OBS most likely has another stream key, or a VPN is in the way. Before the test starts OBS, it puts the club's key in OBS (OBS on this PC only).
+6. Online publishing is on. The test doesn't make a broadcast, so nothing goes on YouTube for anyone to see. **Go live** puts tonight's video on the club's pages.
+
+**Pasting a link each night:**
+
 5. YouTube Studio shows the picture. Look in YouTube Studio, then tick **YouTube Studio shows the picture**.
 6. YouTube lets the video play on drivers' phones. This needs tonight's link in the piece (see [Paste the link](#paste-the-link)).
-    <!-- TODO: confirm how the test's piece gets its video when signed in to YouTube without pressing Go live -->
 7. The club's pages are showing it. **Your phone:** gives a link with **Copy**: open it on your phone to watch it play.
 
-The first check that fails says why, and the test stops there. A pass says "Stream tested at 6:40 PM", and the **Ready to race** line ticks itself.
+The first check that fails says why, and the test stops there. A pass says "Stream tested at 6:40 PM", and the **Ready to race** line ticks itself. The guide's **Test the stream** step ticks only once a test has passed, or once a night has gone out on YouTube.
 
 While the test runs, drivers' phones don't see the stream: only your own link does. If tonight's stream is already live with its link, HeatCaller asks first, because testing hides it from phones for up to two minutes. If the test started OBS, it stops OBS again at the end.
 
@@ -142,7 +152,7 @@ Before YouTube, **Go live** first says what it's about to do ("Go live will star
 | The internet | Signed in, HeatCaller checks the laptop reaches Google first. A venue Wi-Fi with a sign-in page, or no internet, stops it here, before anything is made. |
 | Phone pages server | Started, since OBS's graphics and sound come from it. |
 | OBS | Started on this laptop if it's closed. HeatCaller waits up to 45 seconds for it to answer. |
-| The upload speed | Measured, in about ten seconds, when **Upload speed (Mbps):** is blank or was measured on an earlier night, and no quality is picked. A speed you typed is kept. If OBS was set up before, the new quality goes into it. Not while OBS is streaming. |
+| The upload speed | Measured, in about ten seconds, when **Upload speed (Mbps):** is blank or was measured on an earlier night, and no quality is picked. A speed you typed is kept. If OBS was set up before, the new quality goes into it: only the picture size and bitrate, and only if OBS doesn't have them already. In Advanced output mode HeatCaller can't see or set OBS's bitrate, so the row says what bitrate to set in OBS every time. Scene switching and OBS's mutes stay as you left them. Not while OBS is streaming. |
 | Set up OBS | Run without its usual question, when HeatCaller's scenes aren't in use yet. If the upload couldn't be measured and no quality is picked, it streams at 720p30 and says so. Not while OBS is already streaming or recording. |
 | The camera | When OBS's **HeatCaller camera** has no camera in it, HeatCaller picks the one it's saved, or the only real camera (never a virtual one, and a plug-in camera before the laptop's own). |
 
@@ -164,12 +174,14 @@ With OBS on a second PC, start OBS there yourself; **Go live** then shows the st
 
 - **The button you pressed** fills from the left as the steps get done and names the step, for example "Start OBS...". Once this laptop has timed a step a few times, it also counts down: "About 24 s · Start OBS". If a step runs past its usual time, the countdown goes and the button just names the step again.
 - **The line under the buttons** has a soft glow that travels along it while HeatCaller is working. While HeatCaller is waiting on OBS, YouTube or the internet, the glow sits at the right-hand end and fades in and out.
-- **The light for the part being worked on** shows "…" with a ring around it, and dots move along the line into it: solid dots while HeatCaller works, hollow ones while it waits. The light is in the accent color while HeatCaller works, and grey while it waits.
+- **The light for the part being worked on** shows "…" with a ring around it, and dots move along the line into it: solid dots while HeatCaller works, hollow ones while it waits. The light is in the accent color while HeatCaller works, and gray while it waits.
 - **The words under the lights** say who it's waiting on ("Waiting on OBS."). If a step runs well past its usual time, they say "Taking longer than usual." and why, and for a step with a limit, how long HeatCaller gives it, for example "HeatCaller gives it up to 45 s." for OBS to open.
 
 When it's your turn, nothing moves: the line and the light turn amber. In the middle of **Test the stream**, ticking "YouTube Studio shows the picture" is your turn, and the button says "YouTube Studio: your turn" until you do. When **Go live** stops for you, for example to pick the camera or to press **Start Streaming** in OBS, the line stays amber for a minute and the buttons are back; when something stops it, the line is red for a minute. Either way the strip says why, and a stop says it in a box too.
 
-After OBS starts sending, YouTube takes 10 to 30 seconds to show the stream. **Stop** and **Be right back** are back straight away, but the line and the **YouTube** light keep going until YouTube says the stream is live. If it hasn't after a minute, the words say "YouTube hasn't shown the stream yet. Check YouTube Studio."
+After OBS starts sending, YouTube takes 10 to 30 seconds to show the stream. **Stop** and **Be right back** show beside the button straight away, and the button, the line and the **YouTube** light keep going until YouTube says the stream is live. Then the button is **Stop** again. While it waits, HeatCaller asks YouTube every few seconds whether it's getting the picture. If OBS has sent for 20 seconds and YouTube still isn't getting it, the **YouTube** light turns red and says why: "YouTube isn't getting the picture from OBS. OBS may have another stream key: press Go live again and HeatCaller puts the club's in. A VPN can also stop it." If YouTube is getting the picture but hasn't gone live after 30 seconds, HeatCaller moves the broadcast live itself. After a minute the words say what YouTube says, or "YouTube hasn't gone live yet. HeatCaller keeps asking, and moves it live itself once YouTube gets the picture."
+
+If OBS on this laptop is already streaming when you press **Go live**, HeatCaller checks which stream key it's sending to. If it isn't the club's, HeatCaller stops OBS's stream for a few seconds, puts the club's key in and starts it again. If a piece of tonight's stream is already out on YouTube, it asks first.
 
 **Stop trying**, beside the button while **Go live** or a **Fix both** works, stops it as its next step would start, never part-way through one, so OBS is never left half set up. The button says "Stopping after this step" until then. Everything done so far stays done: press **Go live** again to carry on. After **Fix both** or **Fix all**, the words say to press the Fix button again instead, since that doesn't go live.
 
@@ -305,19 +317,19 @@ Press **Set up OBS**, and say yes to "Set up OBS for HeatCaller? This adds a Hea
 
 - a scene collection called **HeatCaller**, so your own scenes are never touched;
 - the scenes **Starting soon**, **Grid**, **Racing**, **Result**, **Between races**, **Be right back** and **That's it for tonight**;
-- the camera you picked in **Camera:**, in the four race scenes and behind the card on **Starting soon** (press **Find cameras** to fill the list from what OBS can see). **Be right back** and **That's it for tonight** have no camera, since **Be right back** is for when the camera is the problem;
+- the camera you picked in **Camera:**, in the four race scenes and behind the card on **Starting soon** (the list follows what OBS can see within a few seconds; **Find cameras** fills it at once). **Be right back** and **That's it for tonight** have no camera, since **Be right back** is for when the camera is the problem;
 - HeatCaller's graphics (the look picked in [Graphics](#graphics), **Race night (auto)** unless you pick another) over the camera, at 1920 × 1080, from this laptop's address. They follow the laptop if its network address changes;
 - HeatCaller's sound, when **Stream sound** is on, with OBS's **Desktop Audio** and **Mic/Aux** muted in the HeatCaller scenes;
 - the picture size and bitrate from **Quality:**, when one is known;
 - OBS's **Automatically reconnect**.
 
-It also ticks scene switching and fills in the four scene names (under **Advanced** in this row). You can press it again at any time, but not while OBS is streaming or recording.
+It also ticks scene switching and fills in the four scene names (under **Advanced** in this row) with HeatCaller's own scenes. A name you typed stays only if the HeatCaller collection has a scene called that; one meant for a scene in your own collection is changed, since OBS is no longer on that collection. You can press it again at any time. If OBS is streaming something other than tonight's race on YouTube (a test, or a stream started in OBS), **Set up OBS** stops it and carries on. If tonight's stream is out on YouTube, it asks first, since setting up stops the stream for about a minute. It still won't run while OBS is recording. When it stops for any reason, the reason shows on the guide's line ("Stopped: ...") for a minute, as well as on the OBS card.
 
 If OBS is in Advanced output mode, HeatCaller can't set the bitrate, and the row tells you what to set in OBS's **Settings → Output → Streaming**.
 
 ### Recording and the camera
 
-**Camera**, at the top of the page, shows the camera's picture, refreshed every few seconds, whichever scene OBS is on. When OBS's **HeatCaller camera** has no camera picked, the **Camera and OBS** light says "OBS has no camera picked, so the stream would show no picture." with **Find cameras**. HeatCaller remembers the camera you pick.
+**Camera**, at the top of the page, shows the camera's picture, refreshed every few seconds, whichever scene OBS is on. When OBS's **HeatCaller camera** has no camera picked, the **Camera and OBS** light says "OBS has no camera picked, so the stream would show no picture." with **Find cameras**. HeatCaller remembers the camera you pick. Plug a camera in while OBS shows the laptop's own camera, or none, and it goes on the stream by itself within a few seconds, unless you're live.
 
 - **Keep a recording on OBS's PC while it streams** (on by default) records a copy on the streaming PC whenever the stream runs, so a night whose live video failed can still be uploaded later. The line under it says how much disk is free.
 - **Switch OBS to Be right back by itself if the camera freezes or goes black while racing** (off by default, under **Advanced**). HeatCaller then puts the race back on by itself once the picture moves again. Either way, the Camera and OBS light goes red when the picture freezes or goes black while you're live, racing or not, with **Restart camera** beside it.
@@ -345,7 +357,7 @@ Press **Measure** beside **Upload speed (Mbps):** to measure the venue's upload,
 
 ## The Sound row
 
-Tick **Stream sound: HeatCaller makes the stream's sound - the announcer, the effects and music that's safe to stream**. HeatCaller then makes a sound of its own for the stream, levelled for YouTube, and **Set up OBS** adds it to OBS. Without it, OBS takes whatever it's set to, which is usually the laptop's whole sound and its microphone: every Windows ding, and an echo of the PA.
+Tick **Stream sound: HeatCaller makes the stream's sound - the announcer, the effects and music that's safe to stream**. HeatCaller then makes a sound of its own for the stream, leveled for YouTube, and **Set up OBS** adds it to OBS. Without it, OBS takes whatever it's set to, which is usually the laptop's whole sound and its microphone: every Windows ding, and an echo of the PA.
 
 The row shows the level, for example "Level -14 LUFS · peak -3 dB · OBS is listening", and how many songs are left off, for example "2 songs won't go on the stream (not marked safe to stream)".
 
@@ -387,7 +399,7 @@ Drivers can say **It opens too early** or **It opens too late** from under the p
 
 ### Switching OBS scenes with the race
 
-**Set up OBS** fills this in for you. By hand, under **Advanced** in the **Camera and OBS** row: tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type an OBS scene's name, exactly as OBS has it, in any of **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. The grid scene goes up when a race is staged, the racing scene at the start, the result scene at the checkered flag, and the scene between races once the race is cleared away. Practice and demo races never switch scenes.
+**Set up OBS** fills this in for you. By hand, under **Advanced** in the **Camera and OBS** row: tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type an OBS scene's name, exactly as OBS has it, in any of **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. The grid scene goes up when a race is staged, the racing scene at the start, the result scene at the checkered flag, and the scene between races once the race is cleared away. Practice and demo races never switch scenes. If you use **Set up OBS**, make your own scenes in the **HeatCaller** scene collection, since that is the one OBS is on.
 
 ## Who sees video, and taking it down
 
@@ -408,9 +420,10 @@ What each light says when it isn't green, and what to do.
 
 | It says | Do this |
 |---|---|
-| "HeatCaller isn't watching OBS." | Say where OBS is under **Advanced** in the **Camera and OBS** row. |
+| "Getting ready to look for OBS on ..." | Nothing: it turns to "Connecting to OBS on ..." by itself in a moment. |
 | "OBS refused the password." | In OBS, **Tools → WebSocket Server Settings → Show Connect Info**, copy the **Server Password**, and paste it into **Server Password:** under **Advanced** in the **Camera and OBS** row (**Paste the password** opens it with the keyboard there), then press **Use this OBS**. On this laptop, tick **Find OBS on this laptop by itself**. |
 | "OBS isn't open on this laptop." | Press **Start OBS**. |
+| "The stream goes out through ExpressVPN. If YouTube stutters or gets no picture, turn the VPN off for race night." | Said once, when you press **Go live** or **Test the stream** with a VPN connected. A VPN adds a stop on the way to YouTube and often slows the upload. Turn it off for race night if the stream has trouble. |
 | "OBS isn't installed on this laptop." | Press **Get OBS**, install it, then press **Start OBS**. |
 | "Nothing is answering at ... OBS normally uses 4455." | Press **Use 4455**, or check the port in OBS. |
 | "Nothing is answering at ... Is OBS open ...?" | Open OBS, and tick **Enable WebSocket server** in **Tools → WebSocket Server Settings**. |

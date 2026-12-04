@@ -44,7 +44,7 @@ Older addresses keep working: `/overlay` is the **Results table**, and `/broadca
 
 - **Results the RC way.** When a car takes the checkered flag, its gap becomes its result, laps then time: 23/5:02.341. A lapped car shows +1L. The podium says 1st, 2nd and 3rd, with laps, time and best lap beside each. The **Result** column gives the same on any results table.
 - **The finish.** When the clock runs out, the clock reads FINAL LAP, and each car freezes on its result as it crosses the line.
-- **Car colours.** A driver with a **Car colour:** on their profile gets a small block of that color beside their name, so viewers can tell the cars apart.
+- **Car colors.** A driver with a **Car color:** on their profile gets a small block of that color beside their name, so viewers can tell the cars apart.
 - **The tower's last column** takes turns: the gap to the car ahead, the gap to the leader, and each driver's last lap (purple for the fastest of the race, green for their own best). In qualifying it also shows where each driver would qualify overall, "P3 ▲2"; otherwise, laps led once the lead has changed.
 - **Moments.** Lead changes and badges show as a banner. Several at once after a race show one after another. A first race, first win, first podium, best lap ever or clean race says so in plain words, "First podium", with the badge's name under it.
 - **PROVISIONAL.** The result says PROVISIONAL until the protest window closes, and CORRECTED if the order changes while it's up.
@@ -110,7 +110,9 @@ New to RC racing? | Races run for a set time. Most laps wins.
 
 HeatCaller puts OBS on a different scene for each part of the night. **Set up OBS** on the **Stream** page turns this on and fills in its own scenes' names, so there's nothing to do.
 
-To use scenes of your own instead, under **Advanced** in the **Camera and OBS** row of the **Stream** page, tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type each scene's name exactly as OBS has it: **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. See [Switching OBS scenes with the race](../online/race-video.md#switching-obs-scenes-with-the-race).
+**Set up OBS** moves OBS onto the **HeatCaller** scene collection, so a scene name you typed before for a scene in your own collection is changed to HeatCaller's own each time **Set up OBS** runs (**Go live** runs it too when HeatCaller's scenes aren't in use yet). A name stays only if the HeatCaller collection has a scene called that, for example one you made there yourself.
+
+To use scenes of your own instead (in the **HeatCaller** scene collection, if you use **Set up OBS**), under **Advanced** in the **Camera and OBS** row of the **Stream** page, tick **Switch OBS scenes with the race (the scene names below; a blank one leaves OBS alone)** and type each scene's name exactly as OBS has it: **Scene for the grid:**, **Scene while racing:**, **Scene for the result:** and **Scene between races:**. See [Switching OBS scenes with the race](../online/race-video.md#switching-obs-scenes-with-the-race).
 
 It never switches for practice or a demo. If OBS doesn't have a scene of that name, the console says so.
 

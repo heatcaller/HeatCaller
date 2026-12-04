@@ -38,10 +38,11 @@ Things that go wrong when running the tests:
 
 ## How the code is written
 
-- Comments explain why, in plain words, with the date and who asked: `WHY (20 Nov 2026, bug hunt 22): ...`. Keep that style when changing code, and say what the old behaviour did wrong.
+- Comments explain why, in plain words, with the date and who asked: `WHY (20 Nov 2026, bug hunt 22): ...`. Keep that style when changing code, and say what the old behavior did wrong.
 - Every fix gets a regression test. Bug hunt tests are named `BugHunt<N>_<Area>Tests.cs` in the app and `bughunt<N>-<area>.test.ts` in the relay.
 - Logic that has to be right is kept as pure static functions away from the window (`ProgramNextStep`, `NightPlan`, `GapWords`, `TimeLeftCalls`) so it can be tested without a form. Put new rules there, not in a control.
 - Words the user sees are plain English, with no jargon and no internal names. Button and page names in docs are copied from the code character for character.
+- Use American spelling (color, program, canceled, tires) in everything: words the user sees, docs, plans and comments. Use the terms in `website/docs/reference/glossary.md` the way it defines them; it is the word list for the app, the relay, the docs and the plans. A new feature's name goes in the glossary in the same change.
 - A race night runs 6am to 6am, not midnight to midnight.
 
 ## Bug hunts

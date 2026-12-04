@@ -284,6 +284,60 @@ public sealed class StreamSetupFlowTests
     // ---------------------------------------------------------------- Set up OBS
 
     [Fact]
+    public async Task Phase3_Set_up_obs_pressed_while_obs_streams_something_else_stops_it_and_sets_up()
+    {
+        // Stream reliability phase 3 (3 Dec 2026): it used to refuse, and the guide's step stayed undone.
+        var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.FollowsStartStop = true;
+        obs.Streaming = true;
+        using var rig = new Rig(obs);
+        rig.Settings.StreamUploadMbps = 20;
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        await rig.Flow.SetUpObsAsync(askFirst: true, CancellationToken.None, mayStopStream: true);
+
+        Assert.Single(rig.Sent("StopStream"));
+        Assert.Contains(StreamNightFlow.SetUpStopsStrayWords, rig.Screen.Obs);
+        Assert.Single(rig.Sent("CreateSceneCollection"));
+        Assert.Equal(new[] { "Set up OBS" }, rig.Screen.Asked);
+    }
+
+    [Fact]
+    public async Task Phase3_Set_up_obs_asks_before_stopping_tonights_stream_and_a_no_leaves_it_streaming()
+    {
+        var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.FollowsStartStop = true;
+        obs.Streaming = true;
+        using var rig = new Rig(obs);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+        Assert.True(await TestLinks.Within(Wait, () => rig.Tonight.Live));
+        Assert.True(rig.Tonight.SetLink(0, "https://youtu.be/abcdefghijk"));
+        rig.Screen.Answer = false;
+
+        Assert.False(await rig.Flow.SetUpObsAsync(askFirst: true, CancellationToken.None, mayStopStream: true));
+
+        Assert.Equal(new[] { "Set up OBS" }, rig.Screen.Asked);
+        Assert.Empty(rig.Sent("StopStream"));
+        Assert.Empty(rig.Sent("CreateSceneCollection"));
+    }
+
+    [Fact]
+    public async Task Phase3_Go_lives_own_set_up_still_never_stops_a_stream()
+    {
+        var obs = StreamSetupObsSetupTests.StatefulObs(out _);
+        obs.FollowsStartStop = true;
+        obs.Streaming = true;
+        using var rig = new Rig(obs);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        Assert.False(await rig.Flow.SetUpObsAsync(askFirst: false, CancellationToken.None));
+        Assert.Empty(rig.Sent("StopStream"));
+    }
+
+    [Fact]
     public async Task Set_up_obs_makes_the_heatcaller_collection_scenes_sources_mutes_and_quality()
     {
         using var rig = new Rig(StreamSetupObsSetupTests.StatefulObs(out var scenesNow));
@@ -529,6 +583,56 @@ public sealed class StreamSetupFlowTests
         Assert.Equal(rig.Flow.Night!.ActualStartLaptopUtc, piece.StartedUtc);
         Assert.Equal(1, rig.Screen.LinkChecks);
         Assert.StartsWith("YouTube is live, since ", rig.Flow.LiveWords);
+    }
+
+    [Fact]
+    public async Task Phase2_Go_live_with_obs_already_streaming_to_another_key_restarts_it_with_the_clubs()
+    {
+        // Stream reliability phase 2 (3 Dec 2026): before it, OBS already
+        // streaming meant its key was never looked at.
+        var obs = new FakeObs { FollowsStartStop = true, Streaming = true };
+        obs.Answers["GetStreamServiceSettings"] = (true, 100, "", new
+        {
+            streamServiceType = "rtmp_custom",
+            streamServiceSettings = new { server = "rtmps://a.rtmps.youtube.com/live2", key = "an-old-key-9999" },
+        });
+        using var rig = new Rig(obs, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        GoLiveAnswers(rig);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        // Stopped, given the club's key, started again: in that order, with no question (nothing of tonight's was out).
+        var types = rig.Fake.RequestTypes.ToList();
+        Assert.True(types.IndexOf("StopStream") >= 0, string.Join(",", types));
+        Assert.True(types.IndexOf("StopStream") < types.IndexOf("SetStreamServiceSettings"));
+        Assert.True(types.IndexOf("SetStreamServiceSettings") < types.LastIndexOf("StartStream"));
+        Assert.Equal("fake-key-1234", Data(rig.Sent("SetStreamServiceSettings").Single()).GetProperty("streamServiceSettings").GetProperty("key").GetString());
+        Assert.Contains(StreamNightFlow.RestartWithKeyWords, rig.Screen.Live);
+        Assert.Equal(YouTubeNightState.WaitingForLive, rig.Flow.Night!.State);
+    }
+
+    [Fact]
+    public async Task Phase2_Go_live_with_obs_already_streaming_the_clubs_key_leaves_it_alone()
+    {
+        var obs = new FakeObs { FollowsStartStop = true, Streaming = true };
+        obs.Answers["GetStreamServiceSettings"] = (true, 100, "", new
+        {
+            streamServiceType = "rtmp_custom",
+            streamServiceSettings = new { server = "rtmps://a.rtmps.youtube.com/live2", key = "fake-key-1234" },
+        });
+        using var rig = new Rig(obs, samePc: true, signedIn: true);
+        rig.Settings.ObsStartStopWithGoLive = true;
+        GoLiveAnswers(rig);
+        await rig.ConnectedAsync();
+        Assert.True(await TestLinks.Within(Wait, () => rig.Link.Status is { StreamKnown: true, Streaming: true }));
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Empty(rig.Sent("StopStream"));
+        Assert.Empty(rig.Sent("SetStreamServiceSettings"));
     }
 
     [Fact]
@@ -1058,6 +1162,8 @@ public sealed class StreamSetupFlowTests
         // with 0.0 in the box; measuring only before a first Set up OBS skipped him.
         using var rig = SpeedRig(measured: 20);
         rig.CollectionCurrent = true;
+        // Set up before: its camera source has the camera picked (bug hunt 32 C3: the quality alone goes in now, not a whole Set up OBS that filled it).
+        rig.Fake.Answers["GetInputSettings"] = (true, 100, "", new { inputKind = "dshow_input", inputSettings = new { video_device_id = Facecam } });
 
         await rig.Flow.GoLiveAsync(CancellationToken.None);
 
@@ -1067,6 +1173,47 @@ public sealed class StreamSetupFlowTests
         Assert.Single(rig.Sent("StartStream"));
         var types = rig.Fake.RequestTypes.ToList();
         Assert.True(types.IndexOf("SetProfileParameter") < types.IndexOf("StartStream"));
+    }
+
+    [Fact]
+    public async Task BugHunt32_C3_Go_lives_nightly_quality_leaves_scene_switching_and_the_mutes_as_the_director_left_them()
+    {
+        // Before: the whole of Set up OBS ran, ticking scene switching again and muting Mic/Aux again.
+        using var rig = SpeedRig(measured: 20);
+        rig.CollectionCurrent = true;
+        // Set up before: its camera source has the camera picked (bug hunt 32 C3: the quality alone goes in now, not a whole Set up OBS that filled it).
+        rig.Fake.Answers["GetInputSettings"] = (true, 100, "", new { inputKind = "dshow_input", inputSettings = new { video_device_id = Facecam } });
+        rig.Settings.StreamMixEnabled = true;
+        rig.Settings.ObsSwitchScenes = false;
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Contains("Putting 1080p30 into OBS...", rig.Screen.Live);
+        Assert.False(rig.Settings.ObsSwitchScenes);
+        Assert.Empty(rig.Sent("SetInputMute"));
+        Assert.Empty(rig.Sent("CreateScene"));
+        Assert.Equal("6000", VideoBitrate(rig));
+        Assert.Single(rig.Sent("SetVideoSettings"));
+        Assert.Single(rig.Sent("StartStream"));
+    }
+
+    [Fact]
+    public async Task BugHunt32_C4_Go_live_with_the_virtual_camera_on_and_OBS_already_at_the_quality_goes_live()
+    {
+        // Before: refused with "OBS's Virtual Camera is on", though nothing needed changing.
+        using var rig = SpeedRig(measured: 12);
+        rig.CollectionCurrent = true;
+        // Set up before: its camera source has the camera picked (bug hunt 32 C3: the quality alone goes in now, not a whole Set up OBS that filled it).
+        rig.Fake.Answers["GetInputSettings"] = (true, 100, "", new { inputKind = "dshow_input", inputSettings = new { video_device_id = Facecam } });
+        rig.Fake.Answers["GetVirtualCamStatus"] = (true, 100, "", new { outputActive = true });
+        rig.Fake.Answers["GetVideoSettings"] = (true, 100, "", new { baseWidth = 1920, baseHeight = 1080, outputWidth = 1920, outputHeight = 1080, fpsNumerator = 30, fpsDenominator = 1 });
+
+        await rig.Flow.GoLiveAsync(CancellationToken.None);
+
+        Assert.Contains("Putting 1080p30 into OBS...", rig.Screen.Live);
+        Assert.DoesNotContain(rig.Screen.Live, w => w.Contains("Virtual Camera", StringComparison.Ordinal));
+        Assert.Empty(rig.Sent("SetVideoSettings"));
+        Assert.Single(rig.Sent("StartStream"));
     }
 
     [Fact]

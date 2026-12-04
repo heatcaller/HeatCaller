@@ -156,8 +156,32 @@ public sealed record ObsStatus
     {
         Streaming = started,
         Reconnecting = false,
-        GaveUpUtc = started ? null : Reconnecting ? nowUtc : GaveUpUtc,
+        // Bug hunt 30 C2: a stop the director asked for is never OBS giving up.
+        GaveUpUtc = started ? null : Reconnecting && !StopWanted ? nowUtc : GaveUpUtc,
+        StopWanted = !started && StopWanted,
     };
+
+    /// <summary>
+    /// The director asked for the stream to stop (Stop, or HeatCaller sent
+    /// OBS StopStream), so the next stop isn't OBS giving up. Dropped when the
+    /// stream starts again.
+    /// </summary>
+    public bool StopWanted { get; init; }
+
+    /// <summary>
+    /// This snapshot once the director has asked for the stream to stop: any
+    /// give-up is over, and the stop that follows isn't one. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 C2): a stop that landed while OBS was
+    /// reconnecting was always taken for OBS giving up, even when it was the
+    /// director's own Stop (OBS sends no "reconnected" first). The OBS to
+    /// YouTube light then went red for half an hour - "OBS lost YouTube...
+    /// gave up... press Go live" - during prize-giving, for a stream ended
+    /// on purpose. A stop pressed only in OBS's own window mid-reconnect
+    /// still can't be told from a give-up.
+    /// </remarks>
+    public ObsStatus WithStopWanted() => this with { StopWanted = true, GaveUpUtc = null };
 
     /// <summary>
     /// This snapshot once the link has dropped: not connected, and nothing
@@ -210,6 +234,8 @@ public sealed record ObsStatus
         return this with
         {
             Streaming = active.GetBoolean(),
+            // Bug hunt 30 C2: a stream OBS says has started again (no event heard) is a new one.
+            StopWanted = StopWanted && !(active.GetBoolean() && !Streaming),
             StreamKnown = true,
             Reconnecting = responseData.TryGetProperty("outputReconnecting", out var r) && r.ValueKind == JsonValueKind.True,
             Congestion = ObsJson.Number(responseData, "outputCongestion"),
@@ -578,10 +604,11 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         public override string ToString() => $"{Host}:{Port}";
     }
 
-    /// <summary>The OBS <paramref name="settings"/> say to connect to, or null when neither race video nor scene switching is on, or no host is set.</summary>
+    /// <summary>The OBS <paramref name="settings"/> say to connect to, or null when neither race video nor scene switching is on. No host typed is OBS on this laptop.</summary>
+    /// <remarks>Bug hunt 31 C1: a blank host gave null here, so the link stayed "off" with OBS on this laptop (see ObsHost.ForLink).</remarks>
     public static Target? TargetOf(AppSettings settings) =>
-        (settings.VideoEnabled || settings.ObsSwitchScenes) && !string.IsNullOrWhiteSpace(settings.VideoObsHost)
-            ? new Target(settings.VideoObsHost.Trim(), settings.VideoObsPort, settings.VideoObsPassword ?? string.Empty)
+        settings.VideoEnabled || settings.ObsSwitchScenes
+            ? new Target(ObsHost.ForLink(settings.VideoObsHost), settings.VideoObsPort, settings.VideoObsPassword ?? string.Empty)
             : null;
 
     /// <summary>
@@ -619,20 +646,37 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     {
         Problem = kind;
 
-        if (State != words)
+        // WHY (1 Dec 2026, bug hunt 31 C2): this compared against State, but
+        // every round of tries sets State to "connecting" first, so the same
+        // problem was logged on every retry: every 30 s all night with OBS
+        // closed (about 700 lines), and every second just after Start OBS.
+        // The last problem logged is kept until the link connects or goes off.
+        if (_loggedProblem != words)
         {
             _log?.Invoke($"[video] OBS link: {words}");
+            _loggedProblem = words;
         }
 
         State = words;
     }
 
+    /// <summary>The problem words last written to the log, or null since it connected or went off (bug hunt 31 C2).</summary>
+    private string? _loggedProblem;
+
     private void SetStatus(Func<ObsStatus, ObsStatus> change)
     {
+        ObsStatus now;
+
         lock (_statusGate)
         {
-            Volatile.Write(ref _status, change(_status));
+            now = change(_status);
+            Volatile.Write(ref _status, now);
         }
+
+        // WHY (3 Dec 2026, stream reliability phase 0 lookback): the night it
+        // hung, nothing said when OBS started or stopped sending, or began
+        // reconnecting. Only those few facts are written, and only when one changes.
+        StreamJournal.Changed("obs", StreamJournal.ObsLine(now));
     }
 
     private readonly object _statusGate = new();
@@ -641,6 +685,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     {
         var failures = 0;
         Target? refused = null;
+        var refusedKicks = 0;
 
         while (!token.IsCancellationRequested)
         {
@@ -650,6 +695,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             {
                 State = "off";
                 Problem = ObsProblem.None;
+                _loggedProblem = null;
                 refused = null;
                 failures = 0;
                 await Delay(TimeSpan.FromSeconds(5), token);
@@ -664,13 +710,14 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             // password the link knocked again every ten seconds, and OBS put up
             // a pop-up each time. Now it waits for the host, the port or the
             // password (typed, or in OBS's own settings file) to change.
-            if (refused == target)
+            if (StillWaitingAfterRefusal(refused, target, refusedKicks, Volatile.Read(ref _kicks)))
             {
                 await Delay(_options.SettingsCheck, token);
                 continue;
             }
 
             refused = null;
+            var kicksAtKnock = Volatile.Read(ref _kicks);
             var ports = PortsToTry(target.Port, file?.Port, _options.UsualPort);
             Exception? first = null;
             var tried = target.Port;
@@ -725,6 +772,7 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                     }
 
                     refused = target;
+                    refusedKicks = kicksAtKnock;
                 }
 
                 var failedPort = answered ? tried : target.Port;
@@ -783,6 +831,24 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         }
     }
 
+    /// <summary>
+    /// Whether the link still waits after OBS refused the password, rather
+    /// than knock again: the same host, port and password it was refused
+    /// with, and no TryNow since that knock. Pure.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 C1): it waited only for HeatCaller's own
+    /// OBS settings to change. A fix made on OBS's side - Enable
+    /// Authentication unticked, or OBS's password set to the one HeatCaller
+    /// has, with OBS on a second PC - changed nothing it looked at, and Go
+    /// live, Start OBS and the start-up launch (TryNow) didn't reach it
+    /// either. The light stayed on "refused the password" and every Go live
+    /// failed until HeatCaller was restarted. Now each TryNow knocks once
+    /// more - one knock, so OBS's pop-up comes only when the director asks.
+    /// </remarks>
+    internal static bool StillWaitingAfterRefusal(Target? refused, Target target, int kicksAtRefusal, int kicksNow) =>
+        refused == target && kicksAtRefusal == kicksNow;
+
     // TryNow: how many times it was asked, and until when it tries every second (UTC ticks).
     private int _kicks;
     private long _keenUntilTicks;
@@ -794,6 +860,10 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
     /// (a minute when not given), instead of waiting out the back-off: for
     /// just after HeatCaller started OBS (Start OBS, 29 Nov 2026).
     /// </summary>
+    /// <remarks>
+    /// After OBS refused the password it also knocks once more, however the
+    /// settings stand (bug hunt 30 C1, StillWaitingAfterRefusal).
+    /// </remarks>
     public void TryNow(TimeSpan? keenFor = null)
     {
         Interlocked.Exchange(ref _keenUntilTicks, (DateTime.UtcNow + (keenFor ?? TimeSpan.FromMinutes(1))).Ticks);
@@ -863,6 +933,9 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         }
 
         public bool SamePc { get; }
+
+        /// <summary>Not said to be connected until GetVersion has answered (bug hunt 32 C1).</summary>
+        public bool HeldForVersion { get; init; }
 
         /// <summary>This laptop's address on the socket that reached OBS, or null when it couldn't be read.</summary>
         public System.Net.IPAddress? LocalAddress { get; }
@@ -989,16 +1062,25 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
             }
         }
 
-        var live = new Live(samePc, localAddress, remoteAddress);
+        // WHY (1 Dec 2026, bug hunt 32 C1): every connection that reached
+        // Identified cleared the kept problem and logged "connected" at once.
+        // An OBS older than 28 is identified, then refused after GetVersion,
+        // so each round of tries logged "OBS link connected." and the
+        // too-old sentence again (every 30 s all night, every second after
+        // Start OBS), and the OBS light read connected for a moment. After a
+        // too-old round, the link now waits for the version before it says so.
+        var live = new Live(samePc, localAddress, remoteAddress) { HeldForVersion = HoldConnectedUntilVersion(Problem) };
         _identified = true;
         _lastStreaming = null;
         AnsweredOnPort = target.Port;
-        Problem = ObsProblem.None;
-        State = "connected";
         // Bug hunt 26 #22: ObsStatus.Off has heard neither answer, so
         // StreamAndRecordKnown is false until both arrive on this connection.
-        SetStatus(_ => ObsStatus.Off with { Connected = true, HeardUtc = DateTime.UtcNow });
-        _log?.Invoke("[video] OBS link connected.");
+        SetStatus(_ => ObsStatus.Off with { Connected = !live.HeldForVersion, HeardUtc = DateTime.UtcNow });
+
+        if (!live.HeldForVersion)
+        {
+            SayConnected();
+        }
 
         using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
         _live = live;
@@ -1088,6 +1170,22 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
         throw new WebSocketException("OBS closed the link.");
     }
 
+    /// <summary>
+    /// Whether a connection that has just been identified waits for OBS's
+    /// version before it counts as connected: only after a round that ended
+    /// with OBS too old (bug hunt 32 C1). Pure.
+    /// </summary>
+    public static bool HoldConnectedUntilVersion(ObsProblem lastProblem) => lastProblem == ObsProblem.TooOld;
+
+    private void SayConnected()
+    {
+        Problem = ObsProblem.None;
+        _loggedProblem = null;
+        State = "connected";
+        SetStatus(s => s with { Connected = true });
+        _log?.Invoke("[video] OBS link connected.");
+    }
+
     private static async Task SendLoopAsync(ClientWebSocket socket, Live live, CancellationToken token)
     {
         await foreach (var bytes in live.Outgoing.Reader.ReadAllAsync(token))
@@ -1118,6 +1216,12 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                 old.Data[ProblemKey] = ObsProblem.TooOld;
                 throw old;
             }
+        }
+
+        if (live.HeldForVersion)
+        {
+            // Bug hunt 32 C1: OBS has been updated since the too-old round.
+            SayConnected();
         }
 
         // A stream already live when HeatCaller started counts from when OBS went live.
@@ -1476,7 +1580,26 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                 "HeatCaller only sends or reads a stream key when OBS is on this laptop. OBS's link isn't encrypted, so the key would cross the network readable."));
         }
 
+        // Bug hunt 30 C2: HeatCaller stopping the stream (Stop, a test's end) is never OBS giving up.
+        if (type == "StopStream")
+        {
+            StopIsWanted();
+        }
+
         return RequestOnAsync(live, type, data, timeout, token);
+    }
+
+    /// <summary>
+    /// The director asked for the stream to stop: any "OBS gave up" goes, and
+    /// the stop that follows - sent by HeatCaller or pressed in OBS - isn't
+    /// taken for one (bug hunt 30 C2, ObsStatus.WithStopWanted).
+    /// </summary>
+    public void StopIsWanted()
+    {
+        lock (_streamOrder)
+        {
+            SetStatus(s => s.WithStopWanted());
+        }
     }
 
     private async Task<JsonElement?> RequestOnAsync(Live live, string type, object? data, TimeSpan timeout, CancellationToken token)
@@ -1651,7 +1774,10 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                     if (started) { _stream.Started(DateTime.UtcNow); State = "streaming"; }
                     else { _stream.Stopped(DateTime.UtcNow); State = "connected"; }
                     _lastStreaming = started;
-                    gaveUp = !started && Status.Reconnecting;
+                    // WHY (1 Dec 2026, bug hunt 30 lookback CL2): the log still
+                    // said "OBS ... gave up" for a Stop pressed mid-reconnect,
+                    // though the light knew it was meant (StopWanted).
+                    gaveUp = !started && Status.Reconnecting && !Status.StopWanted;
                     SetStatus(s => s.WithStreamEvent(started, DateTime.UtcNow) with { StreamKnown = true });
                 }
 
@@ -1666,7 +1792,17 @@ public sealed class ObsLink : IDisposable, IObsRequests, IStreamObs
                 var state = ObsJson.Text(eventData, "outputState");
                 if (state is "OBS_WEBSOCKET_OUTPUT_RECONNECTING" or "OBS_WEBSOCKET_OUTPUT_RECONNECTED")
                 {
-                    SetStatus(s => s with { Reconnecting = state == "OBS_WEBSOCKET_OUTPUT_RECONNECTING" });
+                    // WHY (1 Dec 2026, bug hunt 30 C2): this was applied outside
+                    // the bug hunt 29 #C4 order and didn't count as a stream
+                    // event, so a heartbeat answer asked before "reconnected"
+                    // could land after it and say "reconnecting" again for up
+                    // to 15 s - and a stop then read as OBS giving up. It is in
+                    // order now, and an answer asked before it is dropped.
+                    lock (_streamOrder)
+                    {
+                        Interlocked.Increment(ref _streamEvents);
+                        SetStatus(s => s with { Reconnecting = state == "OBS_WEBSOCKET_OUTPUT_RECONNECTING" });
+                    }
                 }
             }
             else if (eventType == "RecordStateChanged")

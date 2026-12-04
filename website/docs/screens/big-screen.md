@@ -125,7 +125,7 @@ The roll call doesn't run in practice or Demo Mode, or on a Big Screen opened fr
 
 ## Driver introductions
 
-While the announcer introduces the drivers on the grid, the Big Screen shows each one as they're named: their photo, their name, where they start ("POLE", "STARTING 2ND"), their number and home club, and their car's livery (its colours as swatches, then its words) when the car has one. **Show their car's livery on the card** on **Voice → AI Commentary** turns the livery off.
+While the announcer introduces the drivers on the grid, the Big Screen shows each one as they're named: their photo, their name, where they start ("POLE", "STARTING 2ND"), their number and home club, and their car's livery (its colors as swatches, then its words) when the car has one. **Show their car's livery on the card** on **Voice → AI Commentary** turns the livery off.
 
 ![The Big Screen during the driver introductions: Jamie Cole's card with initials, POLE, #27 and Valley Raceway, and red and gold swatches with the words red and gold](../assets/images/big-screen-intro-card.png) The card slides in as the voice reaches that driver and stays until the next one, so the room sees the face that goes with the name.
 

@@ -3276,10 +3276,10 @@ function hcOpenThemes() {
   const tc = document.querySelector('meta[name="theme-color"]');
   const clubBg = tc ? tc.getAttribute('data-club') || tc.getAttribute('content') || '#0F0722' : '#0F0722';
   const clubLight = HC_CLUB_LIGHT;
-  pick('', '', 'Club colours', clubBg, clubLight ? '#000000' : '#FFFFFF', '#FF2E9A', grid);
+  pick('', '', 'Club colors', clubBg, clubLight ? '#000000' : '#FFFFFF', '#FF2E9A', grid);
   for (const x of HC_THEMES.themes) pick(x.id, '', x.name, x.bg, x.fg, x.primary, grid);
   const h3 = document.createElement('h3');
-  h3.textContent = 'Team colour';
+  h3.textContent = 'Team color';
   sheet.appendChild(h3);
   // On Night and on Daylight (15 Nov 2026): a deeper shade of each on the light.
   for (const base of ['night', 'daylight']) {
@@ -7204,13 +7204,20 @@ async function raceVideoOf(sid, name) {
   const kept = raceVideos.get(key);
   if (kept && Date.now() - kept.at < 300000) return kept.v;
   let v = null;
+  // WHY (1 Dec 2026, bug hunt 32 R1): only an answer the relay really gave
+  // is kept for five minutes - a video, or a 404 for a race that has none.
+  // Before, a fetch that failed for want of signal, or a busy or restarting
+  // relay's 429 or 5xx, was kept too, so Watch this race stayed missing for
+  // five minutes after the signal came back, as if the race had no video.
+  let sure = false;
   try {
     const answer = await fetch('/api/v1/c/' + encodeURIComponent(CLUB) + '/video/race/' + encodeURIComponent(sid)
       + (name ? '?n=' + encodeURIComponent(name) : ''), { cache: 'no-store' });
     const body = answer.ok ? await answer.json() : null;
     v = body && hcVideoOk(body.video) ? body.video : null;
-  } catch (e) { /* no signal: no button this time */ }
-  raceVideos.set(key, { at: Date.now(), v: v });
+    sure = answer.ok || answer.status === 404;
+  } catch (e) { /* no signal: no button this time, and ask again next time */ }
+  if (sure) raceVideos.set(key, { at: Date.now(), v: v });
   return v;
 }
 function raceTitleIn(details) {
@@ -8409,7 +8416,7 @@ let boardHtml = '';
 // writes the words.
 const LB_FLAG_WORDS = {
   green: 'Green flag', yellow: 'Caution', red: 'Red flag \\u00B7 stopped',
-  white: 'White flag \\u00B7 last lap', checkered: 'Chequered flag', chequered: 'Chequered flag',
+  white: 'White flag \\u00B7 last lap', checkered: 'Checkered flag', chequered: 'Checkered flag',
   warmup: 'Warm-up \\u00B7 not counted',
 };
 
@@ -8495,7 +8502,7 @@ function drawBar(state, over, at, rows, mode) {
   const running = String(state.state || 'Idle');
   bar.className = 'flagbar f-' + esc(flag) + (over ? ' over' : '');
   // Before the green there is no flag: the stage is named instead.
-  const kick = over ? 'Chequered flag'
+  const kick = over ? 'Checkered flag'
     : LB_FLAG_WORDS[flag] || (running === 'Staging' ? 'Get ready' : running === 'Countdown' ? 'Start sequence' : 'Race control');
   const said = over ? 'Race over' : flag === 'warmup' ? 'Free laps' : running === 'Idle' ? 'Not racing' : running;
 
@@ -10372,7 +10379,19 @@ const LIVE_VIDEO_JS = `
   const watch = document.getElementById('hcwatch');
   if (!dock || !watch) return;
   const KEY = 'hc-video-dock:' + CLUB;
-  const DAY = new Date().toDateString();
+  // The race night it is now, 6am to 6am, as yyyy-mm-dd in the club's zone
+  // (as Home's nightOf), read afresh each time the memory is read or written.
+  // WHY (1 Dec 2026, bug hunt 30 R2): the memory was keyed on the phone's
+  // calendar day, worked out once when the page loaded. At midnight, mid
+  // race night, a Live page opened again forgot the video the driver had
+  // open or small; and a page left alive into the next evening still matched
+  // last night's "open" and docked the new night's stream by itself.
+  function night() {
+    const d = new Date(Date.now() - 6 * 3600000);
+    const club = typeof hcYmd === 'function' ? hcYmd(d) : '';
+    if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(club)) return club;
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
   let liveId = null;
   let shown = null;
   let small = false;
@@ -10395,11 +10414,11 @@ const LIVE_VIDEO_JS = `
   function kept() {
     try {
       const k = JSON.parse(localStorage.getItem(KEY) || 'null');
-      return k && k.day === DAY ? k.state : '';
+      return k && k.day === night() ? k.state : '';
     } catch (e) { return ''; }
   }
   function keep(state) {
-    try { localStorage.setItem(KEY, JSON.stringify({ day: DAY, state: state })); } catch (e) { /* this visit only */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ day: night(), state: state })); } catch (e) { /* this visit only */ }
   }
   function button(text, label, onTap) {
     const b = hcVel('button', 'page', text);
@@ -12815,7 +12834,9 @@ function previewHtml(answer) {
     '<span class="big">' + esc(b.title || 'Next race day') + '</span>' +
     (b.when ? '<span class="when">' + esc(b.when) + '</span>' : '') +
     '</div>' +
-    '<div class="card">' + paragraphs.map((one) => '<p class="note">' + esc(one) + '</p>').join('') + '</div>';
+    // hcpreview: Home's Watch goes after this, not between it and its title
+    // card (1 Dec 2026, bug hunt 30 R1; see homeLiveDraw).
+    '<div class="card hcpreview">' + paragraphs.map((one) => '<p class="note">' + esc(one) + '</p>').join('') + '</div>';
 }
 
 // THE NEXT RACE NIGHT (12 Nov 2026, setup plan D13: the club announces its
@@ -13066,7 +13087,13 @@ function homeLiveDraw() {
   // after the last, Home gave no sign the stream was on, though the relay
   // says live for as long as the laptop sends. It now goes under whatever
   // card Home shows, or on its own when there is none.
-  const hero = now.querySelector('.hero.live') || now.querySelector('.hero');
+  const first = now.querySelector('.hero.live') || now.querySelector('.hero');
+  // WHY (1 Dec 2026, bug hunt 30 R1): the club's Coming up preview is two
+  // blocks, its title card then a card of its words, and the button went
+  // straight after the title card, splitting the two, so the club's words
+  // read as if they were about the stream. It now goes after the words.
+  const words = first && now.querySelector('.card.hcpreview');
+  const hero = words && first.nextElementSibling === words ? words : first;
   const put = (e) => {
     if (hero) hero.insertAdjacentElement('afterend', e);
     else if (now.appendChild) now.appendChild(e);

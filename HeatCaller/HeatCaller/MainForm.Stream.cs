@@ -25,6 +25,8 @@ public sealed partial class MainForm
         var page = new StreamPageControl { InputSource = StreamInput };
         page.FixRequested += fix =>
         {
+            // Phase 0 (3 Dec 2026): every fix pressed, a row's, a step's or the guide's.
+            StreamJournal.Note($"Pressed: {StreamPageControl.FixWords(fix)} (fix {fix}).");
             // WHY (30 Nov 2026, bug hunt 25 #15, open items): a row's Set up
             // OBS, Lower the quality, club's stream key or Go live pressed
             // while Go live (or other long work) still ran was written down
@@ -212,8 +214,12 @@ public sealed partial class MainForm
 
                 if (open.VideoId is { Length: > 0 } id)
                 {
-                    var due = id != _checkedVideo
-                              || (_checkedVerdict.Value != YouTubeVerdict.Playable && now - _checkedUtc >= TimeSpan.FromMinutes(2));
+                    // WHY (1 Dec 2026, bug hunt 31 N6): once Playable, never
+                    // due again, so one ask to the relay lost to a full upload
+                    // left phones without the fixed video for the night, and
+                    // Check again did nothing. Due also while the relay still
+                    // counts it refused, every two minutes, and so on Check again.
+                    var due = StreamWiring.LinkCheckDue(id, _checkedVideo, _checkedVerdict.Value, _relayPublisher.DeadVideos.Contains(id), now - _checkedUtc);
 
                     if (due)
                     {
@@ -512,7 +518,7 @@ public sealed partial class MainForm
             return null;
         }
 
-        var worst = StreamChain.Worst(StreamChain.For(StreamInput()));
+        var worst = StreamChain.WorstForRaceControl(StreamChain.For(StreamInput()));
         return worst.Light is StreamChain.Light.Red or StreamChain.Light.Amber ? $"{worst.Name}: {worst.Words}" : string.Empty;
     }
 

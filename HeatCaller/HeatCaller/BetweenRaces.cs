@@ -1962,7 +1962,7 @@ internal static class GapWords
         {
             var told = facts.Marshals.Select(m => m.Post.Trim().Length > 0
                 ? $"{m.Name}, you're on {m.Post.Trim()}."
-                : $"{m.Name}, you're marshalling.");
+                : $"{m.Name}, you're marshaling.");
             return $"{facts.Round.Trim()} marshals. " + string.Join(" ", told)
                    + (facts.Marshals.Count == 1 ? " Out to your post please." : " Out to your posts please.");
         }
@@ -2000,8 +2000,8 @@ internal static class GapWords
     /// </summary>
     public static string MarshalOne(string name, string post, string round) =>
         post.Trim().Length > 0
-            ? $"{name.Trim()}, you're marshalling {post.Trim()} for {round.Trim()}. Out to your post please."
-            : $"{name.Trim()}, you're marshalling {round.Trim()}. Out to the track please.";
+            ? $"{name.Trim()}, you're marshaling {post.Trim()} for {round.Trim()}. Out to your post please."
+            : $"{name.Trim()}, you're marshaling {round.Trim()}. Out to the track please.";
 
     /// <summary>
     /// What's next (28 Nov 2026): "Next up, Heat 3 for Box Stock at about

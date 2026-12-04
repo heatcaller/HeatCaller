@@ -228,12 +228,13 @@ public sealed class BugHunt29_CameraTests
     private static ObsSetupPlan.Placement AsOBSPutIt(double width, double height) => new(0, 0, 1, 1, 0, "OBS_BOUNDS_NONE", width, height);
 
     [Fact]
-    public void C3_Only_a_source_where_OBS_put_it_and_not_already_full_size_is_sized()
+    public void C3_Only_a_source_where_OBS_put_it_is_sized_full_size_or_not()
     {
         Assert.True(ObsSetupPlan.NeedsSizing(AsOBSPutIt(1280, 720)));
         Assert.True(ObsSetupPlan.NeedsSizing(AsOBSPutIt(640, 480)));
         Assert.True(ObsSetupPlan.NeedsSizing(AsOBSPutIt(0, 0))); // a camera OBS hasn't opened yet
-        Assert.False(ObsSetupPlan.NeedsSizing(AsOBSPutIt(1920, 1080)));
+        // Bug hunt 30 C3: was False (left with no bounds), so a later camera of another size sat in a corner.
+        Assert.True(ObsSetupPlan.NeedsSizing(AsOBSPutIt(1920, 1080)));
 
         // Moved, sized or given bounds by a person in OBS: left as they made it.
         Assert.False(ObsSetupPlan.NeedsSizing(AsOBSPutIt(1280, 720) with { X = 100 }));
@@ -262,7 +263,8 @@ public sealed class BugHunt29_CameraTests
                 boundsType = placed.BoundsType, sourceWidth = placed.SourceWidth, sourceHeight = placed.SourceHeight,
             };
 
-            // Racing holds the camera (id 7) and the overlay, already full size (id 8).
+            // Racing holds the camera (id 7) and the overlay, full size and already given its bounds (id 8).
+            // Bug hunt 30 C3: with no bounds a full-size overlay is sized now too, so it has them here.
             object? answer = type switch
             {
                 "GetSceneItemList" => new
@@ -272,7 +274,7 @@ public sealed class BugHunt29_CameraTests
                         listGivesTransform
                             ? new { sceneItemId = 7, sourceName = ObsSetupPlan.CameraInput, sceneItemTransform = (object?)transform }
                             : new { sceneItemId = 7, sourceName = ObsSetupPlan.CameraInput, sceneItemTransform = (object?)null },
-                        new { sceneItemId = 8, sourceName = ObsSetupPlan.OverlayInput, sceneItemTransform = transform with { sourceWidth = 1920.0, sourceHeight = 1080.0 } },
+                        new { sceneItemId = 8, sourceName = ObsSetupPlan.OverlayInput, sceneItemTransform = transform with { sourceWidth = 1920.0, sourceHeight = 1080.0, boundsType = "OBS_BOUNDS_SCALE_INNER" } },
                         new { sceneItemId = 9, sourceName = "The club's own logo", sceneItemTransform = transform },
                     },
                 },
@@ -291,7 +293,7 @@ public sealed class BugHunt29_CameraTests
     public async Task C3_A_720p_camera_is_made_to_fill_the_1920x1080_picture()
     {
         var obs = new PlacedObs(AsOBSPutIt(1280, 720));
-        // Only HeatCaller's camera needs it: the overlay is full size, and the club's own logo isn't HeatCaller's.
+        // Only HeatCaller's camera needs it: the overlay already has its bounds, and the club's own logo isn't HeatCaller's.
         var result = Assert.Single(await ObsSetup.FillThePictureAsync(obs, ObsSetupPlan.Racing, CancellationToken.None));
 
         Assert.True(result.Done, result.Words);

@@ -111,20 +111,6 @@ public sealed partial class RelaySettingsControl
     /// </summary>
     internal FieldGrid? SceneGrid { get; private set; }
 
-    /// <summary>"Open the Stream page" on the pointer card left here.</summary>
-    public event Action? OpenStreamPageRequested;
-
-    /// <summary>What's left of race video on this page: where it went, and the way there.</summary>
-    private Section BuildStreamPointerCard()
-    {
-        var open = new Button { Text = "Open the Stream page", AutoSize = true };
-        open.Click += (_, _) => OpenStreamPageRequested?.Invoke();
-        var card = new Section("Race video (YouTube)");
-        card.Add(HintLabel("Race video is on the Stream page now: OBS, YouTube, the sound, tonight's stream and who sees video, in one place."));
-        card.Add(new ButtonBar().With(open), gapBelow: 0);
-        return card;
-    }
-
     private Section BuildVideoCard()
     {
         _chkVideo.Text = "Race video: put each race's moment in the club's YouTube stream on the drivers' pages";

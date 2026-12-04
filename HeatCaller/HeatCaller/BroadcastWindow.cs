@@ -119,7 +119,7 @@ internal sealed class BroadcastWindow : Form
                           + "row for each line the announcer didn't say."), gapBelow: 0);
 
         var glance = new Section("At a glance");
-        glance.Add(Hint("What the announcer is doing, in full. A line in colour wants a look."), gapBelow: UiLayout.RowGap);
+        glance.Add(Hint("What the announcer is doing, in full. A line in color wants a look."), gapBelow: UiLayout.RowGap);
         var grid = _glance = new FieldGrid();
 
         foreach (var (caption, value) in new[]

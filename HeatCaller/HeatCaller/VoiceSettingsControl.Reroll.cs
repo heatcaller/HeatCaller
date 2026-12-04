@@ -50,7 +50,7 @@ public sealed partial class VoiceSettingsControl
             // (see RaceNumbers.SpokenRoundNames) is not about names at all.
             if (string.Equals(RaceNumbers.SpokenRoundNames(line.Text, cloudVoice: true), textTheRaceSends, StringComparison.Ordinal))
             {
-                return "That line was saved before \"A-Main\" was spelt \"Ay-Main\" for the online voices - "
+                return "That line was saved before \"A-Main\" was spelled \"Ay-Main\" for the online voices - "
                        + "the race asks for the new spelling, so this take is never played. Use Forget Line instead.";
             }
 

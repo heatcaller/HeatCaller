@@ -24,7 +24,7 @@ public sealed class BugHunt24_DriverDataExportTests : IDisposable
         "<h2>Lap beep</h2>",
         "<h2>Personal best resets</h2>",
         "<h2>Championship points carried in</h2>",
-        "<h2>Missed marshalling</h2>",
+        "<h2>Missed marshaling</h2>",
         "<h2>Ghost cars chasing them</h2>",
         "<h2>Race notes that name them</h2>",
     };
@@ -153,7 +153,7 @@ public sealed class BugHunt24_DriverDataExportTests : IDisposable
 
         // A marshal no-show keeps its transponder after Forget, as a result
         // row does (only the name goes), so that one still lists - renamed.
-        foreach (var heading in Headings.Where(h => !h.Contains("Missed marshalling", StringComparison.Ordinal)))
+        foreach (var heading in Headings.Where(h => !h.Contains("Missed marshaling", StringComparison.Ordinal)))
         {
             Assert.DoesNotContain(heading, html);
         }

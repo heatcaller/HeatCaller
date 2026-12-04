@@ -245,7 +245,7 @@ Each row is a driver profile. The class shown is the class on the driver's profi
 
 | Column | What it shows |
 |---|---|
-| **Here** | Tick when the driver arrives. Drivers who aren't here yet have their name greyed. |
+| **Here** | Tick when the driver arrives. Drivers who aren't here yet have their name grayed. |
 | **Driver** | The driver's name. |
 | **Classes** | Every class the driver races tonight, one tag each. When they don't all fit, the last tag reads "+2". |
 | **Tech** | The inspection that counts for this driver: **Passed** or **Passed (note)** in green, **Failed** in red (point at it to see what failed), **Waiting** in amber for a driver who is here and hasn't been inspected, or **—** for a driver not here yet. A driver in more than one class that runs tech shows as cleared only once they're cleared in each (see [A driver in more than one class](drivers-and-classes.md#a-driver-in-more-than-one-class)). Double-click the cell to inspect the car. |

@@ -101,6 +101,33 @@ internal static class StreamPageLayout
         _ => Row.Phones,
     };
 
+    /// <summary>
+    /// Pure (bug hunt 31 P4): the row a fix pressed belongs to, for the
+    /// night's list - the amber or red row showing that fix, else the row it
+    /// usually belongs to.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 P4): this was a fixed table, but the same
+    /// fix shows on more than one row - Go live on YouTube (YouTube ended the
+    /// broadcast) and on Upload (OBS gave up), the club's stream key on
+    /// Upload, Lower the quality on Camera and OBS, YouTube and Drivers'
+    /// phones. So the row that had the problem closed with no "(fixed by)",
+    /// and the note waited on the wrong row to be pinned on its next problem,
+    /// whatever fixed that. The row showing the fix gets it now.
+    /// </remarks>
+    public static Row RowForFix(IReadOnlyList<RowLook> rows, StreamChain.Fix fix) =>
+        rows.FirstOrDefault(r => r.Fix == fix && r.Light is StreamChain.Light.Red or StreamChain.Light.Amber)?.Row
+        ?? fix switch
+        {
+            StreamChain.Fix.SignInToYouTube or StreamChain.Fix.UseClubStreamKey => Row.YouTube,
+            StreamChain.Fix.LowerQuality => Row.Upload,
+
+            // Bug hunt 26 #3: the Sound light's own fix belongs to the Sound row, not Camera and OBS.
+            StreamChain.Fix.TurnOnStreamSound => Row.Sound,
+            StreamChain.Fix.PasteLink or StreamChain.Fix.CheckLinkAgain or StreamChain.Fix.TurnOnPublishing => Row.Phones,
+            _ => Row.CameraAndObs,
+        };
+
     /// <summary>The Graphics row: the look's name and how much of it shows; amber when the phone pages server (where the graphics come from) is off.</summary>
     public static RowLook GraphicsRow(GraphicsFacts g)
     {
@@ -120,7 +147,12 @@ internal static class StreamPageLayout
             return new RowLook(Row.Graphics, RowName(Row.Graphics), StreamChain.Light.Amber, g.ObsPcKeptOut, g.ObsPcFix);
         }
 
-        var how = g.FollowsTheRace ? "follows the race by itself" : $"{g.Showing} of {g.Of} graphics showing";
+        // WHY (1 Dec 2026, bug hunt 32 lookback OL3): the Results table has
+        // no graphics, so this read "Results table · 0 of 0 graphics
+        // showing", next to Look: saying it has none of its own.
+        var how = g.FollowsTheRace ? "follows the race by itself"
+            : g.Of == 0 ? "no graphics of its own"
+            : $"{g.Showing} of {g.Of} graphics showing";
         return new RowLook(Row.Graphics, RowName(Row.Graphics), StreamChain.Light.Green, $"{g.LookName} · {how}", StreamChain.Fix.None);
     }
 
@@ -364,7 +396,14 @@ internal static class StreamPageLayout
             return new MainButton(steps.Count == 2 ? "Fix both" : $"Fix all {steps.Count}", MainAction.FixAll);
         }
 
-        var first = steps.FirstOrDefault(s => !s.ByItself && s.Fix != StreamChain.Fix.None) ?? steps[0];
+        // WHY (1 Dec 2026, bug hunt 32 P3): a step waiting on Camera and OBS
+        // (its own button hidden, "checked once Camera and OBS is fixed") was
+        // still taken here, so with OBS closed or not set up the big button
+        // said Turn on Stream sound, not Start OBS or Set up OBS, the guide's
+        // own step 1. A waiting step is never the main button's.
+        var first = steps.FirstOrDefault(s => !s.ByItself && s.WaitsFor is null && s.Fix != StreamChain.Fix.None)
+                    ?? steps.FirstOrDefault(s => s.WaitsFor is null)
+                    ?? steps[0];
         return first.Fix == StreamChain.Fix.None
             ? new MainButton("Go live", MainAction.GoLive)
             : new MainButton(StreamPageControl.FixWords(first.Fix), MainAction.Fix, first.Fix);
@@ -381,8 +420,104 @@ internal static class StreamPageLayout
     /// for tonight's" and there was no Stop anywhere on the page. It shows
     /// now for as long as that is true, with race video on or off.
     /// </summary>
-    public static bool StopShown(bool live, bool yesterdaysStillLive, MainAction main) =>
-        (live || yesterdaysStillLive) && main != MainAction.Stop;
+    /// <remarks>
+    /// WHY (1 Dec 2026, Asher: "the moving go live button isn't visible
+    /// through the whole thing"): <paramref name="going"/> is the filling
+    /// button standing in for the main button. It now stays up to the end
+    /// of Go live, live or not, so when the main button would be Stop, Stop
+    /// shows here beside it instead.
+    /// </remarks>
+    public static bool StopShown(bool live, bool yesterdaysStillLive, MainAction main, bool going = false) =>
+        (live || yesterdaysStillLive) && (main != MainAction.Stop || going);
+
+    /// <summary>
+    /// Whether the filling button stands in for the main button: from the
+    /// press until YouTube shows the stream (the run's work and its tail),
+    /// whatever the main button would say.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, Asher: "the moving go live button isn't visible
+    /// through the whole thing. It disappeared."): it was never shown in
+    /// place of Stop, and not in the tail. Go live's last two steps start
+    /// OBS streaming, which makes the page live and the main button Stop,
+    /// so the filling button vanished at about 80%, with "OBS sends" and
+    /// "YouTube live" still to come, and Stop stood in its place.
+    /// </remarks>
+    public static bool GoingShown(bool working, bool tail) => working || tail;
+
+    /// <summary>
+    /// Pure (bug hunt 30 P1): Go live's wait on YouTube ends, quietly, when
+    /// YouTube has ended the broadcast while OBS sends: there is nothing
+    /// left for YouTube to show, and Go live (a new broadcast) is the fix.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 P1): the wait ended only on "live", on
+    /// OBS stopping or after its minute. A broadcast YouTube ended inside
+    /// that minute left the filling button counting down to "YouTube live"
+    /// in place of the main button, so the Go live that makes a new
+    /// broadcast stayed hidden for up to a minute while viewers saw
+    /// nothing, and then the line said to check YouTube Studio.
+    /// </remarks>
+    public static bool WaitGivesWayToGoLiveAgain(DateTime? youTubeEndedUtc) => youTubeEndedUtc is not null;
+
+    /// <summary>How long a press of Be right back holds off the next one (bug hunt 30 P3).</summary>
+    public static readonly TimeSpan BeRightBackHold = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>
+    /// Pure (bug hunt 30 P3): whether a press of Be right back (the main
+    /// button's or the small one's) does anything, given when the last one
+    /// that did was.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 P3): each Click turned Be right back
+    /// on or off, and a double-click is two Clicks (the main button still
+    /// reads Be right back until the next once-a-second draw). So a
+    /// director who double-clicked it on a black camera had OBS flash Be
+    /// right back and put viewers straight back on the broken picture,
+    /// with "Back to the race." on the line. A second press inside the
+    /// hold, longer than a double-click and the draw, is let be.
+    /// </remarks>
+    public static bool BeRightBackPressCounts(DateTime? lastPressUtc, DateTime nowUtc) =>
+        lastPressUtc is not { } last || nowUtc - last >= BeRightBackHold || nowUtc < last;
+
+    /// <summary>
+    /// Pure (bug hunt 31 P1): whether a Stop on the main button counts, given
+    /// when a press of Be right back last did something.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 P1): with Be right back on, the main
+    /// button reads Stop from the next once-a-second draw (MainButtonFor), and
+    /// a press goes by what the button read at that draw. So when the draw
+    /// fell between the two clicks of a double-click on Be right back, the
+    /// second click was a Stop and the hold above never saw it: the director
+    /// got "Stop tonight's stream?" straight away, one Enter from ending it.
+    /// A main-button Stop inside the same hold is let be too.
+    /// </remarks>
+    public static bool MainStopPressCounts(DateTime? lastBeRightBackUtc, DateTime nowUtc) =>
+        BeRightBackPressCounts(lastBeRightBackUtc, nowUtc);
+
+    /// <summary>
+    /// Pure (bug hunt 32 P2): whether a press of a scene button under What
+    /// people see counts, given when a press of Be right back (or of Racing
+    /// taking it off) last did something. Inside the same hold it is the
+    /// second click of a double-click and is let be.
+    /// </summary>
+    public static bool ScenePressCounts(DateTime? lastBeRightBackUtc, DateTime nowUtc) =>
+        BeRightBackPressCounts(lastBeRightBackUtc, nowUtc);
+
+    /// <summary>
+    /// Pure (bug hunt 30 P4): whether what the rows say now counts towards
+    /// the night's problem list - live, and not Test the stream's own
+    /// stream (while it runs, or while it is still ending after).
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 30 P4): the page counts OBS sending as
+    /// live, so a test in the afternoon put its problems into the Stream
+    /// ended guide's "problems tonight" after the night's real stream.
+    /// </remarks>
+    public static bool CountsTowardsTheNight(bool live, LongRun runKind, bool runWorking, DateTime? runEndedUtc, DateTime nowUtc) =>
+        live && !(runKind == LongRun.TestTheStream
+                  && (runWorking || runEndedUtc is not { } ended || nowUtc - ended < StreamNightFlow.TestEndsWithin));
 
     /// <summary>
     /// F5: a problem viewers are looking at right now - the picture black or
@@ -515,6 +650,35 @@ internal static class StreamPageLayout
     /// </summary>
     public static bool JustFixed(int problemsBefore, int problemsNow, bool videoOn, bool wasLive, bool live) =>
         problemsBefore > 0 && problemsNow == 0 && videoOn && wasLive == live;
+
+    /// <summary>
+    /// Pure (bug hunt 32 P5): the line of lights' part of the page's draw
+    /// key: each link and its light, never its words (bug hunt 26 #31: words
+    /// carrying "checked N s ago" drew the whole page every second).
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 P5): the key was built from the six rows
+    /// only, and HeatCaller's link folds into the Drivers' phones row, which
+    /// shows the worse of the two. With phones amber, HeatCaller going amber
+    /// and back changed no row, so the page was never drawn again and the
+    /// HeatCaller light under the header stayed on its old colour.
+    /// </remarks>
+    public static string LightsKey(IReadOnlyList<StreamChain.Status> chain) =>
+        string.Join(",", chain.Select(s => $"{s.Link}:{s.Light}"));
+
+    /// <summary>
+    /// Pure (bug hunt 32 P1): the line under "Fixed: everything's working
+    /// again."
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 32 P1): it said "Racing is on air again."
+    /// whenever live, with Be right back still on air, so the director was
+    /// told the race was back when viewers still saw Be right back.
+    /// </remarks>
+    public static string FixedSub(bool live, bool beRightBackOn) =>
+        !live ? "Go live when you're ready."
+        : beRightBackOn ? "Be right back is still on air. Press Back to the race when you're ready."
+        : "Racing is on air again.";
 
     /// <summary>Whether a "Fixed" line already showing stays up: not once race video is off or the stream has started or stopped under it.</summary>
     public static bool FixedStillTrue(bool videoOn, bool wasLive, bool live) => videoOn && wasLive == live;
@@ -669,6 +833,113 @@ internal static class StreamPageLayout
     public static string ChangeButtonWords(bool changing) => changing ? "Close the setup" : "Change the setup";
 
     /// <summary>
+    /// Pure (3 Dec 2026, Asher, of the header's "Race video is off" and Turn
+    /// it on above Set up streaming: "during setup the circled buttons and
+    /// info should be presented. doubling up is confusing"): whether the
+    /// header's line and main button step aside for the guide, which then
+    /// has the step's own button. Before, the guide hid its button whenever
+    /// it read the same as the header's, so the step said "Now: Turn on
+    /// race video" with its button somewhere else, and the header's line
+    /// said the same thing again. While live the header is the night's.
+    /// </summary>
+    public static bool HeaderStepsAside(bool setUpMode, bool live) => setUpMode && !live;
+
+    /// <summary>
+    /// Pure (3 Dec 2026, Asher: "the be right back button should not be
+    /// visible during setup"): the scene buttons under What people see,
+    /// with Be right back left out while the guide is setting up. Nobody is
+    /// watching a stream to be told it's coming back; it returns once the
+    /// setup is done.
+    /// </summary>
+    public static bool SceneButtonShown(string scene, bool headerAside) =>
+        !(headerAside && scene == ObsSetupPlan.BeRightBack);
+
+    /// <summary>Whether the guide's step button shows: it has work, and the header isn't showing the same button.</summary>
+    public static bool GuideDoShown(string doText, bool hasWork, bool headerAside, string mainText) =>
+        doText.Length > 0 && hasWork && (headerAside || doText != mainText);
+
+    /// <summary>
+    /// The small Go live while the header steps aside (setup): the main
+    /// button is hidden, so when it would have been Go live the small one
+    /// stands in, as it does beside a fix.
+    /// </summary>
+    public static bool GoLiveShownBeside(bool videoOn, bool live, MainButton main, bool headerAside) =>
+        SmallGoLiveShown(videoOn, live, main) || (headerAside && videoOn && !live && main.Action == MainAction.GoLive);
+
+    /// <summary>
+    /// Pure (3 Dec 2026, Asher: "sign out of everything. this is a tempoary
+    /// button I want to use to see the onboarding experience. once I'm done
+    /// updating the UI I will remove it."): what Start the setup again
+    /// forgets, so the guide is back where a club's first run starts. The
+    /// caller signs out of YouTube as well.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, stream reliability phase 1): the first version
+    /// forgot the club's YouTube stream too, because a saved stream counted
+    /// as tested and step 6 could never show. Each press then made a new
+    /// stream and key, left the old one on the channel, and left OBS on the
+    /// wrong key until Go live put the new one in, which was part of that
+    /// night's trouble. Only a passed test ticks step 6 now
+    /// (<see cref="CountsAsTested"/>), so the stream is kept.
+    /// </remarks>
+    public static void ForgetSetup(AppSettings settings)
+    {
+        settings.VideoEnabled = false;
+        settings.StreamSetupSteps = new();
+        settings.StreamTestPassed = false;
+        settings.StreamPasteLinks = false;
+    }
+
+    /// <summary>How long a stop stays on the guide's Now line after its run ended.</summary>
+    internal static readonly TimeSpan StopShownOnGuideFor = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The guide's Now line during setup: the step's words, or for a minute
+    /// after a run stopped or left it to the director, why.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 3): a refusal
+    /// (Set up OBS while OBS streamed, Go live stopping at a step) went on the
+    /// OBS card, a box and the strip, but the guide the director was
+    /// following kept saying "Now: ..." as if nothing had happened, so it
+    /// read as a hang.
+    /// </remarks>
+    public static string GuideNowWords(bool stepDone, string stepWords, StreamRun.State? outcome, string? lastWords, DateTime? endedUtc, DateTime nowUtc) =>
+        outcome is StreamRun.State.Stopped or StreamRun.State.Person && lastWords is { Length: > 0 } words && endedUtc is { } ended && nowUtc - ended < StopShownOnGuideFor
+            ? (outcome == StreamRun.State.Stopped ? "Stopped: " : "Your turn: ") + words
+            : (stepDone ? "Done: " : "Now: ") + stepWords;
+
+    /// <summary>
+    /// Whether the guide's last step is done for good: a test passed, or a
+    /// real (not test) piece of tonight's stream went out with a YouTube video.
+    /// </summary>
+    /// <remarks>
+    /// WHY (3 Dec 2026, plans/stream-reliability-plan.md phase 1): step 6
+    /// also ticked while the club had a saved YouTube stream, so it showed
+    /// done with no test ever passing (it ticked at 5:25 on 3 Dec, five
+    /// failed tests in). Clubs that were streaming before the guide keep
+    /// their tick once, through <see cref="CarryOverTestedOnce"/>.
+    /// </remarks>
+    public static bool CountsAsTested(bool testPassedThisRun, bool realVideoTonight) => testPassedThisRun || realVideoTonight;
+
+    /// <summary>
+    /// Once per laptop: a club that already had a saved YouTube stream when
+    /// step 6 stopped counting it keeps step 6 ticked. True when it changed
+    /// the settings (so the caller saves them).
+    /// </summary>
+    public static bool CarryOverTestedOnce(AppSettings settings)
+    {
+        if (settings.StreamTestCarriedOver)
+        {
+            return false;
+        }
+
+        settings.StreamTestCarriedOver = true;
+        settings.StreamTestPassed |= settings.YouTubeReusableStreamId.Length > 0;
+        return true;
+    }
+
+    /// <summary>
     /// When the stream that Stop was pressed on ended, or null while it's
     /// still running.
     /// WHY (29 Nov 2026, bug hunt 25 #39): the Stream ended line was written
@@ -690,6 +961,73 @@ internal static class StreamPageLayout
     /// </summary>
     public static bool StopNotesTheEnd(bool tonightsPieceOpen, bool obsSending) =>
         tonightsPieceOpen || obsSending;
+
+    /// <summary>
+    /// Pure (bug hunt 31 P2, P6): whether the Stream ended line written when
+    /// the stream ended at <paramref name="endedUtc"/> still stands - not
+    /// once something streams again, and not into the next race night.
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 P2 and P6): the line was let go only when
+    /// something streamed again or Go live was pressed, never at 6am. With
+    /// HeatCaller left open, the next evening's guide said "Stream ended" with
+    /// last night's run time and most watching, and - its problems already
+    /// let go at 6am (bug hunt 30 P4) - "No problems tonight." under it,
+    /// though that stream had them. A race night runs 6am to 6am
+    /// (StreamTonight.NightOf); the line goes with the night it was written in.
+    /// </remarks>
+    public static bool EndedWordsKept(bool streaming, bool stopAsked, DateTime? endedUtc, DateTime nowUtc) =>
+        !(streaming && !stopAsked)
+        && endedUtc is { } ended
+        && StreamTonight.NightOf(nowUtc) <= StreamTonight.NightOf(ended);
+
+    /// <summary>
+    /// Pure (bug hunt 32 P6): whether the Tonight's stream: going live strip
+    /// keeps what it says: while a stream goes out or Go live, Fix all or a
+    /// test is running, and otherwise only in the race night (6am to 6am) it
+    /// was written in.
+    /// </summary>
+    public static bool StripKept(bool streaming, bool running, DateTime? writtenUtc, DateTime nowUtc) =>
+        streaming
+        || running
+        || writtenUtc is { } written && StreamTonight.NightOf(nowUtc) <= StreamTonight.NightOf(written);
+
+    /// <summary>
+    /// Pure (bug hunt 32 lookback PL1): whether the going live strip comes
+    /// off the page: once its race night is over (nothing it says is kept)
+    /// and neither a stream key nor Copy chapters is left on it.
+    /// </summary>
+    public static bool StripHides(bool kept, bool keyShown, bool chaptersShown) => !kept && !keyShown && !chaptersShown;
+
+    /// <summary>The night's list under Stream ended, or that there were none.</summary>
+    public static string NightLine(string nightWords) => nightWords.Length > 0 ? nightWords : "No problems tonight.";
+
+    /// <summary>
+    /// Pure (bug hunt 31 P3): the line under "Stream ended" when a light is
+    /// still amber or red after the stream: how it went, the night's list,
+    /// and then what needs the director before going live again (the fix
+    /// steps follow it).
+    /// </summary>
+    /// <remarks>
+    /// WHY (1 Dec 2026, bug hunt 31 P3): the fix guide came before Stream
+    /// ended, so any light amber or red after Stop - OBS closed at the end of
+    /// the night, or a same-laptop club's amber Sound light - swapped how long
+    /// the stream ran, the most watching and the night's problem list for "1
+    /// thing needs you before going live". The list the club fixes things
+    /// from before next week then couldn't be seen at all. Stream ended stays
+    /// on top now, with the fix steps under it.
+    /// WHY (1 Dec 2026, bug hunt 31 lookback PL1): putting Stream ended on
+    /// top replaced the fix guide's own line (FixGuideSub), so with two
+    /// lights wrong after Stop the main button read Fix all and nothing said
+    /// what it does, and with one, "Each step ticks off as it turns green."
+    /// was gone. That line now follows "N things need you before going live:".
+    /// </remarks>
+    public static string EndedGuideSub(string endedWords, string nightWords, int fixCount, string fixGuideSub) =>
+        endedWords + Environment.NewLine + NightLine(nightWords)
+        + (fixCount > 0
+            ? Environment.NewLine + FixTitle(fixCount, live: false) + ":"
+              + (fixGuideSub.Length > 0 ? Environment.NewLine + fixGuideSub : string.Empty)
+            : string.Empty);
 
     /// <summary>
     /// The look to put on the stream when the Studio swaps one look for
@@ -757,6 +1095,9 @@ internal sealed class StreamProblemLog
     private readonly List<Problem> _problems = new();
     private readonly Dictionary<StreamPageLayout.Row, string> _lastFix = new();
 
+    /// <summary>When the stream that counts towards the night went live, or null while it isn't (bug hunt 31 P5).</summary>
+    private DateTime? _liveSince;
+
     /// <summary>A problem counts towards the night's list only once it's lasted the grace (a blip isn't one).</summary>
     public IReadOnlyList<Problem> Problems => _problems;
 
@@ -774,6 +1115,45 @@ internal sealed class StreamProblemLog
     /// </summary>
     public void Update(IReadOnlyList<StreamPageLayout.RowLook> rows, DateTime nowUtc, bool live = true)
     {
+        // WHY (1 Dec 2026, bug hunt 30 P4): nothing was ever let go of, so
+        // with HeatCaller left open into the next race night the Stream
+        // ended guide listed last night's problems as tonight's. A race
+        // night runs 6am to 6am (StreamTonight.NightOf); problems over and
+        // done in an earlier one go. One still going is kept.
+        _problems.RemoveAll(p => p.EndUtc is not null && StreamTonight.NightOf(p.StartUtc) < StreamTonight.NightOf(nowUtc));
+
+        // WHY (1 Dec 2026, bug hunt 31 P5): a problem's start was when its
+        // row first went wrong, live or not, so an Upload light amber from
+        // setup at 5 PM and fixed a minute into a 7 PM stream was listed as
+        // "Upload 121:00". The night's list counts from going live: a
+        // problem from before starts when the stream did.
+        if (!live)
+        {
+            // WHY (1 Dec 2026, bug hunt 32 P4): a problem still open at Stop
+            // was ended only when its row next turned good, on air or not, so
+            // a camera unplugged two minutes before Stop and plugged back in
+            // twenty minutes after was listed as "Camera and OBS 22:10", the
+            // time off air counted as problem time. It ends with the stream
+            // now; still wrong at the next Go live, it is listed again from
+            // then.
+            if (_liveSince is not null)
+            {
+                for (var i = 0; i < _problems.Count; i++)
+                {
+                    if (_problems[i].EndUtc is null)
+                    {
+                        _problems[i] = _problems[i] with { EndUtc = nowUtc, FixedBy = StillWrongAtStop };
+                    }
+                }
+            }
+
+            _liveSince = null;
+        }
+        else
+        {
+            _liveSince ??= nowUtc;
+        }
+
         foreach (var r in rows)
         {
             var bad = r.Light is StreamChain.Light.Red or StreamChain.Light.Amber;
@@ -782,10 +1162,11 @@ internal sealed class StreamProblemLog
             {
                 _badSince[r.Row] = nowUtc;
             }
-            else if (bad && live && _badSince.TryGetValue(r.Row, out var since) && nowUtc - since >= StreamPageLayout.Grace
+            else if (bad && live && _badSince.TryGetValue(r.Row, out var since) && OnAirSince(since) is var start && nowUtc - start >= StreamPageLayout.Grace
                      && !_problems.Any(p => p.Row == r.Row && p.EndUtc is null))
             {
-                _problems.Add(new Problem(r.Row, r.Words, since, null, string.Empty));
+                // Bug hunt 31 P5: from going live, and the grace from then too (a blip on air isn't one).
+                _problems.Add(new Problem(r.Row, r.Words, start, null, string.Empty));
             }
             else if (!bad && _badSince.Remove(r.Row))
             {
@@ -800,6 +1181,12 @@ internal sealed class StreamProblemLog
             }
         }
     }
+
+    /// <summary>What the night's list says of a problem still there when the stream stopped (bug hunt 32 P4).</summary>
+    public const string StillWrongAtStop = "still wrong when the stream stopped";
+
+    /// <summary>When a row's problem started on air: when it went wrong, or when the stream went live if that was later (bug hunt 31 P5).</summary>
+    private DateTime OnAirSince(DateTime badSince) => _liveSince is { } went && went > badSince ? went : badSince;
 
     /// <summary>F7: how many times a row went wrong in the last ten minutes.</summary>
     public int Drops(StreamPageLayout.Row row, DateTime nowUtc) =>

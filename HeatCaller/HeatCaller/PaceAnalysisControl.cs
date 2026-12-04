@@ -544,7 +544,7 @@ public sealed class PaceAnalysisControl : UserControl
         return seconds < 0 ? $"Got quicker: {-seconds:0.00} s a lap faster in the last third than the first."
             : seconds < 0.1 ? "Held pace from start to finish."
             : seconds < 0.4 ? $"{seconds:0.00} s a lap slower in the last third. Check the pack."
-            : $"{seconds:0.00} s a lap slower in the last third. Check the pack and the tyres.";
+            : $"{seconds:0.00} s a lap slower in the last third. Check the pack and the tires.";
     }
 
     /// <summary>The spread of some laps, as PaceAnalysis works it out: the standard deviation as a share of the average.</summary>

@@ -7,7 +7,6 @@ public sealed partial class WebServerControl : UserControl
     private readonly AppSettings _settings;
     private readonly Action _openBigScreen;
     private readonly RelayPublisher _relay;
-    private readonly Action _openOnline;
 
     /// <summary>The app's undo, for the column pickers. Null when the host didn't pass one.</summary>
     private readonly UndoService? _undo;
@@ -70,28 +69,11 @@ public sealed partial class WebServerControl : UserControl
 
     private readonly Button _btnEditStream = new() { Text = "Edit..." };
 
-    // The relay's one line on this page. It is a shortcut to the Online
-    // page, never the only door to it - somebody who never opens Phone &
-    // Web must still be able to find the relay settings.
-    //
-    // As tall as the longest thing it says (SteadyLabel), so the button
-    // under it does not hop as the line is rewritten every two seconds.
-    private readonly SteadyLabel _lblRelay = new();
+    // WHY (1 Dec 2026, asked for by Asher): this page had an "Off this
+    // Wi-Fi" card - the relay's one line and Club Website Settings... - a
+    // second, smaller copy of what the Club Website page says, one click
+    // away in the sidebar. Gone; the timer stays for the manager's line.
     private readonly System.Windows.Forms.Timer _relayTick = new();
-
-    /// <summary>What the relay line says with publishing off, and on but not set up.</summary>
-    private const string RelayOffText = "Online publishing is off. These pages are reachable only from this Wi-Fi, "
-                                      + "and results stop being visible when this laptop closes.";
-
-    private const string RelayNotSetUpText = "Online publishing is on but not set up - it needs an address, a club id and a token.";
-
-    /// <summary>
-    /// The relay line with the counts at their longest, for its height - see
-    /// _lblRelay. An error from the relay can run longer, and the line grows
-    /// for it.
-    /// </summary>
-    private const string LongestRelayStatus =
-        "Relay unreachable.  Last published 99 minutes ago.  999 waiting to go.  999 could not be published.";
 
     /// <summary>What this page keeps in step with the text size - see TextSize.</summary>
     private readonly TextSize _textSize = new();
@@ -117,7 +99,6 @@ public sealed partial class WebServerControl : UserControl
         AppSettings settings,
         Action openBigScreen,
         RelayPublisher relay,
-        Action openOnline,
         UndoService? undo = null)
     {
         _undo = undo;
@@ -125,7 +106,6 @@ public sealed partial class WebServerControl : UserControl
         _settings = settings;
         _openBigScreen = openBigScreen;
         _relay = relay;
-        _openOnline = openOnline;
 
         Dock = DockStyle.Fill;
 
@@ -166,18 +146,13 @@ public sealed partial class WebServerControl : UserControl
         };
 
         UpdateUi();
-        RefreshRelayLine();
         RefreshLastAction();
 
         // Two seconds is plenty: this is a reassurance line, not an
         // instrument. The Club Website page ticks once a second because that is
         // where somebody watches it while fixing something.
         _relayTick.Interval = 2000;
-        _relayTick.Tick += (_, _) =>
-        {
-            RefreshRelayLine();
-            RefreshLastAction();
-        };
+        _relayTick.Tick += (_, _) => RefreshLastAction();
         _relayTick.Start();
 
         // No auto-start here any more - see AutoStartIfConfigured.
@@ -323,13 +298,6 @@ public sealed partial class WebServerControl : UserControl
 
         _textSize.Wear(lblColumnsHint, () => AppTheme.SmallFont);
 
-        // --- The relay ---
-
-        _lblRelay.Wordings = new[] { RelayOffText, RelayNotSetUpText, LongestRelayStatus };
-
-        var btnOnline = new Button { Text = "Club Website Settings..." };
-        btnOnline.Click += (_, _) => _openOnline();
-
         // --- The page ---
 
         var page = new PageStack();
@@ -343,8 +311,7 @@ public sealed partial class WebServerControl : UserControl
             _tiles[i].Set("-", TileCaptions[i]);
         }
 
-        // --- The Big Screen, and the club website: two small cards side by
-        // side when there is the room (17 Nov 2026, page jazz-up) ---
+        // --- The Big Screen ---
 
         var bigScreen = new Section("Big Screen");
 
@@ -353,24 +320,13 @@ public sealed partial class WebServerControl : UserControl
         bigScreen.Add(lblLooksNote, gapBelow: UiLayout.HintGap);
         bigScreen.Add(lblColumnsHint, gapBelow: 0);
 
-        var online = new Section("Off this Wi-Fi");
-
-        online.Add(Hint("The same pages for anyone, anywhere, come from the club website - published from this laptop."));
-        online.Add(_lblRelay, gapBelow: UiLayout.HintGap);
-        online.Add(new ButtonBar().With(btnOnline), gapBelow: 0);
-
-        var lower = new CardColumns();
-
-        lower.AddLeft(bigScreen);
-        lower.AddRight(online);
-
         page.Add(lblIntro);
         page.Add(new TileStrip(_tiles), gapBelow: UiLayout.SectionGap);
         page.Add(server);
         page.Add(manager);
         page.Add(urls);
         page.Add(_streamCard!);
-        page.Add(lower, gapBelow: 0);
+        page.Add(bigScreen, gapBelow: 0);
 
         Controls.Add(page);
 
@@ -1284,7 +1240,13 @@ public sealed partial class WebServerControl : UserControl
     private void ShowStreamOverlay()
     {
         var layout = (_cmbStreamOverlay.SelectedItem as StreamOverlayItem)?.Layout;
-        _lblStreamAbout.Text = layout?.About ?? string.Empty;
+        // WHY (1 Dec 2026, bug hunt 32 lookback OL2): Edit... on the Results
+        // table took the director to the Stream page and opened nothing (the
+        // Studio has no graphics of the table's to edit), with no words to
+        // say why. It is off for the table now, and the line says so.
+        var editable = MainForm.CanEditLook(layout);
+        _btnEditStream.Enabled = layout is null || editable;
+        _lblStreamAbout.Text = StreamOverlayAbout(layout);
 
         var running = _server.IsRunning;
 
@@ -1295,6 +1257,12 @@ public sealed partial class WebServerControl : UserControl
         _btnPreviewStream.Enabled = running && layout is not null;
         _btnPhoneStream.Enabled = running && layout is not null && layout.Id != OverlayLayouts.ResultsId;
     }
+
+    /// <summary>The line under Stream overlay: for the picked layout, and why Edit... is off for the Results table (bug hunt 32 lookback OL2). Pure.</summary>
+    internal static string StreamOverlayAbout(OverlayLayout? layout) =>
+        layout is null ? string.Empty
+        : layout.Id == OverlayLayouts.ResultsId ? layout.About + " It has no graphics of its own to edit."
+        : layout.About;
 
     /// <summary>A layout in the drop-down, shown by its name.</summary>
     private sealed record StreamOverlayItem(OverlayLayout Layout)
@@ -1327,34 +1295,6 @@ public sealed partial class WebServerControl : UserControl
         // is meant to sit open on a second screen for the whole meeting.
         var poster = new JoinPosterForm(url, heading, subtitle);
         poster.Show(this);
-    }
-
-    /// <summary>
-    /// One line about the relay: off, getting through, or not - and how
-    /// long ago something last landed.
-    /// </summary>
-    private void RefreshRelayLine()
-    {
-        var status = _relay.Status;
-
-        if (!status.Enabled)
-        {
-            _lblRelay.Text = RelayOffText;
-            _lblRelay.ForeColor = AppTheme.TextMuted;
-            return;
-        }
-
-        if (!status.Configured)
-        {
-            _lblRelay.Text = RelayNotSetUpText;
-            _lblRelay.ForeColor = AppTheme.Primary;
-            return;
-        }
-
-        _lblRelay.Text = (status.Online ? "Publishing online.  " : "Relay unreachable.  ")
-                       + RelaySettingsControl.DescribeStatus(status);
-
-        _lblRelay.ForeColor = status.Online ? AppTheme.TextDark : AppTheme.Primary;
     }
 
     /// <summary>

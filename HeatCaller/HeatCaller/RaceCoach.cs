@@ -233,7 +233,7 @@ public static partial class RaceCoach
 
         if (row.FadeMs >= fadeLimit)
         {
-            return $"Check the pack and the tyres: the last third was {row.FadeMs / 1000.0:0.00}s a lap slower than the first.";
+            return $"Check the pack and the tires: the last third was {row.FadeMs / 1000.0:0.00}s a lap slower than the first.";
         }
 
         if (row.FadeMs <= -fadeLimit)

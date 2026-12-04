@@ -2,8 +2,6 @@
 
 The **Club Website** page is where you point the laptop at your club's relay, choose what gets published, set the pages' welcome line, and check that everything is getting through. You'll use it once to set up, and then mostly to glance at the **Status** card. For what the relay is and what it publishes, see [The online relay](index.md).
 
-You can also reach this page from **Local Screens**, which shows a one-line relay status and a **Club Website Settings** button.
-
 The page has two tabs. Everything below is on the first, **Website**. The second, **Recording**, holds the race recordings, the drivers' clips and their highlight videos on the **Recording the night** card, and the pieces the commentary writes from the evening on the **Written from the night** card. It moved here from **Sounds** on 26 October 2026; see [Race recordings](../announcer/sounds-and-music.md#race-recordings) and [Written from the night](../announcer/commentary.md#written-from-the-night).
 
 ![Club Website page, Website tab: Online, the club, last published 8 seconds ago and Phone check-in On across the top, the Relay card with Publish to the relay ticked, the address, Club id and a hidden Publish token, and the Share card with the club's link below](../assets/images/club-website.png)
@@ -17,7 +15,7 @@ At the top of the **Website** tab, four tiles give the state of things at a glan
 | **Last published** | How long ago something last reached the relay. |
 | **Phone check-in** | **On** or **Off**: whether [online check-in](check-in.md) is switched on. |
 
-Under them the cards run in this order: **Relay**, **Share**, **What gets published**, **Look**, **Your first night guide** and **Club updates** (side by side when the window is wide enough), **Online check-in**, **Personal PINs**, **Email (for racer PINs)**, **Race-day manager**, **Race video (YouTube)**, **Room & Web** and **Status**. Each card starts with a line saying what it's for.
+Under them the cards run in this order: **Relay**, **Share**, **What gets published**, **Look**, **Your first night guide** and **Club updates** (side by side when the window is wide enough), **Online check-in**, **Personal PINs**, **Email (for racer PINs)**, **Race-day manager**, **Room & Web** and **Status**. Each card starts with a line saying what it's for.
 
 ## Before you start
 
@@ -267,10 +265,6 @@ The relay keeps a separate allowance for the manager's requests and answers, so 
 
 The laptop keeps its answers to the relay's manager requests through changes on this page, such as a new token, **Test Connection**, or switching the manager or publishing off and on again, so a request whose answer hasn't reached the relay yet isn't run a second time. They're only dropped when the relay address or the club changes, or after **Delete Everything Published**.
 
-## Race video (YouTube)
-
-Race video is on the **Stream** page now. This card says so, and **Open the Stream page** takes you there. See [Stream your race night](race-video.md).
-
 ## Share
 
 The **Share** card, right under **Relay**, shows your club's home page address once an address and club id are saved. It's the address to hand out: it works from anywhere, on any network.
@@ -281,7 +275,7 @@ The **Share** card, right under **Relay**, shows your club's home page address o
 
 ## Room & Web
 
-The **Room & Web** card, under **Race video (YouTube)**, holds what the people in the room, and people at home, can send in or hear through the club's Wi-Fi and web page. Everything on it is off until you switch it on, and none of it needs AI commentary: with commentary off, you read the notes and the vote out yourself.
+The **Room & Web** card, under **Race-day manager**, holds what the people in the room, and people at home, can send in or hear through the club's Wi-Fi and web page. Everything on it is off until you switch it on, and none of it needs AI commentary: with commentary off, you read the notes and the vote out yourself.
 
 | Part | Switches | See |
 |---|---|---|
