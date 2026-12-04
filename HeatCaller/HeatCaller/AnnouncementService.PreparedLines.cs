@@ -534,6 +534,16 @@ public sealed partial class AnnouncementService
     /// </summary>
     private bool TrySpeakPreparedFlag(AnnouncementEventType type, AnnouncementEventConfig config)
     {
+        // WHY (3 Dec 2026, co-announcer plan phase 5): a flag line is made
+        // ready in the announcer's voice. While the race is handed over to
+        // HeatCaller the flag is said live instead, in HeatCaller's voice,
+        // as every other race call then is - a moment later, but in the
+        // voice that has the race.
+        if (StandInVoice() is not null)
+        {
+            return false;
+        }
+
         PreparedLine? prepared;
         var profile = _voiceStore.Current;
         var signature = VoiceSignature(profile, config);

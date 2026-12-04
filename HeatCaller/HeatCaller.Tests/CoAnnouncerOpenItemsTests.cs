@@ -405,6 +405,75 @@ public class CoAnnouncerOpenItemsTests
         Assert.Equal(0, clip.Read(buffer, 0, buffer.Length));
     }
 
+    // ---- Step 5: lines made ahead, in the voice that has the race --------------
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    public void A_winners_line_made_in_another_voice_is_made_again(bool madeHandedOver, bool handedOverNow, bool again) =>
+        Assert.Equal(again, AnnouncementService.WinnerCallMadeInAnotherVoice(madeHandedOver, handedOverNow));
+
+    /// <summary>Puts a ready-made Yellow flag line in place, matching the voice now, the way PrimeFlagLines does.</summary>
+    private static void PrepareAYellowFlag(AnnouncementService announcer)
+    {
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        const System.Reflection.BindingFlags PrivateStatic = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var type = typeof(AnnouncementService);
+        var profile = VoiceSettingsStore.Load().Current;
+        var config = profile.Events[nameof(AnnouncementEventType.YellowFlag)];
+        var signature = (string)type.GetMethod("VoiceSignature", PrivateStatic)!.Invoke(null, new object[] { profile, config })!;
+        var lineType = type.GetNestedType("PreparedLine", System.Reflection.BindingFlags.NonPublic)!;
+        var source = Enum.Parse(type.GetNestedType("LineSource", System.Reflection.BindingFlags.NonPublic)!, "ElevenLabs");
+        var line = Activator.CreateInstance(lineType, "Yellow flag.", new byte[] { 0 }, signature, source)!;
+        var lines = (System.Collections.IDictionary)type.GetField("_flagLines", Private)!.GetValue(announcer)!;
+        lines[AnnouncementEventType.YellowFlag] = line;
+    }
+
+    private static bool TrySpeakPreparedYellow(AnnouncementService announcer)
+    {
+        var profile = VoiceSettingsStore.Load().Current;
+        var config = profile.Events[nameof(AnnouncementEventType.YellowFlag)];
+        return (bool)typeof(AnnouncementService).GetMethod("TrySpeakPreparedFlag", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(announcer, new object[] { AnnouncementEventType.YellowFlag, config })!;
+    }
+
+    [Fact]
+    public void While_handed_over_a_flag_line_made_ready_in_the_announcers_voice_is_not_played()
+    {
+        using var data = new TempAppData();
+        var announcer = QuietAnnouncer();
+        announcer.RaceCallsHandedOver = () => true;
+        announcer.HandedOverVoice = () => new SecondVoice("cohost-voice", "Co-host", string.Empty, string.Empty, string.Empty);
+        PrepareAYellowFlag(announcer);
+
+        Assert.False(TrySpeakPreparedYellow(announcer));
+    }
+
+    [Fact]
+    public void Not_handed_over_the_flag_line_made_ready_is_played_as_before()
+    {
+        using var data = new TempAppData();
+        var announcer = QuietAnnouncer();
+        announcer.RaceCallsHandedOver = () => false;
+        announcer.HandedOverVoice = () => new SecondVoice("cohost-voice", "Co-host", string.Empty, string.Empty, string.Empty);
+        PrepareAYellowFlag(announcer);
+
+        Assert.True(TrySpeakPreparedYellow(announcer));
+    }
+
+    [Fact]
+    public void A_line_made_ahead_is_asked_for_in_HeatCallers_voice_while_handed_over_and_the_winners_call_checks_it()
+    {
+        var ahead = AppSource("AnnouncementService.RenderAhead.cs");
+        var winner = AppSource("AnnouncementService.Winner.cs");
+
+        Assert.Contains("if (StandInVoice() is { } standIn)\n        {\n            profile = profile.CloneWithVoice(standIn);", ahead);
+        Assert.Contains("WinnerCallMadeInAnotherVoice(madeHandedOver, StandInVoice() is not null)", winner);
+        Assert.Contains("_winnerCallsMadeHandedOver[transponder] = handedOver;", winner);
+    }
+
     /// <summary>A file of the app's source, found from the repo root (the folder with check.cmd).</summary>
     private static string AppSource(string file)
     {
