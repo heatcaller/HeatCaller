@@ -608,9 +608,10 @@ public static class RcpPieces
     /// them or across its corner, as Rail the edge leaves the floor's
     /// corners. A square outside corner would be two rails on one tile -
     /// custom work - when the outer curve tile is the piece made for it.
-    /// Returns how many it rounded.
+    /// Returns how many it rounded. With <paramref name="onlyRails"/>, only
+    /// a corner whose two rails are both in it - see RailTheEdge.
     /// </summary>
-    public static int RoundOutsideCorners(RcpTrackDesign design)
+    public static int RoundOutsideCorners(RcpTrackDesign design, IReadOnlyCollection<RcpWall>? onlyRails = null)
     {
         var rounded = 0;
 
@@ -636,6 +637,11 @@ public static class RcpPieces
                     continue;
                 }
 
+                if (onlyRails is not null && (!onlyRails.Contains(a) || !onlyRails.Contains(b)))
+                {
+                    continue;
+                }
+
                 var turn = TurnFor(tile.Col, tile.Row, corner);
 
                 // Not where a turn is already, or where one would cross it.
@@ -653,6 +659,51 @@ public static class RcpPieces
         }
 
         return rounded;
+    }
+
+    /// <summary>
+    /// Rail the edge: a rail along every edge of the floor with nothing
+    /// beyond it (RcpPlan.WallThePerimeter), then an outer curve tile at
+    /// each outside corner those new rails make. What it says it did: how
+    /// many tiles took a new rail, and how many corners it rounded.
+    ///
+    /// WHY (5 Dec 2026, bug hunt 33, Asher): it rounded every outside
+    /// corner made of two hand rails, not just the ones it had put down -
+    /// so a corner the club had squared with the Corners tool, or railed by
+    /// hand, came back as an outer curve tile, and the parts list changed
+    /// with nothing said. It also said rails as "rail tiles": a corner tile
+    /// takes two rails, so a lone tile read "4 rail tiles", and a corner it
+    /// had not railed could make the count read 0.
+    /// </summary>
+    internal static (int RailTiles, int Corners) RailTheEdge(RcpTrackDesign design)
+    {
+        var added = new List<RcpWall>();
+
+        RcpPlan.WallThePerimeter(design, added);
+
+        var corners = RoundOutsideCorners(design, added);
+
+        // The floor tile each new rail still standing is on: the one side of
+        // its seam that is floor.
+        var tiles = new HashSet<(int Col, int Row)>();
+
+        foreach (var rail in added.Where(design.Walls.Contains))
+        {
+            var (otherCol, otherRow) = rail.Vertical ? (rail.Col - 1, rail.Row) : (rail.Col, rail.Row - 1);
+
+            foreach (var (col, row) in new[] { (rail.Col, rail.Row), (otherCol, otherRow) })
+            {
+                if (design.At(col, row) is { } tile && tile.Kind != RcpTileKind.Infield)
+                {
+                    tiles.Add((col, row));
+                    break;
+                }
+            }
+        }
+
+        // A corner it rounded lost both its new rails to the turn, so its
+        // tile is counted as an outer curve tile, not a rail tile.
+        return (tiles.Count, corners);
     }
 
     /// <summary>

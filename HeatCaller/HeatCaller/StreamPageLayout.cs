@@ -29,7 +29,12 @@ internal static class StreamPageLayout
     public sealed record RowLook(Row Row, string Name, StreamChain.Light Light, string Words, StreamChain.Fix Fix);
 
     /// <summary>What the Graphics row is worked out from.</summary>
-    public sealed record GraphicsFacts(bool VideoOn, bool ServerRunning, string LookName, bool FollowsTheRace, int Showing, int Of);
+    /// <param name="ObsPcKeptOut">
+    /// OBS is on another PC and Windows (or something between the PCs) keeps
+    /// it from the graphics: the row says so, with the fix (1 Dec 2026,
+    /// NetworkReach). Empty when it isn't.
+    /// </param>
+    public sealed record GraphicsFacts(bool VideoOn, bool ServerRunning, string LookName, bool FollowsTheRace, int Showing, int Of, string ObsPcKeptOut = "", StreamChain.Fix ObsPcFix = StreamChain.Fix.None);
 
     public static string RowName(Row row) => row switch
     {
@@ -137,6 +142,11 @@ internal static class StreamPageLayout
                 "The graphics come from the phone pages server, which isn't running.", StreamChain.Fix.StartWebServer);
         }
 
+        if (g.ObsPcKeptOut.Length > 0)
+        {
+            return new RowLook(Row.Graphics, RowName(Row.Graphics), StreamChain.Light.Amber, g.ObsPcKeptOut, g.ObsPcFix);
+        }
+
         // WHY (1 Dec 2026, bug hunt 32 lookback OL3): the Results table has
         // no graphics, so this read "Results table · 0 of 0 graphics
         // showing", next to Look: saying it has none of its own.
@@ -166,6 +176,10 @@ internal static class StreamPageLayout
         public bool YouTubeChosen { get; init; }
 
         public bool ServerRunning { get; init; }
+
+        /// <summary>OBS on another PC is kept from the graphics (NetworkReach): the Graphics step isn't done until it gets them (1 Dec 2026, plan L9).</summary>
+        public bool ObsPcKeptOut { get; init; }
+
         public StreamChain.Light Camera { get; init; }
         public StreamChain.Light Sound { get; init; }
 
@@ -178,7 +192,7 @@ internal static class StreamPageLayout
     {
         Step.TurnOn => f.VideoOn,
         Step.YouTube => f.VideoOn && f.YouTubeChosen,
-        Step.Graphics => f.VideoOn && f.ServerRunning,
+        Step.Graphics => f.VideoOn && f.ServerRunning && !f.ObsPcKeptOut,
         Step.CameraAndObs => f.VideoOn && f.Camera == StreamChain.Light.Green,
         // Sound is done when it works, or when the club streams without HeatCaller's sound (that link has nothing to say then).
         Step.Sound => f.VideoOn && f.Sound is StreamChain.Light.Green,
@@ -284,7 +298,8 @@ internal static class StreamPageLayout
     public static bool FixesItself(StreamChain.Fix fix) => fix is StreamChain.Fix.StartObs
         or StreamChain.Fix.SetUpObs
         or StreamChain.Fix.StartWebServer
-        or StreamChain.Fix.FindCameras;
+        or StreamChain.Fix.FindCameras
+        or StreamChain.Fix.LetObsPcIn;
 
     /// <summary>
     /// F1: one step per row that's wrong (and past its grace), in row order.

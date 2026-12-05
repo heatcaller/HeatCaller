@@ -32,8 +32,8 @@ public sealed class Theme
     /// 5: Classic is the old Synthwave - its pack, its crowd and music, its
     /// late-night DJ - and Synthwave is gone as a soundscape of its own
     /// (16 Oct 2026). A club on Synthwave follows it to Classic (see
-    /// RenamedBuiltIns). Every built-in also names the app look it puts on
-    /// (LookKey).
+    /// RenamedBuiltIns). (Built-ins of this version also named an app look to put on;
+    /// that was taken out on 5 Dec 2026 - a soundscape leaves the colors.)
     /// 6: Broadcast plays its own four songs (Broadcast Song 1 to 4) as its
     /// music, in place of Race Day Live.
     /// 7: Pit Lane plays its own four songs (Pit Lane Song 1 to 4).
@@ -118,37 +118,6 @@ public sealed class Theme
     public SoundscapeBackground? Background { get; set; }
 
     /// <summary>
-    /// The app look (Looks key) this soundscape puts the app in when it is
-    /// applied on the Soundscapes page - Classic in Synthwave's neon, Pit
-    /// Lane in hazard yellow. Empty follows the sound pack (see
-    /// <see cref="LookFor"/>), so a club's copy of a built-in wears the same
-    /// look; a soundscape on the generated tones changes nothing.
-    /// </summary>
-    public string LookKey { get; set; } = string.Empty;
-
-    /// <summary>The look a soundscape puts on, or null when it changes nothing.</summary>
-    public static string? LookFor(Theme theme)
-    {
-        if (!string.IsNullOrWhiteSpace(theme.LookKey))
-        {
-            return theme.LookKey;
-        }
-
-        return LookForPack(theme.SoundPack);
-    }
-
-    /// <summary>The look that goes with each sound pack - the built-ins' own.</summary>
-    public static string? LookForPack(string? pack) => (pack ?? string.Empty).ToLowerInvariant() switch
-    {
-        "synthwave" => Looks.SynthwaveKey,
-        "podium" => "podium-gold",
-        "arcade" => "race-wall",
-        "broadcast" => "racing-blue",
-        "pitlane" => "pitlane",
-        _ => null,
-    };
-
-    /// <summary>
     /// The built-in soundscapes, one per sound pack, each with an announcer
     /// personality to match. Classic is the Synthwave pack since 16 Oct
     /// 2026 - the original generated tones are no soundscape's any more.
@@ -166,7 +135,6 @@ public sealed class Theme
 
         foreach (var theme in themes)
         {
-            theme.LookKey = LookForPack(theme.SoundPack) ?? string.Empty;
             theme.IsBuiltIn = true;
             theme.BuiltInVersion = CurrentBuiltInVersion;
             theme.Id = BuiltInId(theme.Name);

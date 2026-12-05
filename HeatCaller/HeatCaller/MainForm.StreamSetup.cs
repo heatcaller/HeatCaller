@@ -441,6 +441,12 @@ public sealed partial class MainForm
                 return _webServer.IsRunning;
             },
             StartObs = StartObsAndWaitAsync,
+
+            // 1 Dec 2026 (NetworkReach): the last read for words and plans; a fresh one, off this thread, for the steps that act on it.
+            Reach = () => ReachSnapshot(),
+            ReadReach = ReadReachAsync,
+            LetObsPcIn = LetOthersInAsync,
+            ObsPcAskedUtc = ObsPcAskedUtc,
             Online = ct => NetCheck.AskAsync(NetHttp, ct),
             MeasureUpload = ct => UploadCheck.MeasureAsync((bytes, t) => UploadCheck.SendAsync(UploadHttp, bytes, t), ct),
             // Stream reliability phase 4 (3 Dec 2026): said once when the stream goes through a VPN.
@@ -1614,7 +1620,10 @@ public sealed partial class MainForm
                     : $"Level {reading.LoudnessLufs:0} LUFS · peak {reading.PeakDb:0} dB" + (reading.Listeners > 0 ? $" · OBS is listening" : " · OBS isn't listening yet"));
         SetText(_soundLeftOff, StreamMusic.LeftOffWords(SongsThePlayerPlays()) ?? "Every song is marked safe to stream.");
         SetText(_soundAddress, _settings.StreamMixEnabled && _webServer.IsRunning
-            ? "OBS takes it from " + ObsSetupPlan.StreamAudioUrlFor($"http://localhost:{_webServer.Port}") + " (Set up OBS adds it)."
+            // WHY (1 Dec 2026, plans/stream-network-setup-plan.md L14): this
+            // always said localhost, the wrong address to type into OBS on
+            // another PC. It is the address Set up OBS gives OBS (OverlayBase).
+            ? "OBS takes it from " + ObsSetupPlan.StreamAudioUrlFor((OverlayBase(!ObsElsewhere) ?? $"http://localhost:{_webServer.Port}/").TrimEnd('/')) + " (Set up OBS adds it)."
             : string.Empty);
     }
 

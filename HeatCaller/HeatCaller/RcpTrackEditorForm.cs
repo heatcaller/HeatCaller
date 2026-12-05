@@ -114,6 +114,10 @@ public sealed class RcpTrackEditorForm : Form
     private readonly Label _lblRoomFit = new();
     private readonly Label _lblRoomUnits = new();
 
+    // The photo's Hide (Show while it is hidden) and Remove - see RefreshPhotoButtons.
+    private readonly Button _btnHidePhoto = new() { Text = "Hide" };
+    private readonly Button _btnRemovePhoto = new() { Text = "Remove" };
+
     // --- Start from one of RCP's own layouts (8 Oct 2026) ---
     private readonly ComboBox _cmbStock = new();
 
@@ -351,6 +355,7 @@ public sealed class RcpTrackEditorForm : Form
         HighlightRadius();
         HighlightLanes();
         HighlightPace();
+        RefreshPhotoButtons();
         RefreshReadouts();
         SetTool(RcpTool.Floor);
 
@@ -1527,11 +1532,8 @@ public sealed class RcpTrackEditorForm : Form
         var btnTrace = new Button { Text = "Choose photo..." };
         btnTrace.Click += (_, _) => ChooseBackdrop();
 
-        var btnHide = new Button { Text = "Hide" };
-        btnHide.Click += (_, _) => { _canvas.ToggleBackdrop(); _canvas.Focus(); };
-
-        var btnDropPhoto = new Button { Text = "Remove" };
-        btnDropPhoto.Click += (_, _) => { _canvas.ClearBackdrop(); _canvas.Focus(); };
+        _btnHidePhoto.Click += (_, _) => { _canvas.ToggleBackdrop(); _canvas.Focus(); };
+        _btnRemovePhoto.Click += (_, _) => { _canvas.ClearBackdrop(); _canvas.Focus(); };
 
         // As tall as it always was, at the text size in use - it draws its
         // track and handle in the middle of that.
@@ -1848,7 +1850,7 @@ public sealed class RcpTrackEditorForm : Form
             new[] { roomCard },
             new[] { lapCard },
             new[] { railCard, buildCard },
-            new Control[] { btnTrace, btnHide, btnDropPhoto, lblSeeThrough, _barBackdrop, lblTraceHint });
+            new Control[] { btnTrace, _btnHidePhoto, _btnRemovePhoto, lblSeeThrough, _barBackdrop, lblTraceHint });
     }
 
     /// <summary>
@@ -2617,7 +2619,32 @@ public sealed class RcpTrackEditorForm : Form
         HighlightTileSize();
         HighlightRoomUnits();
         HighlightLanes();
+        RefreshPhotoButtons();
     }
+
+    /// <summary>
+    /// The photo's buttons as the plan has it: Hide says Show while the
+    /// photo is hidden, and both are grayed out with no photo.
+    ///
+    /// WHY (5 Dec 2026, bug hunt 33, Asher): Hide said Hide whatever the
+    /// photo was doing, so once it was hidden nothing on screen said how to
+    /// bring it back; and with no photo both buttons still took an undo step.
+    /// </summary>
+    private void RefreshPhotoButtons()
+    {
+        var text = PhotoHideCaption(Result.BackdropHidden);
+
+        if (_btnHidePhoto.Text != text)
+        {
+            _btnHidePhoto.Text = text;
+        }
+
+        _btnHidePhoto.Enabled = _canvas.HasBackdrop;
+        _btnRemovePhoto.Enabled = _canvas.HasBackdrop;
+    }
+
+    /// <summary>What the photo's hide button says: Show while the photo is hidden.</summary>
+    internal static string PhotoHideCaption(bool hidden) => hidden ? "Show" : "Hide";
 
     private void RefreshReadouts()
     {

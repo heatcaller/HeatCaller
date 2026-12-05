@@ -19,7 +19,8 @@ public partial class MainForm
         _standbyMirror.Logged += OnClientRawMessage;
 
         page.StandbyMirror = _standbyMirror;
-        page.StandbyServeAddress = () => _webServer.IsRunning && WebServerService.GetLocalIPv4() is { } ip
+        // 1 Dec 2026 (L7): never an address a standby PC can't reach (a server for this laptop only).
+        page.StandbyServeAddress = () => _webServer.ReachableByOthers && WebServerService.GetLocalIPv4() is { } ip
             ? $"{ip}:{_webServer.Port}"
             : null;
         page.StandbyLastServed = () => (_webServer.StandbyLastServedUtc, _webServer.StandbyLastServedTo);

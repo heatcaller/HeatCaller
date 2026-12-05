@@ -983,6 +983,17 @@ public sealed partial class CheckInControl : UserControl
             return;
         }
 
+        // 1 Dec 2026 (plans/stream-network-setup-plan.md L7): a server for
+        // this laptop only has an address no phone can open.
+        if (_web.ThisLaptopOnly)
+        {
+            AppDialog.Show(this,
+                "The web server is running for this laptop only, so phones can't open the check-in page yet. "
+                + "Press Set up phone pages on the Local Screens page and allow Windows' prompt.",
+                "Phones can't reach the server yet", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
         // Shown non-modally, so it can sit open on a second screen at the
         // door while the race carries on behind it.
         var poster = new JoinPosterForm(
