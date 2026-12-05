@@ -247,6 +247,13 @@ public sealed class RcpTrackCanvas : Control
     private Point _clipboardFrom;
 
     /// <summary>
+    /// Whether what is on the clipboard was cut rather than copied: a cut
+    /// left nothing behind where it came from, so a paste there eats none
+    /// of it (see PasteAt).
+    /// </summary>
+    private bool _clipboardCut;
+
+    /// <summary>
     /// Whether Space is held: the left button then moves the view, whatever
     /// tool is in hand - the way drawing programs do it (Track Designer
     /// overhaul, Phase 2). The middle button and Shift + right button still do.
@@ -1278,6 +1285,15 @@ public sealed class RcpTrackCanvas : Control
 
     public void ClearBackdrop()
     {
+        // WHY (5 Dec 2026, bug hunt 33, Asher): with no photo there is
+        // nothing to take off. It used to take an undo step anyway, which
+        // changed nothing and threw away what Redo could bring back.
+        if (!HasBackdrop)
+        {
+            StatusChanged?.Invoke(NoPhoto);
+            return;
+        }
+
         Remember();
 
         _design.BackdropPath = string.Empty;
@@ -1295,11 +1311,28 @@ public sealed class RcpTrackCanvas : Control
         // newest snapshot was the one taken before the last stroke. Ctrl+Z
         // after Hide then showed the photo again and also took back the
         // rail just laid.
+        //
+        // WHY (5 Dec 2026, bug hunt 33, Asher): only with a photo to hide.
+        // With none it took an undo step that changed nothing on screen,
+        // threw away Redo, and marked the plan as changed, so Cancel asked
+        // about losing changes nobody had made.
+        if (!HasBackdrop)
+        {
+            StatusChanged?.Invoke(NoPhoto);
+            return;
+        }
+
         Remember();
 
         _design.BackdropHidden = !_design.BackdropHidden;
         RaiseChanged();
     }
+
+    /// <summary>Whether the plan has a photo to trace - shown or not, and even one that couldn't be opened this time.</summary>
+    public bool HasBackdrop => !string.IsNullOrWhiteSpace(_design.BackdropPath) || _backdrop is not null;
+
+    /// <summary>What Hide and Remove say with no photo under the plan.</summary>
+    private const string NoPhoto = "There's no photo under the plan. Choose photo puts one there.";
 
     /// <summary>
     /// Why the plan's traced photo isn't shown, when it isn't - or null. Kept
@@ -2545,19 +2578,35 @@ public sealed class RcpTrackCanvas : Control
     /// </summary>
     public void WallThePerimeter()
     {
+        // WHY (5 Dec 2026, bug hunt 33, Asher): tried on a copy first, so a
+        // floor already railed all round takes no undo step. It used to take
+        // one that changed nothing, and that threw away everything Redo
+        // could have brought back.
+        var (railTiles, corners) = RcpPieces.RailTheEdge(_design.Clone());
+
+        if (railTiles == 0 && corners == 0)
+        {
+            StatusChanged?.Invoke("The floor already has rails all round.");
+            return;
+        }
+
         Remember();
+        (railTiles, corners) = RcpPieces.RailTheEdge(_design);
 
-        var added = RcpPlan.WallThePerimeter(_design);
-        var rounded = RcpPieces.RoundOutsideCorners(_design);
-
-        StatusChanged?.Invoke(added == 0 && rounded == 0
-            ? "The floor already has rails all round."
-            : rounded == 0
-                ? $"{Plural.Of(added, "rail tile")} round the edge of the floor."
-                : $"{Plural.Of(Math.Max(0, added - rounded * 2), "rail tile")} round the edge of the floor, and {Plural.Of(rounded, "outer curve tile")} at its corners.");
+        StatusChanged?.Invoke(RailTheEdgeSays(railTiles, corners));
 
         RaiseChanged();
     }
+
+    /// <summary>What the status line says after Rail the edge - see RcpPieces.RailTheEdge.</summary>
+    internal static string RailTheEdgeSays(int railTiles, int corners) =>
+        railTiles == 0 && corners == 0
+            ? "The floor already has rails all round."
+            : corners == 0
+                ? $"{Plural.Of(railTiles, "rail tile")} round the edge of the floor."
+                : railTiles == 0
+                    ? $"{Plural.Of(corners, "outer curve tile")} at the corners of the floor."
+                    : $"{Plural.Of(railTiles, "rail tile")} round the edge of the floor, and {Plural.Of(corners, "outer curve tile")} at its corners.";
 
     private void AddRoutePoint(Point pixel)
     {
@@ -2957,6 +3006,7 @@ public sealed class RcpTrackCanvas : Control
 
         _clipboardFrom = _selection.Bounds().Location;
         _clipboard = _selection.Copy();
+        _clipboardCut = false;
 
         SelectionChanged?.Invoke();
         StatusChanged?.Invoke($"Copied. Ctrl+V puts it down where the pointer is. {_selection.Describe()}");
@@ -2978,6 +3028,7 @@ public sealed class RcpTrackCanvas : Control
 
         _clipboardFrom = _selection.Bounds().Location;
         _clipboard = _selection.Copy();
+        _clipboardCut = true;
 
         // PART OF THE RACING LINE STAYS PUT (22 Oct 2026, known issues):
         // a paste only lays route points on a plan with no line, so cutting
@@ -2997,9 +3048,9 @@ public sealed class RcpTrackCanvas : Control
     }
 
     /// <summary>
-    /// Puts a copy down. Where the pointer is, if it is over the board -
-    /// otherwise one tile along from where it was copied, which is what
-    /// makes a paste visible rather than exactly on top of the original.
+    /// Puts a copy down. Where the pointer is, if it is over the board and
+    /// not still over what was copied - otherwise beside where it was
+    /// copied from, so it is visible rather than on top of the original.
     /// </summary>
     public void PasteClipboard()
     {
@@ -3018,15 +3069,12 @@ public sealed class RcpTrackCanvas : Control
             return;
         }
 
-        // Where the pointer is - or, with the pointer off the board, clear
-        // of where it was copied from. One tile along was not enough: the
-        // paste settles what it lands on, so it ate the original (see
-        // Beside). The clipboard is normalised to (0,0), so its own bounds
+        // Where the pointer is - or clear of where it was copied from (see
+        // PasteAt). The clipboard is normalised to (0,0), so its own bounds
         // are its size.
-        var at = _hoverCell
-                 ?? Beside(new Rectangle(
-                     _clipboardFrom,
-                     RcpSelection.Everything(_clipboard).Bounds().Size));
+        var size = RcpSelection.Everything(_clipboard).Bounds().Size;
+        var at = PasteAt(_hoverCell, _clipboardFrom, size, _clipboardCut);
+        var besideInstead = _hoverCell is { } pointer && at != pointer;
 
         FlushPendingSettle();
         Remember();
@@ -3040,6 +3088,42 @@ public sealed class RcpTrackCanvas : Control
 
         AnnounceSelection();
         RaiseChanged();
+
+        if (besideInstead)
+        {
+            StatusChanged?.Invoke($"Put down beside what you copied, so it isn't pasted over it. Drag it where it belongs. {_selection.Describe()}");
+        }
+    }
+
+    /// <summary>
+    /// Where a paste goes: its top-left corner at the cell under the pointer
+    /// - or, with the pointer off the board, or still over the block it was
+    /// copied from, clear of that block (Beside), as Ctrl+D puts a copy.
+    ///
+    /// WHY (5 Dec 2026, bug hunt 33, Asher): a paste settles what it lands
+    /// on (RcpSelection.Settle). Drawing the box round a block leaves the
+    /// pointer inside it, so Ctrl+C then Ctrl+V straight away put the copy's
+    /// top-left piece over one of the original's and took that piece off.
+    /// Dragging the copy away then left a hole in the block that was copied.
+    /// A cut leaves nothing where it came from, so it goes back under the
+    /// pointer as before.
+    /// </summary>
+    internal static Point PasteAt(Point? pointer, Point copiedFrom, Size size, bool wasCut)
+    {
+        var footprint = new Size(Math.Max(1, size.Width), Math.Max(1, size.Height));
+        var original = new Rectangle(copiedFrom, footprint);
+
+        if (pointer is not { } at)
+        {
+            return Beside(original);
+        }
+
+        if (!wasCut && new Rectangle(at, footprint).IntersectsWith(original))
+        {
+            return Beside(original);
+        }
+
+        return at;
     }
 
     /// <summary>A second copy, one tile down and across, picked up ready to be dragged where it belongs.</summary>

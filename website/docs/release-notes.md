@@ -4,6 +4,11 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Not released yet
 
+- **Bug hunt 33: the Track Designer (5 December).** Fixes for five things a read of the Track Designer found.
+  - **Copy and paste leaves the original alone.** <kbd>Ctrl</kbd>+<kbd>V</kbd> straight after <kbd>Ctrl</kbd>+<kbd>C</kbd>, with the pointer still over the block you copied, put the copy on top of it and took one of its tiles off, so dragging the copy away left a hole. A paste over what you copied now goes beside it, as <kbd>Ctrl</kbd>+<kbd>D</kbd> does. Anywhere else it still goes where the pointer is.
+  - **Rail the edge leaves your corners alone.** It turned every square outside corner into an outer curve tile, including one you'd squared with the **Corners** tool or railed by hand. Now it rounds only the corners it rails itself, and the status line counts rail tiles, not rails.
+  - **Redo keeps working.** **Rail the edge** on a floor already railed all round, and **Hide** or **Remove** with no photo, emptied Redo though they changed nothing. Now they leave it alone, and **Hide** and **Remove** are grayed out until there's a photo.
+  - **Hide says Show.** While the traced photo is hidden, its button says **Show**.
 - **A soundscape leaves your colors alone (5 December).** Applying a soundscape on **Sounds → Soundscapes** used to put the app in that soundscape's look too (**Classic** in **Synthwave**, **Pit Lane** in hazard yellow) and ask to restart. Sound and colors are now separate: a soundscape changes only how HeatCaller sounds, and the look is chosen on the **Themes** page alone. Whatever look you have now stays, including one a soundscape put on before. Update HeatCaller on the race PC.
 - **An OBS PC is let in by itself (1 December).** OBS on a second PC loads HeatCaller's graphics and stream sound from the laptop, so Windows on the laptop has to let it in, the same as phones. Nothing checked that: the lights stayed green while OBS showed the camera with no graphics or sound.
   - **Go live**, **Fix both** / **Fix all**, **Set up OBS** and **Test the stream** now check first. If Windows is missing something, they say so, Windows asks once for administrator, and the run carries on. Only the missing part is made.

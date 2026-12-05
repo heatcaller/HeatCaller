@@ -753,11 +753,13 @@ public static class RcpPlan
     /// Walling the perimeter by hand is forty clicks of the least
     /// interesting part of a layout, so this does it: every edge of the
     /// tiled floor that has nothing beyond it gets a rail, and anything
-    /// already placed is left alone.
+    /// already placed is left alone. Each rail it puts down goes in
+    /// <paramref name="added"/> too, when given - so Rail the edge rounds
+    /// only corners it railed itself (RcpPieces.RailTheEdge).
     /// </summary>
-    public static int WallThePerimeter(RcpTrackDesign design)
+    public static int WallThePerimeter(RcpTrackDesign design, List<RcpWall>? added = null)
     {
-        var added = 0;
+        var count = 0;
 
         // Not under a turn rail (25 Oct 2026): the turn already stands in
         // place of the straight there, and a hand rail under a lane's turn
@@ -784,12 +786,14 @@ public static class RcpPlan
                     continue;
                 }
 
-                design.Walls.Add(new RcpWall { Col = c, Row = r, Vertical = vertical });
-                added++;
+                var rail = new RcpWall { Col = c, Row = r, Vertical = vertical };
+                design.Walls.Add(rail);
+                added?.Add(rail);
+                count++;
             }
         }
 
-        return added;
+        return count;
     }
 
     /// <summary>
