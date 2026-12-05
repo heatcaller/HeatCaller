@@ -238,4 +238,32 @@ internal static class YouTubeWords
         "broadcastNotFound" or "liveBroadcastNotFound" => BroadcastGone,
         _ => SomethingElse,
     };
+
+    // ---- YouTube's terms, beside Sign in with YouTube ----
+
+    // WHY (5 Dec 2026, Asher, Google verification of the YouTube sign-in):
+    // YouTube's developer policies (III.A.1) require an app that uses YouTube
+    // API Services to show a link to YouTube's Terms of Service, and to say
+    // what it does with the account. The Stream page showed neither, so
+    // Google's review, or YouTube's own audit later, would refuse it. The
+    // line sits under the sign-in buttons, links YouTube's terms and the
+    // YouTube part of heatcaller.com/privacy.
+
+    internal const string TermsLine =
+        "Signing in means you agree to YouTube's Terms of Service. See what HeatCaller does with your YouTube account.";
+
+    internal const string TermsLinkWords = "YouTube's Terms of Service";
+
+    internal const string PrivacyLinkWords = "what HeatCaller does with your YouTube account";
+
+    internal const string YouTubeTermsUrl = "https://www.youtube.com/t/terms";
+
+    internal const string PrivacyUrl = AppSupport.DocsUrl + "/privacy#youtube";
+
+    /// <summary>Where each link sits in <see cref="TermsLine"/>, and where it goes.</summary>
+    internal static IReadOnlyList<(int Start, int Length, string Url)> TermsLinks =>
+    [
+        (TermsLine.IndexOf(TermsLinkWords, StringComparison.Ordinal), TermsLinkWords.Length, YouTubeTermsUrl),
+        (TermsLine.IndexOf(PrivacyLinkWords, StringComparison.Ordinal), PrivacyLinkWords.Length, PrivacyUrl),
+    ];
 }
