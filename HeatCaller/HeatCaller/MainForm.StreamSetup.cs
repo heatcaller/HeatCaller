@@ -385,6 +385,37 @@ public sealed partial class MainForm
 
     private static Label StreamLine(string text) => new() { Text = text, AutoSize = true, UseMnemonic = false };
 
+    /// <summary>The line under the sign-in buttons that links YouTube's terms and HeatCaller's YouTube privacy wording.</summary>
+    private static LinkLabel YouTubeTermsLink()
+    {
+        var link = new LinkLabel
+        {
+            Text = YouTubeWords.TermsLine,
+            AutoSize = true,
+            UseMnemonic = false,
+            LinkColor = AppTheme.Accent,
+            ActiveLinkColor = AppTheme.Accent,
+            VisitedLinkColor = AppTheme.Accent,
+        };
+
+        link.Links.Clear();
+
+        foreach (var (start, length, url) in YouTubeWords.TermsLinks)
+        {
+            link.Links.Add(start, length, url);
+        }
+
+        link.LinkClicked += (_, e) =>
+        {
+            if (e.Link?.LinkData is string url)
+            {
+                AppSupport.Open(url);
+            }
+        };
+
+        return link;
+    }
+
     private static Label StreamHint(string text) => new()
     {
         Text = text,
@@ -563,6 +594,11 @@ public sealed partial class MainForm
         AppTheme.StyleButton(_btnSignInAgain, AppTheme.ButtonKind.Secondary);
         _btnSignInAgain.Click += (_, _) => OpenSignInAgain();
         card.Add(new ButtonBar().With(_btnSignIn, _btnSignInAgain, _btnSwitchChannel, _btnSignOut, _btnSchedule));
+
+        // WHY (5 Dec 2026, Asher, Google verification): YouTube requires a
+        // link to its Terms of Service where the app signs in to YouTube, and
+        // the page had none. See YouTubeWords.TermsLine.
+        card.Add(YouTubeTermsLink());
 
 
         // WHY (1 Dec 2026, Asher): Show what viewers see was here - a small
