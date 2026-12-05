@@ -78,13 +78,6 @@ public sealed class ThemesControl : UserControl
     public event Action? ThemeApplied;
 
     /// <summary>
-    /// Raised when the club applies a soundscape here - not for an undo - so
-    /// the host can put the app in the soundscape's look (16 Oct 2026). See
-    /// Theme.LookKey.
-    /// </summary>
-    public event Action<Theme>? SoundscapeApplied;
-
-    /// <summary>
     /// Raised after a soundscape is edited or deleted here (or either is
     /// undone), so the host can bring what reads the applied soundscape -
     /// the Music page's Theme music - back in step. Applying raises
@@ -232,8 +225,8 @@ public sealed class ThemesControl : UserControl
         {
             Text = "A soundscape is the whole sound of race day: a sound for every moment, with an announcer's lines and delivery to match. " +
                    "Preview one to hear a pretend race, Apply it to use it, or Customize to mix packs and rewrite lines. " +
-                   "Applying swaps in its lines, voice tuning and look (and a custom one's saved voice); " +
-                   "your API key, speech engine and this PC's volumes stay. Change the look back on the Themes page.",
+                   "Applying swaps in its lines and voice tuning (and a custom one's saved voice); " +
+                   "your API key, speech engine, this PC's volumes and the app's colors stay. Colors are on the Themes page.",
             AutoSize = true,
             ForeColor = AppTheme.TextMuted,
         };
@@ -866,7 +859,7 @@ public sealed class ThemesControl : UserControl
 
         var notAffected = "Not affected: your ElevenLabs API key"
             + (hasVoice ? string.Empty : ", voice and model")
-            + ", the voice and sound volumes, the output format"
+            + ", the voice and sound volumes, the output format, the app's colors"
             + (hasLanguage ? string.Empty : ", the language")
             + ", and which voice speaks - ElevenLabs, the HeatCaller voice or the Kokoro voice."
             + (onHeatCaller
@@ -890,23 +883,11 @@ public sealed class ThemesControl : UserControl
               + "were before, with this soundscape's announcements and sounds.\n\n"
             : string.Empty;
 
-        // The look it puts on (17 Oct 2026) - since 16 Oct applying changes
-        // the app's colours too (MainForm.PutOnSoundscapeLook), and this
-        // question used to leave that out. Not said when the app already
-        // wears it, which is when nothing changes.
-        var look = Looks.Find(Theme.LookFor(theme));
-        var looksChange = look is not null
-            && (_settings is null || !string.Equals(Looks.ForApp(_settings).Key, look.Key, StringComparison.OrdinalIgnoreCase));
-        var lookNote = looksChange
-            ? $"It also changes the app's look to \"{look!.Name}\" - the app asks to restart to put it on. You can change the look back on the Themes page.\n\n"
-            : string.Empty;
-
         var confirm = AppDialog.Show(this,
             $"Apply \"{theme.Name}\"? This replaces {replaces}.\n\n"
             + leavesLapTimesOnly
             + (switches.Length > 0 ? $"{switches}.\n\n" : string.Empty)
             + (background.Length > 0 ? $"{background}\n\n" : string.Empty)
-            + lookNote
             + notAffected,
             "Apply soundscape", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
@@ -935,14 +916,11 @@ public sealed class ThemesControl : UserControl
         RefreshCards();
         _lblStatus.Text = $"Applied \"{theme.Name}\".";
 
-        // THE LOOK QUESTION FIRST (16 Oct 2026). Answering it Yes restarts
-        // the app, and ThemeApplied rebuilds the Voice and Sounds pages and
-        // restarts the music and the crowd - seconds of work the restart
-        // throws straight away, all done while the club sat waiting for the
-        // question to appear. Everything is already applied and saved
-        // above, so the restart comes up with it; on No the rebuild runs as
-        // it always did.
-        SoundscapeApplied?.Invoke(theme);
+        // WHY (5 Dec 2026, Asher, from a beta club): applying a soundscape
+        // no longer changes the app's colors. From 16 Oct it also put the
+        // app in the soundscape's look and asked to restart, so a club that
+        // only wanted Pit Lane's sounds lost the colors it had picked on
+        // Themes. The look is chosen on Themes alone now.
         ThemeApplied?.Invoke();
     }
 

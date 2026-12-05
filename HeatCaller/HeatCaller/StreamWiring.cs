@@ -1600,6 +1600,22 @@ internal static class StreamWiring
         /// <summary>OBS's byte count grew while streaming.</summary>
         public bool ObsBytesGrowing { get; init; }
         public bool? OverlayAnswered { get; init; }
+
+        /// <summary>
+        /// OBS is on another PC: the graphics line passes only once that PC
+        /// has loaded them (<see cref="ObsPcLoaded"/>). WHY (1 Dec 2026,
+        /// plans/stream-network-setup-plan.md L10): the page was asked from
+        /// this laptop, which no firewall stops, so the test passed while
+        /// the OBS PC was kept out.
+        /// </summary>
+        public bool ObsPcElsewhere { get; init; }
+
+        /// <summary>The OBS PC has asked for the laptop's pages during the test (true), hasn't in 30 s (false), or not yet (null).</summary>
+        public bool? ObsPcLoaded { get; init; }
+
+        /// <summary>Why the OBS PC is kept out, when HeatCaller knows (NetworkReach.Words); empty when it doesn't.</summary>
+        public string ObsPcKeptOutWords { get; init; } = string.Empty;
+
         /// <summary>Null when the stream sound is off (nothing to check).</summary>
         public bool? SoundAnswered { get; init; }
         /// <summary>The director ticked "YouTube Studio shows the picture".</summary>
@@ -1670,6 +1686,13 @@ internal static class StreamWiring
                     : new(TestCheck.ObsSending, null, "OBS is streaming; checking it's sending..."),
             f.OverlayAnswered switch
             {
+                true when f.ObsPcElsewhere => f.ObsPcLoaded switch
+                {
+                    true => new(TestCheck.OverlayAnswering, true, "The graphics page answers, and the OBS PC is loading it."),
+                    false => new(TestCheck.OverlayAnswering, false, "The graphics page answers here, but the OBS PC hasn't loaded it. "
+                        + (f.ObsPcKeptOutWords.Length > 0 ? f.ObsPcKeptOutWords : "Check both PCs are on the same network, and that OBS is on HeatCaller's scenes.")),
+                    _ => new(TestCheck.OverlayAnswering, null, "Checking the OBS PC loads the graphics..."),
+                },
                 true => new(TestCheck.OverlayAnswering, true, "The graphics page answers."),
                 false => new(TestCheck.OverlayAnswering, false, "The graphics page didn't answer. Start the phone pages server on Local Screens."),
                 _ => new(TestCheck.OverlayAnswering, null, "Checking the graphics page..."),

@@ -278,6 +278,39 @@ If OBS isn't open, the **Camera and OBS** row says "OBS isn't open on this lapto
 
 Both PCs must be on the same network. Guest Wi-Fi often keeps devices apart: an Ethernet cable or a small travel router fixes that. If Windows treats the Wi-Fi as Public, it blocks the other PC; change it to Private in Windows **Settings → Network**.
 
+OBS on the other PC loads HeatCaller's graphics and stream sound from this laptop, so Windows on this laptop has to let that PC in: the same one-off changes phones need (see [Set up phone pages](../screens/phone-and-web.md#set-up-phone-pages)). You don't have to remember them. **Go live**, **Fix both** or **Fix all**, **Set up OBS** and **Test the stream** check first, and if something is missing they say "Windows will ask once to let the OBS PC load HeatCaller's graphics and sound from this laptop. Allow it." Windows then asks for administrator permission once. Allow it and the run carries on. HeatCaller only makes the part that's missing.
+
+If something still keeps the OBS PC out, the **Camera and OBS** row says what, and the **Graphics** row says the same:
+
+| The row says | What to do |
+|---|---|
+| "Windows hasn't given HeatCaller permission ..." or "Windows' firewall has no rule letting the OBS PC in ..." | Press **Let the OBS PC in** and allow the Windows prompt. |
+| "Windows treats the network to the OBS PC as Public ..." | Press **Open network settings**, open the network, and choose **Private**. It opens the Wi-Fi or Ethernet settings, whichever this laptop reaches the OBS PC over (Windows' network status page while HeatCaller can't reach OBS). |
+| "Windows' firewall on this laptop is set to block all incoming connections ..." | In Windows Security, open **Firewall & network protection**, open the network, and untick **Blocks all incoming connections**. HeatCaller leaves it alone, because someone chose it. |
+| "Windows took the change, but it still lets nothing in on port 8080 ..." | The firewall is managed by a policy (a club's or company's IT). Ask them to let the port in for this laptop. |
+| "A Windows firewall rule blocks port 8080 ..." | The rule isn't HeatCaller's, so HeatCaller leaves it alone. Whoever looks after the laptop can remove it. |
+| "The OBS PC hasn't loaded the graphics from this laptop for 30 seconds ..." | Windows on this laptop looks right, but something else is in the way: another firewall, or a Wi-Fi that keeps devices apart. Try a cable between the two PCs. |
+
+HeatCaller can tell the OBS PC has the graphics because that PC asks this laptop for them every second. With OBS on a second PC, **Test the stream** passes its graphics check only once that PC has asked: "The graphics page answers, and the OBS PC is loading it."
+
+#### The OBS PC's own firewall
+
+The OBS PC needs one change too, in the other direction: HeatCaller connects to OBS on that PC's port (4455), so that PC's firewall has to let it in. The OBS PC loading the graphics from this laptop needs nothing there, because Windows lets a PC's own outgoing connections through.
+
+Usually Windows asks on the OBS PC the first time OBS's WebSocket server is turned on. Allow it on private networks, and it's done. If someone pressed **Cancel** instead, Windows blocks it without a word, and the **Camera and OBS** row says "Nothing is answering at 192.168.1.40:4455. On the OBS PC, check OBS is open with Tools > WebSocket Server Settings > Enable WebSocket server ticked. If it is, that PC's firewall is keeping HeatCaller out ...".
+
+HeatCaller can't change another PC, so it hands you the fix:
+
+1. Press **Copy the command for the OBS PC**. HeatCaller copies the command and shows it.
+2. On the OBS PC, press **Start**, type `cmd`, and choose **Run as administrator**.
+3. Paste the command (right-click), press <kbd>Enter</kbd>, and allow the Windows prompt.
+
+HeatCaller connects by itself once it's through. The command only lets OBS's port in on private and domain networks, so the OBS PC's network has to be **Private** too. Running it twice is safe. For port 4455 it is:
+
+```text
+netsh advfirewall firewall delete rule name="OBS WebSocket 4455" & netsh advfirewall firewall add rule name="OBS WebSocket 4455" dir=in action=allow protocol=TCP localport=4455 profile=private,domain
+```
+
 ### Set up OBS
 
 Press **Set up OBS**, and say yes to "Set up OBS for HeatCaller? This adds a HeatCaller scene collection; your own scenes stay as they are." The row lists each step as it goes. It adds:

@@ -208,7 +208,7 @@ Then:
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Picks up the whole plan |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Copies it |
 | <kbd>Ctrl</kbd>+<kbd>X</kbd> | Cuts it |
-| <kbd>Ctrl</kbd>+<kbd>V</kbd> | Puts a copy down where the pointer is |
+| <kbd>Ctrl</kbd>+<kbd>V</kbd> | Puts a copy down where the pointer is, or beside what you copied while the pointer is still over it |
 | <kbd>Ctrl</kbd>+<kbd>D</kbd> | Duplicates it, one tile along |
 
 These need the plan to have the focus, like the tool keys. **Turn**, **Flip across**, **Flip down**, **Duplicate** and **Remove** on the toolbar do the same things, and are grayed out while nothing is picked.

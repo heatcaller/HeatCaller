@@ -28,6 +28,7 @@ internal static class StreamRun
         TurnOnVideo,
         Internet,
         StartServer,
+        LetObsPcIn,
         StartObs,
         MeasureUpload,
         SetUpObs,
@@ -118,6 +119,7 @@ internal static class StreamRun
         Id.TurnOnVideo => new(id, "Race video", Who.HeatCaller, StreamChain.LinkId.HeatCaller, null, string.Empty),
         Id.Internet => new(id, "Internet", Who.Internet, StreamChain.LinkId.ObsToYouTube, TimeSpan.FromSeconds(5), "Venue Wi-Fi with a sign-in page answers slowly, or not at all."),
         Id.StartServer => new(id, "Phone pages", Who.HeatCaller, StreamChain.LinkId.HeatCaller, null, "Another program may be using the phone pages server's port."),
+        Id.LetObsPcIn => new(id, "OBS PC access", Who.Person, StreamChain.LinkId.CameraAndObs, null, "Windows is waiting for someone to allow the change."),
         Id.StartObs => new(id, "Start OBS", Who.Obs, StreamChain.LinkId.CameraAndObs, OneClick.ObsWait, WhyObsStarts),
         Id.MeasureUpload => new(id, "Upload speed", Who.Internet, StreamChain.LinkId.ObsToYouTube, null, "The venue's line is slow to take the test data."),
         Id.SetUpObs => new(id, "Set up OBS", Who.Obs, StreamChain.LinkId.CameraAndObs, null, "OBS is loading HeatCaller's scenes; a slow laptop takes longer the first time."),
@@ -185,6 +187,10 @@ internal static class StreamRun
         public bool VideoOn { get; init; }
         public bool SignedIn { get; init; }
         public bool ServerNeeded { get; init; }
+
+        /// <summary>OBS is on another PC and Windows is missing something it needs to reach this laptop (NetworkReach.Missing).</summary>
+        public bool ObsPcNeedsLettingIn { get; init; }
+
         public bool ObsNeedsStarting { get; init; }
         public bool MeasureNeeded { get; init; }
         public bool ObsNeedsSettingUp { get; init; }
@@ -208,6 +214,7 @@ internal static class StreamRun
         Add(!f.VideoOn, Id.TurnOnVideo);
         Add(f.SignedIn, Id.Internet);
         Add(f.ServerNeeded, Id.StartServer);
+        Add(f.ObsPcNeedsLettingIn, Id.LetObsPcIn);
         Add(f.ObsNeedsStarting, Id.StartObs);
 
         // OBS streaming or recording is left alone: no measure, no set up, no camera (one-click G4a).

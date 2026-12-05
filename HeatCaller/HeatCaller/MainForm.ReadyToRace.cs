@@ -34,7 +34,7 @@ public partial class MainForm
         return new ReadyFacts(
             _race.IsDemoMode ? null : LineDecoderConnected(),
             heard,
-            _webServer.IsRunning || _settings.WebServerAutoStart ? _webServer.IsRunning : null,
+            _webServer.IsRunning || _settings.WebServerAutoStart ? _webServer.ReachableByOthers : null,
             _relayPublisher.Status is { Enabled: true, Configured: true } status ? status.Online : null,
             _announcer.DescribeVoiceBlocker(),
             built,
@@ -43,7 +43,8 @@ public partial class MainForm
             program?.PapersNotInOrderTonight(),
             _settings.LastAutoBackupUtc,
             StreamProblemForReady(),
-            StreamTestedUtc);
+            StreamTestedUtc,
+            _webServer.IsRunning && _webServer.ThisLaptopOnly);
     }
 
     /// <summary>Tonight's Ready to race list, with the club's own lines and tonight's hand ticks.</summary>

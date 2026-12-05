@@ -364,12 +364,14 @@ public sealed partial class WebServerControl : UserControl
     {
         var running = _server.IsRunning;
 
-        _tiles[0].Set(running ? "Running" : "Stopped", TileCaptions[0]);
-        _tiles[0].Value.ForeColor = running ? AppTheme.Success : AppTheme.TextMuted;
+        // 1 Dec 2026 (L7): a server for this laptop only isn't "Running" for the phones the tiles are about.
+        var thisLaptopOnly = running && _server.ThisLaptopOnly;
+        _tiles[0].Set(thisLaptopOnly ? "This laptop only" : running ? "Running" : "Stopped", TileCaptions[0]);
+        _tiles[0].Value.ForeColor = thisLaptopOnly ? AppTheme.Warning : running ? AppTheme.Success : AppTheme.TextMuted;
 
         // The address without its scheme or the slash after it: what a
         // volunteer reads out to somebody typing it into a phone.
-        var address = running ? _server.LocalUrl().Replace("http://", string.Empty).TrimEnd('/') : "-";
+        var address = running && !thisLaptopOnly ? _server.LocalUrl().Replace("http://", string.Empty).TrimEnd('/') : "-";
         _tiles[1].Set(address, TileCaptions[1]);
 
         // WHY (23 Nov 2026, bug hunt 24): the tile used to read "Set" for any
@@ -470,7 +472,7 @@ public sealed partial class WebServerControl : UserControl
         };
 
         _btnStart.Text = "Start Server";
-        _btnStart.Click += (_, _) => StartServer(silent: false);
+        _btnStart.Click += (_, _) => StartServer(silent: false, offerSetUp: true);
 
         _btnStop.Text = "Stop Server";
         _btnStop.Click += (_, _) =>
@@ -725,19 +727,28 @@ public sealed partial class WebServerControl : UserControl
     /// volunteer pasting two netsh commands into an admin Command Prompt on a
     /// race night. See NetworkSetup.
     /// </summary>
-    private async void BtnSetUpPhonePages_Click(object? sender, EventArgs e)
+    private void BtnSetUpPhonePages_Click(object? sender, EventArgs e) => SetUpPhonePages(askFirst: true);
+
+    /// <param name="askFirst">False straight after Start Server's own question, which already asked.</param>
+    private async void SetUpPhonePages(bool askFirst)
     {
         if (_settingUpPhonePages)
         {
             return;
         }
 
-        var port = (int)_numPort.Value;
+        // The port the server is on while it runs (the box can't change then).
+        var port = _server.IsRunning ? _server.Port : (int)_numPort.Value;
 
-        var answer = AppDialog.Show(this,
-            "Windows needs two one-off changes before phones on this Wi-Fi can open HeatCaller's "
-            + $"pages: permission for the app to accept connections on port {port}, and a firewall "
-            + "rule to let them through.\r\n\r\n"
+        // WHY (1 Dec 2026, Asher: "is this needed to stream from a second pc
+        // or only the local screens"): it said phones only, but an OBS on a
+        // second PC loads its graphics from this laptop the same way, so a
+        // club streaming from one skipped it and got the camera with no
+        // graphics. It now names both.
+        var answer = !askFirst ? DialogResult.OK : AppDialog.Show(this,
+            "Windows needs two one-off changes before other devices on this network - phones, and "
+            + "OBS on a second PC - can open HeatCaller's pages: permission for the app to accept "
+            + $"connections on port {port}, and a firewall rule to let them through.\r\n\r\n"
             + "Both need administrator, so Windows will ask you to allow it once. HeatCaller itself "
             + "keeps running as it is - nothing else changes, and this doesn't need doing again "
             + "unless you change the port.\r\n\r\n"
@@ -792,6 +803,17 @@ public sealed partial class WebServerControl : UserControl
         {
             SessionLog.Write($"[web] Phone pages setup, port {port}: {result.Message}");
         }
+
+        // 1 Dec 2026: a server running for this laptop only is opened to
+        // phones and other PCs at once, with no restart (OpenToOtherDevices).
+        if (result.Done && _server.ThisLaptopOnly && !_server.OpenToOtherDevices(out var openError))
+        {
+            result = new NetworkSetup.Result(false,
+                $"Windows gave the permission, but the server couldn't open to other devices ({openError}). Stop the server and start it again.",
+                result.Transcript);
+        }
+
+        UpdateUi();
 
         if (!result.Done)
         {
@@ -951,7 +973,27 @@ public sealed partial class WebServerControl : UserControl
     /// <summary>Starts the server from another page - the Stream page's "Start it" (stream setup plan S1.2).</summary>
     internal void StartServerFromElsewhere() => StartServer(silent: false);
 
-    private void StartServer(bool silent)
+    /// <summary>The server's state changed from elsewhere (the Stream page let other devices in): the page shows it.</summary>
+    internal void ServerStateChanged()
+    {
+        if (!IsDisposed)
+        {
+            UpdateUi();
+        }
+    }
+
+    /// <summary>What Start Server asks when Windows let it start for this laptop only.</summary>
+    internal const string StartedThisLaptopOnlyQuestion =
+        "The server started for this laptop only: Windows hasn't given HeatCaller permission to accept connections from "
+        + "phones or other PCs yet. OBS on this laptop works as it is.\r\n\r\nSet up phone pages now? Windows will ask you to allow it once.";
+
+    /// <param name="offerSetUp">
+    /// The Start Server button itself: a server Windows let start for this
+    /// laptop only offers Set up phone pages straight away. Never from the
+    /// Stream page's flows, which let the OBS PC in themselves, nor an
+    /// auto-start (1 Dec 2026).
+    /// </param>
+    private void StartServer(bool silent, bool offerSetUp = false)
     {
         // Normally already saved as the boxes were left (pressing Start
         // moves focus off them), but an auto-start or a keyboard shortcut
@@ -992,6 +1034,17 @@ public sealed partial class WebServerControl : UserControl
         }
 
         UpdateUi();
+
+        // WHY (1 Dec 2026, Asher: "heatcaller should recognize that and fix
+        // it automatically"): no permission used to be a dialog of netsh
+        // commands and no server. It starts for this laptop now, and the
+        // press offers the fix (after the PIN warning, so two boxes never
+        // stand on each other).
+        if (offerSetUp && _server.ThisLaptopOnly
+            && AppDialog.Show(this, StartedThisLaptopOnlyQuestion, "Server started for this laptop only", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+        {
+            SetUpPhonePages(askFirst: false);
+        }
     }
 
     /// <summary>The auto-start tick's caption once the app has turned it on for the club, so it's plain who did.</summary>
@@ -1060,12 +1113,18 @@ public sealed partial class WebServerControl : UserControl
             // they are read as it starts - and a box that silently will not
             // take a keystroke reads as a broken page rather than as a
             // setting that is locked on purpose.
-            _lblStatus.Text = $"Running on port {_server.Port} - stop the server to change the port or PINs";
-            _lblStatus.ForeColor = AppTheme.Success;
+            // WHY (1 Dec 2026, plans/stream-network-setup-plan.md L7): a
+            // server running for this laptop only said Running in green and
+            // showed the phone addresses, which no phone could open.
+            _lblStatus.Text = _server.ThisLaptopOnly
+                ? WebServerService.ThisLaptopOnlyWords
+                : $"Running on port {_server.Port} - stop the server to change the port or PINs";
+            _lblStatus.ForeColor = _server.ThisLaptopOnly ? AppTheme.Warning : AppTheme.Success;
 
-            _txtRemoteUrl.Text = _server.LocalUrl() + "remote";
-            _txtCheckInUrl.Text = _server.LocalUrl() + "checkin";
-            _txtManageUrl.Text = _server.LocalUrl() + "manage";
+            var phones = _server.ThisLaptopOnly ? string.Empty : _server.LocalUrl();
+            _txtRemoteUrl.Text = phones.Length == 0 ? string.Empty : phones + "remote";
+            _txtCheckInUrl.Text = phones.Length == 0 ? string.Empty : phones + "checkin";
+            _txtManageUrl.Text = phones.Length == 0 ? string.Empty : phones + "manage";
             // localhost, not the network address: OBS runs on this PC, and a
             // saved source must not break when the venue's Wi-Fi hands the
             // laptop a different address.

@@ -79,7 +79,7 @@ If a race or practice is running, HeatCaller doesn't restart, since that would e
 
 **Use for the App** is grayed out for the look the app is already using. While a new look is waiting for a restart, clicking **Use for the App** on the look the app is running keeps it, with no restart.
 
-A new install starts on the look picked on the **Look** step of the **Welcome to HeatCaller** wizard, **Daylight** unless you pick another. Applying a soundscape on **Sounds → Soundscapes** can change the app's look too, because each soundscape wears a look (**Classic** wears **Synthwave**). See [What applying a soundscape changes](../announcer/sounds-and-music.md#what-applying-a-soundscape-changes).
+A new install starts on the look picked on the **Look** step of the **Welcome to HeatCaller** wizard, **Daylight** unless you pick another. Applying a soundscape on **Sounds → Soundscapes** doesn't change it: sound and colors are set apart. See [What applying a soundscape changes](../announcer/sounds-and-music.md#what-applying-a-soundscape-changes).
 
 ## Choose the crowd screens' look
 
@@ -218,7 +218,7 @@ On the online pages the logo is drawn between 72 and 180 pixels across, dependin
 
 ## HeatCaller's mark
 
-Everything HeatCaller makes for people to see ends with a small sun and the HEATCALLER wordmark. Your club's name, logo and colors stay in charge: the mark is small, at the edge, in your look's colors (black on paper). On **Synthwave**, the look the **Classic** soundscape wears, the sun is a yellow-to-orange sunset like HeatCaller's logo instead of the look's pink. It's always on; there's no setting for it.
+Everything HeatCaller makes for people to see ends with a small sun and the HEATCALLER wordmark. Your club's name, logo and colors stay in charge: the mark is small, at the edge, in your look's colors (black on paper). On **Synthwave** the sun is a yellow-to-orange sunset like HeatCaller's logo instead of the look's pink. It's always on; there's no setting for it.
 
 - **Big Screen:** a small sun and HEATCALLER in the bottom right of the countdown band, like a TV channel's corner logo.
 - **Highlight videos:** the end card says "Timed and called by" over the sun and HEATCALLER.
