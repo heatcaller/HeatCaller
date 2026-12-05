@@ -225,7 +225,6 @@ The recap can still be speaking when the next heat is staged. If that heat has b
 - **The announcer's delivery.** The tuning on **Voice → Voice**: **Stability:**, **Similarity boost:**, **Style:**, **Speed:**, **Speaker boost** and **Text normalize:**, and **Max spoken announcements per lap:** on **Voice → Race Calls**. The HeatCaller voice's own sound is set on the relay, so most of this tuning only changes your own ElevenLabs voice; the Kokoro voice uses **Speed:**, and every voice uses **Max spoken announcements per lap:**. See [What the Kokoro voice uses](voice.md#what-the-kokoro-voice-uses).
 - **Its imaging**: the jingles, sweepers, bumpers, stingers and music beds on **Sounds → Imaging**. See [Imaging](#imaging).
 - **What plays underneath**: a crowd for **Ambience** and theme music for **Music**. See [Soundscape crowd and music](#soundscape-crowd-and-music).
-- **A look for the app.** Each built-in soundscape goes with one of the looks on the **Themes** page, and applying it puts the app in that look. See [Apply a soundscape](#apply-a-soundscape).
 - **An ElevenLabs voice, model and language**, only for a soundscape of your own that was saved with them. The built-in soundscapes carry none of these.
 
 !!! note
@@ -272,7 +271,7 @@ Built-in soundscapes can't be changed or deleted. A new version of HeatCaller ca
 2. Read the confirmation. It starts: "Apply "*name*"? This replaces your current announcer lines and sound effect settings." (With the HeatCaller voice chosen: "This replaces your sound effect settings.") It then says anything else the soundscape switches (an ElevenLabs voice and model, or a language), what it does underneath (for example "Underneath: the Podium crowd is added to Ambience - ..."), and what it doesn't touch.
 3. Click **Yes**.
 
-If the soundscape wears a different look from the app's (see [What a soundscape holds](#what-a-soundscape-holds)), the confirmation says so too ("It also changes the app's look to ..."). After you apply it, HeatCaller asks whether to restart now to put the look on; answer **No** and it changes at the next start. During a race or practice it doesn't ask, and the look waits for the next start. You can change the look back on the **Themes** page; see [Looks and the club logo](../screens/looks-and-logo.md).
+Applying a soundscape doesn't change the app's colors. The look you picked on the **Themes** page stays; see [Looks and the club logo](../screens/looks-and-logo.md).
 
 If the sound is lap times only (see [Choosing the sound in the setup wizards](#choosing-the-sound-in-the-setup-wizards)), the confirmation says so too: music, ambience and the spoken race intros and recaps come back on as they were before.
 
@@ -285,9 +284,10 @@ The card is marked **LAST APPLIED**, the line above the cards says "Applied "*na
 - **The language.** Kept, unless the soundscape sets one of its own. The built-in soundscapes don't.
 - **What plays underneath.** The soundscape's crowd goes into **Ambience**, and its music becomes what **Theme music** plays. Whether music plays at all stays as you have it. See [Soundscape crowd and music](#soundscape-crowd-and-music).
 - **This PC's setup is left as it is:** the levels on the **Mixer**, the **Output format:**, **Race calls:**, and the **Speak with** choice: which of the three voices speaks, which Kokoro voice, which HeatCaller announcer voice, and the stand-in box.
+- **The app's colors stay as they are.** The look is chosen on the **Themes** page only. See [Looks and the club logo](../screens/looks-and-logo.md).
 - **On the HeatCaller voice, a soundscape's lines aren't applied**, and neither is anything else on **Voice → Race Calls** (the ticks, weights and speeds stay as you have them). Its sounds are. The wording stays the standard announcer lines, because those are the only lines that voice speaks. See [What's fixed while it's chosen](voice.md#whats-fixed-while-its-chosen).
 
-The confirmation spells it out. For a built-in soundscape it ends: "Not affected: your ElevenLabs API key, voice and model, the voice and sound volumes, the output format, the language, and which voice speaks - ElevenLabs, the HeatCaller voice or the Kokoro voice."
+The confirmation spells it out. For a built-in soundscape it ends: "Not affected: your ElevenLabs API key, voice and model, the voice and sound volumes, the output format, the app's colors, the language, and which voice speaks - ElevenLabs, the HeatCaller voice or the Kokoro voice."
 
 With the HeatCaller voice chosen it adds a paragraph, so you know before you press **Yes** rather than after:
 
@@ -381,7 +381,7 @@ Deleting and re-recording can be undone with **Undo** in the sidebar, which puts
 
 Recordings are kept in the `VoiceLines` folder in HeatCaller's data folder, so they're part of backups. See [Where HeatCaller keeps your data](../admin/data-files.md). They're separate from the [saved voice lines](voice.md#saved-voice-lines) the announcer keeps on its own.
 
-The club logo isn't part of a soundscape, and applying one only ever puts on the look that goes with its sounds. Looks and the logo are on the **Themes** page; see [Looks and the club logo](../screens/looks-and-logo.md).
+The club logo and the app's look aren't part of a soundscape, so applying one leaves both as they are. Looks and the logo are on the **Themes** page; see [Looks and the club logo](../screens/looks-and-logo.md).
 
 ## Soundscape crowd and music
 

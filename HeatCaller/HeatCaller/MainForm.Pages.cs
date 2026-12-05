@@ -2620,7 +2620,6 @@ public partial class MainForm
         var themes = new ThemesControl(_themeStore, _voiceStore, _soundStore, _undo, _ambienceStore, _musicStore, _settings) { Dock = DockStyle.Fill, Announcer = _announcer };
         _themesControl = themes;
         themes.ThemeApplied += AfterSoundscapeApplied;
-        themes.SoundscapeApplied += PutOnSoundscapeLook;
 
         // Editing or deleting the applied soundscape changes what Theme music
         // plays (or leaves it none): the player's copy is refreshed here, and

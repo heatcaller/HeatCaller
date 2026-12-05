@@ -4,6 +4,7 @@ HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whol
 
 ## Not released yet
 
+- **A soundscape leaves your colors alone (5 December).** Applying a soundscape on **Sounds → Soundscapes** used to put the app in that soundscape's look too (**Classic** in **Synthwave**, **Pit Lane** in hazard yellow) and ask to restart. Sound and colors are now separate: a soundscape changes only how HeatCaller sounds, and the look is chosen on the **Themes** page alone. Whatever look you have now stays, including one a soundscape put on before. Update HeatCaller on the race PC.
 - **An OBS PC is let in by itself (1 December).** OBS on a second PC loads HeatCaller's graphics and stream sound from the laptop, so Windows on the laptop has to let it in, the same as phones. Nothing checked that: the lights stayed green while OBS showed the camera with no graphics or sound.
   - **Go live**, **Fix both** / **Fix all**, **Set up OBS** and **Test the stream** now check first. If Windows is missing something, they say so, Windows asks once for administrator, and the run carries on. Only the missing part is made.
   - The **Camera and OBS** and **Graphics** rows say what keeps the OBS PC out: no permission, no firewall rule (**Let the OBS PC in**), a Public network (**Open network settings**), someone else's block rule, or the OBS PC not asking for the graphics for 30 seconds. The **Sound** row says why nothing is taking the sound.
