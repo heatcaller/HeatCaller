@@ -2,7 +2,9 @@
 
 HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whole feature lands, *c* for fixes and smaller additions.
 
-## Not released yet
+## 0.66.0
+
+Released 5 Dec 2026. Everything since 0.65.0, newest first.
 
 - **YouTube's terms, for Google's check of Sign in with YouTube (5 December).** Google has to check HeatCaller before any club but ours can sign in with YouTube, and YouTube's rules ask for two things HeatCaller didn't have. On the **Stream** page, a line under **Sign in with YouTube** now links YouTube's Terms of Service and what HeatCaller does with your YouTube account. Revision 5 of the beta terms says that signing in with YouTube means you agree to YouTube's Terms of Service, and Part 2 says what HeatCaller reads and changes on YouTube and how to take that back. HeatCaller asks everyone to accept the new terms the next time it opens. Update HeatCaller on the race PC; nothing changes on the relay.
 - **Bug hunt 33: the Track Designer (5 December).** Fixes for five things a read of the Track Designer found.
