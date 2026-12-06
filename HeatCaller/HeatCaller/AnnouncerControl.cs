@@ -51,6 +51,12 @@ public sealed partial class AnnouncerControl : UserControl
     /// <summary>The race clock, as wide as a race of a hundred minutes or more needs - so it never moves anything as it counts.</summary>
     private readonly SteadyLabel _lblClock = new();
 
+    /// <summary>The time gone, small, beside what is left (NowClock).</summary>
+    private readonly SteadyLabel _lblClockGone = new();
+
+    /// <summary>The clock's two lines as they read now, for tests.</summary>
+    internal NowClockWords ClockNow => new(_lblClock.Text, _lblClockGone.Text);
+
     private readonly DataGridView _gridOrder = new();
     private readonly ListBox _lstTalkingPoints = new();
     private readonly ComboBox _cmbSpotlight = new();
@@ -316,9 +322,16 @@ public sealed partial class AnnouncerControl : UserControl
             .Concat(new[] { "COUNTDOWN", "STAGING", "FINISHED", "IDLE", "WARM-UP" })
             .ToArray();
 
-        // Minutes are not wrapped into hours (RefreshLive), so a practice
+        // What is left of the race, or the time gone when it has no end
+        // (NowClock, 6 Dec 2026): as wide as the longest it can say, so the
+        // strip never hops. Minutes are not wrapped into hours, so a practice
         // left running past a hundred minutes has a third digit.
-        _lblClock.Wordings = new[] { "00:00", "000:00" };
+        _lblClock.Wordings = NowClock.BigWordings;
+        _lblClockGone.Wordings = NowClock.SmallWordings;
+        _lblClockGone.ForeColor = AppTheme.TextMuted;
+        _lblClockGone.UseMnemonic = false;
+        _lblClockGone.Anchor = AnchorStyles.Left;
+        _textSize.Wear(_lblClockGone, () => AppTheme.BodyFont);
 
         // Centred up and down on the line they share, as FieldGrid.Inline
         // has anything that is not a button.
@@ -490,7 +503,7 @@ public sealed partial class AnnouncerControl : UserControl
         var now = new Section();
 
         now.Add(new SplitBar(
-            new ButtonBar().With(_lblState, _lblClock),
+            new ButtonBar().With(_lblState, _lblClock, _lblClockGone),
             new ButtonBar(alignRight: true).With(btnRaceControl)));
         now.Add(_lblOnDeck, gapBelow: 0);
 
@@ -1153,8 +1166,11 @@ public sealed partial class AnnouncerControl : UserControl
             _ => AppTheme.TextMuted,
         };
 
-        var elapsed = _race.ElapsedRaceTime;
-        _lblClock.Text = $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
+        var clock = NowClock.Words(_race.State, _race.IsWarmingUp, _race.WarmUpRemaining, _race.LapLimit, _race.TimeLimit,
+            _race.RaceLeader()?.Laps ?? 0, _race.ElapsedRaceTime,
+            clockEndsIt: _race.State == RaceState.Racing && _race.LapLimit is > 0 && _race.TimeLimit is not null && ClockEndsTheRace());
+        SetText(_lblClock, clock.Big);
+        SetText(_lblClockGone, clock.Small);
 
         var next = _schedule.All.FirstOrDefault(e => !e.IsComplete);
 

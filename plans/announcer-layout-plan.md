@@ -14,7 +14,7 @@ On a 1080p screen that card takes about two thirds of the height before the runn
 
 Top to bottom, as the Option 2 mockup draws it:
 
-1. **The now strip** (as today): the state, the clock, ON DECK, the names-not-checked link, **Race Control**.
+1. **The now strip**: the state, the clock, ON DECK, the names-not-checked link, **Race Control**. The clock says what is LEFT, in big letters, by whichever way the race is set to end: "2:48 left" for a timed race, "Lap 14 of 20" for a race to a lap count, with the time gone beside it, smaller ("02:12 elapsed"). Before the green it says how long the race will be ("5:00 race", "20 laps"); a warm-up counts down its own time; finished, and practice or an open session with no end, show the time gone as before. Laps first, then time, as Race Control's countdown line (`GetCountdownText`). As wide as the longest it can say ("100:00 left", "Lap 999 of 999"), so the strip never hops. Added 6 Dec 2026 at Asher's request, on an announcer's review of the iPad Announcer plan (PR 461 section 9a): "add that all in and make the changes".
 2. **The banner**: one strong band across the page. On the left, the card's heading, its big line and its small line, the big line at about twice the body size so it reads from a step back. On the right, **Say It** and **Not Now** stacked, then a divider, then **Quiet** and **You Take It** stacked, the biggest buttons on the page. The Quiet / handed-over heading (`HandsHeading`) shows in the banner's heading line, as it does on the card now. **Tonight's counts** and **How Did HeatCaller Do Tonight?** show in the banner after the night's last race, where they show on the card now.
    - While the card says **Nothing to hand you right now.** or **The race is yours.**, the banner keeps its height. It must not hop as nudges come and go (the same rule the spotlight follows: `ReserveLines`).
    - Colors come from the theme (`AppTheme`), so it works in every soundscape look. A dark band in the light look, as drawn. Text and buttons on it must keep 4.5:1 contrast.
@@ -62,7 +62,8 @@ Each step builds, passes its tests, and is committed before the next.
 4. **The banner**: the card becomes the band; Quiet and You Take It move into it. F13, F14 and F15 are unchanged.
 5. **The columns**: the two bands of cards (`_topBand`, `_bottomBand`) become two arranged columns with the draggable line, the caption menus, and the settings kept. `LeastHeight` (which AnnouncerForm uses for its least height) still holds for every arrangement.
 6. **Words and docs**: the glossary gets **Co-announcer Settings** and the banner's name; the 2.0 user guide pages that show the card (`website/docs/announcer/voice.md` and the co-announcer pages) say where the rows went; 2.0's own release notes (not `release-notes.md`).
-7. **Lookback**: read the build against this plan and the mockup, fix what it finds, and write it down in section 6.
+7. **The clock says what is left**: the now strip's clock as section 2 says, from a pure rule (`NowClock`) with its tests.
+8. **Lookback**: read the build against this plan and the mockup, fix what it finds, and write it down in section 6.
 
 ## 6. Build log
 

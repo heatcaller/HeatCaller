@@ -777,7 +777,7 @@ The Announcer screen is a window for whoever is on the microphone. It's not anot
 
 The page shows:
 
-- **The race state and clock** at the top: the flag during a race (for example "GREEN FLAG"), or "STAGING", "COUNTDOWN", "FINISHED" or "IDLE".
+- **The race state and clock** at the top: the flag during a race (for example "GREEN FLAG"), or "STAGING", "COUNTDOWN", "FINISHED" or "IDLE". The clock says what's left of the race in big letters: "2:48 left" in a race run to a time, or "Lap 14 of 20", the lap the leader is on, in a race run to a lap count, with the time gone beside it, smaller. In a race with both, it shows whichever will end the race. Before the green it says how long the race will be ("5:00 race" or "20 laps"), and a warm-up counts down its own time. Practice, an open session and a finished race show the time gone.
 - **ON DECK:** the next unfinished line on the race day's **Timetable**.
 - How many of tonight's names nobody has checked by ear yet, for example "4 names not checked yet. Check them now." Click it to hear and mark them (see [Check how names are read](../race-day/drivers-and-classes.md#check-how-names-are-read)). It goes once they're all checked.
 - **The co-announcer banner**: see [below](#the-co-announcer-card).
