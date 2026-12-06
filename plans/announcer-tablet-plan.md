@@ -14,7 +14,7 @@ Measured from Asher's PC on 6 Dec 2026: the relay (one Fly machine in Newark, `e
 - A press from a phone waits on the relay until the PC collects it, every 4 seconds (`RelayPublisher.PollEvery`), and the phone then has to fetch the answer. **Quiet** would take up to 4 seconds or more to reach the speakers. That is far too slow for a kill switch.
 - The relay has no way to carry the earpiece, and race control is kept off it on purpose (`RaceDayService` runs it only on the track's own Wi-Fi).
 
-The Local Screens server (`WebServerService`) is already on the PC and already serves `/remote` and `/manage` to phones on the track's Wi-Fi. A press from an iPad to the PC on the same Wi-Fi takes a few milliseconds. This is an estimate, not a measurement, and step 7 measures it. So the iPad Announcer is a new Local Screens page, `/announcer`, and **it never goes over the relay**.
+The Local Screens server (`WebServerService`) is already on the PC and already serves `/remote` and `/manage` to phones on the track's Wi-Fi. A press from an iPad to the PC on the same Wi-Fi takes a few milliseconds. This is an estimate, not a measurement, and step 8 measures it. So the iPad Announcer is a new Local Screens page, `/announcer`, and **it never goes over the relay**.
 
 ## 2. What the announcer gets
 
@@ -22,7 +22,7 @@ The same screen the PC's Announcer screen becomes in `announcer-layout-plan.md` 
 
 1. **The now strip**: the state (GREEN, COUNTDOWN and the rest, in the flag's color), the clock, the race, ON DECK, a dot that says **On the race PC** (or that it's lost), and **Race Control**, a link to `/remote` (which asks for its own Remote PIN).
 2. **The banner**: the card's heading, big line and small line, the countdown bar to when the card goes stale, then **Say It** and **Not Now**, a divider, and **Quiet** and **You Take It** (or **Talk Again** and **I'm Back**, as they read on the PC). Every button is at least 64 points tall. The banner keeps its height when it says **Nothing to hand you right now.** or **The race is yours.** (the `ReserveLines` rule), so nothing moves under a finger. Without the co-announcer (`BoothOn` false) there is no banner, as on the PC.
-3. **The columns**: **Running order**, **Talking points**, **Spotlight** and **Last race summary**, where the PC's arrangement (`AnnouncerColumns`) puts them. In portrait, the left column's cards come first and then the right column's, in one column.
+3. **The columns**: **Running order**, **Talking points**, **Spotlight** and **Last race summary**. They start where the PC's arrangement (`AnnouncerColumns`) puts them, and the announcer can then arrange them on the iPad (section 3a). In portrait, the left column's cards come first and then the right column's, in one column.
    - **Spotlight** on the iPad is a tap on a driver in the running order. Their story opens under their row, as the mockup draws it. Picking one on the iPad doesn't change the PC's pick, and the PC's pick doesn't change the iPad's.
    - **Correction** is on **Talking points**, as on the PC.
 4. **The ask bar**: the ask box, **Ask**, **Hold to ask**, the status chips (**Mic**, **Earpiece**, hearing) and **HeatCaller talks to the room**. The chips only show the status here. **Co-announcer Settings** opens only on the PC, because those settings are about the PC's own mic and outputs.
@@ -47,6 +47,17 @@ So the screen's content becomes a record built once per tick, and both screens d
 
 **Order of work with the layout build.** The desktop layout (`announcer-layout-plan.md`, being built now on Spectre) moves these same controls around. Step 1 below starts only after that build is merged into `next`, so the two don't fight over `AnnouncerControl.cs`.
 
+## 3a. Arranging the cards on the iPad
+
+Asher, 6 Dec 2026: "it should populate what the pc is showing but then allow the user to cusomize them on ipad".
+
+- **It starts as the PC's.** Until the announcer arranges anything on the iPad, it shows the PC's arrangement and follows it when the PC's changes.
+- **Arrange** in the now strip turns arranging on. Each card then shows big buttons on its caption: **Move to Left Column** / **Move to Right Column**, **Move Up**, **Move Down** and **Hide This Card**, the same words as the PC's right-click menu. **Show Hidden Cards** and **Put the Cards Back** sit beside **Done**. A long press on a caption opens the same buttons for one card. In arranging mode the line between the columns has a handle you can drag.
+- **Once arranged, it is the iPad's own.** The first change copies the PC's arrangement and changes the copy. After that, a change on the PC no longer moves the iPad's cards. **Put the Cards Back** on the iPad goes back to following the PC, not to the built-in default, and says so: "Back to the PC's arrangement."
+- **Kept on the PC**, in two new settings beside the PC's own: the tablet's arrangement (the same short string `AnnouncerColumns.Write` makes, empty for "follow the PC") and its column share. Not in the iPad's storage, because that belongs to the PC's address, and the address changes from venue to venue. One tablet arrangement per PC: a club with two announcer iPads shares it. If that turns out to matter, it can later be kept per device name.
+- **No second copy of the rules.** The iPad sends `arrange` presses (`{press: "arrange", want: "moveto-right", card: "spotlight"}`) and the PC runs them through `AnnouncerColumns` (`MoveTo`, `MoveUp`, `MoveDown`, `Hide`, `Show`, `ClampShare`), saves, and puts the result in the view as `columns`. The page only draws what the view says. A drag of the line sends its share once, when the finger lifts.
+- **Portrait** has one column, so Move to Left / Right Column moves a card into the top or bottom half of the list. The arrangement itself is the same in both directions.
+
 ## 4. How the page talks to the PC
 
 **Reading.** `GET /api/announcer?v=N` answers the view as JSON, with its version number. If nothing changed since `N`, it answers `{"same":true}`. The page asks every 500 ms, which matches the PC's own tick. Once it has drawn the first answer it asks again at once, and right away when the iPad wakes (`visibilitychange`). A full answer is a few kilobytes (estimated: 20 rows, 15 talking points, and 20 spotlights of a few lines each). On the track's Wi-Fi the iPad is about half a second behind the PC at worst. The view carries the clock as the elapsed time and whether it is running. The page counts on from that between answers and corrects itself on each one, so the view doesn't change every second just for the clock. It must not count on its own from the race's start: the PC's clock stops under a red flag (`RaceControlSession.ElapsedRaceTime`).
@@ -60,6 +71,7 @@ So the screen's content becomes a record built once per tick, and both screens d
 | `takeit` | `on` / `off` | `PressYouTakeIt`, the same way. |
 | `room` | `on` / `off` | The **HeatCaller talks to the room** switch. |
 | `correction` | - | `CorrectPickedLine` on the talking point named in `card`. |
+| `arrange` | the move | The iPad's arrangement, through `AnnouncerColumns` (section 3a). |
 | `ask` | text | The ask box's **Ask**. |
 | `holdstart`, `hold`, `holdend` | - | `TalkbackDown` / `TalkbackUpAsync`, with the PC's own mic (below). |
 
@@ -85,14 +97,33 @@ So the screen's content becomes a record built once per tick, and both screens d
 - **Add to Home Screen** opens it full screen, if Safari offers that for an `http` page. The first screen says how.
 - **Touch.** Every target is at least 44 points. Nothing depends on hover. On **Hold to ask**, iOS's long-press menu and text selection are turned off (`touch-action: none`, `-webkit-touch-callout: none`, `user-select: none`).
 - **Keeping the screen on.** Safari's screen wake lock also needs `https`. So the first screen says to set **Auto-Lock** to **Never** in Settings (or to use Guided Access). It also says how long the iPad has been asleep when it wakes.
-- **Text size.** **A−** and **A+** live on the iPad and are kept in its own storage, because an iPad on a stand is read from further away than the PC.
+- **Text size, contrast and look**: see section 6a.
 - **Lost the PC.** If there's no answer for 2 seconds, the dot says **Can't reach the race PC**, the banner gets an orange edge, Say It and Not Now are turned off, and the order and cards gray out with their age (mockup, state 3). Quiet and You Take It stay pressable and say **sending** until an answer comes.
+
+## 6a. Looks like the club's relay pages
+
+Asher, 6 Dec 2026: "should be able to change the theme from the web app and font size like you can on the relay", "with the high contrast mode", and "app needs to be branded like the relay".
+
+**The reading buttons, as on the relay.** The relay pages have one row of buttons (`relay/src/pages.ts`, READABLE OUTDOORS and DRIVER THEMES): **A**, **A+** and **A++** (100%, 115% and 130% text), **Contrast**, and **Look**. The iPad gets the same row with the same words, behind an **Aa** button in the now strip (the screen has no footer to put them in). The row opens as a sheet, and **Done** closes it.
+
+- **A / A+ / A++** scale the whole page, the banner included. At A++ in landscape the columns may not fit side by side. When they don't, they stack, as they do under 1000 points, and Talking points scrolls inside its card. Nothing is ever cut off.
+- **Contrast** works as on the relay. One tap gives high contrast in the look's own dark or light (pure white on black, or black on white, solid borders, accents that pass 4.5:1). Another tap gives the other one, for bright sun, and a third goes back to the look. Until it's tapped, it follows the iPad's own **Increase Contrast** (`prefers-contrast: more`). The banner, the buttons and the lost-PC edge get the high-contrast colors too, and Quiet stays the strongest thing on the screen.
+- **Look** opens a list: the club's look first (the crowd screens' look, which is what `/api/look` serves today), then the 18 built-in looks from `Looks.BuiltIn`, the set the app, the Big Screen and the club's pages are painted with. This is not the relay's **Look** list: that is a separate, smaller set of driver themes (Night, Daylight, Pit Lane, Paddock, Carbon and team colors, `DRIVER_THEMES` in `relay/src/pages.ts`), and copying it would mean keeping a second copy of it in the app. Each one shows a small swatch. Choosing one changes this iPad only, never the club's look or the PC's.
+- **Kept on the PC** with the tablet's arrangement (section 3a), for the same reason: the iPad's storage belongs to the PC's address, which changes between venues. Three more short tablet settings: text size, contrast and look. They are sent in the view, so a restart of the iPad, or a new address, keeps them.
+- **The high-contrast colors are the relay's.** They are copied into the page's CSS. The relay is frozen and is not changed. A test reads `relay/src/pages.ts` from the repo and checks that the `html.hc` colors match, so the two can't drift apart unseen.
+
+**Branded like the relay.**
+
+- **The club at the top**: the club's logo (`/logo.png`, which the Wi-Fi pages already serve) and its name, beside the word **Announcer**, as the relay's `brand` block draws them. With no logo, the name alone.
+- **HeatCaller's mark** (`HeatCallerMark.PageFooterHtml`, the sun and the word, already shared by the Wi-Fi pages and the relay) sits small at the foot of the Arrange and reading sheets and on the PIN screen. It stays off the race screen itself, where every point of height is the announcer's.
+- **The page's colors are the look's**, through the same CSS variables the other Wi-Fi pages get (`CurrentPageLook`): `--bg`, `--surface`, `--text`, `--primary` and the rest. The banner is a deep band in the look's own colors, in place of the mockups' fixed navy. The sunset look gets its sun as on the relay (`HeatCallerMark.IsSunset`).
+- **Type**: the flag state, the clock and the place numbers are in Barlow Condensed, as on the relay's Live page (`flagbar .state`). That needs a font file the PC serves, because the track may have no internet.
+- **On the home screen**: `apple-mobile-web-app-title` is the club's name, the status bar follows the look's light or dark, and the icon is the club's logo, or HeatCaller's sun on the look's color when there is none. That is the relay's rule, drawn by the PC as a 180-pixel PNG (`/announcer/icon.png`).
 
 ## 7. What it can't do in this change, and why
 
 - **The earpiece stays on the PC.** Nudges go to a wired, USB-dongle or Bluetooth earpiece on the PC, as today. Playing the ear clip on the iPad instead (so a Bluetooth earbud paired with the iPad works) is a later step. The page would fetch each ear clip as a short WAV and play it after one tap to unlock sound. That adds roughly a third of a second on top of the Bluetooth delay, which is about 0.2 s and still to be measured. It needs its own test that the room never hears it.
 - **No iPad mic.** That needs `https` with a certificate the iPad trusts, which a club laptop on venue Wi-Fi can't easily have. It's the same reason the wake lock is out.
-- **No arranging the columns from the iPad.** It follows the PC's arrangement. If a tablet needs its own arrangement, it can be added later with the same `AnnouncerColumns` string, kept per device.
 - **Co-announcer Settings** only on the PC.
 - **Nothing in the relay.**
 
@@ -104,11 +135,12 @@ Each step builds, passes its tests and is committed before the next. Step 1 wait
 2. **Publishing the view**: built before the `Visible` check, kept for other threads, spotlights once a second. Tests: the view is current with the window shut, and spotlights are per car with no transponder in them.
 3. **`/api/announcer`** and its JSON (`AnnouncerJson.Write`, pure), with `v` / `same`. Tests in the style of `BugHunt17_WebServerServiceTests`.
 4. **`/api/announcer/press`**: the host callback, `want`, the card check, ids, and the hold timeout. Tests: a retried Quiet stays quiet, a Say It for a card that has gone says nothing, a hold with no beat lets go after 1 s, and an unknown press is refused.
-5. **Announcer PIN**: the Local Screens field, the lockout scope, and the index line. Tests as for the Remote PIN.
-6. **The page** (`WebServerService.Announcer.cs`, `BuildAnnouncerPage`): layouts for landscape and portrait, the lost-PC state, A− / A+, and the first-screen tips. Tests: the words match the PC's, and no transponder appears.
-7. **Try it on an iPad at the track** (Asher): a race with the PC's Announcer window shut. Time a Quiet press against the PC's speakers, pull the Wi-Fi mid-hold, and rotate the iPad.
-8. **Words and docs**: the glossary gets **Announcer PIN** and the page's name, `website/docs/screens/phone-and-web.md` gets a section, and the 2.0 release notes.
-9. **Lookback**: read the build against this plan and the mockups, and write it up in section 10.
+5. **Arranging and reading on the iPad**: the tablet settings (arrangement, share, text size, contrast, look), the `arrange` press, and `columns` in the view. Tests: it follows the PC until the first change, it keeps its own after that, Put the Cards Back follows the PC again, a broken saved string falls back to the PC's arrangement, and an unknown look falls back to the club's.
+6. **Announcer PIN**: the Local Screens field, the lockout scope, and the index line. Tests as for the Remote PIN.
+7. **The page** (`WebServerService.Announcer.cs`, `BuildAnnouncerPage`): layouts for landscape and portrait, Arrange and its buttons, the reading sheet (A, A+, A++, Contrast, Look), the club's brand, the home-screen icon, the lost-PC state, and the first-screen tips. Tests: the words match the PC's and the relay's, no transponder appears, the high-contrast colors match the relay's, and every look in `Looks.BuiltIn` is offered.
+8. **Try it on an iPad at the track** (Asher): a race with the PC's Announcer window shut. Arrange the cards, then restart HeatCaller and check they stay. Time a Quiet press against the PC's speakers, pull the Wi-Fi mid-hold, and rotate the iPad.
+9. **Words and docs**: the glossary gets **Announcer PIN** and the page's name, `website/docs/screens/phone-and-web.md` gets a section, and the 2.0 release notes.
+10. **Lookback**: read the build against this plan and the mockups, and write it up in section 10.
 
 ## 9. Lookback on this plan (6 Dec 2026)
 
@@ -121,11 +153,12 @@ I read the plan back against the code on `next` and the layout plan. What I chan
 - **Fixed on a second read: no card id.** Say It's card check needs something to compare, and `BoothCardView` has no id. `CardKey` is now in section 4.
 - **Fixed on a second read: names.** The callback is `RunCommand`, not `CommandHandler`, and Not Now is `PutBoothCardAway`. Both are checked against `next`.
 - **Fixed: driver notes.** Spotlight lines carry Driver Hub notes, and some drivers are juniors. That is the reason for the PIN, and it is written down so nobody later moves this page onto the relay to save a step.
+- **Settled with Asher (6 Dec, 10:53 PM): reading and branding.** The iPad gets the relay's **A** / **A+** / **A++**, **Contrast** and **Look**, and the relay's branding (section 6a). Two catches I found on the way: the relay's theme list lives in the relay, which is frozen, so the iPad offers the app's own `Looks.BuiltIn` (a different and longer list than the relay's driver themes) and copies only the high-contrast colors, with a test against drift. If Asher wants the exact relay list, that is a copy plus a drift test, like the contrast colors. And A++ on a landscape iPad can't hold two columns, so the columns stack at A++.
 - **Kept, with a risk: spotlight for every car.** Building every car's spotlight once a second is simpler than asking the UI thread for one on demand, but it is more work on every tick. With 20 cars and personal bests cached per race, it should be well under a millisecond. Step 2 measures it, and if it costs more, falls back to building only the cars the iPad has opened.
 - **Risk: two screens, one announcer.** The PC and the iPad can both press. That is fine, because the PC holds the only state and both screens show it. But someone at the PC could press Not Now on a card just as the announcer taps Say It. The card check turns that into "That card had changed", not a wrong line spoken to the room.
-- **Risk: venue Wi-Fi.** Some venues' Wi-Fi keeps devices from seeing each other. The Local Screens page already says when phones can't reach the PC. The fallback is the PC's own hotspot or a travel router, which docs step 8 should say plainly.
-- **Not checked: Safari on `http`.** Whether Add to Home Screen opens an `http` page full screen differs between iOS versions. Step 7 checks it on Asher's iPad. If it doesn't open full screen, the page still works in a Safari tab.
-- **Open question for Asher:** should the iPad be able to arrange its own columns (section 7)? The plan says no for now, to keep one arrangement.
+- **Risk: venue Wi-Fi.** Some venues' Wi-Fi keeps devices from seeing each other. The Local Screens page already says when phones can't reach the PC. The fallback is the PC's own hotspot or a travel router, which docs step 9 should say plainly.
+- **Not checked: Safari on `http`.** Whether Add to Home Screen opens an `http` page full screen differs between iOS versions. Step 8 checks it on Asher's iPad. If it doesn't open full screen, the page still works in a Safari tab.
+- **Settled with Asher (6 Dec, 10:51 PM):** "it should populate what the pc is showing but then allow the user to cusomize them on ipad". Section 3a does that. Where the iPad's arrangement is kept was the catch: the iPad's own storage belongs to the PC's address, which changes from venue to venue, so an arrangement kept there would quietly reset at the next track. It is kept on the PC instead.
 
 ## 10. Build log
 
