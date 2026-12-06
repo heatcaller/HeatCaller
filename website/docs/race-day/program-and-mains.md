@@ -187,9 +187,11 @@ For example: "Before lights out: 2 rentals still out (Sam, Jo) · 14 night email
 With **Close the night with a checklist** ticked on **Race Day → Setup** (on by default), the card's button reads **Close the night** once everything has run. It opens a window listing the same things, one per line, plus any lines of your own:
 
 - Each line the app can check ticks itself when it sees the job done, for example when the last rental is checked back in on **Rentals**. The window stays open beside the rest of the app and checks again every couple of seconds.
-- The button beside a line goes to the screen that sorts it: **Rentals**, **Who's Racing** (for entries still owed), **Club Website** (for results and night emails) or **Setup** (for **Close Day**). **Back Up Now** takes a backup to your usual backup folder straight away.
+- The button beside a line goes to the screen that sorts it: **Rentals**, **Who's Racing** (for entries still owed) or **Club Website** (for results and night emails). **Back Up Now** takes a backup to your usual backup folder straight away.
+- **Close Day** closes the race day right there, with the same question as on **Setup**. Ticking that line does the same: it only ticks once the day is really closed, so the list can't say "All wrapped up - lights out." while the night is still open.
 - If you've dealt with something the app can't see (a rental handed back over the fence, an entry paid to the treasurer), tick it off by hand. It drops off the card too. Hand ticks are kept for tonight's race day only.
 - **Your Own Lines** adds your club's own jobs, one per line, for example "Lock the clubhouse" or "Pack up the timing loop". They're on the list every night, ticked off by hand.
+- **Close** at the foot only shuts the window. It doesn't close the race day.
 
 Checks that don't apply tonight, such as money when the day has no entry fee, aren't listed. With the checklist off, the card just shows the one line, and its button opens **Qualifying Standings** (**Tonight's Standings** on a club night). **Standings** along the foot always opens them too.
 
