@@ -494,6 +494,37 @@ public class AnnouncerLayoutTests
     }
 
     [Fact]
+    public void A_card_hidden_while_the_window_is_off_screen_stays_hidden_when_it_shows()
+    {
+        var (hiddenShown, othersShown) = StaThread.Run(() =>
+        {
+            using var host = new Form { ClientSize = new Size(1400, 1000), ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-5000, 0) };
+            var page = BuiltLikeMainForm(null, null, new AppSettings());
+            page.Dock = DockStyle.Fill;
+            host.Controls.Add(page);
+
+            // Hidden before the window is on screen, where Visible reads false.
+            page.PickOnCardMenu(AnnouncerCard.Spotlight, AnnouncerControl.HideCardCaption);
+            host.Show();
+            Application.DoEvents();
+            var result = (page.CardNow(AnnouncerCard.Spotlight).Visible, page.CardNow(AnnouncerCard.RunningOrder).Visible);
+            host.Hide();
+            return result;
+        }, TimeSpan.FromMinutes(2), () => "the hidden card");
+
+        Assert.False(hiddenShown);
+        Assert.True(othersShown);
+    }
+
+    [Fact]
+    public void No_line_says_above_where_it_now_shows_under_the_ask_bar()
+    {
+        Assert.DoesNotContain("above", ChatRules.PickAMic);
+        Assert.DoesNotContain("above", ChatRules.PickAnEarpiece);
+        Assert.DoesNotContain("above", AnnouncerControl.HearingNeedsAMic);
+    }
+
+    [Fact]
     public void The_earpiece_line_says_why_it_takes_the_output_for_the_speakers()
     {
         var why = EarRules.WhyNotUsable(Speakers.Id, new[] { Speakers, EarDevice }, Speakers.Id);

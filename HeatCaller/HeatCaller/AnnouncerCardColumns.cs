@@ -298,13 +298,12 @@ internal sealed class AnnouncerCardColumns : Panel
     /// <summary>Only the cards in a column show; the hidden ones are off the page.</summary>
     private void ShowArranged()
     {
+        // Set every time, never read back: Visible reads false on a card whose
+        // window is not on screen, so a card being hidden there looked hidden
+        // already and stayed (lookback, 6 Dec 2026).
         foreach (var card in AnnouncerColumns.AllCards)
         {
-            var shown = _arrangement.ColumnOf(card) != CardColumn.Hidden;
-            if (_cards[card].Visible != shown)
-            {
-                _cards[card].Visible = shown;
-            }
+            _cards[card].Visible = _arrangement.ColumnOf(card) != CardColumn.Hidden;
         }
 
         // Tab goes down the left column, then down the right, as the eye

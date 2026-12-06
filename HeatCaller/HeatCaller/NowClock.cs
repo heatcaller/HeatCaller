@@ -37,14 +37,20 @@ internal static class NowClock
     /// <param name="timeLimit">The race's length, if it is run to a time.</param>
     /// <param name="leaderLaps">Laps the real leader has done (RaceLeader).</param>
     /// <param name="elapsed">The race's time gone.</param>
+    /// <param name="practice">Practice: it sets a time limit only to drive Race Control's ring, as the time-left calls know (TimeLeftCalls.Next), so it shows the time gone.</param>
     /// <param name="clockEndsIt">With both limits set: whether the clock will end the race before the lap count (ClockEndsTheRace).</param>
-    public static NowClockWords Words(RaceState state, bool warmingUp, TimeSpan warmUpLeft, int? lapLimit, TimeSpan? timeLimit, int leaderLaps, TimeSpan elapsed, bool clockEndsIt = false)
+    public static NowClockWords Words(RaceState state, bool warmingUp, TimeSpan warmUpLeft, int? lapLimit, TimeSpan? timeLimit, int leaderLaps, TimeSpan elapsed, bool clockEndsIt = false, bool practice = false)
     {
         // The warm-up counts down, as Race Control's clock does; the state
         // beside it already says WARM-UP.
         if (warmingUp)
         {
             return new($"{Minutes(warmUpLeft)} left", string.Empty);
+        }
+
+        if (practice)
+        {
+            return new(Elapsed(elapsed), string.Empty);
         }
 
         var laps = lapLimit is > 0 ? lapLimit : null;

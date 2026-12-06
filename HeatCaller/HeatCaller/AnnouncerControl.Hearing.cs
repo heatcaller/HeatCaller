@@ -99,12 +99,17 @@ public sealed partial class AnnouncerControl
     /// announcer-layout-plan.md, section 4): words not heard is off, a
     /// problem, no mic or still getting ready is something to check.
     /// </summary>
+    internal const string HearingNeedsAMic = "Pick a mic under Your mic to hear words.";
+
     internal ChipStatus HearingStatusNow => Hearing switch
     {
         // Shown while a chat is on, even with hearing words off (phase 4 lookback).
         _ when Chatting => new(ChatRules.OnLine, ChipLevel.Fine),
         { Problem: { } problem } => new(problem, ChipLevel.Check),
-        { On: true } when Mic is not { Listening: true } => new("Pick a mic above to hear words.", ChipLevel.Check),
+        // WHY (6 Dec 2026, lookback of the Announcer layout build): it said
+        // "Pick a mic above", which the Hearing chip's tip in the ask bar
+        // shows too, where nothing is above. Named, so it reads in both places.
+        { On: true } when Mic is not { Listening: true } => new(HearingNeedsAMic, ChipLevel.Check),
         { On: true, Starting: true } => new(HeardWords.StartingMark, ChipLevel.Check),
         // Kept words are shown, the last of them, so keeping them is something you can see.
         { On: true, KeepForTheNight: true, KeptTonight: [.., var last] } => new($"{HeardWords.ListeningMark(true)} Last heard: \"{last.Words}\"", ChipLevel.Fine),

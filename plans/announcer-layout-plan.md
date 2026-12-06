@@ -67,7 +67,37 @@ Each step builds, passes its tests, and is committed before the next.
 
 ## 6. Build log
 
-(Filled in as the steps are built.)
+Built 6 Dec 2026 on `claude/project-thread-r2q220`, against `next`.
+
+**Step 1, the rules** (`6d5a3043`). `AnnouncerColumns.cs` holds the arrangement and its pure rules. They write it as a short string (`L=order,spotlight;R=talk,summary;H=`), and `Parse` never throws: a card named twice keeps its first place, and a card not named goes to its home column. The other rules are `MoveTo`, `MoveUp` and `MoveDown`; `Hide`, which refuses the last card shown; `Show`, which returns a card to its home column; `ClampShare`; `Widths`, which squeezes both columns when there isn't room for both leasts; and `ShareFromDrag`. 30 tests.
+
+**Step 2, Co-announcer Settings** (`03a60b3f`). The mic, earpiece, hearing and asking rows are built into four groups at the first refresh, as before (the 3 Dec bug), and moved into a window that is made on first open, hidden on close, and never disposed while the page lives. The chips take their line and their dot from one rule each (`MicWords.Status`, `EarStatusNow`, `HearingStatusNow`), so the row and the chip can't disagree. The new earpiece line is in `EarRules.SpeakersLine`. The room switch has a twin in the window, kept in step.
+- Lookback: talkback's "Pick a mic above" pointed at nothing once the mic moved. It now says "in Co-announcer Settings", with a test. There's no icon set in the app, so the gear is a button that reads **Settings**, named "Co-announcer Settings" for screen readers and in its tooltip.
+
+**Step 3, the ask bar** (`6049cba4`). The box, **Ask**, **Hold to ask** and **Chat** are on one line; the chips, the room switch and **Settings** are on the line under it (a `SplitBar`, the right half wrapping under the left on a narrow window). The answer line sits under the bar.
+- Lookback: the mockup draws the bar as one line. At the 1000px the window opens at, the two halves need about 1,240px, so it would wrap anyway. Two lines it is.
+
+**Step 4, the banner** (`e277d59b`). `BoothBanner` is placed by hand. The heading gets 1 line, the big line 2 (at twice the body size) and the small line 2, kept by its text rather than `Visible`, so the band holds its height as lines come and go. A line longer than its reserve grows the band rather than being cut. The buttons go under the text when the text would have less than 300px. Colors come from the look's sidebar, and the muted gray is lifted until it reads at 4.5:1 in every look (tested over `Looks.All`). **Say It** is the primary button. Two catalog entries were added: the Announcer with the co-announcer on, at full width and narrowest.
+- Lookback: the band needed a guard for the layout pass that setting `Padding` starts before its parts are in. Looks change only on a restart, so the colors are taken at construction and on layout; no repaint check is needed.
+
+**Step 5, the columns** (`51f9e4e5`). `AnnouncerCardColumns` replaces the two `Beside` bands; the four cards are the same objects, moved in. The running order and the talking points take the height their column has left, shared equally when both are in one. When both columns end with a card that is as tall as its lines, the two are given the same height, so the bottom row ends level as before. Each card's least width is what `SideWidth` used to protect. The right-click menu is on each card (`ContextMenuStrip`, so a right-click anywhere on it, caption included), and **Settings** in the ask bar is now a menu too: **Co-announcer Settings**, **Show Hidden Cards**, **Put the Cards Back**. The new settings are `AnnouncerCards` and `AnnouncerColumnShare`, in the settings table as shown settings. Tab order follows the arrangement. Tests: the default layout, a saved arrangement, hide and show, the last card can't be hidden, a card moving between columns, the drag and its stops, Put the Cards Back, and six arrangements checked at their least height with no card cut or overlapping another.
+
+**Step 6, words and docs** (`091e2ab3`). `voice.md` says where the rows went, quotes the new earpiece line, and has an **Arranging the cards** section. The glossary gains **Co-announcer banner**, **Ask bar** and **Co-announcer Settings**. 2.0's notes are in `website/docs/release-notes-2.0.md`, kept out of the published site like the beta's.
+
+**Step 7, the clock says what's left** (`5c869d0b`). Added at Asher's request (6 Dec 2026). `NowClock.Words` is a pure rule, tested on its own and on the page. It shows "2:48 left" or "Lap 14 of 20" (the lap the real leader is on, never past the last) in the big face, with "02:12 elapsed" beside it, small. With both limits set, it shows whichever will end the race, by the time-left calls' own rule (`ClockEndsTheRace`), so the clock and the voice agree. Before the green it says "5:00 race" or "20 laps"; a warm-up counts down. A finished race and an open session show the time gone. Both labels are `SteadyLabel`s sized for "Lap 999 of 999" and "100:00 elapsed", so the strip doesn't hop.
+
+## 6a. Lookback (step 8)
+
+Read against this plan and the Option 2 mockup, with pictures of the screen taken from the layout catalog's race (made-up data, not the app):
+
+- **Fixed: hidden cards came back.** `AnnouncerCardColumns` checked `Visible` before setting it, which is the off-screen trap. A card hidden while the window wasn't on screen read as hidden already and showed again. It's now set every time, with a test that hides a card off screen and then shows the window.
+- **Fixed: words still saying "above".** "Pick a mic above to hear words." is also the Hearing chip's tooltip in the ask bar, where nothing is above. It now says "Pick a mic under Your mic to hear words." Chat's "Pick a mic above to chat." and "Pick an earpiece above..." show under the ask bar; they now say "in Co-announcer Settings". Tested.
+- **Fixed: practice.** Practice sets a time limit only to drive Race Control's ring, which the time-left calls already ignore. The clock would have said "x left" in practice. It now shows the time gone, as the plan says. Tested.
+- **Fixed: the guide's heading.** It's now **The co-announcer banner**, keeping its old anchor, so links still land. "The card says" lines for messages that now show under the ask bar say so.
+- **Fits on one screen?** With the co-announcer on, in a race, the page's least is 952px at 1000 wide. The real window grows to that (`AnnouncerForm.FitToScreen`), so it fits a 1080p screen. It scrolls on a 768-high screen, as the beta's page already did at 1280x720. The catalog's stand-in window is a fixed 860 high, so the layout report lists it as scrolled; it found nothing cut or overlapping at any size.
+- **Staggered starts:** the clock uses the same race time the time-left calls use, so in a staggered field on each driver's own clock it shows the field's window, as the voice does.
+- **Not tried by hand:** a real right-click and a real mouse drag of the line. The tests go through the menu's items and `DragLineTo`. There's also no way to move the line from the keyboard; the cards' menus open with Shift+F10 on anything focusable in them.
+- **Left as is:** tonight's counts still say "1 said from the card". It's the line the banner hands you, and the glossary says the banner was called the card.
 
 ## 7. Not in this change
 

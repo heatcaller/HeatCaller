@@ -817,7 +817,7 @@ Where the cards are and where the line is are kept on this PC. **Show Hidden Car
 
 There's no button here to say the summary again: **Play again** in the **Broadcast** window (the **Broadcast** button on **Race Control**) puts the last segment out again, the recap included, with its show round it. See [Commentary](commentary.md).
 
-### The co-announcer card
+### The co-announcer banner {#the-co-announcer-card}
 
 The banner across the top, under the race state, is HeatCaller, your co-announcer. It's for whoever is on the microphone: it hands you the stories you can't see from the stand and keeps out of the way when the race is yours. It doesn't replace you.
 
@@ -839,7 +839,7 @@ What it shows follows the race:
 
 A card only stays up while it's true: "up to 3rd" goes as soon as the car is back in 4th. A card that's been used tonight doesn't come back.
 
-In practice, and in a qualifier where each car's run starts when it first crosses the line, places don't mean anything, so the card says no place, no gap and no fight. It only hands you a driver nobody has named yet ("TOM - not named yet", and **Say It** says "Tom, out on track."), and **Hear what I say (on this PC only)** never shows you a place you gave as wrong.
+In practice, and in a qualifier where each car's run starts when it first crosses the line, places don't mean anything, so the banner says no place, no gap and no fight. It only hands you a driver nobody has named yet ("TOM - not named yet", and **Say It** says "Tom, out on track."), and **Hear what I say (on this PC only)** never shows you a place you gave as wrong.
 
 The buttons:
 
@@ -853,7 +853,7 @@ The buttons:
 
 HeatCaller speaks in the co-host's voice from **Voice → Cast**, calmer than the race calls, so the room can tell the two of you apart. With no co-host voice picked, it uses the announcer's. The first thing it says on a race night starts "HeatCaller here." What it says shows on screens and in the talking points.
 
-HeatCaller never talks over anyone: it waits until nothing has been said for a few seconds, and says at most one line every 20 seconds. It never speaks in the start, the last minute, a caution, a red flag or the finish, and the finish call is always the announcer's. It never says a name nobody has checked by ear (see [Check how names are read](../race-day/drivers-and-classes.md#check-how-names-are-read)): the card says whose name to check, and **Say It** stays off until somebody has. In a juniors' race it keeps to words fit for one, and it never makes a race director's call.
+HeatCaller never talks over anyone: it waits until nothing has been said for a few seconds, and says at most one line every 20 seconds. It never speaks in the start, the last minute, a caution, a red flag or the finish, and the finish call is always the announcer's. It never says a name nobody has checked by ear (see [Check how names are read](../race-day/drivers-and-classes.md#check-how-names-are-read)): the banner says whose name to check, and **Say It** stays off until somebody has. In a juniors' race it keeps to words fit for one, and it never makes a race director's call.
 
 **Correction**, beside **Clear Points**: pick a line HeatCaller said in the talking points and click **Correction** (or double-click the line). HeatCaller works the figure out again from now and says "Correction: ..." with the right one. If the line was right, or the cars have moved apart so there's no single right figure, it says nothing and you handle it. It only works while the race is running: after the flag, the order is the finish, not the moment the line was about. Each line can be corrected once. One correction a night is honest. More than one is noted in the log as something to look at.
 
@@ -935,7 +935,7 @@ Between races, the common questions about the race on track get "There's no race
 
 The common questions (gaps, places, best laps, who's where) are answered straight from the timing on this PC. Anything else goes to the relay's commentary brain, which only picks what to look up. HeatCaller works out every figure itself, and a line with a figure or a name the lookups didn't find never goes to the room (you still see it). That needs the commentary brain on your club's plan; without it, HeatCaller says "I can only do the basics offline." If the relay doesn't answer in time it says "Can't reach the voice service.", and a question it can't answer gets "I don't know that one." When the club's lines for the month are used up it says "This month's relay lines are used up.", and after a very busy day of questions "That's all the questions for today. I can do the basics."
 
-**Hold to ask** asks out loud instead. Hold it (or <kbd>F15</kbd>, which a foot switch or macro pad can send), ask your question into your mic, and let go. Only what you say while it's held is heard, and it doesn't count as something you've said to the room or get kept with the night's words. A press held for more than half a minute is dropped, and the card says so. The words go to ElevenLabs' speech to text through your club's relay, listening hardest for tonight's names. If that isn't on your plan, or it can't be reached, Whisper on this PC hears the question instead (or Windows' own speech recognition, on a PC Whisper can't run on), more slowly and less surely. "Didn't catch that." means nothing was made out: hold, ask, then let go.
+**Hold to ask** asks out loud instead. Hold it (or <kbd>F15</kbd>, which a foot switch or macro pad can send), ask your question into your mic, and let go. Only what you say while it's held is heard, and it doesn't count as something you've said to the room or get kept with the night's words. A press held for more than half a minute is dropped, and the line under the ask bar says so. The words go to ElevenLabs' speech to text through your club's relay, listening hardest for tonight's names. If that isn't on your plan, or it can't be reached, Whisper on this PC hears the question instead (or Windows' own speech recognition, on a PC Whisper can't run on), more slowly and less surely. "Didn't catch that." means nothing was made out: hold, ask, then let go.
 
 Talkback needs a mic picked in **Co-announcer Settings**. Use a headset, or a mic that doesn't go to the PA: if your PA mic goes straight to the mixer, mute its channel while you ask, or the room hears the question.
 
@@ -955,11 +955,11 @@ A chat needs:
 - A gap between races: not from when a race is staged until the winner has been called and the after-the-flag card has had its time.
 - Neither **Quiet** nor **You Take It** on, and **Hold to ask** not held.
 
-If one of these is missing, pressing **Chat** says which on the card.
+If one of these is missing, pressing **Chat** says which under the ask bar.
 
 Only what sounds like a question is asked, so reading out results or calling a marshal in between doesn't set it off. Talk longer than ten seconds isn't taken as a question. Wait for an answer to finish before asking the next one: nothing is heard while HeatCaller is speaking in your ear, so it doesn't take its own answer for a question. While a chat is on, what you say isn't counted as commentary or kept with the night's words, the music isn't turned down for you, and HeatCaller says nothing to the room. **Hold to ask** and "HeatCaller, ..." don't work during a chat; you can just ask.
 
-A chat ends by itself, and the card says why, when:
+A chat ends by itself, and the line under the ask bar says why, when:
 
 - nothing has been said for 30 seconds
 - the next race is staged

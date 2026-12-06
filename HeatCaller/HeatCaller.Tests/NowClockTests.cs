@@ -68,6 +68,12 @@ public class NowClockTests
     }
 
     [Fact]
+    public void Practice_with_a_time_set_for_the_ring_shows_the_time_gone_as_the_time_left_calls_ignore_it()
+    {
+        Assert.Equal(new NowClockWords("03:10", ""), NowClock.Words(RaceState.Racing, false, default, null, TimeSpan.FromMinutes(10), 4, TimeSpan.FromSeconds(190), practice: true));
+    }
+
+    [Fact]
     public void Finished_shows_the_race_time_and_a_warm_up_counts_down()
     {
         Assert.Equal(new NowClockWords("05:12", ""), Words(RaceState.Finished, time: TimeSpan.FromMinutes(5), elapsed: TimeSpan.FromSeconds(312)));

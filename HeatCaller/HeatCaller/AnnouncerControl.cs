@@ -1168,7 +1168,8 @@ public sealed partial class AnnouncerControl : UserControl
 
         var clock = NowClock.Words(_race.State, _race.IsWarmingUp, _race.WarmUpRemaining, _race.LapLimit, _race.TimeLimit,
             _race.RaceLeader()?.Laps ?? 0, _race.ElapsedRaceTime,
-            clockEndsIt: _race.State == RaceState.Racing && _race.LapLimit is > 0 && _race.TimeLimit is not null && ClockEndsTheRace());
+            clockEndsIt: _race.State == RaceState.Racing && _race.LapLimit is > 0 && _race.TimeLimit is not null && ClockEndsTheRace(),
+            practice: _race.IsPracticeMode);
         SetText(_lblClock, clock.Big);
         SetText(_lblClockGone, clock.Small);
 

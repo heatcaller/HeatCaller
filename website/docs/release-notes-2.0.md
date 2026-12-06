@@ -13,4 +13,4 @@ The Announcer screen fits on one screen, and you can read it at a glance (6 Dece
 - **The clock says what's left.** The Announcer screen's clock shows "2:48 left" in a timed race and "Lap 14 of 20" in a race to a lap count, with the time gone beside it, smaller. Before the green it says how long the race will be.
 - **The earpiece line says why.** When the earpiece you picked is Windows' default output, the line now explains: "This is Windows' default output, where HeatCaller's voice plays, so the room would hear the nudges. Pick another output, or make the speakers the default in Windows."
 
-See [The co-announcer card](announcer/voice.md#the-co-announcer-card) and [Arranging the cards](announcer/voice.md#arranging-the-cards).
+See [The co-announcer banner](announcer/voice.md#the-co-announcer-card) and [Arranging the cards](announcer/voice.md#arranging-the-cards).
