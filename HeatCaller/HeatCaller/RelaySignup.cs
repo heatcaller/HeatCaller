@@ -505,7 +505,7 @@ public sealed class SignupStore
     private (string Code, string Club, string Salt) FreshCode(AppSettings settings)
     {
         var club = settings.RelayClub.Trim().ToLowerInvariant();
-        var reserved = new[] { settings.RelayCheckInPin, settings.WebServerPin, settings.WebServerCheckInPin, settings.ManagerPin }
+        var reserved = new[] { settings.RelayCheckInPin, settings.WebServerPin, settings.WebServerCheckInPin, settings.WebServerAnnouncerPin, settings.ManagerPin }
             .Select(p => (p ?? string.Empty).Trim())
             .Where(p => p.Length > 0)
             .ToHashSet(StringComparer.Ordinal);

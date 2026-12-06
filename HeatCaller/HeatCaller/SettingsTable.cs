@@ -527,6 +527,7 @@ internal static class SettingsTable
             // Keys, accounts and PINs.
             nameof(AppSettings.WebServerPin),
             nameof(AppSettings.WebServerCheckInPin),
+            nameof(AppSettings.WebServerAnnouncerPin),
             nameof(AppSettings.ManagerPin),
             nameof(AppSettings.RelayClub),
             nameof(AppSettings.RelayToken),
