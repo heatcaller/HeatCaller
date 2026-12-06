@@ -2180,6 +2180,12 @@ public sealed partial class WebServerService
             case "/api/callmenu":
                 HandleCallMenu(context);
                 break;
+            case AnnouncerPath:
+                WriteHtml(context, BuildAnnouncerPage());
+                break;
+            case AnnouncerIconPath:
+                HandleAnnouncerIcon(context);
+                break;
             case "/api/announcer":
                 // The iPad Announcer (6 Dec 2026, Asher) - see WebServerService.Announcer.
                 HandleAnnouncerView(context);
@@ -4524,9 +4530,15 @@ public sealed partial class WebServerService
     /// from numbers, or a logo name that passed ClubLogo.IsLogoName, so
     /// nothing a settings file says can break out of the CSS or the markup.
     /// </summary>
-    private PageLook CurrentPageLook()
+    private PageLook CurrentPageLook() => PageLookFor(_settings is null ? AppTheme.Active : Looks.ForDisplays(_settings));
+
+    /// <summary>
+    /// The PageLook for one look: the crowd screens' for every page, or a
+    /// built-in one the iPad Announcer picked for itself (6 Dec 2026, Asher,
+    /// iPad Announcer plan section 6a). The logo is the club's either way.
+    /// </summary>
+    private PageLook PageLookFor(ResolvedLook look)
     {
-        var look = _settings is null ? AppTheme.Active : Looks.ForDisplays(_settings);
         var hex = look.Hex;
         var light = look.Light;
 
