@@ -485,6 +485,63 @@ internal sealed class BoothLive
         }
     }
 
+    /// <summary>How long after Not Now the card can be brought back (the iPad Announcer plan, U3).</summary>
+    public static readonly TimeSpan BringBackFor = TimeSpan.FromSeconds(5);
+
+    /// <summary>What one Not Now changed, so Bring back can put it as it was.</summary>
+    internal sealed record NotNowUndo(Nudge Nudge, bool WasRested, double? WeightBefore, DateTime AtUtc);
+
+    /// <summary>Whether a Not Now at <paramref name="atUtc"/> can still be brought back.</summary>
+    public static bool BringBackOpen(DateTime atUtc, DateTime nowUtc) => nowUtc >= atUtc && nowUtc - atUtc <= BringBackFor;
+
+    /// <summary>Not now, keeping what it changed for Bring back.</summary>
+    internal NotNowUndo NotNowWithUndo(Nudge nudge, DateTime nowUtc)
+    {
+        var undo = new NotNowUndo(nudge, Rested.Contains(nudge.Kind), Weights.TryGetValue(nudge.Kind, out var w) ? w : null, nowUtc);
+        NotNow(nudge);
+        return undo;
+    }
+
+    /// <summary>
+    /// Bring back: the card a Not Now put away shows again, and the Not Now
+    /// is as if it never was (the kind no longer rests, its weight is back,
+    /// and tonight's count of Not Nows is one less).
+    /// </summary>
+    /// <remarks>
+    /// WHY (6 Dec 2026, Asher, iPad Announcer plan U3): one brush of Not Now on
+    /// a tablet and a good nudge was gone for the race, and its kind weighed
+    /// less for this announcer from then on. A card that came up in its place
+    /// in the meantime steps back down (it was never said, so it can come again).
+    /// Refused after <see cref="BringBackFor"/>: the moment has moved on.
+    /// </remarks>
+    internal bool BringBack(NotNowUndo undo, DateTime nowUtc)
+    {
+        if (!BringBackOpen(undo.AtUtc, nowUtc))
+        {
+            return false;
+        }
+
+        UsedTonight.Remove(undo.Nudge.Key);
+
+        if (!undo.WasRested)
+        {
+            Rested.Remove(undo.Nudge.Kind);
+        }
+
+        if (undo.WeightBefore is { } weight)
+        {
+            Weights[undo.Nudge.Kind] = weight;
+        }
+        else
+        {
+            Weights.Remove(undo.Nudge.Kind);
+        }
+
+        BoothNight.Take(Tonight.NotNow, BoothNight.KindOf(undo.Nudge.Kind));
+        Showing = undo.Nudge;
+        return true;
+    }
+
     /// <summary>A new night: tonight's keys and lines go. The weights are the announcer's and stay.</summary>
     public void NewNight()
     {

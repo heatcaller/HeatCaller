@@ -975,25 +975,14 @@ public sealed partial class AnnouncerControl : UserControl
     /// </summary>
     private void RefreshTalkingPoints(bool force = false)
     {
-        var rows = new List<string>();
-
         // The LLM's suggested phrasing goes first when there is one - it's
         // the thing most likely to be read out verbatim. Marked distinctly
-        // so it's never mistaken for a computed fact: the observations below
-        // are measured, this one is written.
-        if (!string.IsNullOrWhiteSpace(_suggestedLine))
-        {
-            rows.Add($"\u201C{_suggestedLine}\u201D");
-        }
-
-        // Generated observations first - they're the ones that need saying
-        // NOW, where the feed below is a record of what already happened.
-        foreach (var point in GenerateObservations())
-        {
-            rows.Add($"* {point}");
-        }
-
-        rows.AddRange(_feed);
+        // so it's never mistaken for a computed fact: the observations after
+        // it are measured, this one is written. Generated observations next -
+        // they're the ones that need saying NOW, where the feed is a record
+        // of what already happened. The order is AnnouncerViewRules'
+        // (6 Dec 2026), so the iPad's list is the same.
+        var rows = AnnouncerViewRules.TalkingPointRows(_suggestedLine, GenerateObservations(), _feed).ToList();
 
         var items = _lstTalkingPoints.Items;
         if (!force && items.Count == rows.Count)
@@ -1060,65 +1049,20 @@ public sealed partial class AnnouncerControl : UserControl
     /// Kept to a handful: an announcer scanning a list of twenty
     /// observations mid-race is no better off than reading the grid.
     /// </summary>
-    private List<string> GenerateObservations()
-    {
-        var points = new List<string>();
+    private List<string> GenerateObservations() => GenerateObservations(NameFor).ToList();
 
-        if (_race.State != RaceState.Racing)
-        {
-            return points;
-        }
+    /// <summary>
+    /// The facts worked out now, named by <paramref name="nameOf"/>: the PC's
+    /// names, or the iPad's, which never fall back to a transponder. The
+    /// rules are AnnouncerViewRules.Observations (6 Dec 2026). Ghosts left
+    /// out, as the director does (17 Oct 2026, Bug Hunt 8, A07-3): a PB ghost
+    /// could lead, be half of a battle, or be the "lapped" last car.
+    /// </summary>
+    private IReadOnlyList<string> GenerateObservations(Func<string, string> nameOf) =>
+        AnnouncerViewRules.Observations(_race.State, RacingField(_race.GetOrderedStandings()), nameOf,
+            _race.RaceFastestLapMs, _race.RaceFastestLapTransponder);
 
-        // Ghosts left out, as the director does (17 Oct 2026, Bug Hunt 8,
-        // A07-3): a PB ghost could lead, be half of a battle, or be the
-        // "lapped" last car in the talking points.
-        var ordered = RacingField(_race.GetOrderedStandings());
-        if (ordered.Count == 0)
-        {
-            return points;
-        }
-
-        // A close fight for the lead is the single most useful thing to know.
-        // Gaps measured at the line (see RaceGaps), not by comparing lap
-        // counts - which differ for everyone the moment the leader crosses.
-        if (ordered.Count >= 2 && RaceGaps.Between(ordered[1], ordered[0]) is { LapsDown: 0, GapMs: { } leadGapMs } && leadGapMs < 2000)
-        {
-            // To the thousandth, as the board's Gap to P1 shows it (1 Nov 2026).
-            points.Add($"{NameFor(ordered[0].TransponderId)} leads {NameFor(ordered[1].TransponderId)} by only {leadGapMs / 1000.0:0.000}s");
-        }
-
-        // Anyone actually lapped.
-        if (ordered.Count >= 2 && RaceGaps.Between(ordered[^1], ordered[0]).LapsDown is var lapsDown and >= 1)
-        {
-            points.Add($"{NameFor(ordered[^1].TransponderId)} is {lapsDown} lap{(lapsDown == 1 ? "" : "s")} down");
-        }
-
-        // Who holds the race's fastest lap.
-        if (_race.RaceFastestLapMs > 0 && !string.IsNullOrWhiteSpace(_race.RaceFastestLapTransponder)
-            && !Ghosts.IsGhost(_race.RaceFastestLapTransponder))
-        {
-            points.Add($"Fastest lap: {NameFor(_race.RaceFastestLapTransponder)} at {_race.RaceFastestLapMs / 1000.0:0.000}s");
-        }
-
-        // Close battles further down, which are easy to miss.
-        for (var i = 1; i < ordered.Count - 1 && points.Count < 6; i++)
-        {
-            if (RaceGaps.Between(ordered[i + 1], ordered[i]) is not { LapsDown: 0, GapMs: { } battleGapMs })
-            {
-                continue;
-            }
-
-            var gap = battleGapMs / 1000.0;
-            if (gap < 1.0)
-            {
-                points.Add($"P{i + 1} battle: {NameFor(ordered[i].TransponderId)} and {NameFor(ordered[i + 1].TransponderId)} split by {gap:0.000}s");
-            }
-        }
-
-        return points;
-    }
-
-    private void RefreshLive()
+    internal void RefreshLive()
     {
         if (IsDisposed || Disposing)
         {
@@ -1142,21 +1086,20 @@ public sealed partial class AnnouncerControl : UserControl
         // its memory of the race (names said, positions) has to keep up.
         RefreshBooth();
 
+        // WHY (6 Dec 2026, Asher, iPad Announcer plan step 2): the iPad's
+        // page reads what this screen says, and it has to work with this
+        // window shut - so the view is built here, before the check below
+        // that stops everything else while the window is not on screen.
+        PublishView();
+
         if (!Visible)
         {
             return;
         }
 
-        // A warm-up first: it runs between races, and IDLE or FINISHED would
-        // hide that cars are on track (14 Nov 2026).
-        _lblState.Text = _race.IsWarmingUp ? "WARM-UP" : _race.State switch
-        {
-            RaceState.Racing => FlagText.Shouted(_race.Flag),
-            RaceState.Countdown => "COUNTDOWN",
-            RaceState.Staging => "STAGING",
-            RaceState.Finished => "FINISHED",
-            _ => "IDLE",
-        };
+        // The state word and its rules are AnnouncerViewRules' (6 Dec 2026),
+        // so the iPad says the same.
+        _lblState.Text = AnnouncerViewRules.StateWord(_race.State, _race.Flag, _race.IsWarmingUp);
         _lblState.ForeColor = _race.Flag switch
         {
             FlagState.Green => AppTheme.Success,
@@ -1166,21 +1109,11 @@ public sealed partial class AnnouncerControl : UserControl
             _ => AppTheme.TextMuted,
         };
 
-        var clock = NowClock.Words(_race.State, _race.IsWarmingUp, _race.WarmUpRemaining, _race.LapLimit, _race.TimeLimit,
-            _race.RaceLeader()?.Laps ?? 0, _race.ElapsedRaceTime,
-            clockEndsIt: _race.State == RaceState.Racing && _race.LapLimit is > 0 && _race.TimeLimit is not null && ClockEndsTheRace(),
-            practice: _race.IsPracticeMode);
+        var clock = ClockWordsNow();
         SetText(_lblClock, clock.Big);
         SetText(_lblClockGone, clock.Small);
 
-        var next = _schedule.All.FirstOrDefault(e => !e.IsComplete);
-
-        // WHY (23 Nov 2026, bug hunt 24): the stored "HH:mm" was shown as it is
-        // kept, so a 12-hour club read "ON DECK:  19:30" here beside 7:30 PM on
-        // the Schedule page. Shown in the club's clock, as the Schedule page does.
-        _lblOnDeck.Text = next is null
-            ? string.Empty
-            : $"ON DECK:  {DayScheduleControl.ShownTime(next.ScheduledTime)}  {next.ClassName}  {next.Description}".TrimEnd();
+        _lblOnDeck.Text = OnDeckNow();
 
         RefreshOrder();
         RefreshTalkingPoints();
@@ -1193,27 +1126,14 @@ public sealed partial class AnnouncerControl : UserControl
     private void RefreshLastSummary()
     {
         // The race summary first, the last line when there is none.
-        var summary = _commentary?.LastRaceSummary;
-        var line = summary ?? _commentary?.LastLine;
-
         // The caption tracks which KIND of line it is, since this falls
         // back to the last talking point when no summary exists - and a
         // heading saying "race summary" over a talking point would be
-        // quietly wrong.
-        if (line is { Length: > 0 } shown)
-        {
-            _lblLastSummary.Text = $"\u201C{shown}\u201D";
-            _lblLastSummary.ForeColor = summary is { Length: > 0 } ? AppTheme.TextDark : AppTheme.TextMuted;
-            SetSummaryCaption(summary is { Length: > 0 }
-                ? SummaryCaption
-                : $"LAST LINE ({_commentary?.LastLineKind?.ToUpperInvariant()})");
-        }
-        else
-        {
-            SetSummaryCaption(SummaryCaption);
-            _lblLastSummary.Text = NoSummaryText(_commentary?.IsAvailable == true);
-            _lblLastSummary.ForeColor = AppTheme.TextMuted;
-        }
+        // quietly wrong. Worked out by AnnouncerViewRules.Summary (6 Dec 2026).
+        var (caption, text, isRace) = SummaryNow();
+        _lblLastSummary.Text = text;
+        _lblLastSummary.ForeColor = isRace ? AppTheme.TextDark : AppTheme.TextMuted;
+        SetSummaryCaption(caption);
     }
 
     /// <summary>
@@ -1362,20 +1282,21 @@ public sealed partial class AnnouncerControl : UserControl
             }
         }
 
+        // The rows' words are AnnouncerViewRules.OrderRows' (6 Dec 2026), the
+        // same the iPad gets - except the name, which on this PC still falls
+        // back to the transponder for a car nobody has named, as it always did.
+        var rows = AnnouncerViewRules.OrderRows(ordered, _ => null, _ => string.Empty, _ => Array.Empty<string>(), null);
+
         for (var i = 0; i < ordered.Count; i++)
         {
             var s = ordered[i];
             var row = _gridOrder.Rows[i];
 
-            var gap = i == 0
-                ? "-"
-                : RaceGaps.Format(RaceGaps.Between(s, ordered[0]));
-
-            row.Cells[0].Value = i + 1;
+            row.Cells[0].Value = rows[i].Place;
             row.Cells[1].Value = NameFor(s.TransponderId);
-            row.Cells[2].Value = s.Laps;
-            row.Cells[3].Value = gap;
-            row.Cells[4].Value = s.LapTimesMs.Count > 0 ? $"{s.LapTimesMs[^1] / 1000.0:0.000}" : "-";
+            row.Cells[2].Value = rows[i].Laps;
+            row.Cells[3].Value = rows[i].Gap;
+            row.Cells[4].Value = rows[i].Last;
             row.Tag = s.TransponderId;
         }
     }
@@ -1434,25 +1355,21 @@ public sealed partial class AnnouncerControl : UserControl
             return;
         }
 
-        var profile = _profiles.Get(item.Transponder);
-        var lines = new List<string>();
+        _lblSpotlight.Text = AnnouncerViewRules.SpotlightText(SpotlightLinesFor(item.Transponder, _race.GetOrderedStandings()));
+    }
 
-        var standing = _race.GetOrderedStandings()
+    /// <summary>
+    /// One driver's spotlight lines, for this screen's spotlight and every
+    /// car's on the iPad. The words are AnnouncerViewRules.SpotlightLines'
+    /// (6 Dec 2026); what goes into them is read here.
+    /// </summary>
+    private IReadOnlyList<string> SpotlightLinesFor(string transponder, IReadOnlyList<RacerStanding> ordered)
+    {
+        var profile = _profiles.Get(transponder);
+
+        var standing = ordered
             .Select((s, i) => (Standing: s, Position: i + 1))
-            .FirstOrDefault(x => string.Equals(x.Standing.TransponderId, item.Transponder, StringComparison.OrdinalIgnoreCase));
-
-        if (standing.Standing is not null)
-        {
-            var s = standing.Standing;
-            lines.Add($"P{standing.Position}   {Plural.Of(s.Laps, "lap")}"
-                      + (s.FastestLapMs > 0 ? $"   best this race {s.FastestLapMs / 1000.0:0.000}s" : ""));
-
-            if (s.LapTimesMs.Count >= 3)
-            {
-                var recent = s.LapTimesMs.TakeLast(3).ToList();
-                lines.Add($"Last three: {string.Join(", ", recent.Select(l => $"{l / 1000.0:0.000}"))}");
-            }
-        }
+            .FirstOrDefault(x => string.Equals(x.Standing.TransponderId, transponder, StringComparison.OrdinalIgnoreCase));
 
         // Best before this race, for context. Saved demo races are left
         // out - their lap times are invented, so quoting one as somebody's
@@ -1466,40 +1383,11 @@ public sealed partial class AnnouncerControl : UserControl
         // (PersonalBestBeforeTonight - same demo and ghost filters, tonight's
         // saved heats counted), and with no layout selected the line is
         // left out rather than comparing laps from different tracks.
-        var bestBefore = PersonalBestBeforeTonight(item.Transponder);
+        var bestBefore = PersonalBestBeforeTonight(transponder);
         var allTime = bestBefore is { } bestSeconds ? (long)Math.Round(bestSeconds * 1000.0) : 0L;
-        var onLayout = _settings?.LastRaceControlTrackName?.Trim() is { Length: > 0 } layoutName
-            ? $" on {layoutName}"
-            : string.Empty;
 
-        if (allTime > 0)
-        {
-            var delta = standing.Standing?.FastestLapMs > 0
-                ? standing.Standing.FastestLapMs - allTime
-                : 0;
-
-            lines.Add(delta switch
-            {
-                < 0 => $"Personal best{onLayout} {allTime / 1000.0:0.000}s - and they've just beaten it.",
-                0 => $"Personal best{onLayout} {allTime / 1000.0:0.000}s.",
-                _ => $"Personal best{onLayout} {allTime / 1000.0:0.000}s - running {delta / 1000.0:0.000}s off it today.",
-            });
-        }
-
-        if (!string.IsNullOrWhiteSpace(profile?.CarModel))
-        {
-            lines.Add($"Car: {profile!.CarModel}"
-                      + (string.IsNullOrWhiteSpace(profile.ClassName) ? "" : $"   Class: {profile.ClassName}"));
-        }
-
-        if (!string.IsNullOrWhiteSpace(profile?.Notes))
-        {
-            lines.Add($"Note: {profile!.Notes.Replace('\r', ' ').Replace('\n', ' ')}");
-        }
-
-        _lblSpotlight.Text = lines.Count == 0
-            ? "No data for this driver yet."
-            : string.Join(Environment.NewLine, lines);
+        return AnnouncerViewRules.SpotlightLines(standing.Standing, standing.Position, allTime,
+            _settings?.LastRaceControlTrackName, profile?.CarModel, profile?.ClassName, profile?.Notes);
     }
 
     private string NameFor(string transponder)

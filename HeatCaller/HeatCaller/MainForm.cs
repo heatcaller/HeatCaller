@@ -1603,6 +1603,41 @@ public partial class MainForm : Form
                 : RemoteCommandOutcome.Waiting("Check the laptop - it may be asking a question.");
         };
 
+        // The iPad Announcer (6 Dec 2026, Asher, announcer tablet plan
+        // section 4): its view is read straight from the window's published
+        // record, which is safe from any thread, and its presses run on the
+        // UI thread through the window's own buttons, as /api/command does.
+        // Two seconds, then the iPad is told the PC didn't answer.
+        _webServer.AnnouncerViewNow = () => _announcerControl?.PublishedView;
+        _webServer.RunAnnouncerPress = press =>
+        {
+            var pressed = new TaskCompletionSource<AnnouncerPressAnswer?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var handedOver = TryPost(() =>
+            {
+                try
+                {
+                    pressed.TrySetResult(_announcerControl is { IsDisposed: false } announcer
+                        ? announcer.TabletPress(press, DateTime.UtcNow)
+                        : new AnnouncerPressAnswer(false, "Laptop still starting - try again in a moment."));
+                }
+                catch (Exception failure)
+                {
+                    pressed.TrySetException(failure);
+                    throw;
+                }
+            });
+
+            if (!handedOver)
+            {
+                return new AnnouncerPressAnswer(false, "The PC could not take that just now. Try again.");
+            }
+
+            return pressed.Task.Wait(WebServerService.AnnouncerPressWait)
+                ? pressed.Task.Result
+                : new AnnouncerPressAnswer(false, "The PC didn't answer. Try again, or use the PC.");
+        };
+
         // The phone remote's MORE CALLS (29 Nov 2026, call-up menu plan step
         // 6): Call Up's right-click choices, read on the UI thread as the
         // menu reads them. Null - "try again" on the phone - when it can't

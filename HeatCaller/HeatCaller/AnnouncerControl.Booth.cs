@@ -32,9 +32,9 @@ public sealed partial class AnnouncerControl
     private readonly Label _lblBoothHeading = new() { AutoSize = true, UseMnemonic = false };
     private readonly Label _lblBoothBig = new() { AutoSize = true, UseMnemonic = false };
     private readonly Label _lblBoothSmall = new() { AutoSize = true, UseMnemonic = false };
-    private readonly Button _btnSayIt = new() { Text = "Say It" };
-    private readonly Button _btnNotNow = new() { Text = "Not Now" };
-    private readonly CheckBox _chkBoothRoom = new() { Text = "HeatCaller talks to the room", AutoSize = true };
+    private readonly Button _btnSayIt = new() { Text = SayItCaption };
+    private readonly Button _btnNotNow = new() { Text = NotNowCaption };
+    private readonly CheckBox _chkBoothRoom = new() { Text = RoomCaption, AutoSize = true };
 
     // Tonight's counts and the three questions after the last race (plan
     // section 12, 3 Dec 2026, phase 5). Shown state kept, not read back
@@ -493,6 +493,7 @@ public sealed partial class AnnouncerControl
         var canSay = view.SayIt is { } say && SayToRoom is not null
                      && role.Room != RoomRole.Silent && StatWords.Fits(say, role.RoomLineLimit);
 
+        _boothCanSay = canSay;
         SetText(_lblBoothHeading, view.Heading);
         SetText(_lblBoothBig, view.Big);
         SetText(_lblBoothSmall, view.Small);
@@ -716,16 +717,18 @@ public sealed partial class AnnouncerControl
     }
 
     /// <summary>Not Now: the nudge's kind rests for this race and weighs less for this announcer; a brief or after-the-flag line goes.</summary>
-    internal void PutBoothCardAway()
+    internal void PutBoothCardAway(DateTime? at = null)
     {
         if (_boothView is not { CanNotNow: true })
         {
             return;
         }
 
+        var nowUtc = at ?? DateTime.UtcNow;
+
         if (_booth.Showing is { } nudge && _boothView.Big == nudge.Card)
         {
-            _booth.NotNow(nudge);
+            _lastNotNow = (_booth.NotNowWithUndo(nudge, nowUtc), null, nowUtc);
             SaveBoothWeights();
             SaveBoothNight();
         }
@@ -733,11 +736,53 @@ public sealed partial class AnnouncerControl
         {
             BoothNight.Add(_booth.Tonight.NotNow, BoothNight.BriefLine);
             SaveBoothNight();
+            _lastNotNow = (null, _boothLines[0], nowUtc);
             _booth.UsedTonight.Add(LineKey(_boothLines[0]));
             _boothLines.RemoveAt(0);
         }
 
         RefreshBooth();
+    }
+
+    /// <summary>The last Not Now, for Bring back: a nudge's undo, or the brief line it put away.</summary>
+    private (BoothLive.NotNowUndo? Nudge, BoothLine? Line, DateTime AtUtc)? _lastNotNow;
+
+    /// <summary>Whether Bring back is open: within 5 s of Not Now.</summary>
+    internal bool CanBringBack(DateTime nowUtc) =>
+        _lastNotNow is { } last && BoothLive.BringBackOpen(last.AtUtc, nowUtc);
+
+    /// <summary>
+    /// Bring back (the iPad's, U3): the card the last Not Now put away shows
+    /// again, as if Not Now had never been pressed. See BoothLive.BringBack.
+    /// </summary>
+    internal bool BringBoothCardBack(DateTime nowUtc)
+    {
+        if (!CanBringBack(nowUtc) || _lastNotNow is not { } last)
+        {
+            return false;
+        }
+
+        _lastNotNow = null;
+
+        if (last.Nudge is { } undo)
+        {
+            if (!_booth.BringBack(undo, nowUtc))
+            {
+                return false;
+            }
+
+            SaveBoothWeights();
+        }
+        else if (last.Line is { } line)
+        {
+            _boothLines.Insert(0, line);
+            _booth.UsedTonight.Remove(LineKey(line));
+            BoothNight.Take(_booth.Tonight.NotNow, BoothNight.BriefLine);
+        }
+
+        SaveBoothNight();
+        RefreshBooth();
+        return true;
     }
 
     /// <summary>The driver a nudge is about, from its key ("up:7:ABC123:3").</summary>

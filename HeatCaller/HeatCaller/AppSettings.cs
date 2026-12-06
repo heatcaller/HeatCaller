@@ -2231,6 +2231,16 @@ public sealed class AppSettings
     /// </summary>
     [JsonIgnore]
     public string WebServerCheckInPin { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The PIN the iPad Announcer (/announcer) needs: four digits or more,
+    /// and with none the page won't open. WHY (6 Dec 2026, Asher, iPad
+    /// Announcer plan section 5): separate from the remote's, so whoever has
+    /// the announcer's iPad can't throw a red flag, and a marshal with the
+    /// remote can't silence the PA. Sealed with the other PINs.
+    /// </summary>
+    [JsonIgnore]
+    public string WebServerAnnouncerPin { get; set; } = string.Empty;
     public bool WebServerAutoStart { get; set; }
 
     /// <summary>
@@ -2604,6 +2614,29 @@ public sealed class AppSettings
 
     /// <summary>The left column's share of the Announcer window's width, 0.25 to 0.75, where the line between the columns was dragged to (AnnouncerColumns.ClampShare).</summary>
     public double AnnouncerColumnShare { get; set; } = AnnouncerColumns.DefaultShare;
+
+    // WHY (6 Dec 2026, Asher: "it should populate what the pc is showing but
+    // then allow the user to cusomize them on ipad", and "should be able to
+    // change the theme from the web app and font size like you can on the
+    // relay"): the iPad Announcer's own settings (plans/announcer-tablet-plan.md,
+    // sections 3a and 6a). Kept on the PC, not in the iPad's storage, which
+    // belongs to the PC's address and so resets at the next venue. One set per
+    // PC. See AnnouncerTabletRules.
+
+    /// <summary>The iPad Announcer's own cards (AnnouncerColumns.Write); empty to follow the PC's arrangement.</summary>
+    public string AnnouncerTabletCards { get; set; } = string.Empty;
+
+    /// <summary>The iPad Announcer's left column's share, once it has its own arrangement.</summary>
+    public double AnnouncerTabletShare { get; set; } = AnnouncerColumns.DefaultShare;
+
+    /// <summary>The iPad Announcer's text size: 100, 115 or 130 (A, A+, A++).</summary>
+    public int AnnouncerTabletTextSize { get; set; } = 100;
+
+    /// <summary>The iPad Announcer's contrast: "auto", "dark" or "light".</summary>
+    public string AnnouncerTabletContrast { get; set; } = "auto";
+
+    /// <summary>The iPad Announcer's look: a built-in look's key, or empty for the club's.</summary>
+    public string AnnouncerTabletLook { get; set; } = string.Empty;
 
     /// <summary>
     /// Where the announcer's mic comes in, on the Announcer window's
@@ -3168,6 +3201,7 @@ public sealed class AppSettings
         public string? ApiKey { get; set; }
         public string? WebServerPin { get; set; }
         public string? WebServerCheckInPin { get; set; }
+        public string? WebServerAnnouncerPin { get; set; }
         public string? ManagerPin { get; set; }
         public string? RelayToken { get; set; }
         public string? VoiceRelayToken { get; set; }
@@ -3186,6 +3220,7 @@ public sealed class AppSettings
         ApiKey = ApiKey,
         WebServerPin = WebServerPin,
         WebServerCheckInPin = WebServerCheckInPin,
+        WebServerAnnouncerPin = WebServerAnnouncerPin,
         ManagerPin = ManagerPin,
         RelayToken = RelayToken,
         VoiceRelayToken = VoiceRelayToken,
@@ -3209,6 +3244,7 @@ public sealed class AppSettings
         ApiKey = fields.ApiKey ?? string.Empty;
         WebServerPin = fields.WebServerPin ?? string.Empty;
         WebServerCheckInPin = fields.WebServerCheckInPin ?? string.Empty;
+        WebServerAnnouncerPin = fields.WebServerAnnouncerPin ?? string.Empty;
         ManagerPin = fields.ManagerPin ?? string.Empty;
         RelayToken = fields.RelayToken ?? string.Empty;
         VoiceRelayToken = fields.VoiceRelayToken ?? string.Empty;
@@ -3243,6 +3279,7 @@ public sealed class AppSettings
         !string.IsNullOrEmpty(ApiKey)
         || !string.IsNullOrEmpty(WebServerPin)
         || !string.IsNullOrEmpty(WebServerCheckInPin)
+        || !string.IsNullOrEmpty(WebServerAnnouncerPin)
         || !string.IsNullOrEmpty(ManagerPin)
         || !string.IsNullOrEmpty(RelayToken)
         || !string.IsNullOrEmpty(VoiceRelayToken)
@@ -4021,6 +4058,7 @@ public sealed class AppSettings
             // Everything below opens something. See the note on this method.
             Scrub(nameof(WebServerPin), "the Local Screens remote PIN");
             Scrub(nameof(WebServerCheckInPin), "the check-in PIN");
+            Scrub(nameof(WebServerAnnouncerPin), "the Announcer PIN");
             Scrub(nameof(RelayToken), "the club website key");
             Scrub(nameof(VoiceRelayToken), "the voice relay key");
 

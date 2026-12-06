@@ -482,7 +482,7 @@ internal static class RacerPins
     /// manager PIN was set (or before it was on this list) is repaired too.
     /// </summary>
     private static HashSet<string> ReservedPins(AppSettings settings) =>
-        new[] { settings.RelayCheckInPin, settings.WebServerPin, settings.WebServerCheckInPin, settings.ManagerPin }
+        new[] { settings.RelayCheckInPin, settings.WebServerPin, settings.WebServerCheckInPin, settings.WebServerAnnouncerPin, settings.ManagerPin }
             .Select(p => (p ?? string.Empty).Trim())
             .Where(p => p.Length > 0)
             .ToHashSet(StringComparer.Ordinal);

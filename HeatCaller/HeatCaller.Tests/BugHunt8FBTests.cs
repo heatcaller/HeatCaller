@@ -141,7 +141,8 @@ public sealed class BugHunt8FBTests : IDisposable
     [Fact]
     public void The_talking_points_leave_the_ghosts_out()
     {
-        var observations = Between(Source("AnnouncerControl.cs"), "private List<string> GenerateObservations()", "private void RefreshLive()");
+        // RefreshLive became internal for the iPad Announcer (6 Dec 2026, Asher), so the bound moved with it.
+        var observations = Between(Source("AnnouncerControl.cs"), "private List<string> GenerateObservations()", "internal void RefreshLive()");
 
         Assert.Contains("RacingField(_race.GetOrderedStandings())", observations);
     }

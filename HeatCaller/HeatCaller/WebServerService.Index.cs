@@ -26,6 +26,8 @@ public sealed partial class WebServerService
         ("/shoutout", "Message the announcer", "A birthday, a dedication, a first race."),
         ("/vote", "Vote", "The room's vote, when one is running."),
         ("/remote", "Race control remote", "Start, stop and call races from a phone. Asks for the remote PIN."),
+        // The iPad Announcer (6 Dec 2026, Asher, iPad Announcer plan section 5).
+        ("/announcer", "Announcer", "The Announcer screen for a tablet. Asks for the announcer PIN."),
         ("/manage", "Manage", "Manager tools. Asks for the manager PIN."),
         ("/broadcast", "Broadcast graphics", "For OBS."),
         // WHY (29 Nov 2026, Asher): the OBS overlay (/overlay) is off this

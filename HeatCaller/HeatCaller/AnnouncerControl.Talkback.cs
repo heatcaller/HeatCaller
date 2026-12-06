@@ -16,7 +16,7 @@ namespace HeatCaller;
 /// </remarks>
 public sealed partial class AnnouncerControl
 {
-    private readonly Button _btnTalk = new() { Text = "Hold to ask", AutoSize = true };
+    private readonly Button _btnTalk = new() { Text = HoldToAskCaption, AutoSize = true };
     private readonly CheckBox _chkTalkJuniors = new() { Text = "Juniors too (sent to ElevenLabs)", AutoSize = true };
     private static readonly TimeSpan TalkbackQuietAfter = TimeSpan.FromSeconds(3);
     private DateTime _talkbackQuietUntilUtc = DateTime.MinValue;

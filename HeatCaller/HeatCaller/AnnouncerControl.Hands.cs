@@ -23,6 +23,14 @@ public sealed partial class AnnouncerControl
 
     public const string CorrectionCaption = "Correction";
 
+    // The banner's and the ask bar's captions, named so the iPad's page shows
+    // the same words (6 Dec 2026, Asher, iPad Announcer plan step 7).
+    public const string SayItCaption = "Say It";
+    public const string NotNowCaption = "Not Now";
+    public const string RoomCaption = "HeatCaller talks to the room";
+    public const string AskCaption = "Ask";
+    public const string HoldToAskCaption = "Hold to ask";
+
     private readonly BoothHands _hands = new();
     private readonly Button _btnQuiet = new() { Text = BoothHands.QuietCaption };
     private readonly Button _btnTakeIt = new() { Text = BoothHands.YouTakeItCaption };
@@ -151,7 +159,20 @@ public sealed partial class AnnouncerControl
     /// </summary>
     internal void CorrectPickedLine()
     {
-        if (PickedRoomLine() is not { } line || _hands.Quiet || _boothRole.Room == RoomRole.Silent)
+        if (PickedRoomLine() is { } line)
+        {
+            CorrectRoomLine(line);
+        }
+    }
+
+    /// <summary>
+    /// Correction for one line HeatCaller said this race: the feed's pick on
+    /// the PC, or the line tapped on the iPad (6 Dec 2026, Asher, iPad
+    /// Announcer plan section 4) - the iPad has no ListBox selection to read.
+    /// </summary>
+    private void CorrectRoomLine((string Key, string Text) line)
+    {
+        if (_hands.Quiet || _boothRole.Room == RoomRole.Silent)
         {
             return;
         }

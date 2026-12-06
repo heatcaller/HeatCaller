@@ -808,6 +808,8 @@ public sealed partial class WebServerService
         _checkInPinLockout.Clear();
         _managerPinLockout.Clear();
         _racerPinLockout.Clear();
+        _announcerPinLockout.Clear();
+        _announcerPresses.Clear();
         _checkInWrites.Clear();
         _checkInWritesAll.Clear();
         _commands.Clear();
@@ -1846,6 +1848,7 @@ public sealed partial class WebServerService
             "remote" => "remote",
             "manager" => "manager",
             "standby" => "standby PC",
+            "announcer" => "Announcer",
             _ => "check-in",
         };
 
@@ -1885,6 +1888,7 @@ public sealed partial class WebServerService
             "remote" => _remotePinLockout,
             "manager" => _managerPinLockout,
             "standby" => _standbyPinLockout,
+            "announcer" => _announcerPinLockout,
             _ => _checkInPinLockout,
         };
 
@@ -1930,6 +1934,9 @@ public sealed partial class WebServerService
                     "standby" => $"[web] WARNING: {lockout.MaxWrong} wrong standby PC PINs in five minutes - something on this network "
                         + "may be trying to copy the race data. The standby PIN is refused for five minutes. "
                         + "Check which PCs are set up as a standby on Backup & Restore.",
+                    "announcer" => $"[web] WARNING: {lockout.MaxWrong} wrong Announcer PINs in five minutes - somebody may be trying to guess it. "
+                        + "The Announcer PIN is refused for five minutes, except on devices that already entered it. "
+                        + "Consider a longer PIN on the Local Screens page.",
                     _ => $"[web] WARNING: {lockout.MaxWrong} wrong check-in PINs in five minutes. "
                         + "The check-in PIN is refused for five minutes, except on phones that already entered it.",
                 });
@@ -2172,6 +2179,19 @@ public sealed partial class WebServerService
                 break;
             case "/api/callmenu":
                 HandleCallMenu(context);
+                break;
+            case AnnouncerPath:
+                WriteHtml(context, BuildAnnouncerPage());
+                break;
+            case AnnouncerIconPath:
+                HandleAnnouncerIcon(context);
+                break;
+            case "/api/announcer":
+                // The iPad Announcer (6 Dec 2026, Asher) - see WebServerService.Announcer.
+                HandleAnnouncerView(context);
+                break;
+            case "/api/announcer/press":
+                HandleAnnouncerPress(context);
                 break;
             case "/logo.png":
                 HandleLogo(context);
@@ -4510,9 +4530,15 @@ public sealed partial class WebServerService
     /// from numbers, or a logo name that passed ClubLogo.IsLogoName, so
     /// nothing a settings file says can break out of the CSS or the markup.
     /// </summary>
-    private PageLook CurrentPageLook()
+    private PageLook CurrentPageLook() => PageLookFor(_settings is null ? AppTheme.Active : Looks.ForDisplays(_settings));
+
+    /// <summary>
+    /// The PageLook for one look: the crowd screens' for every page, or a
+    /// built-in one the iPad Announcer picked for itself (6 Dec 2026, Asher,
+    /// iPad Announcer plan section 6a). The logo is the club's either way.
+    /// </summary>
+    private PageLook PageLookFor(ResolvedLook look)
     {
-        var look = _settings is null ? AppTheme.Active : Looks.ForDisplays(_settings);
         var hex = look.Hex;
         var light = look.Light;
 

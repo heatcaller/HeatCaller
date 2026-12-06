@@ -2269,6 +2269,11 @@ public partial class MainForm
             NextRaces = () => _raceControlControl?.UpcomingRaces(2) ?? (IReadOnlyList<UpcomingRace>)Array.Empty<UpcomingRace>(),
             SayToRoom = SayCoAnnouncerLine,
 
+            // The next heat's marshals for the iPad Announcer (6 Dec 2026,
+            // Asher, announcer tablet plan A8): the same duties the phones
+            // read, worked out at most every five seconds.
+            MarshalDuties = AnnouncerMarshalDuties(),
+
             // The announcer's mic (2 Dec 2026, co-announcer plan phase 2): off
             // until one is picked on the card - see MainForm.Mic.
             Mic = StartBoothMic(),
@@ -3337,4 +3342,26 @@ public partial class MainForm
     /// </summary>
     internal static int TickOffRecordedHeats(DayScheduleStore schedule, RoundDefinitionStore rounds) =>
         schedule.AutoCompleteRecorded(id => rounds.Get(id)?.IsRecorded == true, id => rounds.Get(id) is not null);
+
+    /// <summary>
+    /// The race day's marshal corners for the Announcer's view, worked out at
+    /// most every five seconds: the view is built every half second, and the
+    /// duties only change when the program does.
+    /// </summary>
+    private Func<IReadOnlyList<MarshalAssigner.MarshalDuty>> AnnouncerMarshalDuties()
+    {
+        IReadOnlyList<MarshalAssigner.MarshalDuty> duties = Array.Empty<MarshalAssigner.MarshalDuty>();
+        var dutiesAt = -1L;
+
+        return () =>
+        {
+            if (_rounds is not null && (dutiesAt < 0 || Environment.TickCount64 - dutiesAt > 5000))
+            {
+                duties = MarshalAssigner.DutiesForDay(_rounds, _raceEvents, _trackLayouts, _profiles);
+                dutiesAt = Environment.TickCount64;
+            }
+
+            return duties;
+        };
+    }
 }

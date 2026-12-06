@@ -166,7 +166,8 @@ public sealed class BugHunt24_Requests_D_racecontrolTests : IDisposable
     [Fact]
     public void BugHunt24_On_deck_times_are_shown_in_the_clubs_clock()
     {
-        Assert.Contains("DayScheduleControl.ShownTime(next.ScheduledTime)", Source("AnnouncerControl.cs"));
+        // The on-deck line is worked out with the rest of the Announcer's view since 6 Dec 2026 (Asher, iPad Announcer plan).
+        Assert.Contains("DayScheduleControl.ShownTime(next.ScheduledTime)", Source("AnnouncerControl.View.cs"));
         Assert.Contains("DayScheduleControl.ShownTime(nextUp.ScheduledTime)", Source("BigScreenForm.cs"));
     }
 

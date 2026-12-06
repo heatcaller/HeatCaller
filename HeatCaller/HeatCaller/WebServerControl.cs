@@ -14,6 +14,7 @@ public sealed partial class WebServerControl : UserControl
     private readonly NumericUpDown _numPort = new();
     private readonly TextBox _txtPin = new();
     private readonly TextBox _txtCheckInPin = new();
+    private readonly TextBox _txtAnnouncerPin = new();
     private readonly TextBox _txtManagerPin = new();
     private readonly CheckBox _chkAllowResultEditing = new ThemedCheckBox();
     private readonly CheckBox _chkShowPins = new ThemedCheckBox();
@@ -37,6 +38,7 @@ public sealed partial class WebServerControl : UserControl
     private readonly TextBox _txtRemoteUrl = new();
     private readonly TextBox _txtCheckInUrl = new();
     private readonly TextBox _txtManageUrl = new();
+    private readonly TextBox _txtAnnouncerUrl = new();
     private readonly TextBox _txtBroadcastUrl = new();
 
     /// <summary>
@@ -129,7 +131,7 @@ public sealed partial class WebServerControl : UserControl
         // restart. Leave covers clicking or tabbing away; Validated covers
         // the window closing while the caret is still in a box, which
         // validates the focused control without moving focus off it.
-        foreach (var box in new[] { _txtPin, _txtCheckInPin, _txtManagerPin })
+        foreach (var box in new[] { _txtPin, _txtAnnouncerPin, _txtCheckInPin, _txtManagerPin })
         {
             box.Leave += (_, _) => SavePins();
             box.Validated += (_, _) => SavePins();
@@ -420,6 +422,12 @@ public sealed partial class WebServerControl : UserControl
         _txtPin.PlaceholderText = "4+ digits";
         _txtPin.UseSystemPasswordChar = true;
 
+        // The iPad Announcer's own PIN (6 Dec 2026, Asher, iPad Announcer plan
+        // section 5), next to the remote's: neither one opens the other's page.
+        _txtAnnouncerPin.Text = _settings.WebServerAnnouncerPin;
+        _txtAnnouncerPin.PlaceholderText = "4+ digits";
+        _txtAnnouncerPin.UseSystemPasswordChar = true;
+
         // A row of its own, under the remote's. Its caption is the longest,
         // and sets the caption column, so the boxes line up under each
         // other however long it turns out to be.
@@ -434,6 +442,7 @@ public sealed partial class WebServerControl : UserControl
         _chkShowPins.CheckedChanged += (_, _) =>
         {
             _txtPin.UseSystemPasswordChar = !_chkShowPins.Checked;
+            _txtAnnouncerPin.UseSystemPasswordChar = !_chkShowPins.Checked;
             _txtCheckInPin.UseSystemPasswordChar = !_chkShowPins.Checked;
             _txtManagerPin.UseSystemPasswordChar = !_chkShowPins.Checked;
         };
@@ -442,13 +451,15 @@ public sealed partial class WebServerControl : UserControl
 
         grid.AddRow("Port:", _numPort);
         grid.AddRow("Remote PIN:", _txtPin);
+        grid.AddRow("Announcer PIN:", _txtAnnouncerPin);
         grid.AddRow("Check-in PIN (optional):", _txtCheckInPin);
         grid.AddField(_chkShowPins);
 
         var lblPinHint = new Label
         {
             Text = "The race remote only works with a PIN of four or more digits, or anybody on the venue's Wi-Fi "
-                 + "could throw flags. The check-in PIN goes on the wall for drivers, so never make it the remote's. "
+                 + "could throw flags. The Announcer screen for a tablet needs its own PIN, four or more digits. "
+                 + "The check-in PIN goes on the wall for drivers, so never make it the remote's. "
                  + "Live results are always open. Ten wrong PINs from one phone make it wait five minutes. The port "
                  + "and PINs can only be changed while the server is stopped.",
             AutoSize = true,
@@ -580,9 +591,11 @@ public sealed partial class WebServerControl : UserControl
         var btnQrCheckIn = new Button { Text = "QR code" };
         var btnCopyManage = new Button { Text = "Copy" };
         var btnQrManage = new Button { Text = "QR code" };
+        var btnCopyAnnouncer = new Button { Text = "Copy" };
+        var btnQrAnnouncer = new Button { Text = "QR code" };
         var btnCopyBroadcast = new Button { Text = "Copy" };
 
-        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtBroadcastUrl })
+        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtAnnouncerUrl, _txtBroadcastUrl })
         {
             box.ReadOnly = true;
         }
@@ -595,6 +608,9 @@ public sealed partial class WebServerControl : UserControl
         grid.AddRow("Phone remote:", FieldGrid.Inline(_txtRemoteUrl, btnCopyRemote, btnQrRemote));
         grid.AddRow("Driver check-in:", FieldGrid.Inline(_txtCheckInUrl, btnCopyCheckIn, btnQrCheckIn));
         grid.AddRow("Race manager:", FieldGrid.Inline(_txtManageUrl, btnCopyManage, btnQrManage));
+        // The iPad Announcer's address (6 Dec 2026, Asher, iPad Announcer plan):
+        // the PIN alone gave the announcer nothing to open it with.
+        grid.AddRow("Announcer:", FieldGrid.Inline(_txtAnnouncerUrl, btnCopyAnnouncer, btnQrAnnouncer));
 
         // The streaming addresses in a card of their own under the phone
         // pages' (17 Nov 2026, page jazz-up), their captions in the same
@@ -666,6 +682,7 @@ public sealed partial class WebServerControl : UserControl
         btnCopyRemote.Click += (_, _) => CopyIfPresent(_txtRemoteUrl.Text);
         btnCopyCheckIn.Click += (_, _) => CopyIfPresent(_txtCheckInUrl.Text);
         btnCopyManage.Click += (_, _) => CopyIfPresent(_txtManageUrl.Text);
+        btnCopyAnnouncer.Click += (_, _) => CopyIfPresent(_txtAnnouncerUrl.Text);
         btnCopyBroadcast.Click += (_, _) => CopyIfPresent(_txtBroadcastUrl.Text);
 
         btnQrRemote.Click += (_, _) => ShowPoster(
@@ -676,6 +693,9 @@ public sealed partial class WebServerControl : UserControl
 
         btnQrManage.Click += (_, _) => ShowPoster(
             _txtManageUrl.Text, "RACE MANAGER", "Scan, then enter the Manager PIN. Same Wi-Fi as the timing laptop.");
+
+        btnQrAnnouncer.Click += (_, _) => ShowPoster(
+            _txtAnnouncerUrl.Text, "ANNOUNCER", "Scan on the announcer's tablet, then enter the Announcer PIN. Same Wi-Fi as the timing laptop.");
 
         var lblUrlHint = new Label
         {
@@ -842,12 +862,12 @@ public sealed partial class WebServerControl : UserControl
 
         Fit(_numPort, port);
 
-        foreach (var box in new[] { _txtPin, _txtCheckInPin, _txtManagerPin })
+        foreach (var box in new[] { _txtPin, _txtAnnouncerPin, _txtCheckInPin, _txtManagerPin })
         {
             Fit(box, pin);
         }
 
-        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtBroadcastUrl, _txtStreamUrl })
+        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtAnnouncerUrl, _txtBroadcastUrl, _txtStreamUrl })
         {
             Fit(box, url);
         }
@@ -913,6 +933,7 @@ public sealed partial class WebServerControl : UserControl
         var refused = new List<string>();
 
         var pin = Allowed(_txtPin, _settings.WebServerPin, "Remote PIN");
+        var announcerPin = Allowed(_txtAnnouncerPin, _settings.WebServerAnnouncerPin, "Announcer PIN");
         var checkInPin = Allowed(_txtCheckInPin, _settings.WebServerCheckInPin, "check-in PIN");
         var managerPin = Allowed(_txtManagerPin, _settings.ManagerPin, "Manager PIN");
 
@@ -929,12 +950,14 @@ public sealed partial class WebServerControl : UserControl
 
         if (!managerChanged
             && string.Equals(_settings.WebServerPin, pin, StringComparison.Ordinal)
+            && string.Equals(_settings.WebServerAnnouncerPin, announcerPin, StringComparison.Ordinal)
             && string.Equals(_settings.WebServerCheckInPin, checkInPin, StringComparison.Ordinal))
         {
             return;
         }
 
         _settings.WebServerPin = pin;
+        _settings.WebServerAnnouncerPin = announcerPin;
         _settings.WebServerCheckInPin = checkInPin;
         _settings.ManagerPin = managerPin;
 
@@ -1002,6 +1025,7 @@ public sealed partial class WebServerControl : UserControl
         SavePins();
 
         _server.Pin = _settings.WebServerPin;
+        _server.AnnouncerPin = _settings.WebServerAnnouncerPin;
         _server.CheckInPin = _settings.WebServerCheckInPin;
         _server.ManagerPin = _settings.ManagerPin;
         _settings.WebServerPort = (int)_numPort.Value;
@@ -1081,6 +1105,45 @@ public sealed partial class WebServerControl : UserControl
                  + "Stop the server and change one of them.";
         }
 
+        return AnnouncerPinWarning(_server.AnnouncerPin, _server.Pin, _server.CheckInPin, _server.ManagerPin);
+    }
+
+    /// <summary>
+    /// What is wrong with the Announcer PIN, or null. Blank is left alone: the
+    /// iPad Announcer is an opt-in page (6 Dec 2026, Asher, iPad Announcer
+    /// plan section 5). One that matches another page's PIN would let
+    /// whoever has the iPad into that page, or the other way round.
+    /// </summary>
+    internal static string? AnnouncerPinWarning(string announcer, string remote, string checkIn, string manager)
+    {
+        if (announcer.Length == 0)
+        {
+            return null;
+        }
+
+        if (!WebServerService.IsUsableRemotePin(announcer))
+        {
+            return "The Announcer screen won't open until its PIN is four or more digits (numbers only). "
+                 + "Stop the server, fix the Announcer PIN, and start it again.";
+        }
+
+        if (announcer == remote)
+        {
+            return "The Announcer PIN is the same as the remote PIN, so whoever has the announcer's tablet could throw "
+                 + "flags too. Stop the server and change one of them.";
+        }
+
+        if (announcer == checkIn)
+        {
+            return "The Announcer PIN is the same as the check-in PIN, which goes on the wall for drivers, so anyone "
+                 + "who reads it could silence the PA. Stop the server and change one of them.";
+        }
+
+        if (announcer == manager)
+        {
+            return "The Announcer PIN is the same as the manager PIN. Stop the server and change one of them.";
+        }
+
         return null;
     }
 
@@ -1103,6 +1166,7 @@ public sealed partial class WebServerControl : UserControl
         // OBS source and bookmarked phone with it.
         _numPort.Enabled = !running;
         _txtPin.ReadOnly = running;
+        _txtAnnouncerPin.ReadOnly = running;
         _txtCheckInPin.ReadOnly = running;
         _txtManagerPin.ReadOnly = running;
 
@@ -1125,6 +1189,7 @@ public sealed partial class WebServerControl : UserControl
             _txtRemoteUrl.Text = phones.Length == 0 ? string.Empty : phones + "remote";
             _txtCheckInUrl.Text = phones.Length == 0 ? string.Empty : phones + "checkin";
             _txtManageUrl.Text = phones.Length == 0 ? string.Empty : phones + "manage";
+            _txtAnnouncerUrl.Text = phones.Length == 0 ? string.Empty : phones + "announcer";
             // localhost, not the network address: OBS runs on this PC, and a
             // saved source must not break when the venue's Wi-Fi hands the
             // laptop a different address.
@@ -1138,6 +1203,7 @@ public sealed partial class WebServerControl : UserControl
             _txtRemoteUrl.Text = string.Empty;
             _txtCheckInUrl.Text = string.Empty;
             _txtManageUrl.Text = string.Empty;
+            _txtAnnouncerUrl.Text = string.Empty;
             _txtBroadcastUrl.Text = string.Empty;
         }
 
