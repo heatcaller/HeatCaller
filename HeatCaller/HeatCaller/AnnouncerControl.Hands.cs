@@ -29,7 +29,7 @@ public sealed partial class AnnouncerControl
     private readonly Button _btnCorrection = new() { Text = CorrectionCaption, Enabled = false };
 
     /// <summary>The buttons' setup and the hand-over's hooks, from BuildBoothCard.</summary>
-    private ButtonBar BuildHands()
+    private void BuildHands()
     {
         _textSize.Wear(_btnQuiet, () => AppTheme.HeadingFont);
         _textSize.Wear(_btnTakeIt, () => AppTheme.HeadingFont);
@@ -38,8 +38,6 @@ public sealed partial class AnnouncerControl
 
         _announcer.RaceCallsHandedOver = () => _hands.TakenOver;
         _announcer.HandedOverVoice = () => _settings?.CoHostVoice;
-
-        return new ButtonBar().With(_btnQuiet, _btnTakeIt);
     }
 
     /// <summary>Correction's setup, beside Clear Points. Enabled while the line picked in the feed is one HeatCaller said this race.</summary>

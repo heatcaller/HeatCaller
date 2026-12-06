@@ -52,6 +52,11 @@ internal static class SettingsTable
             nameof(AppSettings.CoAnnouncerThrowWord),
             nameof(AppSettings.CoAnnouncerTalkbackJuniors),
 
+            // Where the Announcer window's cards go, and the line between its
+            // columns (6 Dec 2026, plans/announcer-layout-plan.md, section 3).
+            nameof(AppSettings.AnnouncerCards),
+            nameof(AppSettings.AnnouncerColumnShare),
+
             // Connection: connect when HeatCaller starts.
             nameof(AppSettings.DirectDecoderAutoConnect),
             nameof(AppSettings.ConnectDecodersAtStartup),

@@ -36,6 +36,18 @@ internal static class EarRules
     /// <summary>The ear picker's first choice: nothing goes to an ear.</summary>
     public const string NoEar = "No earpiece";
 
+    /// <summary>Why the ear can't be used when it is the output the speakers play from.</summary>
+    /// <remarks>
+    /// WHY (6 Dec 2026, Asher, looking at the 2.0 preview's Announcer
+    /// screen): it said "The earpiece is the speakers' output, so the room
+    /// would hear it. Pick another output.", which is right but doesn't say
+    /// why HeatCaller thinks so: it takes Windows' default output to be the
+    /// speakers, since its voice plays there. Now it says so, and the two
+    /// ways out.
+    /// </remarks>
+    public const string SpeakersLine =
+        "This is Windows' default output, where HeatCaller's voice plays, so the room would hear the nudges. Pick another output, or make the speakers the default in Windows.";
+
     /// <summary>Shown under the ear picker when the mic and the ear look like one Bluetooth headset.</summary>
     public const string BluetoothWarning =
         "The mic and the earpiece look like one Bluetooth headset. Its sound drops to phone-call quality while its mic is open. Use a wired earpiece, or a mic of its own.";
@@ -61,7 +73,7 @@ internal static class EarRules
 
         if (speakersId is not null && string.Equals(earId, speakersId, StringComparison.OrdinalIgnoreCase))
         {
-            return "The earpiece is the speakers' output, so the room would hear it. Pick another output.";
+            return SpeakersLine;
         }
 
         return null;

@@ -29,7 +29,7 @@ public sealed partial class AnnouncerControl
     internal bool TalkbackHearing => Talk?.Held == true || DateTime.UtcNow < _talkbackQuietUntilUtc;
 
     /// <summary>The talkback button, added to the ask row.</summary>
-    private void BuildTalkback(FieldRow row)
+    private void BuildTalkback(ButtonBar row)
     {
         if (Talk is null)
         {
@@ -51,9 +51,12 @@ public sealed partial class AnnouncerControl
                 await TalkbackUpQuietlyAsync();
             }
         };
-        row.Add(null, _btnTalk);
+        row.With(_btnTalk);
 
         // Beside the button it governs (3 Dec 2026, Asher: "make it an option to turn it off").
+        // WHY (6 Dec 2026, Asher: "build 2 with customizable column"): set once
+        // per PC, not touched mid-race, so it moved to Co-announcer Settings'
+        // "Asking and the room" group (plans/announcer-layout-plan.md, section 4).
         _textSize.Wear(_chkTalkJuniors, () => AppTheme.BodyFont);
         _chkTalkJuniors.Checked = _settings?.CoAnnouncerTalkbackJuniors != false;
         _chkTalkJuniors.CheckedChanged += (_, _) =>
@@ -64,7 +67,7 @@ public sealed partial class AnnouncerControl
                 settings.Save();
             }
         };
-        row.Add(null, _chkTalkJuniors);
+        _setAsking.Add(_chkTalkJuniors, gapBelow: 0);
 
         if (Mic is { } mic && !_talkHooked)
         {
@@ -83,7 +86,9 @@ public sealed partial class AnnouncerControl
 
         if (Mic is not { Listening: true })
         {
-            SetText(_lblAskAnswer, "Pick a mic above to use talkback.");
+            // WHY (6 Dec 2026): it said "Pick a mic above", but the mic is in
+            // Co-announcer Settings now, not above the ask bar.
+            SetText(_lblAskAnswer, "Pick a mic in Co-announcer Settings to use talkback.");
             return;
         }
 

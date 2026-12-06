@@ -41,13 +41,21 @@ internal static class MicWords
     /// words, so whoever is on the mic can see it is (or isn't) listening.
     /// </summary>
     public static string Mark(MicMode mode, bool micPicked, bool unplugged, bool talking, bool letGo, bool waitingOnYou) =>
-        mode == MicMode.Off ? "Not listening."
-        : !micPicked ? "Pick a mic to listen to."
-        : unplugged ? "The mic isn't plugged in. HeatCaller isn't listening."
-        : letGo ? "The mic sounds like noise. HeatCaller isn't waiting on it."
-        : talking && waitingOnYou ? "Hearing you. HeatCaller is waiting."
-        : talking ? "Hearing you."
-        : "Listening.";
+        Status(mode, micPicked, unplugged, talking, letGo, waitingOnYou).Line;
+
+    /// <summary>
+    /// The listening mark and the mic chip's dot together, worked out in one
+    /// place so the chip on the Announcer screen can never disagree with the
+    /// line in Co-announcer Settings (plans/announcer-layout-plan.md, section 4).
+    /// </summary>
+    public static ChipStatus Status(MicMode mode, bool micPicked, bool unplugged, bool talking, bool letGo, bool waitingOnYou) =>
+        mode == MicMode.Off ? new("Not listening.", ChipLevel.Off)
+        : !micPicked ? new("Pick a mic to listen to.", ChipLevel.Check)
+        : unplugged ? new("The mic isn't plugged in. HeatCaller isn't listening.", ChipLevel.Check)
+        : letGo ? new("The mic sounds like noise. HeatCaller isn't waiting on it.", ChipLevel.Check)
+        : talking && waitingOnYou ? new("Hearing you. HeatCaller is waiting.", ChipLevel.Fine)
+        : talking ? new("Hearing you.", ChipLevel.Fine)
+        : new("Listening.", ChipLevel.Fine);
 }
 
 /// <summary>

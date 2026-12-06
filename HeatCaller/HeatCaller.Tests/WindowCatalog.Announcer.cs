@@ -27,12 +27,49 @@ internal static partial class WindowCatalog
         ("Announcer (narrowest)", () => AnnouncerDuringRace(width: 720)),
         ("Announcer (nothing running)", () => AnnouncerNothingRunning()),
 
+        // With the co-announcer on (6 Dec 2026, plans/announcer-layout-plan.md):
+        // the banner over the columns and the ask bar under them.
+        ("Announcer (co-announcer on)", () => AnnouncerDuringRace(booth: true)),
+        ("Announcer (co-announcer on, narrowest)", () => AnnouncerDuringRace(width: 720, booth: true)),
+
         // The questions after a night (3 Dec 2026, co-announcer plan phase 5):
         // with a night's counts and its faults, and with the mic question
         // after a night mostly handed over.
         ("How Did HeatCaller Do Tonight?", () => new BoothNightForm(new BoothNight { Races = 9, RoomLines = 23, Corrections = 2, HandOvers = 1, RacesHandedOver = 1, StartedOverTheAnnouncer = 1 })),
         ("How Did HeatCaller Do Tonight? (mostly handed over)", () => new BoothNightForm(new BoothNight { Races = 6, RacesHandedOver = 5, HandOvers = 2, RoomLines = 4 })),
+
+        // The mic, earpiece, hearing and asking rows in a window of their own
+        // (6 Dec 2026, plans/announcer-layout-plan.md, section 4), with an
+        // earpiece that is the speakers, so its longest line shows.
+        ("Co-announcer Settings", () => CoAnnouncerSettings()),
     };
+
+    /// <summary>
+    /// Co-announcer Settings, as the Announcer screen makes it: the page
+    /// built as MainForm builds it, refreshed once so its rows are made, and
+    /// the window made from its groups. The page goes with the window.
+    /// </summary>
+    private static Form CoAnnouncerSettings()
+    {
+        var mic = new BoothMic(_ => new AnnouncerLayoutTests.StillMic(), () => new EnergyTalkDetector());
+        var hearing = new HumanHearing(() => null);
+        var page = AnnouncerLayoutTests.BuiltLikeMainForm(
+            AnnouncerLayoutTests.Ear("ear", speakersId: "ear"),
+            mic,
+            new AppSettings { CoAnnouncerEarId = "ear", CoAnnouncerMicId = "mic", CoAnnouncerMicMode = MicMode.Headset },
+            hearing);
+
+        page.RefreshBooth();
+        var form = page.MakeSettingsWindowForTests();
+        form.Disposed += (_, _) =>
+        {
+            page.Dispose();
+            hearing.Dispose();
+            mic.Dispose();
+        };
+
+        return form;
+    }
 
     /// <summary>
     /// The stand-in for AnnouncerForm: titled as it is, themed as it is, the
@@ -84,7 +121,7 @@ internal static partial class WindowCatalog
     /// for a talking point, and talking points are switched off besides), and
     /// its last summary is put on it directly.
     /// </summary>
-    private static Form AnnouncerDuringRace(int width = 1000)
+    private static Form AnnouncerDuringRace(int width = 1000, bool booth = false)
     {
         const int field = 16;
         const string day = "announcer-club-night";
@@ -190,7 +227,14 @@ internal static partial class WindowCatalog
                 new AnnouncementService(profiles, VoiceSettingsStore.Load(), SoundEffectsStore.Load()),
                 commentary,
                 settings,
-                new UndoService());
+                new UndoService())
+            {
+                // The co-announcer on (6 Dec 2026): the banner and the ask bar
+                // show, with an earpiece picked so its chip and group do too.
+                NextRaces = booth ? () => new[] { new UpcomingRace("Heat 5", roster.Take(8).Select(d => d.Transponder).ToList(), OnTrack: false) } : null,
+                SayToRoom = booth ? _ => true : null,
+                Earpiece = booth ? AnnouncerLayoutTests.Ear("ear") : null,
+            };
 
             // After the page, which hears the jump starts as they are called.
             race.Stage();
@@ -237,6 +281,11 @@ internal static partial class WindowCatalog
             // The order, the talking points and the spotlight as they are
             // now - the page's own refresh is a timer.
             announcer.RefreshAll();
+
+            if (booth)
+            {
+                announcer.RefreshBooth();
+            }
 
             return AnnouncerHost(announcer, width);
         }

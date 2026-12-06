@@ -131,35 +131,46 @@ public sealed partial class AnnouncerControl
     }
 
     /// <summary>What the ear row says now: why the ear can't be used, the Bluetooth warning, or nothing.</summary>
-    internal string EarMarkNow
+    internal string EarMarkNow => EarStatusNow.Line;
+
+    /// <summary>
+    /// The ear row's line and the earpiece chip's dot together (6 Dec 2026,
+    /// plans/announcer-layout-plan.md, section 4): none picked is off, a
+    /// problem or the Bluetooth warning is something to check.
+    /// </summary>
+    internal ChipStatus EarStatusNow
     {
         get
         {
             if (Earpiece is not { } ear || string.IsNullOrWhiteSpace(ear.EarId))
             {
-                return string.Empty;
+                return new(string.Empty, ChipLevel.Off);
             }
 
             if (ear.Problem is { } problem)
             {
-                return problem;
+                return new(problem, ChipLevel.Check);
             }
 
             var micId = _settings?.CoAnnouncerMicId ?? string.Empty;
             string? micName = micId.Length == 0 ? null : SoundDevices.Mics().FirstOrDefault(m => string.Equals(m.Id, micId, StringComparison.OrdinalIgnoreCase))?.Name;
             string? earName = SoundDevices.Outputs().FirstOrDefault(o => string.Equals(o.Id, ear.EarId, StringComparison.OrdinalIgnoreCase))?.Name;
-            return EarRules.SameBluetoothHeadset(micName, earName) ? EarRules.BluetoothWarning : "Nudges go to the earpiece.";
+            return EarRules.SameBluetoothHeadset(micName, earName)
+                ? new(EarRules.BluetoothWarning, ChipLevel.Check)
+                : new("Nudges go to the earpiece.", ChipLevel.Fine);
         }
     }
 
     private void RefreshEarMark()
     {
-        var mark = EarMarkNow;
-        if (mark != _earMarkShown)
+        var status = EarStatusNow;
+        if (status.Line != _earMarkShown)
         {
-            _earMarkShown = mark;
-            _lblEarMark.Text = mark;
+            _earMarkShown = status.Line;
+            _lblEarMark.Text = status.Line;
         }
+
+        _chipEar.Show(status);
     }
 
     /// <summary>An output in the ear picker.</summary>

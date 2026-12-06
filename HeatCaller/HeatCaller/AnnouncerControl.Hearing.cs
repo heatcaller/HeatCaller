@@ -92,27 +92,41 @@ public sealed partial class AnnouncerControl
     }
 
     /// <summary>What the mark under the switches says: listening and kept or not, or why it can't.</summary>
-    internal string HearingMarkNow => Hearing switch
+    internal string HearingMarkNow => HearingStatusNow.Line;
+
+    /// <summary>
+    /// The mark and the hearing chip's dot together (6 Dec 2026, plans/
+    /// announcer-layout-plan.md, section 4): words not heard is off, a
+    /// problem, no mic or still getting ready is something to check.
+    /// </summary>
+    internal const string HearingNeedsAMic = "Pick a mic under Your mic to hear words.";
+
+    internal ChipStatus HearingStatusNow => Hearing switch
     {
         // Shown while a chat is on, even with hearing words off (phase 4 lookback).
-        _ when Chatting => ChatRules.OnLine,
-        { Problem: { } problem } => problem,
-        { On: true } when Mic is not { Listening: true } => "Pick a mic above to hear words.",
-        { On: true, Starting: true } => HeardWords.StartingMark,
+        _ when Chatting => new(ChatRules.OnLine, ChipLevel.Fine),
+        { Problem: { } problem } => new(problem, ChipLevel.Check),
+        // WHY (6 Dec 2026, lookback of the Announcer layout build): it said
+        // "Pick a mic above", which the Hearing chip's tip in the ask bar
+        // shows too, where nothing is above. Named, so it reads in both places.
+        { On: true } when Mic is not { Listening: true } => new(HearingNeedsAMic, ChipLevel.Check),
+        { On: true, Starting: true } => new(HeardWords.StartingMark, ChipLevel.Check),
         // Kept words are shown, the last of them, so keeping them is something you can see.
-        { On: true, KeepForTheNight: true, KeptTonight: [.., var last] } => $"{HeardWords.ListeningMark(true)} Last heard: \"{last.Words}\"",
-        { On: true } h => HeardWords.ListeningMark(h.KeepForTheNight),
-        _ => string.Empty,
+        { On: true, KeepForTheNight: true, KeptTonight: [.., var last] } => new($"{HeardWords.ListeningMark(true)} Last heard: \"{last.Words}\"", ChipLevel.Fine),
+        { On: true } h => new(HeardWords.ListeningMark(h.KeepForTheNight), ChipLevel.Fine),
+        _ => new(string.Empty, ChipLevel.Off),
     };
 
     private void RefreshHearingMark()
     {
-        var mark = HearingMarkNow;
-        if (mark != _hearingMarkShown)
+        var status = HearingStatusNow;
+        if (status.Line != _hearingMarkShown)
         {
-            _hearingMarkShown = mark;
-            _lblHearingMark.Text = mark;
+            _hearingMarkShown = status.Line;
+            _lblHearingMark.Text = status.Line;
         }
+
+        _chipHearing.Show(status);
 
         // Keeping only means something while words are heard.
         _chkKeepWords.Enabled = _chkHearWords.Checked;

@@ -2589,6 +2589,23 @@ public sealed class AppSettings
     public bool CoAnnouncerTalksToRoom { get; set; }
 
     /// <summary>
+    /// Where the Announcer window's four cards go - the running order, the
+    /// talking points, the spotlight and the last race summary - in two
+    /// columns or hidden, as a short string (AnnouncerColumns.Write). Empty is
+    /// the page as it always was.
+    /// </summary>
+    /// <remarks>
+    /// WHY (6 Dec 2026, Asher: "build 2 with customizable column";
+    /// plans/announcer-layout-plan.md, section 3): what an announcer needs to
+    /// see at a glance differs by club and by screen. A string that doesn't
+    /// read puts back the cards it doesn't name (AnnouncerColumns.Parse).
+    /// </remarks>
+    public string AnnouncerCards { get; set; } = string.Empty;
+
+    /// <summary>The left column's share of the Announcer window's width, 0.25 to 0.75, where the line between the columns was dragged to (AnnouncerColumns.ClampShare).</summary>
+    public double AnnouncerColumnShare { get; set; } = AnnouncerColumns.DefaultShare;
+
+    /// <summary>
     /// Where the announcer's mic comes in, on the Announcer window's
     /// co-announcer card: off, a headset or desk mic, the mixer's aux send,
     /// or its main mix. Off by default.

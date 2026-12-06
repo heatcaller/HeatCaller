@@ -34,7 +34,7 @@ public sealed partial class AnnouncerControl
     internal string? ChatEndedBecause { get; private set; }
 
     /// <summary>The Chat button, added to the ask row after Hold to ask.</summary>
-    private void BuildChat(FieldRow row)
+    private void BuildChat(ButtonBar row)
     {
         if (Mic is null || Earpiece is null)
         {
@@ -43,7 +43,7 @@ public sealed partial class AnnouncerControl
 
         _textSize.Wear(_btnChat, () => AppTheme.BodyFont);
         _btnChat.Click += (_, _) => ToggleChat();
-        row.Add(null, _btnChat);
+        row.With(_btnChat);
 
         _chatTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         _chatTimer.Tick += (_, _) => ChatTick();
