@@ -54,6 +54,9 @@ public sealed partial class AnnouncerControl
         row.Add(null, _btnTalk);
 
         // Beside the button it governs (3 Dec 2026, Asher: "make it an option to turn it off").
+        // WHY (6 Dec 2026, Asher: "build 2 with customizable column"): set once
+        // per PC, not touched mid-race, so it moved to Co-announcer Settings'
+        // "Asking and the room" group (plans/announcer-layout-plan.md, section 4).
         _textSize.Wear(_chkTalkJuniors, () => AppTheme.BodyFont);
         _chkTalkJuniors.Checked = _settings?.CoAnnouncerTalkbackJuniors != false;
         _chkTalkJuniors.CheckedChanged += (_, _) =>
@@ -64,7 +67,7 @@ public sealed partial class AnnouncerControl
                 settings.Save();
             }
         };
-        row.Add(null, _chkTalkJuniors);
+        _setAsking.Add(_chkTalkJuniors, gapBelow: 0);
 
         if (Mic is { } mic && !_talkHooked)
         {

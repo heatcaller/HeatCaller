@@ -151,21 +151,29 @@ public sealed partial class AnnouncerControl
         _boothRowsBuilt = true;
         card.SuspendLayout();
 
+        // WHY (6 Dec 2026, Asher: "build 2 with customizable column"): the
+        // mic, earpiece and hearing rows go into Co-announcer Settings'
+        // groups (AnnouncerControl.Settings), not onto the card. Built here
+        // all the same, at the first refresh, so their hooks are made
+        // whether or not the window is ever opened.
+
         // The announcer's mic (phase 2): what HeatCaller listens to, to keep off them.
-        BuildMicRow(card);
+        var mic = BuildMicRow(_setMic) is not null;
 
         // And the earpiece nudges are said in (phase 2 step 4).
-        BuildEarRow(card);
+        var ear = BuildEarRow(_setEar) is not null;
 
         // And hearing the human's words (phase 2b).
-        BuildHearingRow(card);
+        var hearing = BuildHearingRow(_setHearing) is not null;
 
         // And a question typed to HeatCaller (phase 3 step 2), Hold to ask and Chat.
         BuildAskRow(card);
+        BuildSettingsParts(mic, ear, hearing);
+        card.Add(new ButtonBar().With(_chipMic, _chipEar, _chipHearing, _btnSettings));
         card.ResumeLayout();
     }
 
-    /// <summary>Whether the rows MainForm hands in are on the card, for tests.</summary>
+    /// <summary>Whether the ask row's Chat button has been put on the page, for tests.</summary>
     internal bool ChatButtonOnCard => _btnChat.Parent is not null;
 
     /// <summary>A line went out over the PA: the drivers it names count as named this race.</summary>

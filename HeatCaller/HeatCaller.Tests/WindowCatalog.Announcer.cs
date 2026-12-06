@@ -32,7 +32,39 @@ internal static partial class WindowCatalog
         // after a night mostly handed over.
         ("How Did HeatCaller Do Tonight?", () => new BoothNightForm(new BoothNight { Races = 9, RoomLines = 23, Corrections = 2, HandOvers = 1, RacesHandedOver = 1, StartedOverTheAnnouncer = 1 })),
         ("How Did HeatCaller Do Tonight? (mostly handed over)", () => new BoothNightForm(new BoothNight { Races = 6, RacesHandedOver = 5, HandOvers = 2, RoomLines = 4 })),
+
+        // The mic, earpiece, hearing and asking rows in a window of their own
+        // (6 Dec 2026, plans/announcer-layout-plan.md, section 4), with an
+        // earpiece that is the speakers, so its longest line shows.
+        ("Co-announcer Settings", () => CoAnnouncerSettings()),
     };
+
+    /// <summary>
+    /// Co-announcer Settings, as the Announcer screen makes it: the page
+    /// built as MainForm builds it, refreshed once so its rows are made, and
+    /// the window made from its groups. The page goes with the window.
+    /// </summary>
+    private static Form CoAnnouncerSettings()
+    {
+        var mic = new BoothMic(_ => new AnnouncerLayoutTests.StillMic(), () => new EnergyTalkDetector());
+        var hearing = new HumanHearing(() => null);
+        var page = AnnouncerLayoutTests.BuiltLikeMainForm(
+            AnnouncerLayoutTests.Ear("ear", speakersId: "ear"),
+            mic,
+            new AppSettings { CoAnnouncerEarId = "ear", CoAnnouncerMicId = "mic", CoAnnouncerMicMode = MicMode.Headset },
+            hearing);
+
+        page.RefreshBooth();
+        var form = page.MakeSettingsWindowForTests();
+        form.Disposed += (_, _) =>
+        {
+            page.Dispose();
+            hearing.Dispose();
+            mic.Dispose();
+        };
+
+        return form;
+    }
 
     /// <summary>
     /// The stand-in for AnnouncerForm: titled as it is, themed as it is, the

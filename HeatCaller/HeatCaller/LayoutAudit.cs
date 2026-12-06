@@ -166,6 +166,9 @@ internal static class LayoutAudit
         // The three questions after a night, on the co-announcer card (BoothNightForm, 3 Dec 2026).
         "How Did HeatCaller Do Tonight?",
 
+        // The co-announcer's mic, earpiece, hearing and asking rows (CoAnnouncerSettingsForm, 6 Dec 2026).
+        "Co-announcer Settings",
+
         // A main round added by hand, and who is in it (MainRoundForm).
         "Add Main",
 
