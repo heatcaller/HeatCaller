@@ -151,7 +151,20 @@ public sealed partial class AnnouncerControl
     /// </summary>
     internal void CorrectPickedLine()
     {
-        if (PickedRoomLine() is not { } line || _hands.Quiet || _boothRole.Room == RoomRole.Silent)
+        if (PickedRoomLine() is { } line)
+        {
+            CorrectRoomLine(line);
+        }
+    }
+
+    /// <summary>
+    /// Correction for one line HeatCaller said this race: the feed's pick on
+    /// the PC, or the line tapped on the iPad (6 Dec 2026, Asher, iPad
+    /// Announcer plan section 4) - the iPad has no ListBox selection to read.
+    /// </summary>
+    private void CorrectRoomLine((string Key, string Text) line)
+    {
+        if (_hands.Quiet || _boothRole.Room == RoomRole.Silent)
         {
             return;
         }
