@@ -56,7 +56,7 @@ Asher, 6 Dec 2026: "it should populate what the pc is showing but then allow the
 - **Once arranged, it is the iPad's own.** The first change copies the PC's arrangement and changes the copy. After that, a change on the PC no longer moves the iPad's cards. **Put the Cards Back** on the iPad goes back to following the PC, not to the built-in default, and says so: "Back to the PC's arrangement."
 - **Kept on the PC**, in two new settings beside the PC's own: the tablet's arrangement (the same short string `AnnouncerColumns.Write` makes, empty for "follow the PC") and its column share. Not in the iPad's storage, because that belongs to the PC's address, and the address changes from venue to venue. One tablet arrangement per PC: a club with two announcer iPads shares it. If that turns out to matter, it can later be kept per device name.
 - **No second copy of the rules.** The iPad sends `arrange` presses (`{press: "arrange", want: "moveto-right", card: "spotlight"}`) and the PC runs them through `AnnouncerColumns` (`MoveTo`, `MoveUp`, `MoveDown`, `Hide`, `Show`, `ClampShare`), saves, and puts the result in the view as `columns`. The page only draws what the view says. A drag of the line sends its share once, when the finger lifts.
-- **Portrait** has one column, so Move to Left / Right Column moves a card into the top or bottom half of the list. The arrangement itself is the same in both directions.
+- **Portrait** has one column, so there the caption buttons are **Move Up**, **Move Down** and **Hide This Card** only. A card moves between columns in landscape. The arrangement itself is the same both ways round.
 
 ## 4. How the page talks to the PC
 
@@ -117,7 +117,7 @@ Asher, 6 Dec 2026: "should be able to change the theme from the web app and font
 - **The club at the top**: the club's logo (`/logo.png`, which the Wi-Fi pages already serve) and its name, beside the word **Announcer**, as the relay's `brand` block draws them. With no logo, the name alone.
 - **HeatCaller's mark** (`HeatCallerMark.PageFooterHtml`, the sun and the word, already shared by the Wi-Fi pages and the relay) sits small at the foot of the Arrange and reading sheets and on the PIN screen. It stays off the race screen itself, where every point of height is the announcer's.
 - **The page's colors are the look's**, through the same CSS variables the other Wi-Fi pages get (`CurrentPageLook`): `--bg`, `--surface`, `--text`, `--primary` and the rest. The banner is a deep band in the look's own colors, in place of the mockups' fixed navy. The sunset look gets its sun as on the relay (`HeatCallerMark.IsSunset`).
-- **Type**: the flag state, the clock and the place numbers are in Barlow Condensed, as on the relay's Live page (`flagbar .state`). That needs a font file the PC serves, because the track may have no internet.
+- **Type**: the flag state, the clock and the place numbers use the condensed type the relay's Live page and the other Wi-Fi pages use (`var(--cond)` with `font-stretch: condensed`). That is a list of fonts the device already has, not a font file, so it needs no internet at the track and nothing new on the PC.
 - **On the home screen**: `apple-mobile-web-app-title` is the club's name, the status bar follows the look's light or dark, and the icon is the club's logo, or HeatCaller's sun on the look's color when there is none. That is the relay's rule, drawn by the PC as a 180-pixel PNG (`/announcer/icon.png`).
 
 ## 7. What it can't do in this change, and why
@@ -159,6 +159,19 @@ I read the plan back against the code on `next` and the layout plan. What I chan
 - **Risk: venue Wi-Fi.** Some venues' Wi-Fi keeps devices from seeing each other. The Local Screens page already says when phones can't reach the PC. The fallback is the PC's own hotspot or a travel router, which docs step 9 should say plainly.
 - **Not checked: Safari on `http`.** Whether Add to Home Screen opens an `http` page full screen differs between iOS versions. Step 8 checks it on Asher's iPad. If it doesn't open full screen, the page still works in a Safari tab.
 - **Settled with Asher (6 Dec, 10:51 PM):** "it should populate what the pc is showing but then allow the user to cusomize them on ipad". Section 3a does that. Where the iPad's arrangement is kept was the catch: the iPad's own storage belongs to the PC's address, which changes from venue to venue, so an arrangement kept there would quietly reset at the next track. It is kept on the PC instead.
+
+### Second lookback: arranging, reading and branding (6 Dec 2026, 11 PM)
+
+Asher asked whether the lookback was complete. It wasn't: sections 3a and 6a were added after it. Read against the code on `next` and `relay/src/pages.ts`:
+
+- **Fixed: a font file nobody needed.** The plan said the condensed type needed a font file served by the PC. The relay loads no font file. Its "Barlow Condensed" is a list of fonts the device has, and the Wi-Fi pages already copy that list (`var(--cond)`). The app's own Barlow files (`Assets/Fonts`) are the regular width, so serving them wouldn't have helped anyway.
+- **Fixed: Move to Left Column in portrait.** In one column, "Left Column" means nothing, and the plan had it secretly mean "top half". Portrait now offers only Move Up, Move Down and Hide This Card.
+- **Fixed (earlier): the Look list.** It said the app's looks were the set the relay's list came from. They aren't: the relay's driver themes are a separate list. Asher chose the app's looks.
+- **Checked: who can change the tablet settings.** Arranging, text size, contrast and look are presses, so they need the Announcer PIN like Quiet does. Nobody on the Wi-Fi without the PIN can rearrange the announcer's screen.
+- **Checked: Contrast beats Look.** As on the relay, high contrast is drawn over whatever look is chosen, so a look can never undo it.
+- **Risk: the home-screen icon is fixed when it is added.** iOS keeps the icon from the moment Add to Home Screen is pressed. A logo changed later shows on the page but not on the icon until it is added again. The docs say so.
+- **Risk: A++ in landscape.** The banner's big line at 130% is about 49 px, so the banner grows by roughly a line and the columns stack. Step 8 checks A++ with a long nudge on a 10.2-inch iPad, the smallest landscape screen.
+- **Risk: one tablet arrangement per PC.** Two announcers with two iPads share one arrangement and one look. That is fine for a club with one announcer, and the plan says how to change it if not.
 
 ## 10. Build log
 
