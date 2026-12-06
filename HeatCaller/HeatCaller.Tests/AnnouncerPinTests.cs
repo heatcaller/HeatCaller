@@ -106,6 +106,36 @@ public sealed class AnnouncerPinTests : IDisposable
         Assert.Contains("\"needPin\":true", body);
     }
 
+    [Fact]
+    public void Local_Screens_has_the_Announcer_PIN_and_the_Announcers_address_with_a_QR_code()
+    {
+        var captions = StaThread.Run(() =>
+        {
+            var settings = new AppSettings { RelayEnabled = false };
+            using var relay = new RelayPublisher(settings);
+            var server = new WebServerService(new RaceTiming(new RaceControlSession()), ProfileStore.Load(), settings: settings);
+            using var page = new WebServerControl(server, settings, () => { }, relay);
+
+            return All(page).OfType<System.Windows.Forms.Label>().Select(l => l.Text).ToList();
+        }, TimeSpan.FromMinutes(2), () => "building the Local Screens page");
+
+        Assert.Contains("Announcer PIN:", captions);
+        Assert.Contains("Announcer:", captions);
+
+        static IEnumerable<System.Windows.Forms.Control> All(System.Windows.Forms.Control root)
+        {
+            foreach (System.Windows.Forms.Control child in root.Controls)
+            {
+                yield return child;
+
+                foreach (var below in All(child))
+                {
+                    yield return below;
+                }
+            }
+        }
+    }
+
     private static (string Head, string Body) Request(WebServerService server, string request)
     {
         var probe = new TcpListener(IPAddress.Loopback, 0);

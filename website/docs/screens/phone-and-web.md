@@ -53,10 +53,11 @@ If nobody can answer the administrator prompt (the answer was **No**, or the lap
 | Setting | What it protects | Rules |
 |---|---|---|
 | **Remote PIN:** | The race remote. | Required. Four or more digits, numbers only. With no PIN, or a shorter one, the remote refuses every command. |
+| **Announcer PIN:** | The Announcer screen on a tablet. See [Announcer](#announcer). | Required for the Announcer page. Four or more digits, numbers only. With no PIN, the page doesn't open. |
 | **Check-in PIN (optional):** | Opening the check-in page's list of drivers. | Optional. Blank means anyone on the Wi-Fi can open the list. Checking a driver in or out also needs that driver's own personal PIN, whatever this is set to. |
 | **Manager PIN:** | The race-day manager, on this Wi-Fi and, if turned on, through the relay too. | Required for the manager. Six or more digits, numbers only. With no PIN, or a shorter one, the manager refuses every request - unlike the check-in PIN, it does not open up to anyone. |
 
-All three PINs are hidden. Tick **Show PINs**, under the check-in PIN, to see them. They're hidden by default because this page may be on the laptop screen while drivers queue at the desk.
+All four PINs are hidden. Tick **Show PINs**, under the check-in PIN, to see them. They're hidden by default because this page may be on the laptop screen while drivers queue at the desk.
 
 A new PIN that's already a racer's personal PIN isn't saved. HeatCaller says so, for example "The Remote PIN you typed can't be used - it is already in use elsewhere in HeatCaller. Choose another.", and puts the box back to what was saved. The other PINs are saved as usual.
 
@@ -68,6 +69,10 @@ If there's a problem with the PINs when you click **Start Server**, the server s
 - "The check-in PIN is the same as the remote PIN. The check-in PIN goes on the wall for drivers, so anyone who reads it could throw flags too. Stop the server and change one of them."
 - "The race-day manager will refuse every request until its PIN is six or more digits (numbers only). Stop the server, fix the Manager PIN, and start it again."
 - "The check-in PIN is the same as the manager PIN. The check-in PIN goes on the wall for drivers, so anyone who reads it could edit entries, the program, and saved results too. Stop the server and change one of them."
+- "The Announcer screen won't open until its PIN is four or more digits (numbers only). Stop the server, fix the Announcer PIN, and start it again."
+- "The Announcer PIN is the same as the remote PIN, so whoever has the announcer's tablet could throw flags too. Stop the server and change one of them."
+- "The Announcer PIN is the same as the check-in PIN, which goes on the wall for drivers, so anyone who reads it could silence the PA. Stop the server and change one of them."
+- "The Announcer PIN is the same as the manager PIN. Stop the server and change one of them."
 
 The PINs are stored encrypted on the laptop. See [Where HeatCaller keeps your data](../admin/data-files.md).
 
@@ -80,6 +85,7 @@ When the server is running, the page lists one address for each page, on two car
 | **Phone remote:** | `http://<laptop address>:<port>/remote` | **Copy**, **QR code** |
 | **Driver check-in:** | `http://<laptop address>:<port>/checkin` | **Copy**, **QR code** |
 | **Race manager:** | `http://<laptop address>:<port>/manage` | **Copy**, **QR code** |
+| **Announcer:** | `http://<laptop address>:<port>/announcer` | **Copy**, **QR code** |
 
 The **Streaming in OBS** card under it has the pages to paste into OBS as a **Browser** source:
 
@@ -93,7 +99,7 @@ The **Streaming in OBS** card under it has the pages to paste into OBS as a **Br
 
 HeatCaller works out the laptop's address on the local network for you (usually something like `192.168.1.20`). If an address says `localhost`, the laptop isn't connected to a network phones can reach.
 
-The laptop's bare address (`http://<laptop address>:<port>/`) opens a short list of the pages on this Wi-Fi, each with a line on what it's for. The remote and the race manager still ask for their own PIN when opened.
+The laptop's bare address (`http://<laptop address>:<port>/`) opens a short list of the pages on this Wi-Fi, each with a line on what it's for. The remote, the Announcer and the race manager still ask for their own PIN when opened.
 
 There's no live results page or driver coach page on the club's Wi-Fi. For live results on phones, use the club's online **Live** page (see [The online relay](../online/index.md)). A driver's report card is on their own night page online, and on the laptop from Driver Hub and Race History (see [The report card](#the-report-card)).
 
@@ -109,7 +115,7 @@ The shout-out and vote pages are there even while they're switched off, and then
 
 ### QR posters
 
-Click **QR code** next to an address to open a scan-to-join poster: a large QR code with a heading ("RACE REMOTE", "CHECK IN" or "RACE MANAGER") and a line telling people to use the same Wi-Fi. The poster has **Print**, **Full screen** and **Close** buttons. Press <kbd>Esc</kbd> to leave full screen.
+Click **QR code** next to an address to open a scan-to-join poster: a large QR code with a heading ("RACE REMOTE", "CHECK IN", "RACE MANAGER" or "ANNOUNCER") and a line telling people to use the same Wi-Fi. The poster has **Print**, **Full screen** and **Close** buttons. Press <kbd>Esc</kbd> to leave full screen.
 
 The poster opens in its own window, so you can leave it up on a second screen while you carry on racing. If the server isn't running, you'll see "Start the web server first - there's no address to put in a code until it's listening."
 
@@ -207,6 +213,57 @@ The remote asks before doing anything that would wipe a race in progress:
 The laptop carries out one command at a time. A second press while one is still going out - two marshals pressing **RED** together, say - is answered "NOT sent - the laptop is still carrying out RED." Check the flag, and press again if it's still needed. Each phone can send 20 commands a minute and all phones together 60; past that, the phone shows "NOT sent - too many commands in the last minute."
 
 The remote works only with the remote PIN set on the laptop. If it isn't, the phone shows "The remote needs a PIN. Set one on the laptop's Local Screens page first." or "The remote PIN on the laptop is too short or has something other than digits. Fix it on the Local Screens page."
+
+### Announcer
+
+The page at `/announcer` is the Announcer screen for a tablet, such as an iPad on a stand beside the PA. It shows what the PC's Announcer screen shows, and its buttons do what the PC's do. The PC's Announcer window doesn't need to be open. Everything on the page comes from the PC, and nothing on it goes to the club's website.
+
+1. Set an **Announcer PIN:** on this page (see [The PINs](#the-pins)) and start the server.
+2. Open the **Announcer:** address on the tablet, or click **QR code** beside it and scan the poster.
+3. Type the Announcer PIN and tap **Open**. The tablet remembers it.
+
+The first screen has four tips. The page is best on a stand, sideways. Set **Auto-Lock** to **Never** in the iPad's **Settings**, or use Guided Access, so the screen stays on. Add the page to the Home Screen from Safari's **Share** button to open it full screen. Its icon is the club's logo, or HeatCaller's sun when the club has none. **Quiet** and **You Take It** are always down the right edge, and the PC's pedal still works.
+
+**Along the top** are the club's name, the race state, the clock ("2:48 left", or the lap count, with the time gone beside it) and what's on deck. **More** opens **Text size and look**, **Arrange**, **Race Control** (the race remote, which asks for the remote PIN) and the PC's address.
+
+**The co-announcer banner** is the band under it: the line HeatCaller hands you, in big letters, with **Say It** and **Not Now** on its right. A line that has only just arrived can't be pressed for a moment, so a tap meant for the line before doesn't land on it. If the line changed while your tap was on its way, nothing is said, and the page shows "That card had changed. Nothing was said."
+
+**Down the right edge** are **Quiet** (it turns into **Talk Again**), **You Take It** (it turns into **I'm Back**) and **Hold to ask**. **Hold to ask** works as it does on the PC: HeatCaller listens through the PC's mic while you hold it. If the tablet loses the Wi-Fi mid-hold, the PC lets go by itself after a second.
+
+**The cards** are the PC's four: **Running order**, **Talking points**, **Spotlight** and **Last race summary**.
+
+- The running order shows each car's place, its colors, the name and the gap. A bracket joins two cars that are close, and marks show the fastest lap and a car that has just gained places. While you touch the list, it holds still, so the row you're reaching for doesn't move.
+- Tap a driver to see their story under the row and on the **Spotlight** card.
+- Between races, the running order shows the next race's grid (**Next:**) and its marshals (**Marshals:**).
+- In **Talking points**, tap a line HeatCaller said, then **Correction**, to correct it, as on the PC.
+
+**Along the bottom** are **HeatCaller talks to the room**, **Ask** and the PC's warnings, such as **Earpiece: check**. **Ask** opens a box to type a question between races. During a race it reads **Ask (between races)**: use **Hold to ask** instead.
+
+#### Arrange
+
+**More → Arrange** puts **Move to Left Column** or **Move to Right Column**, **Move Up**, **Move Down** and **Hide This Card** on each card. A hidden card comes back with **Show Hidden Cards** in the Arrange box. Drag the line between the columns to make one wider. **Done** finishes. You can also press and hold a card's title to start arranging.
+
+Until you change it, the tablet follows the PC's arrangement. The first change makes it the tablet's own, and a change on the PC after that doesn't move the tablet's cards. **Put the Cards Back** goes back to following the PC, and says "Back to the PC's arrangement."
+
+On a tablet held upright, or any screen less than 1,000 points wide, the cards stack in one column: the left column's cards, then the right's. **Move Up** and **Move Down** move a card one place in the stack.
+
+#### Text size and look
+
+**More → Text size and look** has the same buttons as the club's online pages:
+
+| Button | What it does |
+|---|---|
+| **A**, **A+**, **A++** | Text at 100%, 115% or 130%. At **A++** the cards stack in one column unless the screen is very wide. |
+| **Contrast** | One tap gives high contrast in the look's own dark or light, a second tap the other one, for bright sun, and a third goes back to the look. Until it's tapped, it follows the iPad's own **Increase Contrast**. The button says **Contrast: dark** or **Contrast: light** while it's on. The colors are the ones the club's online pages use. |
+| **Look** | **The club's look**, then the 18 built-in looks, each with a swatch. A look picked here changes this tablet only, not the club's look or the PC's. |
+
+The arrangement, text size, contrast and look are kept on the PC, not the tablet, so they stay after a restart, and when the PC's address changes at another venue.
+
+#### When the tablet loses the PC
+
+If the PC doesn't answer for 2 seconds, the top says **Can't reach the race PC**, the banner gets an orange edge, **Say It** and **Not Now** are turned off, and the cards gray out with how old they are. **Quiet** and **You Take It** can still be pressed, and say **sending** until the PC answers. If the tablet was asleep for more than a minute, it says how long when it wakes, for example "This iPad was asleep for 12 min."
+
+The tablet can't be the mic or the earpiece: the earpiece stays plugged into or paired with the PC. **Co-announcer Settings** is only on the PC.
 
 ### Driver check-in
 

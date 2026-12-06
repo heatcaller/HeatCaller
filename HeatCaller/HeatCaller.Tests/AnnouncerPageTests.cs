@@ -142,6 +142,29 @@ public sealed class AnnouncerPageTests : IDisposable
     }
 
     [Fact]
+    public void Stacked_in_one_column_a_move_across_the_join_is_one_step_not_none()
+    {
+        // The page sends moveto-left, then up, for the first right card. The
+        // first press alone must leave the stacked order as it was (so a lost
+        // second press changes nothing on screen); both together swap the two
+        // cards either side of the join.
+        static List<AnnouncerCard> Stacked(AnnouncerArrangement a) => a.In(CardColumn.Left).Concat(a.In(CardColumn.Right)).ToList();
+
+        var start = AnnouncerColumns.Default;
+        var firstRight = start.In(CardColumn.Right)[0];
+        var lastLeft = start.In(CardColumn.Left)[^1];
+        var half = AnnouncerColumns.MoveTo(start, firstRight, CardColumn.Left);
+        var done = AnnouncerColumns.MoveUp(half, firstRight);
+
+        Assert.Equal(Stacked(start), Stacked(half));
+        var before = Stacked(start);
+        var after = Stacked(done);
+        Assert.Equal(before.IndexOf(lastLeft), after.IndexOf(firstRight));
+        Assert.Equal(before.IndexOf(firstRight), after.IndexOf(lastLeft));
+        Assert.Contains("want:'moveto-left', card:key }, () => send(null, { press:'arrange', want:'up', card:key })", Server().BuildAnnouncerPage());
+    }
+
+    [Fact]
     public void The_page_and_its_home_screen_icon_are_served()
     {
         var server = Server(new AppSettings { SmtpFromName = "Thunder Valley RC" });

@@ -562,8 +562,19 @@ public sealed partial class WebServerService
           const arr = el('div', 'arr');
           if (column === 'left') arr.appendChild(arrBtn(W.moveRight, 'moveto-right', key));
           if (column === 'right') arr.appendChild(arrBtn(W.moveLeft, 'moveto-left', key));
-          const up = arrBtn(W.moveUp, 'up', key); up.disabled = index === 0; arr.appendChild(up);
-          const dn = arrBtn(W.moveDown, 'down', key); dn.disabled = index === count - 1; arr.appendChild(dn);
+          // WHY (6 Dec 2026, Asher): stacked in one column, the left column's cards
+          // sit above the right's, but the PC moves a card up or down its own
+          // column only, so the first right card's Move Up did nothing and the
+          // last left card's couldn't go down. Across the join both buttons mean
+          // the same swap: the first right card goes to the end of the left
+          // column (the stacked order doesn't change), then up one. If the second
+          // press is lost, the screen looks as it did.
+          const T = tablet(), seam = T.left.length;
+          const across = column === 'any' && T.right.length > 0 && seam > 0;
+          const up = across && index === seam ? swapBtn(W.moveUp, T.right[0]) : arrBtn(W.moveUp, 'up', key);
+          up.disabled = index === 0; arr.appendChild(up);
+          const dn = across && index === seam - 1 ? swapBtn(W.moveDown, T.right[0]) : arrBtn(W.moveDown, 'down', key);
+          dn.disabled = index === count - 1; arr.appendChild(dn);
           arr.appendChild(arrBtn(W.hide, 'hide', key));
           c.appendChild(arr);
           c.appendChild(el('div', 'age'));
@@ -577,6 +588,7 @@ public sealed partial class WebServerService
           ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => cap.addEventListener(n, () => clearTimeout(press)));
           return c;
         }
+        function swapBtn(text, key) { const b = el('button', null, text); b.addEventListener('click', () => send(b, { press:'arrange', want:'moveto-left', card:key }, () => send(null, { press:'arrange', want:'up', card:key }))); return b; }
         function arrBtn(text, want, key) { const b = el('button', null, text); b.addEventListener('click', () => send(b, { press:'arrange', want:want, card:key })); return b; }
         function swatch(colors) {
           const s = el('span', 'sw');

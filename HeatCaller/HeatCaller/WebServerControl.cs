@@ -38,6 +38,7 @@ public sealed partial class WebServerControl : UserControl
     private readonly TextBox _txtRemoteUrl = new();
     private readonly TextBox _txtCheckInUrl = new();
     private readonly TextBox _txtManageUrl = new();
+    private readonly TextBox _txtAnnouncerUrl = new();
     private readonly TextBox _txtBroadcastUrl = new();
 
     /// <summary>
@@ -590,9 +591,11 @@ public sealed partial class WebServerControl : UserControl
         var btnQrCheckIn = new Button { Text = "QR code" };
         var btnCopyManage = new Button { Text = "Copy" };
         var btnQrManage = new Button { Text = "QR code" };
+        var btnCopyAnnouncer = new Button { Text = "Copy" };
+        var btnQrAnnouncer = new Button { Text = "QR code" };
         var btnCopyBroadcast = new Button { Text = "Copy" };
 
-        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtBroadcastUrl })
+        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtAnnouncerUrl, _txtBroadcastUrl })
         {
             box.ReadOnly = true;
         }
@@ -605,6 +608,9 @@ public sealed partial class WebServerControl : UserControl
         grid.AddRow("Phone remote:", FieldGrid.Inline(_txtRemoteUrl, btnCopyRemote, btnQrRemote));
         grid.AddRow("Driver check-in:", FieldGrid.Inline(_txtCheckInUrl, btnCopyCheckIn, btnQrCheckIn));
         grid.AddRow("Race manager:", FieldGrid.Inline(_txtManageUrl, btnCopyManage, btnQrManage));
+        // The iPad Announcer's address (6 Dec 2026, Asher, iPad Announcer plan):
+        // the PIN alone gave the announcer nothing to open it with.
+        grid.AddRow("Announcer:", FieldGrid.Inline(_txtAnnouncerUrl, btnCopyAnnouncer, btnQrAnnouncer));
 
         // The streaming addresses in a card of their own under the phone
         // pages' (17 Nov 2026, page jazz-up), their captions in the same
@@ -676,6 +682,7 @@ public sealed partial class WebServerControl : UserControl
         btnCopyRemote.Click += (_, _) => CopyIfPresent(_txtRemoteUrl.Text);
         btnCopyCheckIn.Click += (_, _) => CopyIfPresent(_txtCheckInUrl.Text);
         btnCopyManage.Click += (_, _) => CopyIfPresent(_txtManageUrl.Text);
+        btnCopyAnnouncer.Click += (_, _) => CopyIfPresent(_txtAnnouncerUrl.Text);
         btnCopyBroadcast.Click += (_, _) => CopyIfPresent(_txtBroadcastUrl.Text);
 
         btnQrRemote.Click += (_, _) => ShowPoster(
@@ -686,6 +693,9 @@ public sealed partial class WebServerControl : UserControl
 
         btnQrManage.Click += (_, _) => ShowPoster(
             _txtManageUrl.Text, "RACE MANAGER", "Scan, then enter the Manager PIN. Same Wi-Fi as the timing laptop.");
+
+        btnQrAnnouncer.Click += (_, _) => ShowPoster(
+            _txtAnnouncerUrl.Text, "ANNOUNCER", "Scan on the announcer's tablet, then enter the Announcer PIN. Same Wi-Fi as the timing laptop.");
 
         var lblUrlHint = new Label
         {
@@ -857,7 +867,7 @@ public sealed partial class WebServerControl : UserControl
             Fit(box, pin);
         }
 
-        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtBroadcastUrl, _txtStreamUrl })
+        foreach (var box in new[] { _txtRemoteUrl, _txtCheckInUrl, _txtManageUrl, _txtAnnouncerUrl, _txtBroadcastUrl, _txtStreamUrl })
         {
             Fit(box, url);
         }
@@ -1179,6 +1189,7 @@ public sealed partial class WebServerControl : UserControl
             _txtRemoteUrl.Text = phones.Length == 0 ? string.Empty : phones + "remote";
             _txtCheckInUrl.Text = phones.Length == 0 ? string.Empty : phones + "checkin";
             _txtManageUrl.Text = phones.Length == 0 ? string.Empty : phones + "manage";
+            _txtAnnouncerUrl.Text = phones.Length == 0 ? string.Empty : phones + "announcer";
             // localhost, not the network address: OBS runs on this PC, and a
             // saved source must not break when the venue's Wi-Fi hands the
             // laptop a different address.
@@ -1192,6 +1203,7 @@ public sealed partial class WebServerControl : UserControl
             _txtRemoteUrl.Text = string.Empty;
             _txtCheckInUrl.Text = string.Empty;
             _txtManageUrl.Text = string.Empty;
+            _txtAnnouncerUrl.Text = string.Empty;
             _txtBroadcastUrl.Text = string.Empty;
         }
 
