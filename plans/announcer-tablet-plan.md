@@ -1,6 +1,6 @@
 # The Announcer screen on an iPad (2.0)
 
-From 6 Dec 2026. For 2.0 only (`next`). Plan only: nothing is built yet.
+From 6 Dec 2026. For 2.0 only (`next`). Built 6 Dec 2026 except step 8, the iPad test: see section 10.
 
 Asher asked whether the relay was fast enough to put the Announcer screen in a web app, and then: "explore and plan adding the announcer screen as a web formated for an ipad as a new local screen. perform a lookback when your done". This is for 2.0.
 
@@ -249,4 +249,72 @@ Asher: "now act as an expert UI engineer. is this the most effecient layout for 
 
 ## 10. Build log
 
-(Filled in as the steps are built.)
+Built 6 Dec 2026 (Claude, for Asher), steps 1-7 and 9-10, in five commits:
+
+| Commit | Steps |
+|---|---|
+| `dc137da6` | 1-3: `AnnouncerView`, `AnnouncerViewRules`, `AnnouncerJson`, publishing the view, `/api/announcer` |
+| `4d9f16c1` | 4-5: `/api/announcer/press`, ids, the card check, the hold, arranging and reading (`AnnouncerTablet`) |
+| `109b3490` | 6: the Announcer PIN |
+| `d7178f70` | 7: the page, `/announcer`, and its icon |
+| `a796435d` | 9: docs, glossary, 2.0 release notes, plus the lookback fixes below |
+
+Step 8 (the iPad at the track) is Asher's, and is not done.
+
+### Names: the plan against the code
+
+| The plan says | The code has | Why |
+|---|---|---|
+| `AnnouncerJson.Write` | `AnnouncerJson.Body`, `Live` and `Answer` | `Body` is the whole view, `Live` the part that changes every tick (the clock), and `Answer` puts them together for a `v=N` request. |
+| `WebServerService.Announcer.cs` holds the page | `WebServerService.Announcer.cs` holds the two API routes; the page is `WebServerService.AnnouncerPage.cs` | The page is about 800 lines on its own. |
+| An **Aa** button in the now strip | **More → Text size and look** | U8 (section 9b) already moved Aa into More; the step text still said Aa. |
+| The page's words "match the PC's and the relay's" | The PC's, from its constants (`BoothHands`, `AnnouncerControl`, `AnnouncerPressRules`, `AnnouncerTabletRules`), and the relay's high-contrast colors | The relay has no words for these buttons to match. The reading buttons (A, A+, A++, Contrast, Look, Done) are the relay's labels, typed here; the relay is frozen. |
+| `/logo.png` in the brand block | `look.Logo`, the same logo markup the other Wi-Fi pages use | It already serves `/logo.png` when the club has a logo. |
+
+### Where the build differs from the plan
+
+- **Bring back (U3) is not built.** Not Now dismisses the card on the PC, and the PC has no undo for it. Building one means a new PC rule, and it can wait for Asher's iPad test to say whether it's missed. **Held for Asher.**
+- **The clock is in every answer**, not counted on by the page. `/api/announcer` answers "same" plus the live part (`AnnouncerJson.Live`: the clock and the banner's freshness) when nothing else changed. The page draws exactly what the PC says, twice a second, so it can't run on under a red flag. The plan's counting-on was there to keep the version steady, and `Live` does that.
+- **No look-watch script.** The other Wi-Fi pages reload when the club's look changes (`LookWatchScript`). The Announcer page gets its look in the view instead, so a change on the PC or on the iPad repaints it without a reload, which would drop a hold or an open sheet.
+- **The car with no name.** The PC's running order still names a car with no profile by `NameFor`. The iPad says "Car 5" (`AnnouncerViewRules.SafeName`), so a transponder number can never reach it.
+- **Spotlight shows twice.** A tapped row opens its lines under the row and on the **Spotlight** card, so the story is next to the name in a long order, and still where it was when the order scrolls.
+- **The hold's watch** is a 200 ms timer on the PC, which lets a hold go 1 s after its last beat. A hold is only ever let go by the PC, never by the page.
+- **Ask's answer** is read from the view (the PC's own ask answer), not from the press's answer, so it shows on every screen.
+- **Local Screens lists the address.** The plan only gave the index page a line. The **Phone and tablet pages** card now has **Announcer:** with **Copy** and **QR code** (poster heading "ANNOUNCER"), since the PIN alone gave the announcer nothing to open.
+
+### Lookback on steps 1-3
+
+- Found: the view test passed because a control with no parent says `Visible` is true, so it never tested "the window shut". Fixed: the test sets `Visible = false` and drives `RefreshLive`.
+- Found: duties for the day were worked out every tick for the view. Fixed: `AnnouncerMarshalDuties` keeps them for 5 seconds.
+- Checked: the PC's Announcer screen still draws as before (the existing Announcer tests pass).
+
+### Lookback on steps 4-5
+
+- Checked: a retried Quiet stays quiet (the press says what it wants), a Say It for a card that has gone says "That card had changed. Nothing was said.", a hold with no beat lets go after 1 s, an unknown press is refused with a 400, and ids are kept per device, so two iPads can't collide.
+- Checked: Correction finds the line by its words with transponders taken out, so a line the iPad saw is matched to the one the PC said.
+- Left: presses wait up to 2 s for the UI thread. A PC stuck longer than that answers "The PC didn't answer", and the press may still happen. The page says so; it can't do better without the PC.
+
+### Lookback on step 6
+
+- Checked: the PIN is sealed with the other secrets, travels in a backup's keys, and is scrubbed from a copy. No other page's PIN opens the Announcer, and its PIN opens nothing else. Local Screens warns about a short PIN or one that matches another page's.
+- Found and fixed in step 9: there was nowhere on Local Screens to get the address (see above).
+
+### Lookback on step 7
+
+Looked at in the built-in browser at 1180 x 820 and 820 x 1180, with a canned ten-car race (screenshots in `.claude/shots/`, not committed).
+
+- Found: the page read the wrong JSON field names (`heatCaller`, `sayIt`, `notNow`). Fixed.
+- Found: CSS `display` beat the `hidden` attribute, so the race screen showed under the PIN screen. Fixed with a `[hidden]` rule.
+- Found: upright, the right column took a second grid row. Fixed with explicit rows.
+- Found: the PIN screen kept polling, and Say It stayed turned off after a lost spell. Fixed.
+- Found: the last race summary had no padding. Fixed.
+- Found: the Arrange box lay across the bottom card, upright, so its Move buttons couldn't be reached. Fixed: it sits over the rail's empty middle. Pressing and holding a card's title now opens the box too, so there's always a **Done**.
+- Found: upright, the cards stack left then right, but the PC moves a card within its own column, so Move Up on the first right card and Move Down on the last left card did nothing. Fixed: across the join both send the first right card to the left column (the stacked order doesn't change), then up one, a swap in presses the PC already has. A test proves the first press alone changes nothing on screen. Checked in the browser.
+- Found: the page's button words were typed into its markup as well as its word table. Fixed: the markup is filled from the table, and a test checks every word the script uses is in it.
+- Checked: landscape, upright, the reading sheet (all 18 looks and the club's), Contrast, Quiet → Talk Again, a tapped row's story, and Arrange.
+- Not checked: Safari on a real iPad (Add to Home Screen, safe areas, the long-press menu on Hold to ask, rotation). That is step 8.
+
+### Lookback on step 9
+
+- The docs' button and page names were checked against the code. "Running order", "Talking points" and "Last race summary" are the PC's card names, in its case.
+- The glossary has **Announcer PIN** and **Announcer page**. "Announcer" alone stays the spoken caller.
