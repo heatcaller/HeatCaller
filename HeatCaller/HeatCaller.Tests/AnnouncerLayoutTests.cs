@@ -194,6 +194,46 @@ public class AnnouncerLayoutTests
         Assert.True(savedAfterSetting);
     }
 
+    // ---- Step 3: the ask bar -------------------------------------------------
+
+    [Fact]
+    public void Asking_the_chips_the_room_switch_and_the_gear_are_in_the_ask_bar_not_on_the_card()
+    {
+        var source = new StillMic();
+        var (inBar, onCardBefore, chatOnPage) = StaThread.Run(() =>
+        {
+            using var mic = new BoothMic(_ => source, () => new EnergyTalkDetector());
+            using var page = BuiltLikeMainForm(Ear(EarDevice.Id), mic, new AppSettings { CoAnnouncerMicId = "mic", CoAnnouncerEarId = EarDevice.Id, CoAnnouncerMicMode = MicMode.Headset });
+            var before = page.ChatButtonOnCard;
+            page.RefreshBooth();
+            return (page.AskBarParts.All(page.InAskBar), before, page.ChatButtonOnCard);
+        }, TimeSpan.FromMinutes(2), () => "the ask bar");
+
+        Assert.True(inBar);
+        Assert.False(onCardBefore);
+        Assert.True(chatOnPage);
+    }
+
+    [Fact]
+    public void Talkback_without_a_mic_points_to_the_settings_window_not_above()
+    {
+        var talkback = File.ReadAllText(Path.Combine(RepoRoot(), "HeatCaller", "HeatCaller", "AnnouncerControl.Talkback.cs"));
+
+        Assert.Contains("\"Pick a mic in Co-announcer Settings to use talkback.\"", talkback);
+        Assert.DoesNotContain("\"Pick a mic above to use talkback.\"", talkback);
+    }
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "check.cmd")))
+        {
+            dir = dir.Parent;
+        }
+
+        return dir?.FullName ?? throw new InvalidOperationException("Couldn't find the repo root");
+    }
+
     [Fact]
     public void The_earpiece_line_says_why_it_takes_the_output_for_the_speakers()
     {

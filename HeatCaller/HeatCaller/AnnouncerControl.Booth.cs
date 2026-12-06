@@ -48,6 +48,9 @@ public sealed partial class AnnouncerControl
     // being said. Written by SpeakingChanged, which can fire off the UI thread.
     private long _paQuietSinceTicks = DateTime.UtcNow.Ticks;
     private Section? _boothCard;
+
+    /// <summary>The ask bar under the columns (6 Dec 2026, plans/announcer-layout-plan.md, section 2).</summary>
+    private readonly Section _askBar = new();
     private BoothCardView? _boothView;
     private DateTime _boothNight = DateTime.MinValue;
     private bool _boothWeightsLoaded;
@@ -108,7 +111,6 @@ public sealed partial class AnnouncerControl
         card.Add(_lblBoothBig, gapBelow: 0);
         card.Add(_lblBoothSmall);
         card.Add(new ButtonBar().With(_btnSayIt, _btnNotNow));
-        card.Add(_chkBoothRoom, gapBelow: UiLayout.RowGap);
 
         _lblBoothTonight.ForeColor = AppTheme.TextMuted;
         _textSize.Wear(_lblBoothTonight, () => AppTheme.BodyFont);
@@ -121,6 +123,13 @@ public sealed partial class AnnouncerControl
         // The mic, earpiece, hearing and ask rows come at the first refresh
         // (BuildBoothRowsOnce), once MainForm has handed them in.
         card.Visible = false;
+
+        // The ask bar and its answer line, under the columns (BuildLayout
+        // places them), hidden with the card until it is on.
+        _textSize.Wear(_lblAskAnswer, () => AppTheme.BodyFont);
+        _lblAskAnswer.ForeColor = AppTheme.TextMuted;
+        _askBar.Visible = false;
+        _lblAskAnswer.Visible = false;
 
         _boothCard = card;
         return card;
@@ -166,15 +175,34 @@ public sealed partial class AnnouncerControl
         // And hearing the human's words (phase 2b).
         var hearing = BuildHearingRow(_setHearing) is not null;
 
-        // And a question typed to HeatCaller (phase 3 step 2), Hold to ask and Chat.
-        BuildAskRow(card);
+        // And a question typed to HeatCaller (phase 3 step 2), Hold to ask and
+        // Chat: in the ask bar under the columns since 6 Dec 2026.
+        _askBar.SuspendLayout();
+        BuildAskBar(_askBar);
         BuildSettingsParts(mic, ear, hearing);
-        card.Add(new ButtonBar().With(_chipMic, _chipEar, _chipHearing, _btnSettings));
+        _askBar.ResumeLayout();
         card.ResumeLayout();
     }
 
-    /// <summary>Whether the ask row's Chat button has been put on the page, for tests.</summary>
+    /// <summary>Whether the ask bar's Chat button has been put on the page, for tests.</summary>
     internal bool ChatButtonOnCard => _btnChat.Parent is not null;
+
+    /// <summary>What the ask bar holds: the box, Ask, Chat, the chips, the room switch and the gear - for tests.</summary>
+    internal IReadOnlyList<Control> AskBarParts => new Control[] { _txtAsk, _btnAsk, _btnChat, _chipMic, _chipEar, _chipHearing, _chkBoothRoom, _btnSettings };
+
+    /// <summary>Whether a control is in the ask bar - for tests.</summary>
+    internal bool InAskBar(Control part)
+    {
+        for (var at = part.Parent; at is not null; at = at.Parent)
+        {
+            if (ReferenceEquals(at, _askBar))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>A line went out over the PA: the drivers it names count as named this race.</summary>
     private void BoothHeard(string text)
@@ -443,6 +471,8 @@ public sealed partial class AnnouncerControl
         {
             _boothShown = true;
             card.Visible = true;
+            _askBar.Visible = true;
+            _lblAskAnswer.Visible = true;
         }
     }
 

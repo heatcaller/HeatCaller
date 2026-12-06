@@ -558,6 +558,16 @@ public sealed partial class AnnouncerControl : UserControl
         _page.AddFill(top, top.LeastHeight);
         _page.Add(bottom, gapBelow: 0);
 
+        // The ask bar, pinned under the cards, and the answer under it (6 Dec
+        // 2026, plans/announcer-layout-plan.md, section 2). Hidden, as the
+        // banner is, until the co-announcer is on: without it the page is
+        // the beta's. The gap is above the bar, so a page without it ends at
+        // its last card as before.
+        _page.Add(_askBar, gapBelow: 0);
+        _askBar.Margin = new Padding(0, UiLayout.SectionGap, 0, 0);
+        _page.Add(_lblAskAnswer, gapBelow: 0);
+        _lblAskAnswer.Margin = new Padding(Section.Inset.Left, UiLayout.RowGap, 0, 0);
+
         // Race Control last from the keyboard, as it was on the row of
         // buttons it shared with Repeat and Clear Points - it leaves this
         // window, the rest act on it.
