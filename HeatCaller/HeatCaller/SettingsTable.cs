@@ -57,6 +57,14 @@ internal static class SettingsTable
             nameof(AppSettings.AnnouncerCards),
             nameof(AppSettings.AnnouncerColumnShare),
 
+            // The iPad Announcer's own cards and reading settings (6 Dec
+            // 2026, plans/announcer-tablet-plan.md, sections 3a and 6a).
+            nameof(AppSettings.AnnouncerTabletCards),
+            nameof(AppSettings.AnnouncerTabletShare),
+            nameof(AppSettings.AnnouncerTabletTextSize),
+            nameof(AppSettings.AnnouncerTabletContrast),
+            nameof(AppSettings.AnnouncerTabletLook),
+
             // Connection: connect when HeatCaller starts.
             nameof(AppSettings.DirectDecoderAutoConnect),
             nameof(AppSettings.ConnectDecodersAtStartup),

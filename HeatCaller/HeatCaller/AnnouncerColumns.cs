@@ -94,6 +94,12 @@ internal static class AnnouncerColumns
         _ => card.ToString(),
     };
 
+    /// <summary>A card's name in the saved string, for the iPad's page and its arrange presses (6 Dec 2026).</summary>
+    public static string KeyOf(AnnouncerCard card) => Key(card);
+
+    /// <summary>The card a saved name stands for, or null for one that isn't a card.</summary>
+    public static AnnouncerCard? CardOf(string? key) => string.IsNullOrWhiteSpace(key) ? null : CardFor(key);
+
     private static AnnouncerCard? CardFor(string key) =>
         AllCards.Cast<AnnouncerCard?>().FirstOrDefault(c => string.Equals(Key(c!.Value), key.Trim(), StringComparison.OrdinalIgnoreCase));
 

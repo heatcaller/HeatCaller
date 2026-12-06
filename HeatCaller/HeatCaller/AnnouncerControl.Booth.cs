@@ -493,6 +493,7 @@ public sealed partial class AnnouncerControl
         var canSay = view.SayIt is { } say && SayToRoom is not null
                      && role.Room != RoomRole.Silent && StatWords.Fits(say, role.RoomLineLimit);
 
+        _boothCanSay = canSay;
         SetText(_lblBoothHeading, view.Heading);
         SetText(_lblBoothBig, view.Big);
         SetText(_lblBoothSmall, view.Small);

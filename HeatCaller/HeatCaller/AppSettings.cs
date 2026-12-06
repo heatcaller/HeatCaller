@@ -2605,6 +2605,29 @@ public sealed class AppSettings
     /// <summary>The left column's share of the Announcer window's width, 0.25 to 0.75, where the line between the columns was dragged to (AnnouncerColumns.ClampShare).</summary>
     public double AnnouncerColumnShare { get; set; } = AnnouncerColumns.DefaultShare;
 
+    // WHY (6 Dec 2026, Asher: "it should populate what the pc is showing but
+    // then allow the user to cusomize them on ipad", and "should be able to
+    // change the theme from the web app and font size like you can on the
+    // relay"): the iPad Announcer's own settings (plans/announcer-tablet-plan.md,
+    // sections 3a and 6a). Kept on the PC, not in the iPad's storage, which
+    // belongs to the PC's address and so resets at the next venue. One set per
+    // PC. See AnnouncerTabletRules.
+
+    /// <summary>The iPad Announcer's own cards (AnnouncerColumns.Write); empty to follow the PC's arrangement.</summary>
+    public string AnnouncerTabletCards { get; set; } = string.Empty;
+
+    /// <summary>The iPad Announcer's left column's share, once it has its own arrangement.</summary>
+    public double AnnouncerTabletShare { get; set; } = AnnouncerColumns.DefaultShare;
+
+    /// <summary>The iPad Announcer's text size: 100, 115 or 130 (A, A+, A++).</summary>
+    public int AnnouncerTabletTextSize { get; set; } = 100;
+
+    /// <summary>The iPad Announcer's contrast: "auto", "dark" or "light".</summary>
+    public string AnnouncerTabletContrast { get; set; } = "auto";
+
+    /// <summary>The iPad Announcer's look: a built-in look's key, or empty for the club's.</summary>
+    public string AnnouncerTabletLook { get; set; } = string.Empty;
+
     /// <summary>
     /// Where the announcer's mic comes in, on the Announcer window's
     /// co-announcer card: off, a headset or desk mic, the mixer's aux send,
