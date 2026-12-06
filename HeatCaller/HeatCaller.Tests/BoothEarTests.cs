@@ -81,7 +81,9 @@ public class BoothEarTests
         rig.Ear.Offer(NudgeFor("a"));
 
         Assert.False(rig.Ear.TryNow(HumanRole.Nudges, false, false));
-        Assert.Contains("room would hear it", rig.Ear.Problem);
+        // Says why it thinks the earpiece is the speakers (6 Dec 2026, plans/announcer-layout-plan.md, section 4).
+        Assert.Equal(EarRules.SpeakersLine, rig.Ear.Problem);
+        Assert.Contains("Windows' default output", rig.Ear.Problem);
         Assert.Empty(rig.Played);
     }
 

@@ -36,10 +36,13 @@ internal static class ChatRules
     public const string OnLine = "Chatting with HeatCaller. Only you hear the answers.";
 
     public const string OnlyBetweenRaces = "Chat is only between races.";
-    public const string PickAMic = "Pick a mic above to chat.";
+    // WHY (6 Dec 2026, lookback of the Announcer layout build): these said
+    // "above", but they show under the ask bar now, and the mic and the
+    // earpiece are in Co-announcer Settings.
+    public const string PickAMic = "Pick a mic in Co-announcer Settings to chat.";
     public const string HeadsetOnly = "Chat needs the mic coming in as Headset or desk mic, so the room doesn't hear the questions.";
     public const string NeedsSilero = "Chat needs the Silero model to hear when you talk, and it isn't running on this PC.";
-    public const string PickAnEarpiece = "Pick an earpiece above to chat - the answers are only for you.";
+    public const string PickAnEarpiece = "Pick an earpiece in Co-announcer Settings to chat - the answers are only for you.";
     public const string QuietIsOn = "Quiet is on.";
     public const string YouTakeItIsOn = "You Take It is on.";
 

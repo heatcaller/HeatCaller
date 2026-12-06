@@ -144,9 +144,12 @@ public sealed partial class AnnouncerControl
     }
 
     /// <summary>What HeatCaller hears from the mic, for the mark under the pickers.</summary>
-    internal string MicMarkNow => Mic is { } mic
-        ? MicWords.Mark(mic.Mode, mic.DeviceId.Length > 0, mic.Unplugged, mic.Talking, mic.LetGoOf, WaitingOnYou)
-        : string.Empty;
+    internal string MicMarkNow => MicStatusNow.Line;
+
+    /// <summary>The mark and the mic chip's dot together - see MicWords.Status.</summary>
+    internal ChipStatus MicStatusNow => Mic is { } mic
+        ? MicWords.Status(mic.Mode, mic.DeviceId.Length > 0, mic.Unplugged, mic.Talking, mic.LetGoOf, WaitingOnYou)
+        : new(string.Empty, ChipLevel.Off);
 
     /// <summary>HeatCaller has a line waiting on the human (step 3).</summary>
     private bool WaitingOnYou { get; set; }
@@ -162,12 +165,14 @@ public sealed partial class AnnouncerControl
 
     private void RefreshMicMark()
     {
-        var mark = MicMarkNow;
-        if (mark != _micMarkShown)
+        var status = MicStatusNow;
+        if (status.Line != _micMarkShown)
         {
-            _micMarkShown = mark;
-            _lblMicMark.Text = mark;
+            _micMarkShown = status.Line;
+            _lblMicMark.Text = status.Line;
         }
+
+        _chipMic.Show(status);
 
         // The speakers line only means something with a mic picked, and never for the main mix, which always hears them.
         // Kept, not read back: Visible reads false on a window not on screen.

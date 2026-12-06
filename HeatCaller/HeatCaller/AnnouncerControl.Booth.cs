@@ -47,7 +47,10 @@ public sealed partial class AnnouncerControl
     // When the PA last went quiet, as ticks (UTC); 0 while something is
     // being said. Written by SpeakingChanged, which can fire off the UI thread.
     private long _paQuietSinceTicks = DateTime.UtcNow.Ticks;
-    private Section? _boothCard;
+    private BoothBanner? _boothCard;
+
+    /// <summary>The ask bar under the columns (6 Dec 2026, plans/announcer-layout-plan.md, section 2).</summary>
+    private readonly Section _askBar = new();
     private BoothCardView? _boothView;
     private DateTime _boothNight = DateTime.MinValue;
     private bool _boothWeightsLoaded;
@@ -71,16 +74,42 @@ public sealed partial class AnnouncerControl
     /// <summary>Whether the card is on: only when the window was told what runs next.</summary>
     private bool BoothOn => NextRaces is not null;
 
-    /// <summary>The card's own setup, from BuildLayout. Returns the card, hidden until it is on.</summary>
-    private Section BuildBoothCard()
-    {
-        var card = new Section();
+    /// <summary>The big line's own face: about twice the body size, bold, so it reads from a step back - see MakeBannerFont.</summary>
+    private Font? _bannerBigFont;
 
-        _lblBoothHeading.ForeColor = AppTheme.TextMuted;
+    /// <summary>The banner, once BuildBoothCard has made it.</summary>
+    private BoothBanner? _banner;
+
+    /// <summary>
+    /// The big line's face at the text size in use: twice the body's size,
+    /// bold. Made again only when the text size changed, the old one
+    /// disposed once the line wears the new (as MakeOwnFonts does).
+    /// </summary>
+    private void MakeBannerFont()
+    {
+        var points = AppTheme.BodyFont.SizeInPoints * 2f;
+
+        if (_bannerBigFont is null || Math.Abs(_bannerBigFont.SizeInPoints - points) > 0.01F)
+        {
+            var old = _bannerBigFont;
+            _bannerBigFont = new Font(AppTheme.HeadingFont.FontFamily, points, FontStyle.Bold);
+            _lblBoothBig.Font = _bannerBigFont;
+            old?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The co-announcer's banner, from BuildLayout: the card that was a
+    /// column of rows is now one band (6 Dec 2026, plans/
+    /// announcer-layout-plan.md, section 2) - see BoothBanner. Hidden until
+    /// it is on.
+    /// </summary>
+    private BoothBanner BuildBoothCard()
+    {
         _textSize.Wear(_lblBoothHeading, () => AppTheme.BodyFont);
-        _textSize.Wear(_lblBoothBig, () => AppTheme.HeadingFont);
-        _lblBoothSmall.ForeColor = AppTheme.TextMuted;
+        _textSize.Keep(MakeBannerFont);
         _textSize.Wear(_lblBoothSmall, () => AppTheme.BodyFont);
+        Disposed += (_, _) => _bannerBigFont?.Dispose();
 
         _btnSayIt.Click += (_, _) => SayBoothCard();
         _btnNotNow.Click += (_, _) => PutBoothCardAway();
@@ -101,26 +130,35 @@ public sealed partial class AnnouncerControl
         _announcer.SpeakingChanged += speaking =>
             Interlocked.Exchange(ref _paQuietSinceTicks, speaking ? 0 : DateTime.UtcNow.Ticks);
 
-        // Quiet and You Take It first and biggest (step 6): under pressure
-        // they are the two an announcer has to find without looking.
-        card.Add(BuildHands());
-        card.Add(_lblBoothHeading, gapBelow: UiLayout.HeadingGap);
-        card.Add(_lblBoothBig, gapBelow: 0);
-        card.Add(_lblBoothSmall);
-        card.Add(new ButtonBar().With(_btnSayIt, _btnNotNow));
-        card.Add(_chkBoothRoom, gapBelow: UiLayout.RowGap);
+        // Quiet and You Take It the biggest buttons on the page (step 6):
+        // under pressure they are the two an announcer has to find without
+        // looking. On the band's right, beside Say It and Not Now.
+        BuildHands();
+        _textSize.Wear(_btnSayIt, () => AppTheme.BoldFont);
+        _textSize.Wear(_btnNotNow, () => AppTheme.BoldFont);
 
-        _lblBoothTonight.ForeColor = AppTheme.TextMuted;
+        // Say It is the one thing the band asks for (the mockup draws it filled).
+        AppTheme.StyleButton(_btnSayIt, AppTheme.ButtonKind.Primary);
+
         _textSize.Wear(_lblBoothTonight, () => AppTheme.BodyFont);
         _lblBoothTonight.Visible = false;
         _btnBoothNight.Click += (_, _) => AskAboutTheNight();
         _btnBoothNight.Visible = false;
-        card.Add(_lblBoothTonight, gapBelow: UiLayout.RowGap);
-        card.Add(new ButtonBar().With(_btnBoothNight), gapBelow: UiLayout.RowGap);
+
+        var card = new BoothBanner(_lblBoothHeading, _lblBoothBig, _lblBoothSmall, _lblBoothTonight, _btnBoothNight,
+            _btnSayIt, _btnNotNow, _btnQuiet, _btnTakeIt);
+        _banner = card;
 
         // The mic, earpiece, hearing and ask rows come at the first refresh
         // (BuildBoothRowsOnce), once MainForm has handed them in.
         card.Visible = false;
+
+        // The ask bar and its answer line, under the columns (BuildLayout
+        // places them), hidden with the card until it is on.
+        _textSize.Wear(_lblAskAnswer, () => AppTheme.BodyFont);
+        _lblAskAnswer.ForeColor = AppTheme.TextMuted;
+        _askBar.Visible = false;
+        _lblAskAnswer.Visible = false;
 
         _boothCard = card;
         return card;
@@ -151,22 +189,63 @@ public sealed partial class AnnouncerControl
         _boothRowsBuilt = true;
         card.SuspendLayout();
 
+        // WHY (6 Dec 2026, Asher: "build 2 with customizable column"): the
+        // mic, earpiece and hearing rows go into Co-announcer Settings'
+        // groups (AnnouncerControl.Settings), not onto the card. Built here
+        // all the same, at the first refresh, so their hooks are made
+        // whether or not the window is ever opened.
+
         // The announcer's mic (phase 2): what HeatCaller listens to, to keep off them.
-        BuildMicRow(card);
+        var mic = BuildMicRow(_setMic) is not null;
 
         // And the earpiece nudges are said in (phase 2 step 4).
-        BuildEarRow(card);
+        var ear = BuildEarRow(_setEar) is not null;
 
         // And hearing the human's words (phase 2b).
-        BuildHearingRow(card);
+        var hearing = BuildHearingRow(_setHearing) is not null;
 
-        // And a question typed to HeatCaller (phase 3 step 2), Hold to ask and Chat.
-        BuildAskRow(card);
+        // And a question typed to HeatCaller (phase 3 step 2), Hold to ask and
+        // Chat: in the ask bar under the columns since 6 Dec 2026.
+        _askBar.SuspendLayout();
+        BuildAskBar(_askBar);
+        BuildSettingsParts(mic, ear, hearing);
+        _askBar.ResumeLayout();
         card.ResumeLayout();
     }
 
-    /// <summary>Whether the rows MainForm hands in are on the card, for tests.</summary>
+    /// <summary>Whether the ask bar's Chat button has been put on the page, for tests.</summary>
     internal bool ChatButtonOnCard => _btnChat.Parent is not null;
+
+    /// <summary>What the ask bar holds: the box, Ask, Chat, the chips, the room switch and the gear - for tests.</summary>
+    /// <summary>The banner, for tests.</summary>
+    internal BoothBanner? BannerNow => _banner;
+
+    /// <summary>Quiet and You Take It, for tests.</summary>
+    internal IReadOnlyList<Button> HandsButtons => new[] { _btnQuiet, _btnTakeIt };
+
+    /// <summary>Puts lines on the banner as RefreshBooth would, for tests.</summary>
+    internal void SetBannerLinesForTests(string big, string small)
+    {
+        SetText(_lblBoothBig, big);
+        SetText(_lblBoothSmall, small);
+        _lblBoothSmall.Visible = small.Length > 0;
+    }
+
+    internal IReadOnlyList<Control> AskBarParts => new Control[] { _txtAsk, _btnAsk, _btnChat, _chipMic, _chipEar, _chipHearing, _chkBoothRoom, _btnSettings };
+
+    /// <summary>Whether a control is in the ask bar - for tests.</summary>
+    internal bool InAskBar(Control part)
+    {
+        for (var at = part.Parent; at is not null; at = at.Parent)
+        {
+            if (ReferenceEquals(at, _askBar))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>A line went out over the PA: the drivers it names count as named this race.</summary>
     private void BoothHeard(string text)
@@ -435,6 +514,8 @@ public sealed partial class AnnouncerControl
         {
             _boothShown = true;
             card.Visible = true;
+            _askBar.Visible = true;
+            _lblAskAnswer.Visible = true;
         }
     }
 
@@ -474,7 +555,10 @@ public sealed partial class AnnouncerControl
         if (_boothAskShown != ask)
         {
             _boothAskShown = ask;
-            _btnBoothNight.Visible = ask;
+            if (_banner is { } banner)
+            {
+                banner.NightShown = ask;
+            }
         }
     }
 

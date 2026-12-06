@@ -7,6 +7,7 @@ docs_dir: docs
 # published, until the patent applications are filed.
 exclude_docs: |
   release-notes.md
+  release-notes-2.0.md
 copyright: >-
   &copy; 2026 HeatCaller LLC. LiveTime, LiveRC, MYLAPS, AMB, RC4, EasyLap, Robitronic,
   I-Lap and other product names are trademarks of their owners, used here only to say

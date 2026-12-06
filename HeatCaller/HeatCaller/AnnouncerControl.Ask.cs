@@ -31,13 +31,23 @@ public sealed partial class AnnouncerControl
     /// <summary>The last answer and where it went, for tests.</summary>
     internal AskResult? LastAsk { get; private set; }
 
-    /// <summary>The ask row, from BuildBoothCard.</summary>
-    private Control BuildAskRow(Section card)
+    /// <summary>
+    /// The ask bar, pinned under the columns: the ask box across the width
+    /// with Ask, Hold to ask and Chat beside it, then the status chips, the
+    /// room switch and the gear. The answer line goes under the bar (see
+    /// BuildLayout). From BuildBoothRowsOnce.
+    /// </summary>
+    /// <remarks>
+    /// WHY (6 Dec 2026, Asher: "build 2 with customizable column"): these
+    /// were the last rows of the co-announcer card, under the setup rows. In
+    /// the new layout the card is the banner, and asking is a bar of its own
+    /// at the bottom, where a search box is looked for (plans/
+    /// announcer-layout-plan.md, section 2).
+    /// </remarks>
+    private void BuildAskBar(Section bar)
     {
         _textSize.Wear(_txtAsk, () => AppTheme.BodyFont);
         _textSize.Wear(_btnAsk, () => AppTheme.BodyFont);
-        _textSize.Wear(_lblAskAnswer, () => AppTheme.BodyFont);
-        _lblAskAnswer.ForeColor = AppTheme.TextMuted;
 
         _btnAsk.Click += async (_, _) => await AskAsync(_txtAsk.Text);
         _txtAsk.KeyDown += async (_, e) =>
@@ -49,14 +59,36 @@ public sealed partial class AnnouncerControl
             }
         };
 
-        var row = new FieldRow();
-        row.Add(null, _txtAsk, () => UiLayout.AtTextSize(320));
-        row.Add(null, _btnAsk);
-        BuildTalkback(row);
-        BuildChat(row);
-        card.Add(row, gapBelow: 0);
-        card.Add(_lblAskAnswer);
-        return row;
+        var buttons = new ButtonBar().With(_btnAsk);
+        BuildTalkback(buttons);
+        BuildChat(buttons);
+
+        // The box takes the width the buttons leave.
+        var line = new TableLayoutPanel
+        {
+            ColumnCount = 2,
+            RowCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+            Tag = AppTheme.KeepBackColor,
+        };
+        line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        line.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        line.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _txtAsk.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _txtAsk.Margin = new Padding(0, 0, UiLayout.ButtonGap, 0);
+        _txtAsk.MinimumSize = new Size(UiLayout.AtTextSize(200), 0);
+        buttons.Anchor = AnchorStyles.Right;
+        buttons.Margin = Padding.Empty;
+        line.Controls.Add(_txtAsk, 0, 0);
+        line.Controls.Add(buttons, 1, 0);
+
+        bar.Add(line);
+        bar.Add(new SplitBar(
+            new ButtonBar().With(_chipMic, _chipEar, _chipHearing),
+            new ButtonBar(alignRight: true).With(_btnSettings, _chkBoothRoom)), gapBelow: 0);
     }
 
     /// <summary>A question is being answered (the brain can take seconds).</summary>

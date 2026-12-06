@@ -83,8 +83,8 @@ If no driver is selected, nothing happens and the Race Control log says why. See
 | <kbd>Ctrl</kbd>+<kbd>+</kbd> | Makes all text in the app bigger, 10% at a time (up to 200%). |
 | <kbd>Ctrl</kbd>+<kbd>-</kbd> | Makes all text smaller, 10% at a time (down to 85%). |
 | <kbd>Ctrl</kbd>+<kbd>0</kbd> | Puts the text size back to 100%. |
-| <kbd>F13</kbd> | **Quiet** / **Talk Again** on the Announcer screen's co-announcer card. For a USB macro pad or foot switch. See [The co-announcer card](../announcer/voice.md#the-co-announcer-card). |
-| <kbd>F14</kbd> | **You Take It** / **I'm Back** on the co-announcer card. |
+| <kbd>F13</kbd> | **Quiet** / **Talk Again** in the Announcer screen's co-announcer banner. For a USB macro pad or foot switch. See [The co-announcer card](../announcer/voice.md#the-co-announcer-card). |
+| <kbd>F14</kbd> | **You Take It** / **I'm Back** in the co-announcer banner. |
 
 <kbd>?</kbd>, <kbd>Shift</kbd>+<kbd>S</kbd>, <kbd>Shift</kbd>+<kbd>T</kbd> and <kbd>M</kbd> are ignored while you're typing in a box. The <kbd>Ctrl</kbd> keys work on every page, whatever has the focus. The number-pad <kbd>+</kbd>, <kbd>-</kbd> and <kbd>0</kbd> keys work too, and so do the number-pad digits for <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>9</kbd>. The text size is remembered between sessions.
 
