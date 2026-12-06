@@ -209,6 +209,32 @@ Asher: "now act as a seasoned announcer. is this helpful. is it laid out in a wa
 
 **Still to try at a real night (step 8):** whether 24 px names are enough at a club's usual stand distance, whether 1.5 seconds is the right hold, and whether announcers really ask questions mid-race at all (the co-announcer plan's phase 0b asks the same).
 
+## 9b. Review as a UI engineer (6 Dec 2026)
+
+Asher: "now act as an expert UI engineer. is this the most effecient layout for ease of use? What is missing, wrong, or could be better?" Read against the redrawn mockups and sections 2 to 6a. Not yet applied: these wait for Asher's go, as 9a did.
+
+**Verdict: close, but not the most efficient yet.** The content is right after 9a. Where the controls sit, and how the page copes with real iPads and real heats, can be better. Worst first:
+
+| # | Finding | Why it matters | Proposed change |
+|---|---|---|---|
+| U1 | **The hand controls are in three places.** Quiet and You Take It are in the banner, Hold to ask is in the bottom bar, and Say It and Not Now are beside the card. | An announcer reaching without looking needs one place that never changes, whatever the card says. Edge targets are the fastest to hit, because the screen's edge stops the finger. | In landscape, a **rail down the right edge, full height**: Quiet at the top, then You Take It, then Hold to ask at the bottom. It stays put in every state, between races included. Say It and Not Now stay with the card, since they belong to it. The banner text gets the width back. In portrait, the rail becomes one row along the bottom. |
+| U2 | **A tap meant for the old card can land on the new one.** The card can change while the finger is coming down. | The PC's card check (section 4) only helps if the old card's key was sent. A card that changes 100 ms before the tap sends the new key, and the wrong line goes to the room. | Say It and Not Now ignore taps for **0.6 s after the card changes**, and show that with the flash (A12). |
+| U3 | **Not Now has no way back.** | One brush and a good nudge is gone for the race. | After Not Now, a **Bring back** button shows in the banner for 5 seconds. |
+| U4 | **A long nudge grows the banner.** At 38 px, three lines push the order down. That breaks the "nothing moves" rule, and A++ makes it worse. | The order jumping under a finger is the same problem A3 fixed. | The big line **shrinks to fit two lines** (38 down to 28 px, never smaller) instead of growing the banner. The small line keeps to two lines and is never cut. The rest is in the spotlight. |
+| U5 | **10 to 12 car heats don't fit.** The mockup shows 7 rows. A full A-Main is 10 or more. | The bottom cars, often the ones nobody has named, fall off the card. | Over 8 cars, rows tighten from 44 to 36 points with names at 22 px. If they still don't fit, the card scrolls, with the leader and any open spotlight kept in view. The plan tests 12 cars at A++. |
+| U6 | **The bottom edge belongs to iOS.** Hold to ask at the bottom right sits on the home-indicator swipe. | Swiping up there leaves the app mid-hold. iOS then cancels the touch (`pointercancel`), and if that isn't handled, talkback stays held until the 1 s timeout. | The layout keeps clear of the safe areas (`viewport-fit=cover` with `env(safe-area-inset-*)`). Hold to ask ends on `pointercancel` and `lostpointercapture`, not just on lifting, and uses `setPointerCapture`, so a finger sliding off the button doesn't let go. |
+| U7 | **It must fit the window, not the iPad.** Split View, Slide Over and Stage Manager give the page a narrower window. | A layout that only checks portrait or landscape breaks in a half-width window. | Layout breakpoints go by the page's own width: two columns at 1000 points and over, one column under that, and under 600 points the rail becomes a bottom row. Orientation is never used. |
+| U8 | **The now strip has three tool buttons.** Aa, Arrange and More sit beside the time left. | They're used once a night, and they take space and draw stray taps next to the most-read number on the screen. | One **More** button holds Text size and look (Aa), Arrange, Race Control and the PC's address. The strip keeps the club, the state, time left, the race and ON DECK. |
+| U9 | **iPad Safari's own gestures fight the page.** A double tap zooms, a drag rubber-bands the whole screen, and a long press selects text. | Each one moves or covers the screen at the wrong moment. | `touch-action: manipulation` on every button (no double-tap zoom), `overscroll-behavior: none` and a fixed page where only the cards scroll inside, and `user-select: none` outside the typing sheet. Pinch-zoom stays allowed, for accessibility. |
+| U10 | **Passes are hard to follow.** Rows jump to their new places twice a second. | The eye loses who moved where, and the pass is the story. | Rows slide to their new place over 150 ms (off under Reduce Motion), and a car that just gained a place shows a small up mark for 3 seconds. |
+| U11 | **Battles aren't shown.** The gaps are numbers to read. | "Jake's on Mia's bumper" is the call. A number in a column is slower to read than a mark. | A gap of 1 second or less is drawn **bold with a bracket joining the two rows**. This is display only: the nudges already call battles (`LeadBattleMs`). |
+| U12 | **The typing sheet sits under the keyboard.** | The iOS keyboard covers the bottom half, where the ask box was. | The Ask sheet opens at the **top** of the screen, with the field focused, Return sends, and the newest answer shows above the field. |
+| U13 | **A press shows nothing until the PC answers.** | On a busy Wi-Fi that's a dead-feeling button for a few hundred milliseconds, and people tap again. | The button shows its pressed state **at once** (a dimmed "sending" look), then the PC's answer. The press id (section 4) makes a second tap harmless anyway. |
+
+**Already right:** the PIN screen, the lost-PC state, the press ids and `want`, keeping the banner's height, 64-point buttons, the reading and contrast controls, and keeping everything on the track's Wi-Fi.
+
+**Missing and worth adding later** (not in this change): a small "behind by" note when the iPad's view is more than 2 seconds old but the PC still answers, and a one-tap **Mute this iPad's earpiece** once the iPad plays the earpiece (section 7).
+
 ## 10. Build log
 
 (Filled in as the steps are built.)
