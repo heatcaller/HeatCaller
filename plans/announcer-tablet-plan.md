@@ -18,16 +18,24 @@ The Local Screens server (`WebServerService`) is already on the PC and already s
 
 ## 2. What the announcer gets
 
-The same screen the PC's Announcer screen becomes in `announcer-layout-plan.md` (Option 2, the banner over columns), sized for a finger on an iPad:
+The same screen the PC's Announcer screen becomes in `announcer-layout-plan.md` (Option 2, the banner over columns), reworked for an iPad on a stand at the fence after the announcer review (section 9a, findings A1 to A13). Landscape on a stand comes first. Portrait keeps every control.
 
-1. **The now strip**: the state (GREEN, COUNTDOWN and the rest, in the flag's color), the clock, the race, ON DECK, a dot that says **On the race PC** (or that it's lost), and **Race Control**, a link to `/remote` (which asks for its own Remote PIN).
-2. **The banner**: the card's heading, big line and small line, the countdown bar to when the card goes stale, then **Say It** and **Not Now**, a divider, and **Quiet** and **You Take It** (or **Talk Again** and **I'm Back**, as they read on the PC). Every button is at least 64 points tall. The banner keeps its height when it says **Nothing to hand you right now.** or **The race is yours.** (the `ReserveLines` rule), so nothing moves under a finger. Without the co-announcer (`BoothOn` false) there is no banner, as on the PC.
+1. **The now strip**: the club's logo and name with **Announcer** (section 6a), the state (GREEN, COUNTDOWN and the rest, in the flag's color), then **what's left** in large type: "2:48 left" for a timed race, "Lap 14 of 20" for a lap race, with the elapsed time small beside it (A1). Then the race, ON DECK, and at the end **Aa**, **Arrange** and **More**. **More** holds **Race Control**, a link to `/remote` that opens in a new tab and asks for its own Remote PIN (A10). A dot shows only when the PC is lost (section 6).
+2. **The banner**: the card's heading, big line and small line, and the countdown bar to when the card goes stale. When the card changes, the banner's edge flashes once, which is off under Reduce Motion (A12). Then the buttons, in two groups that never trade places (A4):
+   - **Say It** and **Not Now** on the left of the buttons.
+   - A clear gap.
+   - **Quiet** and **You Take It** (or **Talk Again** and **I'm Back**) at the **right edge**, in a stronger shape and color. Quiet is the strongest thing on the screen.
+   - In portrait, the buttons sit in a row under the big line: Say It and Not Now on the left half, Quiet and You Take It on the right half.
+   - Every button is at least 64 points tall. The banner keeps its height when it says **Nothing to hand you right now.** or **The race is yours.** (the `ReserveLines` rule), so nothing moves under a finger. Without the co-announcer (`BoothOn` false) there is no banner, as on the PC.
 3. **The columns**: **Running order**, **Talking points**, **Spotlight** and **Last race summary**. They start where the PC's arrangement (`AnnouncerColumns`) puts them, and the announcer can then arrange them on the iPad (section 3a). In portrait, the left column's cards come first and then the right column's, in one column.
-   - **Spotlight** on the iPad is a tap on a driver in the running order. Their story opens under their row, as the mockup draws it. Picking one on the iPad doesn't change the PC's pick, and the PC's pick doesn't change the iPad's.
-   - **Correction** is on **Talking points**, as on the PC.
-4. **The ask bar**: the ask box, **Ask**, **Hold to ask**, the status chips (**Mic**, **Earpiece**, hearing) and **HeatCaller talks to the room**. The chips only show the status here. **Co-announcer Settings** opens only on the PC, because those settings are about the PC's own mic and outputs.
+   - **Running order** (A2, A7): place, the car's colors as a small swatch (from the car's **Colors:** in the Garage, `CarLivery.CleanColours`, left out when it has none), the name at 24 px or larger, and the gap. A lapped car's gap reads "1 lap". The race's fastest lap gets a mark on its row. Laps and last lap move into the spotlight.
+   - **It holds still under a finger** (A3). From the moment a touch starts, the order stays as it was for 1.5 seconds, with a thin bar along the card's top to show it's held. A tap opens the spotlight for the driver whose name was under the finger when it went down. The spotlight closes when the race ends.
+   - **Between races it's the next grid** (A8). With the race Idle or Finished and a heat on deck, the card's caption reads "Next: Heat 5", and it lists that heat's drivers in grid order, with car colors and the heat's marshals. The order comes back when the next race stages.
+   - **Spotlight** is a tap on a driver. Their story opens under their row, with their laps, last three laps and best. Picking one on the iPad doesn't change the PC's pick, and the PC's pick doesn't change the iPad's.
+   - **Talking points** (A9) shows the newest three at 20 px. Older ones are a scroll away, and HeatCaller's own lines keep their own color. **Correction** is on its caption, as on the PC.
+4. **The ask bar** (A5, A6, A11): **Hold to ask** is big, at the bottom right where a thumb rests on the iPad's edge. Beside it are **Ask**, which opens a typing sheet **only between races** (mid-race it is dimmed, and says "Between races"), and the **HeatCaller talks to the room** switch. The **Mic**, **Earpiece** and hearing chips show only when one needs looking at (amber or off). **Co-announcer Settings** opens only on the PC, because those settings are about the PC's own mic and outputs. The PC's pedal (F15) still works while the iPad is in use.
 
-Words are copied from the PC's screen character for character, and the colors come from the crowd screens' look (`/api/look`, which the other Local Screens pages already read). A big line still reads from a step back: 38 px on the iPad, about twice the body size, as on the PC.
+Words are copied from the PC's screen character for character, and the colors come from the look (section 6a). A big line still reads from a step back: 38 px on the iPad, about twice the body size, as on the PC.
 
 ## 3. One set of rules for both screens
 
@@ -35,9 +43,11 @@ CLAUDE.md asks for rules that must be right to be pure static functions, and the
 
 So the screen's content becomes a record built once per tick, and both screens draw that one record:
 
-- **`AnnouncerView`** (new, pure): an immutable record of everything the screen shows. That is the state word and its flag, the clock, ON DECK, the order rows (place, name, laps, gap, last lap, and an opaque row id), the talking points (time, text, and whether HeatCaller said it), the banner (`BoothCardView` plus the hands state and the stale bar's share), the last summary and its caption, each car's spotlight lines, the chips' marks, the answer line, and the room switch.
+- **`AnnouncerView`** (new, pure): an immutable record of everything the screen shows. That is the state word and its flag, the clock (elapsed, and what's left as time or laps), ON DECK, the order rows (place, name, car colors, laps, gap, last lap, whether it holds the race's fastest lap, and an opaque row id), the next heat's grid and marshals between races, the talking points (time, text, and whether HeatCaller said it), the banner (`BoothCardView` plus the hands state and the stale bar's share), the last summary and its caption, each car's spotlight lines, the chips' marks, the answer line, and the room switch.
 - **`AnnouncerViewRules`** (new, pure static): the pieces lifted out of the control, each tested with no form:
   - `StateWord(state, flag, warmingUp)`, from `RefreshLive`.
+  - `Left(timeLimit, elapsed, lapLimit, leaderLaps)`: "2:48 left" or "Lap 14 of 20", with tests for a race with no limit, a red flag, and the last lap. The PC's Announcer screen uses it too (the desktop layout thread has it).
+  - `NextGrid(entry, profiles)`: the on-deck heat's drivers in grid order, with colors and marshals, for between races.
   - `OnDeck(entry)`, from `RefreshLive`.
   - `OrderRows(standings, nameOf)`, from `RefreshOrder`.
   - `SpotlightLines(...)`, from `RefreshSpotlight`. It takes the personal best and the layout's name as arguments, so it stays pure.
@@ -177,7 +187,7 @@ Asher asked whether the lookback was complete. It wasn't: sections 3a and 6a wer
 
 Asher: "now act as a seasoned announcer. is this helpful. is it laid out in a way that's easy to use on an ipad? when done add those findings to the plan." I read the mockups and this plan as someone who has called club racing for years would. That announcer stands at the fence or on the drivers' stand with a mic in one hand, the iPad on a stand or a clamp about an arm's length away, in sun or under lights, with their eyes on the track nine-tenths of the time.
 
-**Is it helpful? Yes, a lot.** It gets the announcer off the laptop table and back where they can see the cars, and that's the biggest win on the list. One glance gives the nudge and the order, and Quiet is under a finger instead of across the room. Below is what would get in the way on a real night, worst first. Each finding says what the plan now does about it.
+**Is it helpful? Yes, a lot.** It gets the announcer off the laptop table and back where they can see the cars, and that's the biggest win on the list. One glance gives the nudge and the order, and Quiet is under a finger instead of across the room. Below is what would get in the way on a real night, worst first. Each finding says what the plan now does about it. Asher said to make all of these changes (6 Dec, 11:04 PM: "add that all in and make the changes"), and they are now written into section 2.
 
 | # | Finding | What it means at the fence | Change to the plan |
 |---|---|---|---|
