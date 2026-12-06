@@ -330,3 +330,4 @@ Read the whole branch again against the plan (`git diff b7a60474..HEAD`), with a
 - Checked between races: the next heat's grid with its marshals, Ask opening its box, and the answer shown in it.
 - Checked: the screenshots were taken again after these fixes.
 - Left: Safari on a real iPad (step 8, Asher).
+- The full `check.cmd app` first ran 14,048 passed and 2 failed. Both were source-pin tests that looked for code where it used to be: `BugHunt8FBTests` bounded by `private void RefreshLive()`, now `internal`, and `BugHunt24_Requests_D` looking for the on-deck time in `AnnouncerControl.cs`, now in `AnnouncerControl.View.cs`. The code still does both; the tests now look in the right place.
