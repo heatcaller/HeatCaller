@@ -75,16 +75,10 @@ public sealed partial class AnnouncerControl : UserControl
     /// <summary>The page the rest is laid out on - see LeastHeight.</summary>
     private readonly FillPage _page = new();
 
-    /// <summary>
-    /// The two bands of cards: the running order beside the talking points,
-    /// and the spotlight beside the last summary. Both are shared out by
-    /// SideWidth, so their columns line up. Held so a picker grown by a new
-    /// driver list can have them share out again (SizeFields).
-    /// </summary>
-    private Beside? _topBand;
-    private Beside? _bottomBand;
+    /// <summary>The last race summary's card, beside the others in the columns (BuildColumns).</summary>
+    private Section? _summaryCard;
 
-    /// <summary>The cards whose captions a column is never narrower than - see SideWidth.</summary>
+    /// <summary>The cards whose captions a column is never narrower than - see BuildColumns.</summary>
     private Section? _orderCard;
     private Section? _talkCard;
     private Section? _spotlightCard;
@@ -288,18 +282,19 @@ public sealed partial class AnnouncerControl : UserControl
     ///   - A card of what is happening now: the state and the clock in their
     ///     own big faces, Race Control against the right-hand edge, and
     ///     what is on deck under them, wrapping when it runs long.
-    ///   - The running order beside the talking points, in two equal
-    ///     columns taking the height that is left - the grid and the list
-    ///     filling their cards, never shorter than three rows each (below
-    ///     that the page scrolls), Clear Points under the list it clears.
-    ///   - The spotlight beside the last summary, in the same two columns,
-    ///     the two cards ending level: the driver picker and their story;
-    ///     the summary's heading and the line itself.
+    ///   - With the co-announcer on, its banner (BoothBanner).
+    ///   - The running order, the talking points, the spotlight and the last
+    ///     summary in two columns you arrange (AnnouncerCardColumns, 6 Dec 2026): by
+    ///     default the order over the spotlight beside the talking points
+    ///     over the summary, as the page always had them. The order and the
+    ///     list take the height that is left, never shorter than three rows
+    ///     each (below that the page scrolls), Clear Points under the list
+    ///     it clears; the spotlight and the summary end level.
+    ///   - With the co-announcer on, the ask bar and its answer.
     ///
-    /// The columns are shared out equally, as the page always had them,
-    /// but never narrower than the picker's longest name or Clear Points
-    /// needs (SideWidth). Nothing is placed by hand,
-    /// and a window too short for all of it scrolls the page.
+    /// The line between the columns can be dragged, but a column is never
+    /// narrower than the picker's longest name, the order's headings or
+    /// Clear Points need. A window too short for all of it scrolls the page.
     ///
     /// It used to be placed in pixels: two 470x300 boxes side by side at
     /// fixed positions under the clock, the buttons flowed along one row
@@ -533,20 +528,13 @@ public sealed partial class AnnouncerControl : UserControl
         _talkCard = talk;
         _spotlightCard = spotlight;
 
-        // Each pair of cards ends level: the left one fills its column, the
-        // right one takes whatever height its column has.
-        var top = Band(sizesItself: false);
+        _summaryCard = summaryCard;
 
-        top.AddFill(order, order.LeastHeight);
-        top.AddSideFill(talk, talk.LeastHeight, gapBelow: 0);
-
-        var bottom = Band(sizesItself: true);
-
-        bottom.AddFill(spotlight, spotlight.LeastHeight);
-        bottom.AddSideFill(summaryCard, summaryCard.LeastHeight, gapBelow: 0);
-
-        _topBand = top;
-        _bottomBand = bottom;
+        // The four cards in two columns you arrange (6 Dec 2026, plans/
+        // announcer-layout-plan.md, section 3): as this PC last left them,
+        // or as they always were - the running order over the spotlight,
+        // the talking points over the last summary.
+        var columns = BuildColumns(order, talk, spotlight, summaryCard);
 
         // The co-announcer's card (2 Dec 2026, co-announcer plan section 5),
         // under what is on now and hidden until MainForm says what runs next.
@@ -555,8 +543,7 @@ public sealed partial class AnnouncerControl : UserControl
         // --- The page ---
         _page.Add(now);
         _page.Add(booth);
-        _page.AddFill(top, top.LeastHeight);
-        _page.Add(bottom, gapBelow: 0);
+        _page.AddFill(columns, columns.LeastHeight, gapBelow: 0);
 
         // The ask bar, pinned under the cards, and the answer under it (6 Dec
         // 2026, plans/announcer-layout-plan.md, section 2). Hidden, as the
@@ -571,7 +558,7 @@ public sealed partial class AnnouncerControl : UserControl
         // Race Control last from the keyboard, as it was on the row of
         // buttons it shared with Repeat and Clear Points - it leaves this
         // window, the rest act on it.
-        now.TabIndex = bottom.TabIndex + 1;
+        now.TabIndex = columns.TabIndex + 1;
 
         // The page ends at its last card. The theme gives a page that
         // scrolls room under its last control; in a window of its own that
@@ -600,76 +587,6 @@ public sealed partial class AnnouncerControl : UserControl
     /// this (AnnouncerForm). Shorter than that, the page scrolls.
     /// </summary>
     internal int LeastHeight(int width) => _page.LeastHeight(width);
-
-    /// <summary>
-    /// A band of two cards side by side, shared out by SideWidth. The top
-    /// one takes the height the page has left; the bottom one is as tall as
-    /// its taller card needs (it sizes itself).
-    /// </summary>
-    private Beside Band(bool sizesItself)
-    {
-        Beside? band = null;
-
-        band = new Beside(() => SideWidth(band?.Width ?? 0));
-
-        if (sizesItself)
-        {
-            band.AutoSize = true;
-            band.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        }
-
-        return band;
-    }
-
-    /// <summary>
-    /// The right-hand column of both bands - the talking points and the
-    /// last summary. Half of the band, as the page always had it: two equal
-    /// columns. But never so wide that the left-hand cards get less than
-    /// the spotlight picker's longest name, the running order's headings or
-    /// their captions need; and never narrower itself than
-    /// Clear Points or its captions need. Too
-    /// narrow for both, and each gives up the same share of its width, as
-    /// Batteries' two cards do. Nothing here scrolls sideways (FillPage).
-    ///
-    /// The picker's width as it is meant to be, not as it is: a table cuts
-    /// a field down to the column it has.
-    /// </summary>
-    private int SideWidth(int band)
-    {
-        // What the two share: all of the band but the gap a Beside leaves
-        // between its parts and its column.
-        var room = Math.Max(0, band - UiLayout.RowGap);
-
-        var left = Math.Max(
-            Math.Max(SpotlightPickerWidth(), GridHeadingsWidth()),
-            Math.Max(_orderCard?.CaptionWidth ?? 0, _spotlightCard?.CaptionWidth ?? 0))
-            + Section.Inset.Horizontal;
-
-        // A button in a bar keeps a gap beside it, which the bar counts when
-        // it decides whether the button fits on its line.
-        var buttons = UiLayout.WidthFor(ClearPointsCaption) + UiLayout.ButtonGap;
-
-        var right = Math.Max(
-            buttons,
-            Math.Max(_talkCard?.CaptionWidth ?? 0, _lblSummaryCaption.GetPreferredSize(Size.Empty).Width))
-            + Section.Inset.Horizontal;
-
-        var side = room / 2;
-
-        if (room - side < left)
-        {
-            side = room - left;
-        }
-
-        side = Math.Max(side, right);
-
-        if (left + right > room)
-        {
-            side = (int)((long)right * room / Math.Max(1, left + right));
-        }
-
-        return Math.Max(0, side);
-    }
 
     /// <summary>
     /// The widest value each of the running order's short columns shows:
@@ -712,10 +629,9 @@ public sealed partial class AnnouncerControl : UserControl
 
         _cmbSpotlight.Width = width;
 
-        // The columns are shared out from it (SideWidth), and a band only
-        // asks when it is laid out - both, so the two stay lined up.
-        _topBand?.PerformLayout();
-        _bottomBand?.PerformLayout();
+        // The columns are shared out from it (AnnouncerCardColumns asks each card's
+        // least width), and only when they are laid out.
+        _columns?.PerformLayout();
     }
 
     /// <summary>

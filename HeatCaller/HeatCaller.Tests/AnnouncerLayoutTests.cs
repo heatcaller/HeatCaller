@@ -279,6 +279,220 @@ public class AnnouncerLayoutTests
         Assert.True(grown > heights[0]);
     }
 
+    // ---- Step 5: the columns you arrange ------------------------------------
+
+    /// <summary>The page in a window of a size, laid out, with the arrangement and share given; what the test reads, worked out on the window's thread.</summary>
+    private static T OnPage<T>(AppSettings settings, Func<AnnouncerControl, AnnouncerCardColumns, T> read, int width = 1400, int height = 1000)
+    {
+        return StaThread.Run(() =>
+        {
+            using var host = new Form { ClientSize = new Size(width, height) };
+            var page = BuiltLikeMainForm(null, null, settings);
+            page.Dock = DockStyle.Fill;
+            host.Controls.Add(page);
+            host.CreateControl();
+            host.PerformLayout();
+            var columns = page.ColumnsNow!;
+            columns.PerformLayout();
+            return read(page, columns);
+        }, TimeSpan.FromMinutes(2), () => "the columns");
+    }
+
+    [Fact]
+    public void By_default_the_order_is_over_the_spotlight_beside_the_talking_points_over_the_summary_and_the_bottom_row_ends_level()
+    {
+        var (order, talk, spotlight, summary, width, height) = OnPage(new AppSettings(), (page, columns) => (
+            page.CardNow(AnnouncerCard.RunningOrder).Bounds,
+            page.CardNow(AnnouncerCard.TalkingPoints).Bounds,
+            page.CardNow(AnnouncerCard.Spotlight).Bounds,
+            page.CardNow(AnnouncerCard.LastRaceSummary).Bounds,
+            columns.ClientSize.Width,
+            columns.ClientSize.Height));
+
+        Assert.Equal(0, order.Left);
+        Assert.True(spotlight.Top > order.Bottom);
+        Assert.True(talk.Left > order.Right);
+        Assert.True(summary.Top > talk.Bottom);
+
+        // Two columns of about half the width each.
+        Assert.InRange(order.Width, width / 2 - 20, width / 2 + 20);
+
+        // The bottom row ends level, at the bottom.
+        Assert.Equal(spotlight.Top, summary.Top);
+        Assert.Equal(spotlight.Bottom, summary.Bottom);
+        Assert.Equal(height, spotlight.Bottom);
+    }
+
+    [Fact]
+    public void A_saved_arrangement_is_put_back_and_a_hidden_card_is_off_the_page()
+    {
+        var (arrangement, order, talk, summary) = OnPage(
+            new AppSettings { AnnouncerCards = "L=order;R=talk,summary;H=spotlight" },
+            (page, columns) => (columns.Arrangement, page.CardNow(AnnouncerCard.RunningOrder).Bounds,
+                page.CardNow(AnnouncerCard.TalkingPoints).Bounds, page.CardNow(AnnouncerCard.LastRaceSummary).Bounds));
+
+        Assert.Equal(new[] { AnnouncerCard.Spotlight }, arrangement.Hidden);
+
+        // The order alone in its column takes all of its height.
+        Assert.Equal(summary.Bottom, order.Bottom);
+        Assert.True(talk.Left > order.Right);
+    }
+
+    [Fact]
+    public void Hiding_a_card_from_its_menu_saves_it_and_it_comes_back_from_show_hidden_cards()
+    {
+        var settings = new AppSettings();
+        var (hiddenSaved, menuAfterHide, shownSaved) = OnPage(settings, (page, columns) =>
+        {
+            page.PickOnCardMenu(AnnouncerCard.Spotlight, AnnouncerControl.HideCardCaption);
+            var saved = settings.AnnouncerCards;
+            var menu = page.CardMenuNow(AnnouncerCard.RunningOrder);
+
+            // Show Hidden Cards lists the spotlight, by its name.
+            page.Arrange(AnnouncerColumns.Show(columns.Arrangement, AnnouncerCard.Spotlight));
+            return (saved, menu, settings.AnnouncerCards);
+        });
+
+        Assert.Contains("H=spotlight", hiddenSaved);
+        Assert.Contains((AnnouncerControl.ShowHiddenCaption, true), menuAfterHide);
+        Assert.Contains((AnnouncerControl.PutCardsBackCaption, true), menuAfterHide);
+        Assert.DoesNotContain("spotlight", shownSaved.Split(';').Single(p => p.StartsWith("H=", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void The_last_card_shown_cant_be_hidden_and_a_card_moves_between_columns()
+    {
+        var (lastMenu, oneColumn, orderWidth, width) = OnPage(
+            new AppSettings { AnnouncerCards = "L=order;R=;H=talk,spotlight,summary" },
+            (page, columns) =>
+            {
+                var menu = page.CardMenuNow(AnnouncerCard.RunningOrder);
+                return (menu, columns.LineBounds.IsEmpty, page.CardNow(AnnouncerCard.RunningOrder).Width, columns.ClientSize.Width);
+            });
+
+        Assert.Contains((AnnouncerControl.HideCardCaption, false), lastMenu);
+        Assert.Contains((AnnouncerControl.MoveRightCaption, true), lastMenu);
+
+        // One column: the whole width, and no line to drag.
+        Assert.True(oneColumn);
+        Assert.Equal(width, orderWidth);
+
+        var settings = new AppSettings();
+        var (left, right, tabs) = OnPage(settings, (page, columns) =>
+        {
+            page.PickOnCardMenu(AnnouncerCard.RunningOrder, AnnouncerControl.MoveRightCaption);
+            var order = new[] { AnnouncerCard.Spotlight, AnnouncerCard.TalkingPoints, AnnouncerCard.LastRaceSummary, AnnouncerCard.RunningOrder }
+                .Select(c => page.CardNow(c).TabIndex).ToList();
+            return (columns.Arrangement.Left, columns.Arrangement.Right, order);
+        });
+
+        // Tab goes down the left column, then the right.
+        Assert.Equal(tabs.OrderBy(t => t), tabs);
+
+        Assert.Equal(new[] { AnnouncerCard.Spotlight }, left);
+        Assert.Equal(new[] { AnnouncerCard.TalkingPoints, AnnouncerCard.LastRaceSummary, AnnouncerCard.RunningOrder }, right);
+        Assert.StartsWith("L=spotlight;", settings.AnnouncerCards);
+    }
+
+    [Fact]
+    public void Dragging_the_line_keeps_its_share_and_stops_where_the_cards_need_it()
+    {
+        var settings = new AppSettings();
+        var (dragged, orderWidth, width, stopped, orderLeast) = OnPage(settings, (page, columns) =>
+        {
+            var room = columns.ClientSize.Width - AnnouncerCardColumns.Gutter;
+            columns.DragLineTo((int)(room * 0.7));
+            columns.PerformLayout();
+            var share = settings.AnnouncerColumnShare;
+            var widthNow = page.CardNow(AnnouncerCard.RunningOrder).Width;
+
+            // Far to the left: it stops at 0.25, or where the order's headings need it.
+            columns.DragLineTo(5);
+            columns.PerformLayout();
+            return (share, widthNow, room, page.CardNow(AnnouncerCard.RunningOrder).Width, page.CardNow(AnnouncerCard.RunningOrder).LeastHeight(1));
+        });
+
+        Assert.InRange(dragged, 0.69, 0.71);
+        Assert.InRange(orderWidth, (int)(width * 0.69), (int)(width * 0.71));
+        Assert.True(stopped >= (int)(width * 0.25) - 1);
+        Assert.True(orderLeast > 0);
+
+        // Read again on the next start.
+        var share = OnPage(new AppSettings { AnnouncerColumnShare = dragged }, (_, columns) => columns.Share);
+        Assert.Equal(dragged, share, 3);
+    }
+
+    [Fact]
+    public void Put_the_cards_back_puts_the_default_and_the_middle_line_back()
+    {
+        var settings = new AppSettings { AnnouncerCards = "L=summary;R=order;H=talk,spotlight", AnnouncerColumnShare = 0.7 };
+        var (arrangement, share, menu) = OnPage(settings, (page, columns) =>
+        {
+            page.PickOnCardMenu(AnnouncerCard.RunningOrder, AnnouncerControl.PutCardsBackCaption);
+            return (columns.Arrangement, columns.Share, page.CardMenuNow(AnnouncerCard.RunningOrder));
+        });
+
+        Assert.True(arrangement.SameAs(AnnouncerColumns.Default));
+        Assert.Equal(AnnouncerColumns.DefaultShare, share);
+        Assert.Equal(AnnouncerColumns.Write(AnnouncerColumns.Default), settings.AnnouncerCards);
+        Assert.Contains((AnnouncerControl.PutCardsBackCaption, false), menu);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("L=order,talk;R=spotlight,summary;H=")]
+    [InlineData("L=order,talk,spotlight,summary;R=;H=")]
+    [InlineData("L=spotlight;R=summary,order,talk;H=")]
+    [InlineData("L=summary;R=spotlight;H=order,talk")]
+    [InlineData("L=talk;R=order;H=spotlight,summary")]
+    public void At_its_least_height_every_arrangement_fits_with_no_card_cut_or_on_another(string cards)
+    {
+        var problems = OnPage(new AppSettings { AnnouncerCards = cards }, (page, columns) =>
+        {
+            var found = new List<string>();
+            var width = columns.ClientSize.Width;
+            var least = columns.LeastHeight(width);
+
+            // The columns given no more than their least: every card inside
+            // them, none on another.
+            columns.Height = least;
+            columns.PerformLayout();
+
+            if (columns.ClientSize.Height < least)
+            {
+                found.Add($"columns {columns.ClientSize.Height} under their least {least}");
+            }
+
+            var shown = AnnouncerColumns.AllCards.Where(c => columns.Arrangement.ColumnOf(c) != CardColumn.Hidden)
+                .Select(c => (Card: c, Bounds: page.CardNow(c).Bounds)).ToList();
+
+            foreach (var (card, bounds) in shown)
+            {
+                if (bounds.Bottom > columns.ClientSize.Height || bounds.Right > width)
+                {
+                    found.Add($"{card} {bounds} outside {columns.ClientSize}");
+                }
+
+                if (AnnouncerColumns.Fills(card) && bounds.Height < page.CardNow(card).LeastHeight(bounds.Width))
+                {
+                    found.Add($"{card} {bounds.Height} under its least");
+                }
+
+                foreach (var (other, otherBounds) in shown.Where(s => s.Card != card))
+                {
+                    if (bounds.IntersectsWith(otherBounds))
+                    {
+                        found.Add($"{card} on {other}");
+                    }
+                }
+            }
+
+            return found;
+        }, height: 700);
+
+        Assert.Empty(problems);
+    }
+
     [Fact]
     public void The_earpiece_line_says_why_it_takes_the_output_for_the_speakers()
     {

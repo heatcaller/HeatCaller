@@ -99,7 +99,9 @@ public sealed partial class AnnouncerControl
 
         _textSize.Wear(_btnSettings, () => AppTheme.BodyFont);
         _settingsTip.SetToolTip(_btnSettings, SettingsWindowTitle);
-        _btnSettings.Click += (_, _) => OpenCoAnnouncerSettings(CoAnnouncerPart.Mic);
+        // A menu (6 Dec 2026, plans/announcer-layout-plan.md, section 3):
+        // Co-announcer Settings, and the way back for hidden cards.
+        _btnSettings.Click += (_, _) => ShowGearMenu();
 
         foreach (var group in SettingsGroups)
         {
