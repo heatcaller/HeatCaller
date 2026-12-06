@@ -2,6 +2,10 @@
 
 HeatCaller is in beta. Version numbers follow **a.b.c**: *b* goes up when a whole feature lands, *c* for fixes and smaller additions.
 
+## Not released yet
+
+- **Close the Night closes the night (6 December).** On the closing checklist, ticking the **Close Day** line used to tick it off without closing the race day, so with every line ticked the list said "All wrapped up - lights out." and **Close** left the night open. Ticking that line, or its button, now closes the race day, with the same question as on **Setup**, and the line only ticks once the day is closed. Update HeatCaller on the race PC.
+
 ## 0.66.0
 
 Released 5 Dec 2026. Everything since 0.65.0, newest first.

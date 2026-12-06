@@ -167,6 +167,71 @@ public partial class MainForm
         form.Show(this);
     }
 
+    /// <summary>
+    /// Closes tonight's race day from the closing checklist - its Close Day
+    /// button, or a tick on that line (6 Dec 2026, Asher). The same guards as
+    /// Setup's and the Calendar's Close Day (RaceDayEventControl.AskToCloseDay:
+    /// refused with a race on track, asked with No as the default), and the
+    /// same undo.
+    ///
+    /// WHY: the line used to send the director to Setup, and a tick on it
+    /// was saved as if done. Ticking the whole list and pressing Close left
+    /// the night open, with the window saying it was wrapped up.
+    /// </summary>
+    private void CloseDayFromChecklist(string? dayId)
+    {
+        if (dayId is null || _raceEvents.Get(dayId) is not { IsLegacy: false, IsOpen: true } raceDay)
+        {
+            ReloadCloseNightSoon();
+            return;
+        }
+
+        IWin32Window owner = _closeNight is { IsDisposed: false } window ? window : this;
+
+        if (!RaceDayEventControl.AskToCloseDay(owner, raceDay, _rounds))
+        {
+            return;
+        }
+
+        // Closing the current day leaves none current; the undo makes it
+        // current again only if nothing else has been since - as Setup's does.
+        var wasActive = string.Equals(_raceEvents.Active?.Id, dayId, StringComparison.Ordinal);
+
+        _undo.Capture($"Close race day '{raceDay.DisplayName}'", () =>
+        {
+            _raceEvents.Reopen(dayId);
+
+            if (wasActive && _raceEvents.Active is null && _raceEvents.Get(dayId) is not null)
+            {
+                _raceEvents.SetActive(dayId);
+            }
+
+            if (!IsDisposed)
+            {
+                RefreshCurrentPage();
+                _closeNight?.Reload();
+            }
+        });
+
+        _raceEvents.Close(dayId);
+        RefreshCurrentPage();
+        OnClientRawMessage($"{AppTime.LogStampNow()}  [program] Closing checklist: closed race day {raceDay.DisplayName}");
+        ReloadCloseNightSoon();
+    }
+
+    /// <summary>
+    /// Reads the closing checklist again once the click that got here has
+    /// finished: reading it now would rebuild its rows, and dispose the very
+    /// button or box whose click is still running.
+    /// </summary>
+    private void ReloadCloseNightSoon()
+    {
+        if (!IsDisposed && IsHandleCreated)
+        {
+            BeginInvoke(() => _closeNight?.Reload());
+        }
+    }
+
     /// <summary>The button beside a line of the closing checklist: the screen that sorts it, or for the backup, a backup.</summary>
     private async void CloseNightGo(RaceProgramControl program, CloseNightKind kind, string? dayId)
     {
@@ -192,8 +257,7 @@ public partial class MainForm
                 break;
 
             case CloseNightKind.CloseDay:
-                GoToPage("Race Day");
-                program.ShowSetupTab();
+                CloseDayFromChecklist(dayId);
                 break;
 
             case CloseNightKind.Backup:

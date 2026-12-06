@@ -243,9 +243,16 @@ internal static class CloseNightChecklist
             "Tonight's results are backed up",
             "back up tonight's results");
 
-        Add("closeday", CloseNightKind.CloseDay, !facts.DayOpen,
-            "The race day is closed",
-            "Close Day");
+        // WHY (6 Dec 2026, Asher): a hand tick on this line used to count,
+        // so ticking every line turned the headline green - "All wrapped up
+        // - lights out." - with the race day still open, and Close then only
+        // shut the window. The night looked closed and wasn't. Whether the
+        // day is closed is a fact the app can see, so only that counts: a
+        // tick here closes the day (CloseNightForm), and an old saved tick
+        // counts for nothing.
+        items.Add(new Item("closeday", CloseNightKind.CloseDay,
+            facts.DayOpen ? "Close Day" : "The race day is closed",
+            !facts.DayOpen, Ticked: false));
 
         foreach (var line in Own(ownLines))
         {

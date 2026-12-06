@@ -238,7 +238,16 @@ internal sealed class CloseNightForm : Form
             Margin = new Padding(0, 6, 8, 6),
             Tag = item.Key,
         };
-        tick.CheckedChanged += (_, _) => _tick(item.Key, tick.Checked);
+        tick.CheckedChanged += (_, _) =>
+        {
+            if (item.Kind == CloseNightKind.CloseDay)
+            {
+                TickCloseDay(tick);
+                return;
+            }
+
+            _tick(item.Key, tick.Checked);
+        };
 
         var words = new Label
         {
@@ -269,6 +278,56 @@ internal sealed class CloseNightForm : Form
         }
     }
 
+    /// <summary>Set while the Close Day line's box is being put back, so that doesn't ask again.</summary>
+    private bool _closingDay;
+
+    /// <summary>
+    /// The Close Day line's box ticked: closes the day, as its button does.
+    ///
+    /// WHY (6 Dec 2026, Asher): this box used to save a hand tick like any
+    /// other line, so a director who ticked every line saw "All wrapped up -
+    /// lights out." in green, pressed Close, and left the race day open -
+    /// check-ins and rounds went on joining it. Ticking it now asks the Close
+    /// Day question; on No, or with a race on track, the box goes back off.
+    /// Once the day is closed the line reads as seen done on the next read.
+    /// </summary>
+    private void TickCloseDay(CheckBox tick)
+    {
+        if (!tick.Checked || _closingDay)
+        {
+            return;
+        }
+
+        _closingDay = true;
+
+        try
+        {
+            _go(CloseNightKind.CloseDay);
+
+            // Back off for now; the read below (or the next tick of the
+            // timer) rebuilds the line as done if the day did close.
+            if (!tick.IsDisposed)
+            {
+                tick.Checked = false;
+            }
+        }
+        finally
+        {
+            _closingDay = false;
+        }
+
+        // Rebuilt after this click has finished, not inside the box's own
+        // event, which would dispose the box while it is still raising it.
+        if (IsHandleCreated)
+        {
+            BeginInvoke(() =>
+            {
+                _shown = string.Empty;
+                Reload();
+            });
+        }
+    }
+
     /// <summary>A line as it stands on its own: capital first, since the card's wording runs on from "Before lights out:".</summary>
     internal static string Sentence(string words) =>
         words.Length == 0 ? words : char.ToUpperInvariant(words[0]) + words[1..];
@@ -295,7 +354,10 @@ internal sealed class CloseNightForm : Form
         CloseNightKind.Website => "Club Website",
         CloseNightKind.NightEmails => "Club Website",
         CloseNightKind.Backup => "Back Up Now",
-        CloseNightKind.CloseDay => "Setup",
+        // Closes the day right here (6 Dec 2026, Asher): it used to go to
+        // Setup, where Close Day is, and leave the window saying the night
+        // was wrapped up when only the list had been ticked.
+        CloseNightKind.CloseDay => "Close Day",
         // On the Stream page since 28 Nov 2026 (stream setup plan S1.1).
         CloseNightKind.Video => "Stream",
         CloseNightKind.Stream => "Stream",
