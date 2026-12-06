@@ -234,6 +234,51 @@ public class AnnouncerLayoutTests
         return dir?.FullName ?? throw new InvalidOperationException("Couldn't find the repo root");
     }
 
+    // ---- Step 4: the banner ------------------------------------------------
+
+    [Fact]
+    public void Every_look_reads_on_the_banner_at_four_and_a_half_to_one()
+    {
+        var weak = Looks.All
+            .Select(l => (l.Name, Look: Looks.Resolve(l)))
+            .Select(x => (x.Name,
+                Text: Looks.Contrast(BannerColors.Text(x.Look), BannerColors.Back(x.Look)),
+                Muted: Looks.Contrast(BannerColors.Muted(x.Look), BannerColors.Back(x.Look))))
+            .Where(x => x.Text < BannerColors.LeastContrast || x.Muted < BannerColors.LeastContrast)
+            .Select(x => $"{x.Name}: text {x.Text:0.00}, muted {x.Muted:0.00}")
+            .ToList();
+
+        Assert.Empty(weak);
+    }
+
+    [Fact]
+    public void Quiet_and_you_take_it_are_on_the_banner_and_it_keeps_its_height_as_lines_come_and_go_and_grows_rather_than_cut_one_off()
+    {
+        var (onBanner, heights, grown) = StaThread.Run(() =>
+        {
+            using var page = BuiltLikeMainForm(Ear(EarDevice.Id), null, new AppSettings { CoAnnouncerEarId = EarDevice.Id });
+            page.RefreshBooth();
+            var banner = page.BannerNow!;
+            var on = page.HandsButtons.All(b => b.Parent == banner);
+
+            var tall = new List<int>();
+            foreach (var (big, small) in new[] { ("Short.", ""), ("Jake on pole, Sam two tenths back.", "And a small line under it, which wraps when the band is narrow."), ("", "") })
+            {
+                page.SetBannerLinesForTests(big, small);
+                tall.Add(banner.GetPreferredSize(new Size(900, 0)).Height);
+            }
+
+            // A line longer than its two kept lines grows the band rather than being cut off.
+            page.SetBannerLinesForTests(string.Concat(Enumerable.Repeat("A line far too long for two lines. ", 8)), "");
+            var grown = banner.GetPreferredSize(new Size(900, 0)).Height;
+            return (on, tall, grown);
+        }, TimeSpan.FromMinutes(2), () => "the banner");
+
+        Assert.True(onBanner);
+        Assert.Single(heights.Distinct());
+        Assert.True(grown > heights[0]);
+    }
+
     [Fact]
     public void The_earpiece_line_says_why_it_takes_the_output_for_the_speakers()
     {

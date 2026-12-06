@@ -27,6 +27,11 @@ internal static partial class WindowCatalog
         ("Announcer (narrowest)", () => AnnouncerDuringRace(width: 720)),
         ("Announcer (nothing running)", () => AnnouncerNothingRunning()),
 
+        // With the co-announcer on (6 Dec 2026, plans/announcer-layout-plan.md):
+        // the banner over the columns and the ask bar under them.
+        ("Announcer (co-announcer on)", () => AnnouncerDuringRace(booth: true)),
+        ("Announcer (co-announcer on, narrowest)", () => AnnouncerDuringRace(width: 720, booth: true)),
+
         // The questions after a night (3 Dec 2026, co-announcer plan phase 5):
         // with a night's counts and its faults, and with the mic question
         // after a night mostly handed over.
@@ -116,7 +121,7 @@ internal static partial class WindowCatalog
     /// for a talking point, and talking points are switched off besides), and
     /// its last summary is put on it directly.
     /// </summary>
-    private static Form AnnouncerDuringRace(int width = 1000)
+    private static Form AnnouncerDuringRace(int width = 1000, bool booth = false)
     {
         const int field = 16;
         const string day = "announcer-club-night";
@@ -222,7 +227,14 @@ internal static partial class WindowCatalog
                 new AnnouncementService(profiles, VoiceSettingsStore.Load(), SoundEffectsStore.Load()),
                 commentary,
                 settings,
-                new UndoService());
+                new UndoService())
+            {
+                // The co-announcer on (6 Dec 2026): the banner and the ask bar
+                // show, with an earpiece picked so its chip and group do too.
+                NextRaces = booth ? () => new[] { new UpcomingRace("Heat 5", roster.Take(8).Select(d => d.Transponder).ToList(), OnTrack: false) } : null,
+                SayToRoom = booth ? _ => true : null,
+                Earpiece = booth ? AnnouncerLayoutTests.Ear("ear") : null,
+            };
 
             // After the page, which hears the jump starts as they are called.
             race.Stage();
@@ -269,6 +281,11 @@ internal static partial class WindowCatalog
             // The order, the talking points and the spotlight as they are
             // now - the page's own refresh is a timer.
             announcer.RefreshAll();
+
+            if (booth)
+            {
+                announcer.RefreshBooth();
+            }
 
             return AnnouncerHost(announcer, width);
         }
