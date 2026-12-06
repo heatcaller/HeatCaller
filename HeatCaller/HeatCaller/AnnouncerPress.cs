@@ -28,7 +28,7 @@ internal static class AnnouncerPressRules
     /// <summary>Every press the page can send. Anything else is refused.</summary>
     public static readonly IReadOnlySet<string> Known = new HashSet<string>(StringComparer.Ordinal)
     {
-        "sayit", "notnow", "quiet", "takeit", "room", "correction", "arrange",
+        "sayit", "notnow", "bringback", "quiet", "takeit", "room", "correction", "arrange",
         "text", "contrast", "look", "ask", "holdstart", "hold", "holdend",
     };
 
@@ -47,6 +47,10 @@ internal static class AnnouncerPressRules
 
     /// <summary>Ask's typing sheet mid-race.</summary>
     public const string AskBetweenRaces = "Ask by typing between races. Mid-race, use Hold to ask.";
+
+    /// <summary>Bring back's caption, and what the PC says when it is too late (6 Dec 2026, Asher, U3).</summary>
+    public const string BringBackCaption = "Bring back";
+    public const string BringBackGone = "Too late to bring that back.";
 
     /// <summary>A press from its JSON body, or null for one that isn't a whole press the page could have sent.</summary>
     public static AnnouncerPress? Parse(string? body)

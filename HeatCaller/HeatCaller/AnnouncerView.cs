@@ -82,6 +82,9 @@ internal sealed record AnnouncerView(
     bool AskOpen,
     int Race)
 {
+    /// <summary>Bring back is open: a Not Now in the last 5 seconds can be undone (U3).</summary>
+    public bool CanBringBack { get; init; }
+
     /// <summary>Nothing yet: before the first tick.</summary>
     public static AnnouncerView Empty { get; } = new(
         "IDLE", "muted", "00:00", string.Empty, string.Empty,

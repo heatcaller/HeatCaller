@@ -176,7 +176,10 @@ public sealed partial class AnnouncerControl
             Safe(_lblAskAnswer.Text),
             _settings?.CoAnnouncerTalksToRoom == true,
             between,
-            _race.SessionGeneration);
+            _race.SessionGeneration)
+        {
+            CanBringBack = BoothOn && CanBringBack(nowUtc),
+        };
     }
 
     private static int PlaceOf(IReadOnlyList<RacerStanding> ordered, string transponder)

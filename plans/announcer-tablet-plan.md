@@ -273,7 +273,7 @@ Step 8 (the iPad at the track) is Asher's, and is not done.
 
 ### Where the build differs from the plan
 
-- **Bring back (U3) is not built.** Not Now dismisses the card on the PC, and the PC has no undo for it. Building one means a new PC rule, and it can wait for Asher's iPad test to say whether it's missed. **Held for Asher.**
+- **Bring back (U3) is on the iPad only.** It undoes the PC's Not Now (`BoothLive.BringBack`): the card shows again, its kind stops resting, its weight goes back, and tonight's Not Now count is one less. A card that came up in its place steps back down. The PC's own Announcer screen doesn't have the button; the plan only asked for it on the iPad.
 - **The clock is in every answer**, not counted on by the page. `/api/announcer` answers "same" plus the live part (`AnnouncerJson.Live`: the clock and the banner's freshness) when nothing else changed. The page draws exactly what the PC says, twice a second, so it can't run on under a red flag. The plan's counting-on was there to keep the version steady, and `Live` does that.
 - **No look-watch script.** The other Wi-Fi pages reload when the club's look changes (`LookWatchScript`). The Announcer page gets its look in the view instead, so a change on the PC or on the iPad repaints it without a reload, which would drop a hold or an open sheet.
 - **The car with no name.** The PC's running order still names a car with no profile by `NameFor`. The iPad says "Car 5" (`AnnouncerViewRules.SafeName`), so a transponder number can never reach it.
@@ -318,3 +318,15 @@ Looked at in the built-in browser at 1180 x 820 and 820 x 1180, with a canned te
 
 - The docs' button and page names were checked against the code. "Running order", "Talking points" and "Last race summary" are the PC's card names, in its case.
 - The glossary has **Announcer PIN** and **Announcer page**. "Announcer" alone stays the spoken caller.
+
+### Final lookback (whole branch)
+
+Read the whole branch again against the plan (`git diff b7a60474..HEAD`), with a page whose view moves on by itself every 2 seconds, mid-race and between races.
+
+- Found: Bring back (U3) was left out of step 7 and written down as held, when it needed nothing from Asher. Built: `BoothLive.NotNowWithUndo` and `BringBack`, `BoothNight.Take`, the `bringback` press, `CanBringBack` in the view, and the button where Not Now was. Tests: `AnnouncerBringBackTests`.
+- Found: the words test compared the page's table with the constants it was built from, and five of its words (Say It, Not Now, Hold to ask, HeatCaller talks to the room, Ask) were typed on both screens. Fixed: the PC's buttons and the page now use the same named captions (`AnnouncerControl.SayItCaption` and the rest).
+- Found: the press-and-hold timer on a card's title belonged to that title. The cards are drawn again when the view moves on, so a lift on the new title never stopped the old timer, and a plain tap mid-race could open Arrange. Fixed: one timer for the page, stopped by a lift anywhere. Checked in the browser with a view moving on.
+- Found: upright, the running order and talking points split the height evenly, so a 10-car heat scrolled beside empty talking points. Fixed: the order gets twice the share in one column. All 10 rows show at 820 x 1180.
+- Checked between races: the next heat's grid with its marshals, Ask opening its box, and the answer shown in it.
+- Checked: the screenshots were taken again after these fixes.
+- Left: Safari on a real iPad (step 8, Asher).

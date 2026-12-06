@@ -39,7 +39,10 @@ public sealed partial class AnnouncerControl
         var answer = press.Press switch
         {
             "sayit" => TabletSayIt(press.Card),
-            "notnow" => TabletNotNow(press.Card),
+            "notnow" => TabletNotNow(press.Card, nowUtc),
+            "bringback" => BringBoothCardBack(nowUtc)
+                ? new AnnouncerPressAnswer(true, "Brought back.")
+                : new AnnouncerPressAnswer(false, AnnouncerPressRules.BringBackGone),
             "quiet" => TabletQuiet(AnnouncerPressRules.OnOff(press.Want)!.Value),
             "takeit" => TabletTakeIt(AnnouncerPressRules.OnOff(press.Want)!.Value),
             "room" => TabletRoom(AnnouncerPressRules.OnOff(press.Want)!.Value),
@@ -83,14 +86,14 @@ public sealed partial class AnnouncerControl
             : new AnnouncerPressAnswer(true, "Said.");
     }
 
-    private AnnouncerPressAnswer TabletNotNow(string? card)
+    private AnnouncerPressAnswer TabletNotNow(string? card, DateTime nowUtc)
     {
         if (BannerKeyNow() is not { } key || !string.Equals(key, card, StringComparison.Ordinal))
         {
             return new AnnouncerPressAnswer(false, AnnouncerPressRules.CardChanged);
         }
 
-        PutBoothCardAway();
+        PutBoothCardAway(nowUtc);
         return new AnnouncerPressAnswer(true, "Not now.");
     }
 

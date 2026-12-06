@@ -228,6 +228,8 @@ The first screen has four tips. The page is best on a stand, sideways. Set **Aut
 
 **The co-announcer banner** is the band under it: the line HeatCaller hands you, in big letters, with **Say It** and **Not Now** on its right. A line that has only just arrived can't be pressed for a moment, so a tap meant for the line before doesn't land on it. If the line changed while your tap was on its way, nothing is said, and the page shows "That card had changed. Nothing was said."
 
+After **Not Now**, **Bring back** stands in its place for 5 seconds. It puts the line back as if **Not Now** had never been pressed, so a brush of the screen doesn't lose a good line, or teach HeatCaller you don't want its kind. The PC's Announcer screen doesn't have it.
+
 **Down the right edge** are **Quiet** (it turns into **Talk Again**), **You Take It** (it turns into **I'm Back**) and **Hold to ask**. **Hold to ask** works as it does on the PC: HeatCaller listens through the PC's mic while you hold it. If the tablet loses the Wi-Fi mid-hold, the PC lets go by itself after a second.
 
 **The cards** are the PC's four: **Running order**, **Talking points**, **Spotlight** and **Last race summary**.

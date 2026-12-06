@@ -94,6 +94,24 @@ internal sealed class BoothNight
     public static void Add(Dictionary<string, int> counts, string kind) =>
         counts[kind] = (counts.TryGetValue(kind, out var n) ? n : 0) + 1;
 
+    /// <summary>One fewer: a Not Now that was brought back (6 Dec 2026, Asher, iPad Announcer plan U3). Never below nothing.</summary>
+    public static void Take(Dictionary<string, int> counts, string kind)
+    {
+        if (!counts.TryGetValue(kind, out var n))
+        {
+            return;
+        }
+
+        if (n <= 1)
+        {
+            counts.Remove(kind);
+        }
+        else
+        {
+            counts[kind] = n - 1;
+        }
+    }
+
     /// <summary>A room line went out: counted, and against the rules it should never break.</summary>
     public void RoomLine(bool silentPhase, bool announcerTalking)
     {

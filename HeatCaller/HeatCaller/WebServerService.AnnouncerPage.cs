@@ -47,15 +47,16 @@ public sealed partial class WebServerService
     internal static IReadOnlyDictionary<string, string> AnnouncerWords { get; } = new Dictionary<string, string>
     {
         ["title"] = "Announcer",
-        ["sayIt"] = "Say It",
-        ["notNow"] = "Not Now",
+        ["sayIt"] = AnnouncerControl.SayItCaption,
+        ["notNow"] = AnnouncerControl.NotNowCaption,
         ["quiet"] = BoothHands.QuietCaption,
         ["talkAgain"] = BoothHands.TalkAgainCaption,
         ["takeIt"] = BoothHands.YouTakeItCaption,
         ["imBack"] = BoothHands.ImBackCaption,
-        ["hold"] = "Hold to ask",
-        ["room"] = "HeatCaller talks to the room",
-        ["ask"] = "Ask",
+        ["hold"] = AnnouncerControl.HoldToAskCaption,
+        ["room"] = AnnouncerControl.RoomCaption,
+        ["ask"] = AnnouncerControl.AskCaption,
+        ["bringBack"] = AnnouncerPressRules.BringBackCaption,
         ["askBetween"] = "between races",
         ["correction"] = AnnouncerControl.CorrectionCaption,
         ["moveLeft"] = AnnouncerControl.MoveLeftCaption,
@@ -276,6 +277,9 @@ public sealed partial class WebServerService
         .cols.one .split { display:none; }
         .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; display:flex; flex-direction:column; min-height:0; }
         .card.fills { flex:1 1 0; }
+        /* Upright, the order gets twice the talking points' share, so a full heat
+           shows whole rather than scrolling beside empty talking points (U5). */
+        .cols.one .card.fills[data-card="order"] { flex-grow:2; }
         .card .cap { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--hair);
                      font-size:calc(13px * var(--ts)); font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
         .card .cap .t { flex:1 1 auto; }
@@ -389,7 +393,7 @@ public sealed partial class WebServerService
             <div class="head" id="bhead"></div>
             <div class="bigl" id="bbig"></div>
             <div class="smalll" id="bsmall"></div>
-            <div class="acts"><button class="say" id="sayBtn">{{H("sayIt")}}</button><button id="notBtn">{{H("notNow")}}</button></div>
+            <div class="acts"><button class="say" id="sayBtn">{{H("sayIt")}}</button><button id="notBtn">{{H("notNow")}}</button><button id="backBtn" hidden>{{H("bringBack")}}</button></div>
             <div class="fresh" id="bfresh"></div>
           </div>
           <div class="rail" id="rail" hidden>
@@ -444,6 +448,8 @@ public sealed partial class WebServerService
         let stopPolling = false;
         let cardKey = '', cardAt = 0, pick = null, pickedPoint = null, holdUntil = 0, pendingDraw = false;
         let arranging = false, places = {}, upUntil = {}, lastRace = null;
+        let capPress = 0;
+        ['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, () => clearTimeout(capPress)));
         function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
         function toast(text, ms) { const t = $('toast'); t.textContent = text; t.hidden = !text; clearTimeout(toast.t); if (text) toast.t = setTimeout(() => { t.hidden = true; }, ms || 3000); }
         function id() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
@@ -521,6 +527,8 @@ public sealed partial class WebServerService
           fitBig($('bbig'));
           $('sayBtn').disabled = !b.sayIt; $('notBtn').disabled = !b.notNow;
           $('sayBtn').hidden = !b.sayIt && !b.notNow; $('notBtn').hidden = $('sayBtn').hidden;
+          // Bring back stands where Not Now was for 5 seconds after it (U3).
+          $('backBtn').hidden = !V.bringBack; if (V.bringBack) $('notBtn').hidden = true;
         }
         function drawRail() {
           const b = V.banner;
@@ -583,9 +591,12 @@ public sealed partial class WebServerService
           else if (key === 'talk') talkCard(cap, body);
           else if (key === 'spotlight') spotCard(body);
           else summaryCard(t, body);
-          let press = 0;
-          cap.addEventListener('pointerdown', () => { press = setTimeout(() => { arranging = true; document.body.classList.add('arranging'); open('arrSheet'); }, 700); });
-          ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => cap.addEventListener(n, () => clearTimeout(press)));
+          // WHY (6 Dec 2026, Asher): the timer is the page's, not the title's. The
+          // cards are drawn again whenever the view moves on, mid-touch too, and a
+          // lift on the new title never cleared the old title's timer, so a plain
+          // tap mid-race could open Arrange.
+          cap.addEventListener('pointerdown', () => { clearTimeout(capPress); capPress = setTimeout(() => { arranging = true; document.body.classList.add('arranging'); open('arrSheet'); }, 700); });
+          cap.addEventListener('pointerleave', () => clearTimeout(capPress));
           return c;
         }
         function swapBtn(text, key) { const b = el('button', null, text); b.addEventListener('click', () => send(b, { press:'arrange', want:'moveto-left', card:key }, () => send(null, { press:'arrange', want:'up', card:key }))); return b; }
@@ -732,6 +743,7 @@ public sealed partial class WebServerService
         // Say It and Not Now ignore taps for 0.6 s after the card changes (U2), and send the card the iPad saw.
         $('sayBtn').addEventListener('click', () => { if (Date.now() - cardAt < 600) return; send($('sayBtn'), { press:'sayit', card:cardKey }); });
         $('notBtn').addEventListener('click', () => { if (Date.now() - cardAt < 600) return; send($('notBtn'), { press:'notnow', card:cardKey }); });
+        $('backBtn').addEventListener('click', () => send($('backBtn'), { press:'bringback' }));
         // A press says what it wants, never "toggle": a retry can't undo it.
         $('quietBtn').addEventListener('click', () => send($('quietBtn'), { press:'quiet', want: V && V.banner && V.banner.quiet ? 'off' : 'on' }));
         $('takeBtn').addEventListener('click', () => send($('takeBtn'), { press:'takeit', want: V && V.banner && V.banner.takenOver ? 'off' : 'on' }));

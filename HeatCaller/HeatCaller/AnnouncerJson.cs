@@ -89,6 +89,7 @@ internal static class AnnouncerJson
         answer = view.Answer,
         room = view.RoomOn,
         askOpen = view.AskOpen,
+        bringBack = view.CanBringBack,
         race = view.Race,
         tablet = tablet is null ? null : TabletJson(tablet),
     }, Options);

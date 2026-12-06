@@ -165,6 +165,15 @@ public sealed class AnnouncerPageTests : IDisposable
     }
 
     [Fact]
+    public void A_lift_anywhere_stops_a_title_press_so_a_redraw_mid_touch_cant_open_Arrange()
+    {
+        var page = Server().BuildAnnouncerPage();
+
+        Assert.Contains("['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, () => clearTimeout(capPress)));", page);
+        Assert.DoesNotContain("let press = 0;", page);
+    }
+
+    [Fact]
     public void The_page_and_its_home_screen_icon_are_served()
     {
         var server = Server(new AppSettings { SmtpFromName = "Thunder Valley RC" });

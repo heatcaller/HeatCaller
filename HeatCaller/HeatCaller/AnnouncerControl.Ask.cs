@@ -18,7 +18,7 @@ namespace HeatCaller;
 public sealed partial class AnnouncerControl
 {
     private readonly TextBox _txtAsk = new() { PlaceholderText = "Ask HeatCaller: gap to second, where's Mia..." };
-    private readonly Button _btnAsk = new() { Text = "Ask", AutoSize = true };
+    private readonly Button _btnAsk = new() { Text = AskCaption, AutoSize = true };
     private readonly Label _lblAskAnswer = new() { AutoSize = true, UseMnemonic = false };
     private AskMemory? _askMemory;
 

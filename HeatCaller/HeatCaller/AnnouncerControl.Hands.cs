@@ -23,6 +23,14 @@ public sealed partial class AnnouncerControl
 
     public const string CorrectionCaption = "Correction";
 
+    // The banner's and the ask bar's captions, named so the iPad's page shows
+    // the same words (6 Dec 2026, Asher, iPad Announcer plan step 7).
+    public const string SayItCaption = "Say It";
+    public const string NotNowCaption = "Not Now";
+    public const string RoomCaption = "HeatCaller talks to the room";
+    public const string AskCaption = "Ask";
+    public const string HoldToAskCaption = "Hold to ask";
+
     private readonly BoothHands _hands = new();
     private readonly Button _btnQuiet = new() { Text = BoothHands.QuietCaption };
     private readonly Button _btnTakeIt = new() { Text = BoothHands.YouTakeItCaption };
